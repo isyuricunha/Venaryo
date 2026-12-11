@@ -19,6 +19,7 @@ const calls = vi.hoisted(() => ({
   probe: vi.fn(),
   openProgressiveReader: vi.fn(),
   openSequentialReader: vi.fn(),
+  openNamedReader: vi.fn(),
   HttpSourceError: class extends Error {
     constructor(readonly reason: string) {
       super(reason);
@@ -115,6 +116,7 @@ beforeEach(() => {
     probeTransport: calls.probeTransport,
     openProgressiveReader: calls.openProgressiveReader,
     openSequentialReader: calls.openSequentialReader,
+    openNamedReader: calls.openNamedReader,
     inspectProgressiveOpening: calls.inspectProgressiveOpening,
     close: calls.closeReader,
   });
@@ -125,6 +127,7 @@ beforeEach(() => {
     // property still must not reach the proc boundary.
     unexpected: source.url,
   });
+  calls.openNamedReader.mockResolvedValue({ reader: { size: 16, open: calls.read } });
   calls.read.mockImplementation(() => Promise.resolve(Readable.from(['test'])));
   calls.observe.mockResolvedValue(observation);
   calls.softwareCandidate.mockResolvedValue({
@@ -165,9 +168,9 @@ describe('Venaryo server runtime composition', () => {
       headers: { Referer: 'https://provider.example.com' },
     };
     await runtime.openSource(publicSource);
-    expect(calls.openProgressiveReader).toHaveBeenCalledWith(
+    expect(calls.openNamedReader).toHaveBeenCalledWith(
       publicSource,
-      expect.any(AbortSignal)
+      expect.objectContaining({signal: expect.any(AbortSignal)})
     );
     await runtime.close();
   });
@@ -695,17 +698,10 @@ describe('bounded sequential playback fallback', () => {
     const publicSource = { ...source, credentialScope: 'public-direct' };
     const enablePlayback = vi.fn();
     const close = vi.fn(async () => {});
-    calls.openProgressiveReader.mockRejectedValueOnce(
-      new calls.HttpSourceError('range-ignored')
-    );
-    calls.openSequentialReader.mockResolvedValueOnce({
-      size: 16,
-      open: calls.read,
-      enablePlayback,
-      close,
-    });
+    const sequential = { size: 16, open: calls.read, enablePlayback, close };
+    calls.openNamedReader.mockResolvedValueOnce({reader: sequential, sequential});
     const lease = await runtime.openSource(publicSource);
-    expect(calls.openSequentialReader).toHaveBeenCalledWith(publicSource, {
+    expect(calls.openNamedReader).toHaveBeenCalledWith(publicSource, {
       signal: expect.any(AbortSignal),
       maxBytes: config.maxInputBytes,
       probeBytes: 24 * 1024 ** 2,
@@ -724,7 +720,8 @@ describe('bounded sequential playback fallback', () => {
       reason: 'missing-validator',
     });
     expect(await runtime.inspectSource(publicSource)).toBeUndefined();
-    expect(calls.openSequentialReader).toHaveBeenCalledOnce();
+    expect(calls.openNamedReader).toHaveBeenCalledOnce();
+    expect(calls.openSequentialReader).not.toHaveBeenCalled();
     await runtime.close();
   });
 
@@ -736,13 +733,14 @@ describe('bounded sequential playback fallback', () => {
       'https://player.example.com'
     )!;
     const error = new calls.HttpSourceError('access-denied');
-    calls.openProgressiveReader.mockRejectedValueOnce(error);
+    calls.openNamedReader.mockRejectedValueOnce(error);
     await expect(
       runtime.openSource({ ...source, credentialScope: 'public-direct' })
     ).rejects.toBe(error);
     const ignored = new calls.HttpSourceError('range-ignored');
     calls.openProgressiveReader.mockRejectedValueOnce(ignored);
     await expect(runtime.openSource(source)).rejects.toBe(ignored);
+    expect(calls.openNamedReader).toHaveBeenCalledOnce();
     expect(calls.openSequentialReader).not.toHaveBeenCalled();
     await runtime.close();
   });

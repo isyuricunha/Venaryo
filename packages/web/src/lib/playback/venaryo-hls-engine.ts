@@ -179,7 +179,8 @@ export function venaryoHlsFallback(
             },
           });
         } else {
-          attempt.phase = 'original';
+          attempt.phase = diagnostic ? 'failed' : 'original';
+          if (diagnostic) release(attempt);
           emit(
             attempt.originalFailure
               ? {
@@ -399,7 +400,8 @@ export function venaryoHlsFallback(
           !attempt.tried &&
           (event.type === 'unplayable' ||
             event.diagnostic?.reason === 'native-network' ||
-            event.diagnostic?.reason === 'native-source-unusable')
+            event.diagnostic?.reason === 'native-source-unusable' ||
+            event.diagnostic?.reason === 'native-decode')
         ) {
           const unsupported: Unsupported =
             event.type === 'unplayable'
@@ -415,7 +417,9 @@ export function venaryoHlsFallback(
           if (event.type === 'failed') attempt.originalFailure = event;
           if (unsupported.positionMs !== undefined && !attempt.seekRequested)
             attempt.file = { ...attempt.file, startMs: unsupported.positionMs };
-          void open(attempt, unsupported);
+          // Decoding already failed: do not retry the identical bytes through
+          // a relay. Let the exact-source planner choose a supported conversion.
+          void open(attempt, unsupported, event.diagnostic?.reason === 'native-decode');
           return;
         }
       }

@@ -8,6 +8,7 @@ import {
   TICKS_PER_MS,
   UserRepository,
   type HealthSource,
+  type ExactSourceObservation,
 } from '@aiostreams/core';
 import {
   venaryoFreshContext,
@@ -168,6 +169,7 @@ export function initializeVenaryoPlayback(): void {
       const { itemId, sourceId } = request.target;
       let logSource: { sourceId: string; addon?: string } | undefined;
       let stage: PrepareStage = 'resolve';
+      let observation: ExactSourceObservation | undefined;
       const startedAt = performance.now();
       let stageAt = startedAt;
       const timings: Partial<Record<PrepareStage, number>> = {};
@@ -185,6 +187,7 @@ export function initializeVenaryoPlayback(): void {
           resolveMs: timings.resolve,
           openMs: timings.open,
           probeMs: timings.probe,
+          ...(stage === 'plan' && observation && { observation }),
         };
       }
       function unavailable(
@@ -240,6 +243,7 @@ export function initializeVenaryoPlayback(): void {
         );
         advance('probe');
         const observed = await lease.observe(signal);
+        observation = observed;
         advance('plan');
         // Browser counters request a repair; only the exact server observation
         // can authorize it. Never discard alternate tracks, embedded subtitles,

@@ -97,6 +97,12 @@ export interface HttpSourceReader {
     source: HealthSource,
     options: HttpProgressiveOpeningOptions
   ): Promise<HttpProgressiveOpening>;
+  /** Named public playback: preserve the admitted redirect destination across
+   * a range-to-sequential fallback. No caller-provided redirect state. */
+  openNamedReader(
+    source: HealthSource,
+    options: HttpSequentialOpeningOptions
+  ): Promise<{ reader: ProgressiveHttpReader; sequential?: SequentialHttpReader }>;
   /** Explicit playback only; one finite public representation, never a health probe. */
   openSequentialReader(
     source: HealthSource,
@@ -800,7 +806,8 @@ export function createHttpSourceOperations(
     source: Authorized,
     bytes: number,
     signal: AbortSignal,
-    requireRange: boolean
+    requireRange: boolean,
+    allowSequential = false
   ) {
     const lifetime = scope(signal);
     let body: WireBody | undefined;
@@ -876,8 +883,10 @@ export function createHttpSourceOperations(
           throw new HttpSourceError('error-document');
         if (!isProgressive(sample))
           throw new HttpSourceError('unsupported-media');
-        if (!range) throw new HttpSourceError('range-ignored');
-        if (!range.validator) throw new HttpSourceError('missing-validator');
+        if (!allowSequential) {
+          if (!range) throw new HttpSourceError('range-ignored');
+          if (!range.validator) throw new HttpSourceError('missing-validator');
+        }
       }
       // Advisory metadata must never prevent otherwise valid playback.
       const rawDisposition = response.headers['content-disposition'];
@@ -912,6 +921,14 @@ export function createHttpSourceOperations(
   ): Promise<ProgressiveHttpReader> {
     const authorized = authorize(source);
     const result = await collect(authorized, PROBE_LIMIT, openingSignal, true);
+    return progressiveFromOpening(authorized, result, leaseSignal);
+  }
+
+  function progressiveFromOpening(
+    authorized: Authorized,
+    result: Awaited<ReturnType<typeof collect>>,
+    leaseSignal: AbortSignal
+  ): ProgressiveHttpReader {
     if (
       !result.prefix ||
       !isProgressive(result.prefix) ||
@@ -1029,9 +1046,10 @@ export function createHttpSourceOperations(
       maxBytes,
       probeBytes,
       reservedOutputBytes = 512 * 1024 ** 2,
-    }: HttpSequentialOpeningOptions
+    }: HttpSequentialOpeningOptions,
+    admitted?: Authorized
   ): Promise<SequentialHttpReader> {
-    const authorized = authorize(source);
+    const authorized = admitted ?? authorize(source);
     if (!authorized.grant.resolvedPublic)
       throw new HttpSourceError('not-authorized', 'sequential-not-public');
     if (signal.aborted) throw new HttpSourceError('cancelled');
@@ -1202,7 +1220,9 @@ export function createHttpSourceOperations(
         authorized,
         undefined,
         undefined,
-        controller.signal
+        controller.signal,
+        undefined,
+        admitted !== undefined
       );
       body = response.body;
       body.on('error', () => {
@@ -1332,7 +1352,22 @@ export function createHttpSourceOperations(
   }
 
   return {
-    openSequentialReader: openSequential,
+    async openNamedReader(source, opening) {
+      const authorized = authorize(source);
+      if (!authorized.grant.resolvedPublic)
+        throw new HttpSourceError('not-authorized', 'sequential-not-public');
+      const result = await collect(authorized, PROBE_LIMIT, opening.signal, true, true);
+      if (result.range?.validator)
+        return { reader: progressiveFromOpening(authorized, result, opening.signal) };
+      // The final URL and its surviving headers were admitted by this very
+      // opening. Start a new finite representation there; discard the sample,
+      // never splice it into the new response or contact the rotating issuer.
+      if (!result.finalSource || !result.prefix || !isProgressive(result.prefix))
+        throw new HttpSourceError('unsupported-media');
+      const sequential = await openSequential(source, opening, result.finalSource);
+      return { reader: sequential, sequential };
+    },
+    openSequentialReader: (source, opening) => openSequential(source, opening),
     closeSequentialReader: async () => {
       await closeSequential?.();
     },

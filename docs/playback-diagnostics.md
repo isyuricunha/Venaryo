@@ -115,3 +115,28 @@ establish compatibility with a specific real provider.
 
 - https://developer.mozilla.org/en-US/docs/Web/API/MediaError/code
 - https://www.rfc-editor.org/rfc/rfc9110.html
+
+### Compatibility refusal evidence
+
+Named preparation now logs a bounded projection of measured media facts at
+the planning stage: container, codec families, profile, pixel format,
+dimensions, level, color identifiers, audio channel counts and subtitle
+dispositions. Unknown strings are replaced by fixed labels; raw FFprobe
+metadata, provider URLs and credentials are never logged. A refusal still
+requires further examination; these facts are not playback proof.
+
+A native decoder failure before startup now offers conversion without
+repeating the same original bytes through a relay. A classified terminal
+preparation failure suppresses late failures from the old renderer. Existing
+transport admission, track preservation and capability checks remain intact.
+
+The controlled browser regression also verifies seek and resumed advancement
+for the playable scenarios. It uses generated media and does not measure
+availability of third-party streams.
+
+Named public progressive-to-sequential fallback retains the final admitted
+redirect destination and its scoped headers, rather than resolving a rotating
+issuer twice. It validates a new complete response from that destination,
+discards the old sample and refuses a new redirect. Existing bounded spool,
+DNS, authentication and certificate policy are unchanged. This does not
+guarantee single-use destination URLs or arbitrary streaming manifests.

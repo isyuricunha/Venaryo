@@ -69,6 +69,30 @@ describe('server playback logs', () => {
     expect(JSON.stringify(records)).not.toContain(secret);
   });
 
+  it('logs bounded observed codec and track facts, never arbitrary FFprobe strings', () => {
+    const { records, log } = recorder();
+    log.attempt('unknown', 'mediated-no-plan', source, {
+      stage: 'plan',
+      planDetail: 'no-compatible-plan',
+      observation: {
+        container: 'mp4', format: 'mov', durationSeconds: 2, size: 1000,
+        tracks: [
+          { index: 0, type: 'video', codec: 'h264', profile: secret,
+            pixelFormat: 'yuv420p', width: 1920, height: 1080, level: 41,
+            colorTransfer: 'bt709', colorPrimaries: secret },
+          { index: 1, type: 'audio', codec: 'aac', channels: 2, default: true },
+          { index: 2, type: 'subtitle', codec: 'subrip', forced: true },
+        ],
+      },
+    })('unavailable');
+    expect(records[0]).toMatchObject({ media: {
+      container: 'mp4', videoCount: 1, audioCount: 1, subtitleCount: 1,
+      video: { codec: 'h264', profile: 'other', width: 1920, level: 41, primaries: 'other' },
+      audio: [{ codec: 'aac', channels: 2, default: true }], forcedSubtitles: 1,
+    }});
+    expect(JSON.stringify(records)).not.toContain(secret);
+  });
+
   it('correlates only signed-in viewer, item, session and source; logs no raw ids', () => {
     const { records, log } = recorder();
     log.plan(scope, source);

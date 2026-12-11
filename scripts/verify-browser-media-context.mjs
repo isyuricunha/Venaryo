@@ -241,7 +241,26 @@ try {
           ? state
           : undefined;
     }, 15000);
-    console.log(JSON.stringify({ scenario: expectedPath, ...result }));
+    if (!shouldPlay) {
+      console.log(JSON.stringify({ scenario: expectedPath, ...result }));
+      return;
+    }
+    await evaluate(`(() => {const v=document.querySelector('video');
+      v.pause();v.currentTime=1.5;return true;})()`);
+    await eventually(async () => {
+      const v = await evaluate(`(() => {const v=document.querySelector('video');
+        return {time:v.currentTime,seeking:v.seeking,error:v.error?.code ?? 0};})()`);
+      if (v?.error) throw Error('Seek failed');
+      return v && !v.seeking && Math.abs(v.time-1.5)<0.15;
+    });
+    await evaluate(`(() => {document.querySelector('video').play().catch(()=>{});return true;})()`);
+    const resumed = await eventually(async () => {
+      const v = await evaluate(`(() => {const v=document.querySelector('video');
+        return {time:v.currentTime,error:v.error?.code ?? 0,ready:v.readyState};})()`);
+      if (v?.error) throw Error('Playback after seek failed');
+      return v && v.time>2.0 ? v : undefined;
+    });
+    console.log(JSON.stringify({ scenario: expectedPath, ...result, seek:1.5, resumed:resumed.time }));
   }
   await check(mediaOrigin + '/issuer', '/media', true);
   await check(playerOrigin + '/embedded-refusal', '/embedded-refusal', false);
