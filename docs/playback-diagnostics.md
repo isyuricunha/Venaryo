@@ -9,13 +9,15 @@ error 4 (`MEDIA_ERR_SRC_NOT_SUPPORTED`) is deliberately ambiguous.
 For authenticated, named preparation, the existing `reason` and `result`
 remain stable. Optional server-owned evidence identifies the failing boundary:
 
-| Field | Meaning |
-| --- | --- |
-| `stage` | `resolve`, `open`, `probe`, or `plan` |
-| `policyDetail` | A fixed transport policy code, such as `dns-nonpublic`, `header-disallowed`, `redirect-limit`, `redirect-downgrade`, or `grant-missing` |
-| `probeCode` | Fixed exact-source probe failure code, such as `input-read`, `input-limit`, or `backend-failed` |
-| `planDetail` | `audio-repair-tracks`, `relay-incompatible`, `software-plan-unavailable`, or `no-compatible-plan` |
-| `httpStatus` | Observed upstream 4xx/5xx status where available; on client HLS events this is instead a client-reported status |
+| Field                            | Meaning                                                                                                                                 |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `stage`                          | `resolve`, `open`, `probe`, or `plan`                                                                                                   |
+| `elapsedMs`, `stageMs`           | Total preparation and current stage duration, using a monotonic clock                                                                   |
+| `resolveMs`, `openMs`, `probeMs` | Completed stages, measured in milliseconds; absent until a stage completes                                                              |
+| `policyDetail`                   | A fixed transport policy code, such as `dns-nonpublic`, `header-disallowed`, `redirect-limit`, `redirect-downgrade`, or `grant-missing` |
+| `probeCode`                      | Fixed exact-source probe failure code, such as `input-read`, `input-limit`, or `backend-failed`                                         |
+| `planDetail`                     | `audio-repair-tracks`, `relay-incompatible`, `software-plan-unavailable`, or `no-compatible-plan`                                       |
+| `httpStatus`                     | Observed upstream 4xx/5xx status where available; on client HLS events this is instead a client-reported status                         |
 
 A policy refusal is not proof that the media does not exist. DNS resolution
 failure is distinct from rejection of a non-public DNS answer. Diagnostic evidence does not itself change
@@ -32,7 +34,14 @@ a durable cross-restart identity.
 Example (illustrative, not a production record):
 
 ```json
-{"event":"playback_attempt","mode":"unknown","reason":"mediated-http-not-authorized","result":"failed","stage":"open","policyDetail":"redirect-downgrade"}
+{
+  "event": "playback_attempt",
+  "mode": "unknown",
+  "reason": "mediated-http-not-authorized",
+  "result": "failed",
+  "stage": "open",
+  "policyDetail": "redirect-downgrade"
+}
 ```
 
 ## Browser recovery
@@ -48,7 +57,40 @@ failure code does not authorize an additional named startup retry.
 Browser startup receipts remain unverified reports tied to a signed selection.
 They are not complete playback-session telemetry. A server preparation
 diagnostic does not prove the first video frame was rendered. Worker and
-browser evidence remain distinct. The HTTP response contract is unchanged.
+browser evidence remain distinct. The existing HTTP status and body contract
+is unchanged. Named preparation may include an additional
+`X-Venaryo-Prepare-Failure` response header only after fresh authenticated proof
+and a current authorization revision. Automatic preparation and unverified,
+revoked, or cancelled requests do not receive it. The browser accepts only
+the following fixed codes:
+
+| Failure                      | Immediate same-source startup retry           |
+| ---------------------------- | --------------------------------------------- |
+| `mediated-source-gone`       | No (upstream 404 or 410)                      |
+| `mediated-source-refused`    | No (policy, TLS or access refusal)            |
+| `mediated-source-invalid`    | No (invalid representation or resource limit) |
+| `mediated-probe-timeout`     | No                                            |
+| `mediated-prepare-busy`      | No                                            |
+| `mediated-no-plan`           | No                                            |
+| `mediated-prepare-transient` | At most one existing bounded retry            |
+
+These describe the attempt, not a durable blacklist or proof that the media
+does not exist. The user may explicitly retry; automatic version recovery
+continues under the existing policy. Unknown codes and older servers retain
+legacy behavior. No upstream messages, hostnames or URLs are returned.
+
+## Probe budgets
+
+Manual preparation uses a single shared prober with an adaptive 8–16 second
+wall-clock budget based on admitted representation size and measured opening
+latency. The base is 8 seconds; 512 MiB and 2 GiB admit 4 and 8 additional
+seconds respectively; slow openings admit up to 8 additional seconds (1 second
+per completed 500 ms of opening latency). The larger bonus applies, not their
+sum. The existing 24 MiB input, 64-range and shared concurrency caps are
+unchanged. No second probe is launched after a timeout. Automatic inspection
+retains the 8-second prober default and its shorter existing client request
+budget. Named browser preparation is bounded at 30 seconds; cancellation
+and cleanup continue to propagate to the reader and FFprobe.
 
 ## Validation
 
@@ -57,6 +99,19 @@ suites, and the web Venaryo suite. The native fixtures generate their own media
 and test protected ranges, FFprobe, FFmpeg decoding, remux, audio conversion,
 multiple containers, cancellation and cleanup; the web tests exercise the
 engine state machine with controlled renderer events.
+
+For a real browser comparison, run
+`node scripts/verify-browser-media-context.mjs /absolute/path/to/chromium`.
+It creates short synthetic H.264/AAC media, two loopback HTTP origins and a
+temporary sandboxed Chromium profile. It tests top-level redirect playback,
+a deliberately refused cross-origin embedded request, an allowed cross-origin
+redirect and same-origin playback, measuring decoded dimensions and playhead
+advance. No production application, media provider or external URL is used.
+If the host requires a supported Chromium sandbox profile, use its existing
+approved launcher rather than disabling the sandbox. This fixture does not
+establish compatibility with a specific real provider.
+
+- https://ffmpeg.org/ffprobe.html
 
 - https://developer.mozilla.org/en-US/docs/Web/API/MediaError/code
 - https://www.rfc-editor.org/rfc/rfc9110.html

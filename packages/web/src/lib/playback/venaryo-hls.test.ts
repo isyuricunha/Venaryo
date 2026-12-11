@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import {
   allowsVenaryoBrowserFallback,
   openVenaryoHls,
+  VenaryoPrepareFailure,
   openAutomaticVenaryoHls,
   type VenaryoHlsRequest,
 } from './venaryo-hls.js';
@@ -251,7 +252,9 @@ test('negotiation has a deadline and falls back without a retry', async (t) => {
       })
   );
   const pending = openVenaryoHls(initial, io);
-  t.mock.timers.tick(25_000);
+  t.mock.timers.tick(29_999);
+  assert.equal(io.calls[0].signal.aborted, false);
+  t.mock.timers.tick(1);
   assert.equal(await pending, undefined);
   assert.equal(io.calls[0].signal.aborted, true);
   assert.equal(io.calls.length, 1);
@@ -735,5 +738,41 @@ test('running audio repair negotiates its own capability and never requests a re
       assert.equal(handle, undefined);
       assert.equal(io.calls.length, 1);
     }
+  }
+});
+
+test('named preparation propagates only recognized failure codes and retains legacy fallback', async () => {
+  for (const reason of [
+    'mediated-source-gone',
+    'mediated-source-refused',
+    'mediated-source-invalid',
+    'mediated-probe-timeout',
+    'mediated-no-plan',
+    'mediated-prepare-busy',
+    'mediated-prepare-transient',
+  ]) {
+    const io = harness(
+      () =>
+        new Response(null, {
+          status: 503,
+          headers: { 'X-Venaryo-Prepare-Failure': reason },
+        })
+    );
+    await assert.rejects(
+      openVenaryoHls(initial, io),
+      (error: unknown) =>
+        error instanceof VenaryoPrepareFailure && error.reason === reason
+    );
+    assert.equal(io.calls.length, 1);
+  }
+  for (const value of ['https://secret.example', '']) {
+    const io = harness(
+      () =>
+        new Response(null, {
+          status: 503,
+          headers: { 'X-Venaryo-Prepare-Failure': value },
+        })
+    );
+    assert.equal(await openVenaryoHls(initial, io), undefined);
   }
 });

@@ -1,3 +1,4 @@
+import type { StartupDiagnostic } from './startup-diagnostic.js';
 import type { SourceInfo, MediaStream } from '@/lib/jellyfin/types';
 
 interface Connection {
@@ -67,9 +68,26 @@ const ID = /^[0-9a-f]{32}$/;
 const MOUNT =
   /^\/jellyfin(?:\/p\/[a-z0-9]{10,32}|\/u\/[a-z0-9][a-z0-9_-]{0,62}[a-z0-9])?$/;
 const DISCOVERY_TIMEOUT_MS = 2_500;
-const PREPARE_TIMEOUT_MS = 25_000;
+const PREPARE_TIMEOUT_MS = 30_000;
 // Bound optional first-Play work from the HTTP request start, including addon resolution.
 const AUTOMATIC_PREPARE_TIMEOUT_MS = 5_000;
+
+const PREPARE_FAILURE_REASONS = [
+  'mediated-source-gone',
+  'mediated-source-refused',
+  'mediated-source-invalid',
+  'mediated-probe-timeout',
+  'mediated-prepare-busy',
+  'mediated-no-plan',
+  'mediated-prepare-transient',
+] as const satisfies readonly StartupDiagnostic['reason'][];
+type PrepareFailureReason = (typeof PREPARE_FAILURE_REASONS)[number];
+export class VenaryoPrepareFailure extends Error {
+  constructor(readonly reason: PrepareFailureReason) {
+    super('Venaryo preparation failed');
+  }
+}
+
 const CONTROL_TIMEOUT_MS = 12_000;
 // The scoped cookie lives for at most 120 seconds. Renew it, not the
 // server-side job's absolute lifetime.
@@ -521,11 +539,21 @@ async function prepareVenaryoHls(
       requestProfile = { ...deviceProfile, DirectPlayProfiles: [] };
     }
   }
+  let prepareFailure: PrepareFailureReason | undefined;
   const body = await request<unknown>(
     'POST',
     `${base}/Items/${itemId}/Venaryo/Prepare`,
     named ? PREPARE_TIMEOUT_MS : AUTOMATIC_PREPARE_TIMEOUT_MS,
-    (response) => (response.status === 200 ? response.json() : undefined),
+    (response) => {
+      if (response.status === 200) return response.json();
+      if (named && (response.status === 404 || response.status === 503)) {
+        const value = response.headers.get('X-Venaryo-Prepare-Failure');
+        prepareFailure = PREPARE_FAILURE_REASONS.find(
+          (reason) => reason === value
+        );
+      }
+      return undefined;
+    },
     lifetime.signal,
     {
       IsPlayback: true,
@@ -559,6 +587,8 @@ async function prepareVenaryoHls(
     (base + session.path).includes(client.token)
   ) {
     forgetLifetime();
+    if (prepareFailure && !lifetime.signal.aborted)
+      throw new VenaryoPrepareFailure(prepareFailure);
     return undefined;
   }
   const sessionUrl = base + session.path;

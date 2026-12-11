@@ -1,3 +1,8 @@
+import {
+  PREPARE_FAILURE_HEADER,
+  PREPARE_FAILURES,
+  type PrepareFailure,
+} from './venaryo-prepare-failure.js';
 import { createHash } from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
 import type { Readable } from 'node:stream';
@@ -105,7 +110,8 @@ interface Options<Snapshot> {
   prepareExactSource(
     proof: PlaybackProof<Snapshot>,
     play: VenaryoNamedPlayRequest,
-    signal: AbortSignal
+    signal: AbortSignal,
+    reportFailure?: (reason: PrepareFailure) => void
   ): Promise<VenaryoPreparedSource | undefined>;
   prepareAutomatic?(
     proof: PlaybackProof<Snapshot>,
@@ -411,6 +417,42 @@ export function createVenaryoHlsRouter<Snapshot>(options: Options<Snapshot>): {
     prepares.set(controller, { viewer, settled: settled.promise });
     let retained: Entry | undefined;
     let prepared: VenaryoPreparedSource | undefined;
+    let verifiedProof: PlaybackProof<Snapshot> | undefined;
+    let failure: PrepareFailure | undefined;
+    const reportFailure = (reason: PrepareFailure) => {
+      if (PREPARE_FAILURES.includes(reason)) failure = reason;
+    };
+    const attachFailure = async () => {
+      if (
+        !failure ||
+        !verifiedProof ||
+        play.kind !== 'named' ||
+        (loggedOut.get(viewer) ?? 0) > performance.now() ||
+        closed ||
+        controller.signal.aborted ||
+        res.headersSent ||
+        res.destroyed
+      )
+        return;
+      try {
+        const { owner, revision } = verifiedProof;
+        if (
+          (await options.isCurrent({
+            uuid: owner.uuid,
+            profileId: owner.profile.id,
+            revision,
+          })) &&
+          !closed &&
+          (loggedOut.get(viewer) ?? 0) <= performance.now() &&
+          !controller.signal.aborted &&
+          !res.headersSent &&
+          !res.destroyed
+        )
+          res.setHeader(PREPARE_FAILURE_HEADER, failure);
+      } catch {
+        /* An unavailable or stale proof never discloses diagnostics. */
+      }
+    };
     try {
       const verified = await proof(req);
       if (
@@ -422,12 +464,14 @@ export function createVenaryoHlsRouter<Snapshot>(options: Options<Snapshot>): {
         res.status(404).end();
         return;
       }
+      verifiedProof = verified;
       prepared =
         play.kind === 'named'
           ? await options.prepareExactSource(
               verified,
               play.request,
-              controller.signal
+              controller.signal,
+              reportFailure
             )
           : await options.prepareAutomatic?.(
               verified,
@@ -459,6 +503,7 @@ export function createVenaryoHlsRouter<Snapshot>(options: Options<Snapshot>): {
         closed ||
         controller.signal.aborted
       ) {
+        if (!prepared) await attachFailure();
         res.status(404).end();
         return;
       }
@@ -554,8 +599,10 @@ export function createVenaryoHlsRouter<Snapshot>(options: Options<Snapshot>): {
       });
     } catch {
       if (retained) await remove(retained);
-      if (!res.headersSent) res.status(503).end();
-      else res.destroy();
+      if (!res.headersSent) {
+        await attachFailure();
+        res.status(503).end();
+      } else res.destroy();
     } finally {
       if (!retained) {
         controller.abort();

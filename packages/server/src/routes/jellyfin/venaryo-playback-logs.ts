@@ -1,3 +1,4 @@
+import { PREPARE_FAILURES } from './venaryo-prepare-failure.js';
 import type {
   HttpSourcePolicyDetail,
   ExactSourceProbeError,
@@ -14,6 +15,7 @@ const CLIENT_REASONS = [
   'hls-other',
   'hls-lease-renewal-failed',
   'mediated-prepare-unavailable',
+  ...PREPARE_FAILURES,
 ] as const;
 type ClientReason = (typeof CLIENT_REASONS)[number];
 
@@ -81,6 +83,11 @@ export type PlanDetail =
   | 'no-compatible-plan';
 export interface PrepareEvidence {
   stage: PrepareStage;
+  elapsedMs?: number;
+  stageMs?: number;
+  resolveMs?: number;
+  openMs?: number;
+  probeMs?: number;
   policyDetail?: HttpSourcePolicyDetail;
   probeCode?: ExactSourceProbeError['code'];
   planDetail?: PlanDetail;
@@ -138,8 +145,22 @@ const PLAN_DETAILS = new Set([
 function prepareFields(evidence?: PrepareEvidence) {
   if (!evidence || !PREPARE_STAGES.has(evidence.stage)) return {};
   const { stage, policyDetail, probeCode, planDetail, httpStatus } = evidence;
+  const timings = Object.fromEntries(
+    (
+      ['elapsedMs', 'stageMs', 'resolveMs', 'openMs', 'probeMs'] as const
+    ).flatMap((key) => {
+      const value = evidence[key];
+      return typeof value === 'number' &&
+        Number.isInteger(value) &&
+        value >= 0 &&
+        value <= 300_000
+        ? [[key, value]]
+        : [];
+    })
+  );
   return {
     stage,
+    ...timings,
     ...(policyDetail && POLICY_DETAILS.has(policyDetail) && { policyDetail }),
     ...(probeCode && PROBE_CODES.has(probeCode) && { probeCode }),
     ...(planDetail && PLAN_DETAILS.has(planDetail) && { planDetail }),
@@ -162,6 +183,11 @@ export interface PlaybackLog {
   selectionId?: string;
   httpStatus?: number;
   stage?: PrepareStage;
+  elapsedMs?: number;
+  stageMs?: number;
+  resolveMs?: number;
+  openMs?: number;
+  probeMs?: number;
   policyDetail?: HttpSourcePolicyDetail;
   probeCode?: ExactSourceProbeError['code'];
   planDetail?: PlanDetail;
@@ -628,9 +654,10 @@ export function createPlaybackLogs(
     reason: PlaybackReason,
     source: SourceRef,
     signal: AbortSignal,
-    start: () => T
+    start: () => T,
+    evidence?: PrepareEvidence
   ): T {
-    const log = attempt(mode, reason, source);
+    const log = attempt(mode, reason, source, evidence);
     let ended = false;
     const failed = (error: unknown) => {
       if (ended) return;

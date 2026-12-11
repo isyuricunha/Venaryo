@@ -96,6 +96,19 @@ function headerlessSource(source: HealthSource): HealthSource {
 const MAX_PROBE_INPUT_BYTES = 24 * 1024 ** 2;
 const MIN_PROBE_INPUT_BYTES = 4096;
 
+/** Named work only: use measured opening latency and admitted byte length.
+ * Keep a single probe, the same shared concurrency/range/byte limits, and a
+ * hard upper bound. Automatic inspection retains its original short budget. */
+export function namedProbeBudgetMs(size: number, openingMs: number): number {
+  const sizeBonus =
+    size >= 2 * 1024 ** 3 ? 8000 : size >= 512 * 1024 ** 2 ? 4000 : 0;
+  const latencyBonus = Math.min(
+    8000,
+    Math.max(0, Math.floor(openingMs / 500) * 1000)
+  );
+  return 8000 + Math.max(sizeBonus, latencyBonus);
+}
+
 function executable(path: string): boolean {
   try {
     accessSync(path, constants.X_OK);
@@ -265,7 +278,8 @@ export function createVenaryoRuntime(
   function sourceLease(
     input: ProgressiveHttpReader,
     sourceSignal: AbortSignal,
-    sequential?: SequentialHttpReader
+    sequential?: SequentialHttpReader,
+    namedBudget?: number
   ): VenaryoOpenSource {
     if (!Number.isSafeInteger(input.size) || input.size < 1)
       throw new VenaryoRuntimeError('unsupported-source');
@@ -309,7 +323,11 @@ export function createVenaryoRuntime(
         if (started || observing)
           throw new VenaryoRuntimeError('source-in-use');
         if (observation) return observation;
-        const task = exactProber().probe(reader, leaseSignal(probeSignal));
+        const task = exactProber().probe(
+          reader,
+          leaseSignal(probeSignal),
+          namedBudget
+        );
         observing = true;
         probes.add(task);
         try {
@@ -416,6 +434,7 @@ export function createVenaryoRuntime(
       return health.probe(selected.source, scopedSignal(signal));
     },
     async openSource(source, signal, actor) {
+      const openingAt = performance.now();
       assertOpen(signal);
       const sourceSignal = scopedSignal(signal);
       const selected = selectTransport(source, actor);
@@ -425,7 +444,12 @@ export function createVenaryoRuntime(
           sourceSignal
         );
         assertOpen(signal);
-        return sourceLease(input, sourceSignal);
+        return sourceLease(
+          input,
+          sourceSignal,
+          undefined,
+          namedProbeBudgetMs(input.size, performance.now() - openingAt)
+        );
       } catch (error) {
         if (
           selected.reader !== transport ||
@@ -446,7 +470,12 @@ export function createVenaryoRuntime(
         });
         try {
           assertOpen(signal);
-          return sourceLease(input, sourceSignal, input);
+          return sourceLease(
+            input,
+            sourceSignal,
+            input,
+            namedProbeBudgetMs(input.size, performance.now() - openingAt)
+          );
         } catch (failure) {
           await input.close();
           throw failure;

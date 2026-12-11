@@ -1,6 +1,9 @@
 import type { EngineEvent, EngineFactory, EngineFile } from './engine.js';
 import type { StartupDiagnostic } from './startup-diagnostic.js';
-import type { VenaryoHlsPlayback } from './venaryo-hls.js';
+import {
+  VenaryoPrepareFailure,
+  type VenaryoHlsPlayback,
+} from './venaryo-hls.js';
 
 type Unsupported = Extract<EngineEvent, { type: 'unplayable' }>;
 type RendererError = Extract<EngineEvent, { type: 'failed' | 'unplayable' }>;
@@ -122,6 +125,7 @@ export function venaryoHlsFallback(
       skipRelay = false
     ) {
       let playback: VenaryoHlsPlayback | undefined;
+      let diagnostic: StartupDiagnostic | undefined;
       try {
         if (retirement) await retirement;
         if (
@@ -149,8 +153,9 @@ export function venaryoHlsFallback(
           },
           skipRelay
         );
-      } catch {
-        // The existing unsupported result remains authoritative.
+      } catch (error) {
+        if (error instanceof VenaryoPrepareFailure)
+          diagnostic = { reason: error.reason };
       }
       if (
         current !== attempt ||
@@ -169,11 +174,20 @@ export function venaryoHlsFallback(
           emit({
             type: 'failed',
             error: unsupported.reason,
-            diagnostic: { reason: 'mediated-prepare-unavailable' },
+            diagnostic: diagnostic ?? {
+              reason: 'mediated-prepare-unavailable',
+            },
           });
         } else {
           attempt.phase = 'original';
-          emit(attempt.originalFailure ?? handoff(attempt, unsupported));
+          emit(
+            attempt.originalFailure
+              ? {
+                  ...attempt.originalFailure,
+                  ...(diagnostic && { diagnostic }),
+                }
+              : handoff(attempt, unsupported, diagnostic)
+          );
         }
         return;
       }

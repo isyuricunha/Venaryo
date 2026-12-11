@@ -6,6 +6,7 @@ export function canRetryNamedStartup(diagnostic?: StartupDiagnostic): boolean {
   return (
     diagnostic?.reason === 'native-source-unusable' ||
     diagnostic?.reason === 'native-network' ||
+    diagnostic?.reason === 'mediated-prepare-transient' ||
     (diagnostic?.reason === 'hls-network' &&
       (diagnostic.httpStatus === undefined ||
         diagnostic.httpStatus === 408 ||

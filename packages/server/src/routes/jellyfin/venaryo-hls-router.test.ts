@@ -4,6 +4,7 @@ import { Readable } from 'node:stream';
 import express from 'express';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createVenaryoHlsRouter } from './venaryo-hls-router.js';
+import type { PrepareFailure } from './venaryo-prepare-failure.js';
 
 const itemId = 'a1'.repeat(16);
 const sourceId = 'a6'.repeat(16);
@@ -152,7 +153,12 @@ async function harness({
     Readable.from([bytes.subarray(start, end)])
   );
   const prepareExactSource = vi.fn(
-    async (_proof: unknown, _play: unknown, signal: AbortSignal) => {
+    async (
+      _proof: unknown,
+      _play: unknown,
+      signal: AbortSignal,
+      _report?: (reason: PrepareFailure) => void
+    ) => {
       await beforeResolve?.(signal);
       if (direct)
         return {
@@ -307,7 +313,8 @@ describe('Venaryo Jellyfin HTTP/HLS adapter', () => {
         audioStreamIndex: undefined,
         audioRepair: true,
       },
-      expect.any(AbortSignal)
+      expect.any(AbortSignal),
+      expect.any(Function)
     );
     expect(state.start).not.toHaveBeenCalled();
   });
@@ -350,7 +357,8 @@ describe('Venaryo Jellyfin HTTP/HLS adapter', () => {
         deviceProfile: play.DeviceProfile,
         audioStreamIndex: undefined,
       },
-      expect.any(AbortSignal)
+      expect.any(AbortSignal),
+      expect.any(Function)
     );
     const acquiredSignal = prepareExactSource.mock.calls[0][2];
     expect(acquiredSignal.aborted).toBe(false);
@@ -806,5 +814,54 @@ describe('authenticated original-byte relay', () => {
       (await h.web(body.VenaryoDirectUrl, { headers: { Cookie: cookie } }))
         .status
     ).toBe(404);
+  });
+});
+
+describe('authenticated named preparation evidence', () => {
+  it('returns an allowlisted reason without changing existing status/body', async () => {
+    const h = await harness();
+    h.prepareExactSource.mockImplementationOnce(async (_, __, ___, report) => {
+      report?.('mediated-source-gone');
+      throw new Error('private URL fixture');
+    });
+    const r = await h.prepare();
+    expect(r.status).toBe(503);
+    expect(r.headers.get('X-Venaryo-Prepare-Failure')).toBe(
+      'mediated-source-gone'
+    );
+    expect(r.headers.get('Set-Cookie')).toBeNull();
+    expect(await r.text()).toBe('');
+  });
+  it('does not disclose a reason to a stale or unverified viewer', async () => {
+    const h = await harness();
+    h.prepareExactSource.mockImplementationOnce(async (_, __, ___, report) => {
+      report?.('mediated-source-refused');
+      h.denyRevision();
+      throw new Error('private URL fixture');
+    });
+    expect(
+      (await h.prepare()).headers.get('X-Venaryo-Prepare-Failure')
+    ).toBeNull();
+    h.authenticate.mockResolvedValueOnce(undefined);
+    expect(
+      (await h.prepare()).headers.get('X-Venaryo-Prepare-Failure')
+    ).toBeNull();
+  });
+  it('retains the 404 no-plan contract and ignores arbitrary codes', async () => {
+    const h = await harness();
+    h.prepareExactSource.mockImplementationOnce(async (_, __, ___, report) => {
+      report?.('mediated-no-plan');
+      return undefined;
+    });
+    const r = await h.prepare();
+    expect(r.status).toBe(404);
+    expect(r.headers.get('X-Venaryo-Prepare-Failure')).toBe('mediated-no-plan');
+    h.prepareExactSource.mockImplementationOnce(async (_, __, ___, report) => {
+      report?.('https://private.example' as PrepareFailure);
+      throw new Error('private');
+    });
+    expect(
+      (await h.prepare()).headers.get('X-Venaryo-Prepare-Failure')
+    ).toBeNull();
   });
 });

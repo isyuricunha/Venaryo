@@ -747,3 +747,12 @@ describe('bounded sequential playback fallback', () => {
     await runtime.close();
   });
 });
+
+it('bounds named probe budgets using opening latency and admitted size', async () => {
+  const { namedProbeBudgetMs } = await import('./venaryo-runtime.js');
+  expect(namedProbeBudgetMs(1024, 10)).toBe(8000);
+  expect(namedProbeBudgetMs(512 * 1024 ** 2, 10)).toBe(12000);
+  expect(namedProbeBudgetMs(2 * 1024 ** 3, 10)).toBe(16000);
+  expect(namedProbeBudgetMs(1024, 1500)).toBe(11000);
+  expect(namedProbeBudgetMs(1024, 100000)).toBe(16000);
+});

@@ -1,3 +1,4 @@
+import { classifyPrepareFailure } from './venaryo-prepare-failure.js';
 import type { Request, RequestHandler } from 'express';
 import {
   config as appConfig,
@@ -153,7 +154,12 @@ export function initializeVenaryoPlayback(): void {
         ? { ...accepted, snapshot: accepted.snapshot }
         : undefined;
     },
-    async prepareExactSource({ snapshot, revision }, request, signal) {
+    async prepareExactSource(
+      { snapshot, revision },
+      request,
+      signal,
+      reportFailure
+    ) {
       if (
         !snapshot ||
         (request.audioRepair && !allowedSoftware.has('audio-only'))
@@ -162,12 +168,32 @@ export function initializeVenaryoPlayback(): void {
       const { itemId, sourceId } = request.target;
       let logSource: { sourceId: string; addon?: string } | undefined;
       let stage: PrepareStage = 'resolve';
+      const startedAt = performance.now();
+      let stageAt = startedAt;
+      const timings: Partial<Record<PrepareStage, number>> = {};
+      function advance(next: PrepareStage) {
+        const now = performance.now();
+        timings[stage] = Math.round(now - stageAt);
+        stage = next;
+        stageAt = now;
+      }
+      function evidence() {
+        return {
+          stage,
+          elapsedMs: Math.round(performance.now() - startedAt),
+          stageMs: Math.round(performance.now() - stageAt),
+          resolveMs: timings.resolve,
+          openMs: timings.open,
+          probeMs: timings.probe,
+        };
+      }
       function unavailable(
         reason: 'mediated-source-unavailable' | 'mediated-no-plan',
         planDetail?: PlanDetail
       ) {
+        if (reason === 'mediated-no-plan') reportFailure?.('mediated-no-plan');
         playbackLogs.attempt('unknown', reason, logSource, {
-          stage,
+          ...evidence(),
           planDetail,
         })('unavailable');
         return undefined;
@@ -199,7 +225,7 @@ export function initializeVenaryoPlayback(): void {
         )
           return unavailable('mediated-source-unavailable');
         const verifiedSource = logSource;
-        stage = 'open';
+        advance('open');
         const lease = await runtime.openSource(
           {
             principalScope: snapshot.userId,
@@ -212,9 +238,9 @@ export function initializeVenaryoPlayback(): void {
             ? ([privateMediaActor(snapshot, revision)] as const)
             : [])
         );
-        stage = 'probe';
+        advance('probe');
         const observed = await lease.observe(signal);
-        stage = 'plan';
+        advance('plan');
         // Browser counters request a repair; only the exact server observation
         // can authorize it. Never discard alternate tracks, embedded subtitles,
         // or attachments to repair an otherwise running video.
@@ -248,7 +274,8 @@ export function initializeVenaryoPlayback(): void {
             playbackLogs.attempt(
               'proxy',
               'device-compatible-relay',
-              verifiedSource
+              verifiedSource,
+              evidence()
             )('selected');
             return {
               target: request.target,
@@ -273,7 +300,8 @@ export function initializeVenaryoPlayback(): void {
               conversionProfile,
               request.audioStreamIndex
             );
-        if (remux)
+        if (remux) {
+          const preparedEvidence = evidence();
           return {
             target: request.target,
             container: 'mpegts',
@@ -284,9 +312,11 @@ export function initializeVenaryoPlayback(): void {
                 'device-compatible-remux',
                 verifiedSource,
                 jobSignal,
-                () => lease.start(remux, jobSignal, { expiresAt })
+                () => lease.start(remux, jobSignal, { expiresAt }),
+                preparedEvidence
               ),
           };
+        }
         for (const mode of softwareModes) {
           // Approval is by resulting mode, not a union of independent lanes.
           if (
@@ -316,6 +346,7 @@ export function initializeVenaryoPlayback(): void {
               : venaryoVideoEncodePlan(mode, eligible, candidate);
           if (!plan)
             return unavailable('mediated-no-plan', 'software-plan-unavailable');
+          const preparedEvidence = evidence();
           return {
             target: request.target,
             container: 'mpegts',
@@ -330,7 +361,8 @@ export function initializeVenaryoPlayback(): void {
                     : 'software-full',
                 verifiedSource,
                 jobSignal,
-                () => startSoftware(lease, plan, jobSignal, expiresAt)
+                () => startSoftware(lease, plan, jobSignal, expiresAt),
+                preparedEvidence
               ),
           };
         }
@@ -342,12 +374,33 @@ export function initializeVenaryoPlayback(): void {
             : error instanceof ExactSourceProbeError
               ? error.httpReason
               : undefined;
+        if (!signal.aborted && httpReason !== 'cancelled') {
+          const classified = classifyPrepareFailure({
+            httpReason,
+            policyDetail:
+              error instanceof HttpSourceError
+                ? error.policyDetail
+                : error instanceof ExactSourceProbeError
+                  ? error.httpPolicyDetail
+                  : undefined,
+            httpStatus:
+              error instanceof HttpSourceError ||
+              error instanceof ExactSourceProbeError
+                ? error.httpStatus
+                : undefined,
+            probeCode:
+              error instanceof ExactSourceProbeError ? error.code : undefined,
+            runtimeCode:
+              error instanceof VenaryoRuntimeError ? error.code : undefined,
+          });
+          if (classified) reportFailure?.(classified);
+        }
         if (signal.aborted || httpReason === 'cancelled')
           playbackLogs.attempt(
             'unknown',
             'mediated-prepare-cancelled',
             logSource,
-            { stage }
+            evidence()
           )('cancelled');
         else
           playbackLogs.attempt(
@@ -366,7 +419,7 @@ export function initializeVenaryoPlayback(): void {
                     : 'mediated-prepare-error',
             logSource,
             {
-              stage,
+              ...evidence(),
               policyDetail:
                 error instanceof HttpSourceError
                   ? error.policyDetail

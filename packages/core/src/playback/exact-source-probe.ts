@@ -724,8 +724,10 @@ export class ExactSourceProber {
 
   async probe(
     reader: FileReader,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    timeoutMs = this.timeoutMs
   ): Promise<ExactSourceObservation> {
+    const budget = integerLimit(timeoutMs, 1, 20_000);
     const size = reader.size;
     if (
       !Number.isSafeInteger(size) ||
@@ -747,7 +749,7 @@ export class ExactSourceProber {
       controller.abort(new ExactSourceProbeError('cancelled'));
     const timer = setTimeout(
       () => controller.abort(new ExactSourceProbeError('timeout')),
-      this.timeoutMs
+      budget
     );
     signal?.addEventListener('abort', cancelled, { once: true });
     const input = new InputBudget(

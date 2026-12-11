@@ -38,6 +38,9 @@ describe('server playback logs', () => {
     log.attempt('unknown', 'mediated-http-not-authorized', source, {
       stage: 'open',
       policyDetail: 'redirect-limit',
+      elapsedMs: 240,
+      stageMs: 200,
+      resolveMs: 40,
     })('failed');
     log.attempt('unknown', 'mediated-prepare-error', source, {
       stage: 'probe',
@@ -45,15 +48,24 @@ describe('server playback logs', () => {
       probeCode: secret,
       planDetail: secret,
       httpStatus: 999,
+      elapsedMs: Infinity,
+      stageMs: -1,
+      openMs: 1.5,
+      resolveMs: 300001,
       url: secret,
     } as unknown as Parameters<typeof log.attempt>[3])('failed');
     expect(records[0]).toMatchObject({
       stage: 'open',
       policyDetail: 'redirect-limit',
+      elapsedMs: 240,
+      stageMs: 200,
+      resolveMs: 40,
     });
     expect(records[1]).toMatchObject({ stage: 'probe' });
     expect(records[1]).not.toHaveProperty('policyDetail');
     expect(records[1]).not.toHaveProperty('httpStatus');
+    for (const key of ['elapsedMs', 'stageMs', 'openMs', 'resolveMs'])
+      expect(records[1]).not.toHaveProperty(key);
     expect(JSON.stringify(records)).not.toContain(secret);
   });
 
