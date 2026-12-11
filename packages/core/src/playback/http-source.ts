@@ -41,6 +41,8 @@ export interface HttpSourceOptions {
   /** Internal resolved-source lane; never enable for client-submitted URLs. */
   resolvedPublic?: {
     readonly excludedOrigin: string;
+    /** Allow server-resolved public HTTP destinations after HTTPS redirects. */
+    readonly allowHttpRedirects?: boolean;
     /** Operator opt-in, only for the server-resolved public media lane. */
     readonly tlsCompatibility?: boolean;
     readonly onTlsCompatibility?: (reason: TlsFailure) => void;
@@ -166,6 +168,8 @@ const HEADER_ALLOWLIST = new Set([
 const MAX_GRANTS = 32;
 const PROBE_LIMIT = 4096;
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
+const PUBLIC_REDIRECT_LIMIT = 5;
+const STRICT_REDIRECT_LIMIT = 2;
 const PUBLIC_V6 = new BlockList();
 PUBLIC_V6.addSubnet('2000::', 3, 'ipv6');
 const RESERVED_V6 = new BlockList();
@@ -708,6 +712,12 @@ export function createHttpSourceOperations(
       'accept-encoding': 'identity',
       ...range,
     };
+    const publicRedirects =
+      source.grant.resolvedPublic === true &&
+      options.resolvedPublic?.allowHttpRedirects === true;
+    const maxRedirects = publicRedirects
+      ? PUBLIC_REDIRECT_LIMIT
+      : STRICT_REDIRECT_LIMIT;
     for (let hop = 0; ; hop++) {
       signal.throwIfAborted();
       const response = await send(
@@ -734,7 +744,7 @@ export function createHttpSourceOperations(
           'not-authorized',
           'redirect-location-missing'
         );
-      if (hop >= 2)
+      if (hop >= maxRedirects)
         throw new HttpSourceError('not-authorized', 'redirect-limit');
       const next = mediaUrl(location, current);
       if (next.origin !== grant.origin.origin) {
@@ -743,7 +753,11 @@ export function createHttpSourceOperations(
             'not-authorized',
             'redirect-origin-disallowed'
           );
-        if (current.protocol === 'https:' && next.protocol !== 'https:')
+        if (
+          !publicRedirects &&
+          current.protocol === 'https:' &&
+          next.protocol !== 'https:'
+        )
           throw new HttpSourceError('not-authorized', 'redirect-downgrade');
         grant = resolvePublic(
           {
@@ -756,6 +770,9 @@ export function createHttpSourceOperations(
         );
         // Never forward provider credentials, referer, or other supplied headers
         // across an origin boundary (including a later redirect back).
+        // A scheme change is an origin change even for the same hostname.
+        // HTTP Location URLs are used as issued, not rewritten; a signed URL
+        // supplied by the origin can itself be visible on the plaintext hop.
         headers = {
           'accept-encoding': 'identity',
           ...range,

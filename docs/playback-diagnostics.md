@@ -18,9 +18,10 @@ remain stable. Optional server-owned evidence identifies the failing boundary:
 | `httpStatus` | Observed upstream 4xx/5xx status where available; on client HLS events this is instead a client-reported status |
 
 A policy refusal is not proof that the media does not exist. DNS resolution
-failure is distinct from rejection of a non-public DNS answer. No public
-address, redirect, header, TLS, authentication, size, or track-preservation
-policy is relaxed by this change.
+failure is distinct from rejection of a non-public DNS answer. Diagnostic evidence does not itself change
+public address, header, TLS, authentication, size, or track-preservation policy.
+The separate server-resolved public redirect lane supports HTTP scheme
+transitions; strict callers may still report `redirect-downgrade`.
 
 Only allowlisted evidence is projected. Logs never include raw provider URLs,
 signed query strings, headers, error messages, FFmpeg stderr, or raw user and

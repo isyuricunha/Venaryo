@@ -181,6 +181,7 @@ export function createVenaryoRuntime(
       ? {
           resolvedPublic: {
             excludedOrigin: resolvedPublicOrigin,
+            allowHttpRedirects: true,
             tlsCompatibility: config.tlsCompatibility,
             ...(config.tlsCompatibility && { onTlsCompatibility }),
           },

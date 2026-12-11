@@ -156,6 +156,7 @@ describe('Venaryo server runtime composition', () => {
       resolvedPublic: {
         tlsCompatibility: false,
         excludedOrigin: 'https://player.example.com',
+        allowHttpRedirects: true,
       },
     });
     const publicSource = {
@@ -181,6 +182,7 @@ describe('Venaryo server runtime composition', () => {
     expect(calls.createReader).toHaveBeenCalledExactlyOnceWith([], {
       resolvedPublic: {
         excludedOrigin: 'https://player.example.com',
+        allowHttpRedirects: true,
         tlsCompatibility: true,
         onTlsCompatibility: expect.any(Function),
       },
