@@ -683,12 +683,7 @@ test('a redirected representation validator travels only to the exact issuing UR
   const file = await reader.openProgressiveReader(resolvedSource, signal());
   const bytes = await file.open(8, 24, signal());
   assert.deepEqual(Buffer.concat(await bytes.toArray()), media.subarray(8, 24));
-  assert.deepEqual(seen, [
-    resolvedSource.url,
-    destination,
-    resolvedSource.url,
-    destination,
-  ]);
+  assert.deepEqual(seen, [resolvedSource.url, destination, destination]);
 });
 
 const oldModified = 'Mon, 07 Dec 2026 12:00:00 GMT';
@@ -2202,7 +2197,7 @@ test('public media follows mixed-scheme chains without forwarding original heade
     Buffer.concat(await stream.toArray()),
     media.subarray(8, 24)
   );
-  assert.deepEqual(seen, [...destinations, ...destinations]);
+  assert.deepEqual(seen, [...destinations, destinations.at(-1)]);
 });
 
 test('public HTTP redirects never restore source headers when a later hop returns to the original HTTPS origin', async () => {
@@ -2563,7 +2558,15 @@ test(
           assert.equal(decoded.status, 0, decoded.stderr?.toString());
         }
         assert.equal(sequentialRequests, 1);
-        assert.equal(tlsRequests, plainRequests);
+        assert.equal(
+          tlsRequests,
+          2,
+          'one issuer request per independent opening'
+        );
+        assert(
+          plainRequests > tlsRequests,
+          'range reads use the bound final URL'
+        );
       } finally {
         await sequential.close();
       }
@@ -2579,3 +2582,78 @@ test(
     }
   }
 );
+
+test('public range reader uses only the admitted representation and never recontacts a rotating redirect issuer', async () => {
+  const destination = 'https://cdn.example/media?lease=fixture-first';
+  let issuer = 0,
+    ranges = 0;
+  const reader = createHttpSourceOperations(
+    [],
+    compatibleRedirectOptions,
+    async (_, url, headers) => {
+      if (url.href === resolvedSource.url) {
+        issuer++;
+        assert.equal(
+          issuer,
+          1,
+          'issuer may rotate its URL, so do not reopen it'
+        );
+        return response(302, { location: destination });
+      }
+      assert.equal(url.href, destination);
+      assert.equal(headers.authorization, undefined);
+      if (++ranges === 1) return partial(0, 4096);
+      assert.equal(headers['if-match'], '"fixture-v1"');
+      if (ranges === 2) return partial(8, 24);
+      if (ranges === 3)
+        return response(302, { location: 'https://cdn.example/another' });
+      assert.fail('a changed representation must not be followed');
+    }
+  );
+  const file = await reader.openProgressiveReader(
+    {
+      ...resolvedSource,
+      headers: { Authorization: 'Bearer fixture-only' },
+    },
+    signal()
+  );
+  assert.deepEqual(
+    Buffer.concat(await (await file.open(8, 24, signal())).toArray()),
+    media.subarray(8, 24)
+  );
+  await assert.rejects(file.open(8, 24, signal()), reason('changed'));
+  assert.equal(issuer, 1);
+  assert.equal(ranges, 3);
+});
+
+test('bound reader preserves same-origin required headers but does not renew an expired public destination', async () => {
+  let calls = 0;
+  const final = 'https://unlisted.example/final?lease=fixture';
+  const reader = createHttpSourceOperations(
+    [],
+    compatibleRedirectOptions,
+    async (_, url, headers) => {
+      assert.equal(headers.authorization, 'Bearer fixture-only');
+      if (++calls === 1) return response(302, { location: final });
+      assert.equal(url.href, final);
+      if (calls === 2) return partial(0, 4096);
+      assert.equal(headers['if-match'], '"fixture-v1"');
+      return response(410);
+    }
+  );
+  const file = await reader.openProgressiveReader(
+    {
+      ...resolvedSource,
+      headers: { Authorization: 'Bearer fixture-only' },
+    },
+    signal()
+  );
+  await assert.rejects(
+    file.open(8, 24, signal()),
+    (error: unknown) =>
+      error instanceof HttpSourceError &&
+      error.reason === 'missing' &&
+      error.httpStatus === 410
+  );
+  assert.equal(calls, 3);
+});

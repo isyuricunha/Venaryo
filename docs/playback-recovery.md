@@ -175,6 +175,17 @@ observers and can be altered in transit. Conditional validators apply only to
 the exact final URL; range and representation consistency remain mandatory.
 The same timeout and byte budgets apply throughout the redirect chain.
 
+Once the public progressive reader admits a representation, it binds the final
+URL and the remaining origin-scoped headers to that individual reader. Subsequent
+range requests go to that final URL directly, avoiding repeated issuer redirects
+and preventing a rotating issuer from substituting a different representation.
+Each request still uses the restricted socket DNS and TLS policy and validates
+the original size, validator and range. A redirect from the bound destination
+is treated as a changed representation; an expired destination is not silently
+renewed. Normal authenticated source renewal must open a new reader. No final
+URL is shared across readers or sent to the client.
+
+
 The internal transport defaults to the stricter policy unless its public-media
 caller opts in. Explicit and private media grants are unchanged; private
 credentialed readers can reject all redirects. No browser TLS or mixed-content

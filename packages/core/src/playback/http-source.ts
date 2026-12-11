@@ -594,7 +594,11 @@ export function canUseResolvedPublicHttpSource(
 }
 
 type Authorized = { grant: Grant; url: URL; headers: Record<string, string> };
-type Connection = { response: WireResponse; finalUrl: string };
+type Connection = {
+  response: WireResponse;
+  finalUrl: string;
+  finalSource: Authorized;
+};
 type Scope = { signal: AbortSignal; release(): void };
 
 function safeError(
@@ -699,10 +703,12 @@ export function createHttpSourceOperations(
     validator?: {
       readonly url: string;
       readonly value: RepresentationValidator;
-    }
+    },
+    bound = false
   ): Promise<Connection> {
     let current = source.url;
     let grant = source.grant;
+    let providerHeaders = source.headers;
     const range: Record<string, string> =
       start !== undefined && end !== undefined
         ? { range: `bytes=${start}-${end - 1}` }
@@ -734,8 +740,15 @@ export function createHttpSourceOperations(
         signal
       );
       if (!REDIRECTS.has(response.statusCode))
-        return { response, finalUrl: current.href };
+        return {
+          response,
+          finalUrl: current.href,
+          finalSource: { grant, url: current, headers: providerHeaders },
+        };
       discard(response.body);
+      // A bound representation cannot be replaced midway through a probe or
+      // playback. Normal source renewal obtains a new reader if it expires.
+      if (bound) throw new HttpSourceError('changed');
       const location = singleHeader(response, 'location');
       if (options.rejectRedirects)
         throw new HttpSourceError('not-authorized', 'redirect-disabled');
@@ -773,6 +786,7 @@ export function createHttpSourceOperations(
         // A scheme change is an origin change even for the same hostname.
         // HTTP Location URLs are used as issued, not rewritten; a signed URL
         // supplied by the origin can itself be visible on the plaintext hop.
+        providerHeaders = {};
         headers = {
           'accept-encoding': 'identity',
           ...range,
@@ -791,7 +805,7 @@ export function createHttpSourceOperations(
     const lifetime = scope(signal);
     let body: WireBody | undefined;
     try {
-      const { response, finalUrl } = await connect(
+      const { response, finalUrl, finalSource } = await connect(
         source,
         0,
         bytes,
@@ -881,6 +895,7 @@ export function createHttpSourceOperations(
             ? disposition
             : undefined,
         finalUrl,
+        finalSource,
       };
     } catch (error) {
       throw safeError(error, lifetime.signal, lifetime.deadline);
@@ -901,11 +916,18 @@ export function createHttpSourceOperations(
       !result.prefix ||
       !isProgressive(result.prefix) ||
       !result.range?.validator ||
-      !result.finalUrl
+      !result.finalUrl ||
+      !result.finalSource
     )
       throw new HttpSourceError('unsupported-media');
     const { size, validator } = result.range;
     const expectedUrl = result.finalUrl;
+    // Keep the final URL, origin grant and surviving provider headers private
+    // to this reader. Socket DNS/TLS policy still applies to each connection.
+    // No source URL is cached globally, returned to clients, or renewed here.
+    const boundSource = authorized.grant.resolvedPublic
+      ? result.finalSource
+      : undefined;
     return Object.freeze({
       size,
       async open(start: number, end: number, rangeSignal: AbortSignal) {
@@ -922,11 +944,12 @@ export function createHttpSourceOperations(
         let body: WireBody | undefined;
         try {
           const connection = await connect(
-            authorized,
+            boundSource ?? authorized,
             start,
             end,
             lifetime.signal,
-            { url: expectedUrl, value: validator }
+            { url: expectedUrl, value: validator },
+            boundSource !== undefined
           );
           const response = connection.response;
           body = response.body;
