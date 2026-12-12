@@ -182,16 +182,40 @@ it('requires an authenticated viewer to report playback diagnostics without writ
   expect(
     await (await post('Attempt', 'user', { OfferId: 'offer' })).json()
   ).toEqual({ AttemptId: 'issued-receipt' });
+  const scope = {
+    owner: 'fixture-owner',
+    profile: 'fixture-profile',
+    viewer: 'fixture-viewer-context',
+    itemId: fixture.item,
+    sourceId: fixture.source,
+    session: fixture.memo,
+  };
+  // Existing clients omit Selection and must still get an attempt receipt.
   expect(fixture.begin).toHaveBeenCalledExactlyOnceWith(
-    {
-      owner: 'fixture-owner',
-      profile: 'fixture-profile',
-      viewer: 'fixture-viewer-context',
-      itemId: fixture.item,
-      sourceId: fixture.source,
-      session: fixture.memo,
-    },
-    'offer'
+    scope,
+    'offer',
+    undefined
+  );
+  const selection = {
+    Kind: 'automatic-failover',
+    Ordinal: 2,
+    Limit: 6,
+    Available: 12,
+    Failover: true,
+  };
+  expect(
+    await (
+      await post('Attempt', 'user', {
+        OfferId: 'next-offer',
+        Selection: selection,
+      })
+    ).json()
+  ).toEqual({ AttemptId: 'issued-receipt' });
+  expect(fixture.begin).toHaveBeenCalledTimes(2);
+  expect(fixture.begin).toHaveBeenLastCalledWith(
+    scope,
+    'next-offer',
+    selection
   );
   expect(
     (
