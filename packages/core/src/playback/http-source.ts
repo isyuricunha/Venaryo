@@ -41,6 +41,8 @@ export interface HttpSourceOptions {
   /** Internal resolved-source lane; never enable for client-submitted URLs. */
   resolvedPublic?: {
     readonly excludedOrigin: string;
+    /** Allow server-resolved public HTTP destinations after HTTPS redirects. */
+    readonly allowHttpRedirects?: boolean;
     /** Operator opt-in, only for the server-resolved public media lane. */
     readonly tlsCompatibility?: boolean;
     readonly onTlsCompatibility?: (reason: TlsFailure) => void;
@@ -95,6 +97,12 @@ export interface HttpSourceReader {
     source: HealthSource,
     options: HttpProgressiveOpeningOptions
   ): Promise<HttpProgressiveOpening>;
+  /** Named public playback: preserve the admitted redirect destination across
+   * a range-to-sequential fallback. No caller-provided redirect state. */
+  openNamedReader(
+    source: HealthSource,
+    options: HttpSequentialOpeningOptions
+  ): Promise<{ reader: ProgressiveHttpReader; sequential?: SequentialHttpReader }>;
   /** Explicit playback only; one finite public representation, never a health probe. */
   openSequentialReader(
     source: HealthSource,
@@ -166,6 +174,8 @@ const HEADER_ALLOWLIST = new Set([
 const MAX_GRANTS = 32;
 const PROBE_LIMIT = 4096;
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
+const PUBLIC_REDIRECT_LIMIT = 5;
+const STRICT_REDIRECT_LIMIT = 2;
 const PUBLIC_V6 = new BlockList();
 PUBLIC_V6.addSubnet('2000::', 3, 'ipv6');
 const RESERVED_V6 = new BlockList();
@@ -590,7 +600,11 @@ export function canUseResolvedPublicHttpSource(
 }
 
 type Authorized = { grant: Grant; url: URL; headers: Record<string, string> };
-type Connection = { response: WireResponse; finalUrl: string };
+type Connection = {
+  response: WireResponse;
+  finalUrl: string;
+  finalSource: Authorized;
+};
 type Scope = { signal: AbortSignal; release(): void };
 
 function safeError(
@@ -695,10 +709,12 @@ export function createHttpSourceOperations(
     validator?: {
       readonly url: string;
       readonly value: RepresentationValidator;
-    }
+    },
+    bound = false
   ): Promise<Connection> {
     let current = source.url;
     let grant = source.grant;
+    let providerHeaders = source.headers;
     const range: Record<string, string> =
       start !== undefined && end !== undefined
         ? { range: `bytes=${start}-${end - 1}` }
@@ -708,6 +724,12 @@ export function createHttpSourceOperations(
       'accept-encoding': 'identity',
       ...range,
     };
+    const publicRedirects =
+      source.grant.resolvedPublic === true &&
+      options.resolvedPublic?.allowHttpRedirects === true;
+    const maxRedirects = publicRedirects
+      ? PUBLIC_REDIRECT_LIMIT
+      : STRICT_REDIRECT_LIMIT;
     for (let hop = 0; ; hop++) {
       signal.throwIfAborted();
       const response = await send(
@@ -724,8 +746,15 @@ export function createHttpSourceOperations(
         signal
       );
       if (!REDIRECTS.has(response.statusCode))
-        return { response, finalUrl: current.href };
+        return {
+          response,
+          finalUrl: current.href,
+          finalSource: { grant, url: current, headers: providerHeaders },
+        };
       discard(response.body);
+      // A bound representation cannot be replaced midway through a probe or
+      // playback. Normal source renewal obtains a new reader if it expires.
+      if (bound) throw new HttpSourceError('changed');
       const location = singleHeader(response, 'location');
       if (options.rejectRedirects)
         throw new HttpSourceError('not-authorized', 'redirect-disabled');
@@ -734,7 +763,7 @@ export function createHttpSourceOperations(
           'not-authorized',
           'redirect-location-missing'
         );
-      if (hop >= 2)
+      if (hop >= maxRedirects)
         throw new HttpSourceError('not-authorized', 'redirect-limit');
       const next = mediaUrl(location, current);
       if (next.origin !== grant.origin.origin) {
@@ -743,7 +772,11 @@ export function createHttpSourceOperations(
             'not-authorized',
             'redirect-origin-disallowed'
           );
-        if (current.protocol === 'https:' && next.protocol !== 'https:')
+        if (
+          !publicRedirects &&
+          current.protocol === 'https:' &&
+          next.protocol !== 'https:'
+        )
           throw new HttpSourceError('not-authorized', 'redirect-downgrade');
         grant = resolvePublic(
           {
@@ -756,6 +789,10 @@ export function createHttpSourceOperations(
         );
         // Never forward provider credentials, referer, or other supplied headers
         // across an origin boundary (including a later redirect back).
+        // A scheme change is an origin change even for the same hostname.
+        // HTTP Location URLs are used as issued, not rewritten; a signed URL
+        // supplied by the origin can itself be visible on the plaintext hop.
+        providerHeaders = {};
         headers = {
           'accept-encoding': 'identity',
           ...range,
@@ -769,12 +806,13 @@ export function createHttpSourceOperations(
     source: Authorized,
     bytes: number,
     signal: AbortSignal,
-    requireRange: boolean
+    requireRange: boolean,
+    allowSequential = false
   ) {
     const lifetime = scope(signal);
     let body: WireBody | undefined;
     try {
-      const { response, finalUrl } = await connect(
+      const { response, finalUrl, finalSource } = await connect(
         source,
         0,
         bytes,
@@ -845,8 +883,10 @@ export function createHttpSourceOperations(
           throw new HttpSourceError('error-document');
         if (!isProgressive(sample))
           throw new HttpSourceError('unsupported-media');
-        if (!range) throw new HttpSourceError('range-ignored');
-        if (!range.validator) throw new HttpSourceError('missing-validator');
+        if (!allowSequential) {
+          if (!range) throw new HttpSourceError('range-ignored');
+          if (!range.validator) throw new HttpSourceError('missing-validator');
+        }
       }
       // Advisory metadata must never prevent otherwise valid playback.
       const rawDisposition = response.headers['content-disposition'];
@@ -864,6 +904,7 @@ export function createHttpSourceOperations(
             ? disposition
             : undefined,
         finalUrl,
+        finalSource,
       };
     } catch (error) {
       throw safeError(error, lifetime.signal, lifetime.deadline);
@@ -880,15 +921,30 @@ export function createHttpSourceOperations(
   ): Promise<ProgressiveHttpReader> {
     const authorized = authorize(source);
     const result = await collect(authorized, PROBE_LIMIT, openingSignal, true);
+    return progressiveFromOpening(authorized, result, leaseSignal);
+  }
+
+  function progressiveFromOpening(
+    authorized: Authorized,
+    result: Awaited<ReturnType<typeof collect>>,
+    leaseSignal: AbortSignal
+  ): ProgressiveHttpReader {
     if (
       !result.prefix ||
       !isProgressive(result.prefix) ||
       !result.range?.validator ||
-      !result.finalUrl
+      !result.finalUrl ||
+      !result.finalSource
     )
       throw new HttpSourceError('unsupported-media');
     const { size, validator } = result.range;
     const expectedUrl = result.finalUrl;
+    // Keep the final URL, origin grant and surviving provider headers private
+    // to this reader. Socket DNS/TLS policy still applies to each connection.
+    // No source URL is cached globally, returned to clients, or renewed here.
+    const boundSource = authorized.grant.resolvedPublic
+      ? result.finalSource
+      : undefined;
     return Object.freeze({
       size,
       async open(start: number, end: number, rangeSignal: AbortSignal) {
@@ -905,11 +961,12 @@ export function createHttpSourceOperations(
         let body: WireBody | undefined;
         try {
           const connection = await connect(
-            authorized,
+            boundSource ?? authorized,
             start,
             end,
             lifetime.signal,
-            { url: expectedUrl, value: validator }
+            { url: expectedUrl, value: validator },
+            boundSource !== undefined
           );
           const response = connection.response;
           body = response.body;
@@ -989,9 +1046,10 @@ export function createHttpSourceOperations(
       maxBytes,
       probeBytes,
       reservedOutputBytes = 512 * 1024 ** 2,
-    }: HttpSequentialOpeningOptions
+    }: HttpSequentialOpeningOptions,
+    admitted?: Authorized
   ): Promise<SequentialHttpReader> {
-    const authorized = authorize(source);
+    const authorized = admitted ?? authorize(source);
     if (!authorized.grant.resolvedPublic)
       throw new HttpSourceError('not-authorized', 'sequential-not-public');
     if (signal.aborted) throw new HttpSourceError('cancelled');
@@ -1162,7 +1220,9 @@ export function createHttpSourceOperations(
         authorized,
         undefined,
         undefined,
-        controller.signal
+        controller.signal,
+        undefined,
+        admitted !== undefined
       );
       body = response.body;
       body.on('error', () => {
@@ -1292,7 +1352,22 @@ export function createHttpSourceOperations(
   }
 
   return {
-    openSequentialReader: openSequential,
+    async openNamedReader(source, opening) {
+      const authorized = authorize(source);
+      if (!authorized.grant.resolvedPublic)
+        throw new HttpSourceError('not-authorized', 'sequential-not-public');
+      const result = await collect(authorized, PROBE_LIMIT, opening.signal, true, true);
+      if (result.range?.validator)
+        return { reader: progressiveFromOpening(authorized, result, opening.signal) };
+      // The final URL and its surviving headers were admitted by this very
+      // opening. Start a new finite representation there; discard the sample,
+      // never splice it into the new response or contact the rotating issuer.
+      if (!result.finalSource || !result.prefix || !isProgressive(result.prefix))
+        throw new HttpSourceError('unsupported-media');
+      const sequential = await openSequential(source, opening, result.finalSource);
+      return { reader: sequential, sequential };
+    },
+    openSequentialReader: (source, opening) => openSequential(source, opening),
     closeSequentialReader: async () => {
       await closeSequential?.();
     },

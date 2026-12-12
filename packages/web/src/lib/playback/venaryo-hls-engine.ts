@@ -1,6 +1,9 @@
 import type { EngineEvent, EngineFactory, EngineFile } from './engine.js';
 import type { StartupDiagnostic } from './startup-diagnostic.js';
-import type { VenaryoHlsPlayback } from './venaryo-hls.js';
+import {
+  VenaryoPrepareFailure,
+  type VenaryoHlsPlayback,
+} from './venaryo-hls.js';
 
 type Unsupported = Extract<EngineEvent, { type: 'unplayable' }>;
 type RendererError = Extract<EngineEvent, { type: 'failed' | 'unplayable' }>;
@@ -122,6 +125,7 @@ export function venaryoHlsFallback(
       skipRelay = false
     ) {
       let playback: VenaryoHlsPlayback | undefined;
+      let diagnostic: StartupDiagnostic | undefined;
       try {
         if (retirement) await retirement;
         if (
@@ -149,8 +153,9 @@ export function venaryoHlsFallback(
           },
           skipRelay
         );
-      } catch {
-        // The existing unsupported result remains authoritative.
+      } catch (error) {
+        if (error instanceof VenaryoPrepareFailure)
+          diagnostic = { reason: error.reason };
       }
       if (
         current !== attempt ||
@@ -169,11 +174,21 @@ export function venaryoHlsFallback(
           emit({
             type: 'failed',
             error: unsupported.reason,
-            diagnostic: { reason: 'mediated-prepare-unavailable' },
+            diagnostic: diagnostic ?? {
+              reason: 'mediated-prepare-unavailable',
+            },
           });
         } else {
-          attempt.phase = 'original';
-          emit(attempt.originalFailure ?? handoff(attempt, unsupported));
+          attempt.phase = diagnostic ? 'failed' : 'original';
+          if (diagnostic) release(attempt);
+          emit(
+            attempt.originalFailure
+              ? {
+                  ...attempt.originalFailure,
+                  ...(diagnostic && { diagnostic }),
+                }
+              : handoff(attempt, unsupported, diagnostic)
+          );
         }
         return;
       }
@@ -385,7 +400,8 @@ export function venaryoHlsFallback(
           !attempt.tried &&
           (event.type === 'unplayable' ||
             event.diagnostic?.reason === 'native-network' ||
-            event.diagnostic?.reason === 'native-source-unusable')
+            event.diagnostic?.reason === 'native-source-unusable' ||
+            event.diagnostic?.reason === 'native-decode')
         ) {
           const unsupported: Unsupported =
             event.type === 'unplayable'
@@ -401,7 +417,9 @@ export function venaryoHlsFallback(
           if (event.type === 'failed') attempt.originalFailure = event;
           if (unsupported.positionMs !== undefined && !attempt.seekRequested)
             attempt.file = { ...attempt.file, startMs: unsupported.positionMs };
-          void open(attempt, unsupported);
+          // Decoding already failed: do not retry the identical bytes through
+          // a relay. Let the exact-source planner choose a supported conversion.
+          void open(attempt, unsupported, event.diagnostic?.reason === 'native-decode');
           return;
         }
       }

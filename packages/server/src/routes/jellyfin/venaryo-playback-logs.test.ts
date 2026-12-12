@@ -38,6 +38,9 @@ describe('server playback logs', () => {
     log.attempt('unknown', 'mediated-http-not-authorized', source, {
       stage: 'open',
       policyDetail: 'redirect-limit',
+      elapsedMs: 240,
+      stageMs: 200,
+      resolveMs: 40,
     })('failed');
     log.attempt('unknown', 'mediated-prepare-error', source, {
       stage: 'probe',
@@ -45,15 +48,48 @@ describe('server playback logs', () => {
       probeCode: secret,
       planDetail: secret,
       httpStatus: 999,
+      elapsedMs: Infinity,
+      stageMs: -1,
+      openMs: 1.5,
+      resolveMs: 300001,
       url: secret,
     } as unknown as Parameters<typeof log.attempt>[3])('failed');
     expect(records[0]).toMatchObject({
       stage: 'open',
       policyDetail: 'redirect-limit',
+      elapsedMs: 240,
+      stageMs: 200,
+      resolveMs: 40,
     });
     expect(records[1]).toMatchObject({ stage: 'probe' });
     expect(records[1]).not.toHaveProperty('policyDetail');
     expect(records[1]).not.toHaveProperty('httpStatus');
+    for (const key of ['elapsedMs', 'stageMs', 'openMs', 'resolveMs'])
+      expect(records[1]).not.toHaveProperty(key);
+    expect(JSON.stringify(records)).not.toContain(secret);
+  });
+
+  it('logs bounded observed codec and track facts, never arbitrary FFprobe strings', () => {
+    const { records, log } = recorder();
+    log.attempt('unknown', 'mediated-no-plan', source, {
+      stage: 'plan',
+      planDetail: 'no-compatible-plan',
+      observation: {
+        container: 'mp4', format: 'mov', durationSeconds: 2, size: 1000,
+        tracks: [
+          { index: 0, type: 'video', codec: 'h264', profile: secret,
+            pixelFormat: 'yuv420p', width: 1920, height: 1080, level: 41,
+            colorTransfer: 'bt709', colorPrimaries: secret },
+          { index: 1, type: 'audio', codec: 'aac', channels: 2, default: true },
+          { index: 2, type: 'subtitle', codec: 'subrip', forced: true },
+        ],
+      },
+    })('unavailable');
+    expect(records[0]).toMatchObject({ media: {
+      container: 'mp4', videoCount: 1, audioCount: 1, subtitleCount: 1,
+      video: { codec: 'h264', profile: 'other', width: 1920, level: 41, primaries: 'other' },
+      audio: [{ codec: 'aac', channels: 2, default: true }], forcedSubtitles: 1,
+    }});
     expect(JSON.stringify(records)).not.toContain(secret);
   });
 

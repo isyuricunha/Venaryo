@@ -683,12 +683,7 @@ test('a redirected representation validator travels only to the exact issuing UR
   const file = await reader.openProgressiveReader(resolvedSource, signal());
   const bytes = await file.open(8, 24, signal());
   assert.deepEqual(Buffer.concat(await bytes.toArray()), media.subarray(8, 24));
-  assert.deepEqual(seen, [
-    resolvedSource.url,
-    destination,
-    resolvedSource.url,
-    destination,
-  ]);
+  assert.deepEqual(seen, [resolvedSource.url, destination, destination]);
 });
 
 const oldModified = 'Mon, 07 Dec 2026 12:00:00 GMT';
@@ -2129,4 +2124,590 @@ test('policy evidence distinguishes the precise rejected boundary without exposi
       error.reason === 'access-denied' &&
       error.httpStatus === 403
   );
+});
+
+const compatibleRedirectOptions = {
+  resolvedPublic: {
+    excludedOrigin: 'https://player.example',
+    allowHttpRedirects: true,
+  },
+};
+
+test('public media follows mixed-scheme chains without forwarding original headers or validators across origins', async () => {
+  const sourceUrl = 'https://unlisted.example/media?original=secret';
+  const destinations = [
+    sourceUrl,
+    'http://unlisted.example/media?issued=opaque',
+    'http://cdn.example/media?issued=second',
+    'https://cdn.example/media?issued=third',
+    'http://edge.example/final?signature=synthetic',
+  ];
+  const seen: string[] = [];
+  const reader = createHttpSourceOperations(
+    [],
+    compatibleRedirectOptions,
+    async (grant, url, headers) => {
+      const index = destinations.indexOf(url.href);
+      assert(index >= 0);
+      seen.push(url.href);
+      assert.equal(grant.origin.origin, url.origin);
+      assert.equal(headers['accept-encoding'], 'identity');
+      if (index === 0) {
+        assert.equal(headers.authorization, 'Bearer fixture');
+        assert.equal(headers.cookie, 'fixture=private');
+      } else {
+        assert.deepEqual(
+          Object.keys(headers).filter(
+            (key) => !['range', 'accept-encoding', 'if-match'].includes(key)
+          ),
+          []
+        );
+        assert.equal(url.searchParams.has('original'), false);
+      }
+      if (index < destinations.length - 1) {
+        assert.equal(headers['if-match'], undefined);
+        return response(302, { location: destinations[index + 1] });
+      }
+      if (headers.range === 'bytes=0-4095') {
+        assert.equal(headers['if-match'], undefined);
+        return partial(0, 4096);
+      }
+      assert.equal(headers.range, 'bytes=8-23');
+      assert.equal(headers['if-match'], '"fixture-v1"');
+      return partial(8, 24);
+    }
+  );
+  const file = await reader.openProgressiveReader(
+    {
+      ...resolvedSource,
+      url: sourceUrl,
+      headers: {
+        Authorization: 'Bearer fixture',
+        Cookie: 'fixture=private',
+        Referer: 'https://provider.example',
+        Origin: 'https://provider.example',
+        'User-Agent': 'private fixture',
+        'X-API-Key': 'fixture-secret',
+      },
+    },
+    signal()
+  );
+  const stream = await file.open(8, 24, signal());
+  assert.deepEqual(
+    Buffer.concat(await stream.toArray()),
+    media.subarray(8, 24)
+  );
+  assert.deepEqual(seen, [...destinations, destinations.at(-1)]);
+});
+
+test('public HTTP redirects never restore source headers when a later hop returns to the original HTTPS origin', async () => {
+  let calls = 0;
+  const reader = createHttpSourceOperations(
+    [],
+    compatibleRedirectOptions,
+    async (_, url, headers) => {
+      calls++;
+      if (calls === 1) {
+        assert.equal(headers.authorization, 'Bearer fixture');
+        return response(302, { location: 'http://cdn.example/file' });
+      }
+      assert.equal(headers.authorization, undefined);
+      assert.equal(headers.cookie, undefined);
+      if (calls === 2)
+        return response(307, { location: resolvedSource.url + '&return=1' });
+      assert.equal(url.origin, new URL(resolvedSource.url).origin);
+      return partial(0, 4096);
+    }
+  );
+  await reader.openProgressiveReader(
+    {
+      ...resolvedSource,
+      headers: { Authorization: 'Bearer fixture', Cookie: 'fixture=secret' },
+    },
+    signal()
+  );
+  assert.equal(calls, 3);
+});
+
+test('compatible redirects still enforce public destinations, explicit grants, cancellation and the five-hop limit', async () => {
+  for (const location of [
+    'http://127.0.0.1/file',
+    'http://10.0.0.1/file',
+    'http://100.64.0.1/file',
+    'http://169.254.169.254/file',
+    'http://[::1]/file',
+    'http://[::ffff:127.0.0.1]/file',
+    'http://player.example./file',
+    'http://cdn.example:8443/file',
+    'http://user:pass@cdn.example/file',
+    'file:///etc/passwd',
+  ]) {
+    let calls = 0;
+    const reader = createHttpSourceOperations(
+      [],
+      compatibleRedirectOptions,
+      async () => {
+        calls++;
+        return response(302, { location });
+      }
+    );
+    await assert.rejects(
+      reader.openProgressiveReader(resolvedSource, signal()),
+      reason('not-authorized')
+    );
+    assert.equal(calls, 1);
+  }
+  let hops = 0;
+  const loop = createHttpSourceOperations(
+    [],
+    compatibleRedirectOptions,
+    async () => {
+      hops++;
+      return response(302, { location: 'http://cdn.example/loop' });
+    }
+  );
+  await assert.rejects(
+    loop.openProgressiveReader(resolvedSource, signal()),
+    (e: unknown) =>
+      e instanceof HttpSourceError && e.policyDetail === 'redirect-limit'
+  );
+  assert.equal(hops, 6);
+  let strictCalls = 0;
+  const strict = createHttpSourceOperations(
+    [grant],
+    compatibleRedirectOptions,
+    async () => {
+      strictCalls++;
+      return response(302, { location: 'http://media.example/file' });
+    }
+  );
+  await assert.rejects(
+    strict.openProgressiveReader(source, signal()),
+    (e: unknown) =>
+      e instanceof HttpSourceError &&
+      e.policyDetail === 'redirect-origin-disallowed'
+  );
+  assert.equal(strictCalls, 1);
+  let rejectedCalls = 0;
+  const rejected = createHttpSourceOperations(
+    [],
+    { ...compatibleRedirectOptions, rejectRedirects: true },
+    async () => {
+      rejectedCalls++;
+      return response(302, { location: 'http://cdn.example/file' });
+    }
+  );
+  await assert.rejects(
+    rejected.openProgressiveReader(resolvedSource, signal()),
+    (e: unknown) =>
+      e instanceof HttpSourceError && e.policyDetail === 'redirect-disabled'
+  );
+  assert.equal(rejectedCalls, 1);
+  const controller = new AbortController();
+  let cancelledCalls = 0;
+  const cancelled = createHttpSourceOperations(
+    [],
+    compatibleRedirectOptions,
+    async () => {
+      cancelledCalls++;
+      controller.abort();
+      return response(302, { location: 'http://cdn.example/file' });
+    }
+  );
+  await assert.rejects(
+    cancelled.openProgressiveReader(resolvedSource, controller.signal),
+    reason('cancelled')
+  );
+  assert.equal(cancelledCalls, 1);
+});
+
+test('public downgrade does not accept changed range representations or error documents', async () => {
+  let reads = 0;
+  const reader = createHttpSourceOperations(
+    [],
+    compatibleRedirectOptions,
+    async (_, url) => {
+      if (url.protocol === 'https:')
+        return response(302, { location: 'http://cdn.example/file' });
+      return ++reads === 1 ? partial(0, 4096) : partial(8, 24, '"different"');
+    }
+  );
+  const file = await reader.openProgressiveReader(resolvedSource, signal());
+  await assert.rejects(file.open(8, 24, signal()), reason('changed'));
+  const invalid = createHttpSourceOperations(
+    [],
+    compatibleRedirectOptions,
+    async (_, url) =>
+      url.protocol === 'https:'
+        ? response(302, { location: 'http://cdn.example/file' })
+        : response(
+            200,
+            { 'content-type': 'text/html' },
+            Readable.from([Buffer.from('<html>error</html>')])
+          )
+  );
+  await assert.rejects(
+    invalid.openProgressiveReader(resolvedSource, signal()),
+    reason('error-document')
+  );
+});
+
+test(
+  'real TLS-to-HTTP fixture feeds native FFprobe and decodes progressive and sequential media without leaking headers',
+  { timeout: 30_000 },
+  async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'venaryo-public-redirect-'));
+    let upstream: ReturnType<typeof createTlsServer> | undefined;
+    let cdn: ReturnType<typeof createServer> | undefined;
+    let tls: Pool | undefined;
+    let reader: ReturnType<typeof createHttpSourceOperations> | undefined;
+    try {
+      const cert = join(dir, 'cert.pem');
+      const key = join(dir, 'key.pem');
+      const generated = spawnSync(
+        'openssl',
+        [
+          'req',
+          '-x509',
+          '-newkey',
+          'rsa:2048',
+          '-nodes',
+          '-days',
+          '1',
+          '-subj',
+          '/CN=127.0.0.1',
+          '-addext',
+          'subjectAltName=IP:127.0.0.1',
+          '-keyout',
+          key,
+          '-out',
+          cert,
+        ],
+        { timeout: 10000 }
+      );
+      assert.equal(generated.status, 0, generated.stderr?.toString());
+      const fixture = spawnSync(
+        '/usr/bin/ffmpeg',
+        [
+          '-v',
+          'error',
+          '-nostdin',
+          '-f',
+          'lavfi',
+          '-i',
+          'testsrc2=size=160x96:rate=12',
+          '-f',
+          'lavfi',
+          '-i',
+          'sine=frequency=440:sample_rate=48000',
+          '-t',
+          '2',
+          '-c:v',
+          'libx264',
+          '-threads:v',
+          '1',
+          '-c:a',
+          'aac',
+          '-movflags',
+          'frag_keyframe+empty_moov',
+          '-f',
+          'mp4',
+          'pipe:1',
+        ],
+        { timeout: 10000, maxBuffer: 1024 * 1024 }
+      );
+      assert.equal(fixture.status, 0, fixture.stderr?.toString());
+      const bytes = fixture.stdout;
+      let tlsRequests = 0,
+        plainRequests = 0,
+        sequentialRequests = 0;
+      const destination = 'http://cdn.example/fixture?signature=opaque';
+      const certificate = await readFile(cert);
+      upstream = createTlsServer(
+        { key: await readFile(key), cert: certificate },
+        (req, res) => {
+          tlsRequests++;
+          assert.equal(req.headers.authorization, 'Bearer fixture-only');
+          assert.equal(req.headers.cookie, 'fixture=private');
+          assert.equal(req.headers['if-match'], undefined);
+          res.writeHead(302, { location: destination }).end();
+        }
+      );
+      cdn = createServer((req, res) => {
+        plainRequests++;
+        assert.equal(req.url, '/fixture?signature=opaque');
+        for (const h of [
+          'authorization',
+          'cookie',
+          'referer',
+          'origin',
+          'x-api-key',
+        ])
+          assert.equal(req.headers[h], undefined);
+        assert.equal(req.headers['accept-encoding'], 'identity');
+        const range = req.headers.range;
+        if (!range) {
+          sequentialRequests++;
+          assert.equal(req.headers['if-match'], undefined);
+          res.writeHead(200, {
+            'content-length': bytes.length,
+            'content-type': 'video/mp4',
+          });
+          res.end(bytes);
+          return;
+        }
+        const match = /^bytes=(\d+)-(\d+)$/.exec(range);
+        assert(match);
+        if (plainRequests > 1)
+          assert.equal(req.headers['if-match'], '"fixture-v1"');
+        const start = Number(match[1]);
+        const end = Math.min(Number(match[2]) + 1, bytes.length);
+        res.writeHead(206, {
+          'content-range': `bytes ${start}-${end - 1}/${bytes.length}`,
+          'content-length': end - start,
+          etag: '"fixture-v1"',
+          'content-type': 'video/mp4',
+        });
+        res.end(bytes.subarray(start, end));
+      });
+      const tlsListening = once(upstream, 'listening');
+      upstream.listen(0, '127.0.0.1');
+      await tlsListening;
+      const httpListening = once(cdn, 'listening');
+      cdn.listen(0, '127.0.0.1');
+      await httpListening;
+      const a = upstream.address(),
+        b = cdn.address();
+      assert(a && typeof a === 'object' && b && typeof b === 'object');
+      const tlsOrigin = 'https://127.0.0.1:' + a.port;
+      const httpOrigin = 'http://127.0.0.1:' + b.port;
+      tls = new Pool(tlsOrigin, {
+        connect: { ca: certificate, rejectUnauthorized: true },
+      });
+      // Wire adapter for owned fixtures only; production continues to enforce
+      // restricted socket DNS and disallows loopback destinations.
+      reader = createHttpSourceOperations(
+        [],
+        compatibleRedirectOptions,
+        async (_, url, headers, abort) => {
+          if (url.protocol === 'https:')
+            return request(tlsOrigin + '/start', {
+              headers,
+              signal: abort,
+              dispatcher: tls,
+            });
+          assert.equal(url.href, destination);
+          return request(httpOrigin + url.pathname + url.search, {
+            headers,
+            signal: abort,
+          });
+        }
+      );
+      const input = {
+        ...resolvedSource,
+        headers: {
+          Authorization: 'Bearer fixture-only',
+          Cookie: 'fixture=private',
+          Referer: 'https://provider.example',
+          'X-API-Key': 'fixture-key',
+        },
+      };
+      const prober = new ExactSourceProber({ ffprobePath: '/usr/bin/ffprobe' });
+      const file = await reader.openProgressiveReader(input, signal());
+      const observed = await prober.probe(file);
+      assert.equal(observed.container, 'mp4');
+      assert.equal(observed.tracks[0].codec, 'h264');
+      assert.equal(observed.tracks[1].codec, 'aac');
+      const progressive = Buffer.concat(
+        await (await file.open(0, bytes.length, signal())).toArray()
+      );
+      assert.deepEqual(progressive, bytes);
+      const sequential = await reader.openSequentialReader(input, {
+        signal: signal(),
+        maxBytes: 1024 * 1024,
+        probeBytes: 1024 * 1024,
+      });
+      try {
+        const seqObserved = await prober.probe(sequential);
+        assert.equal(seqObserved.container, 'mp4');
+        sequential.enablePlayback();
+        const output = Buffer.concat(
+          await (await sequential.open(0, bytes.length, signal())).toArray()
+        );
+        assert.deepEqual(output, bytes);
+        for (const data of [progressive, output]) {
+          const decoded = spawnSync(
+            '/usr/bin/ffmpeg',
+            [
+              '-nostdin',
+              '-xerror',
+              '-v',
+              'error',
+              '-i',
+              'pipe:0',
+              '-map',
+              '0:v:0',
+              '-map',
+              '0:a:0',
+              '-f',
+              'null',
+              '-',
+            ],
+            { input: data, timeout: 10000 }
+          );
+          assert.equal(decoded.status, 0, decoded.stderr?.toString());
+        }
+        assert.equal(sequentialRequests, 1);
+        assert.equal(
+          tlsRequests,
+          2,
+          'one issuer request per independent opening'
+        );
+        assert(
+          plainRequests > tlsRequests,
+          'range reads use the bound final URL'
+        );
+      } finally {
+        await sequential.close();
+      }
+    } finally {
+      await reader?.closeSequentialReader();
+      await tls?.destroy();
+      for (const server of [upstream, cdn])
+        if (server?.listening) {
+          server.closeAllConnections();
+          await new Promise<void>((resolve) => server.close(() => resolve()));
+        }
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+);
+
+test('public range reader uses only the admitted representation and never recontacts a rotating redirect issuer', async () => {
+  const destination = 'https://cdn.example/media?lease=fixture-first';
+  let issuer = 0,
+    ranges = 0;
+  const reader = createHttpSourceOperations(
+    [],
+    compatibleRedirectOptions,
+    async (_, url, headers) => {
+      if (url.href === resolvedSource.url) {
+        issuer++;
+        assert.equal(
+          issuer,
+          1,
+          'issuer may rotate its URL, so do not reopen it'
+        );
+        return response(302, { location: destination });
+      }
+      assert.equal(url.href, destination);
+      assert.equal(headers.authorization, undefined);
+      if (++ranges === 1) return partial(0, 4096);
+      assert.equal(headers['if-match'], '"fixture-v1"');
+      if (ranges === 2) return partial(8, 24);
+      if (ranges === 3)
+        return response(302, { location: 'https://cdn.example/another' });
+      assert.fail('a changed representation must not be followed');
+    }
+  );
+  const file = await reader.openProgressiveReader(
+    {
+      ...resolvedSource,
+      headers: { Authorization: 'Bearer fixture-only' },
+    },
+    signal()
+  );
+  assert.deepEqual(
+    Buffer.concat(await (await file.open(8, 24, signal())).toArray()),
+    media.subarray(8, 24)
+  );
+  await assert.rejects(file.open(8, 24, signal()), reason('changed'));
+  assert.equal(issuer, 1);
+  assert.equal(ranges, 3);
+});
+
+test('bound reader preserves same-origin required headers but does not renew an expired public destination', async () => {
+  let calls = 0;
+  const final = 'https://unlisted.example/final?lease=fixture';
+  const reader = createHttpSourceOperations(
+    [],
+    compatibleRedirectOptions,
+    async (_, url, headers) => {
+      assert.equal(headers.authorization, 'Bearer fixture-only');
+      if (++calls === 1) return response(302, { location: final });
+      assert.equal(url.href, final);
+      if (calls === 2) return partial(0, 4096);
+      assert.equal(headers['if-match'], '"fixture-v1"');
+      return response(410);
+    }
+  );
+  const file = await reader.openProgressiveReader(
+    {
+      ...resolvedSource,
+      headers: { Authorization: 'Bearer fixture-only' },
+    },
+    signal()
+  );
+  await assert.rejects(
+    file.open(8, 24, signal()),
+    (error: unknown) =>
+      error instanceof HttpSourceError &&
+      error.reason === 'missing' &&
+      error.httpStatus === 410
+  );
+  assert.equal(calls, 3);
+});
+
+test('named fallback never recontacts a rotating redirect issuer without Range or validator', async () => {
+  for (const rangeIgnored of [true, false]) {
+    let issuer = 0, destinationReads = 0;
+    const destination = 'http://cdn.example/file?lease=fixture';
+    const reader = createHttpSourceOperations([], compatibleRedirectOptions, async (_, url, headers) => {
+      if (url.href === resolvedSource.url) {
+        assert.equal(++issuer, 1);
+        return response(302, { location: destination });
+      }
+      assert.equal(url.href, destination);
+      assert.equal(headers.authorization, undefined);
+      assert.equal(headers.referer, undefined);
+      if (++destinationReads === 1) {
+        assert.equal(headers.range, 'bytes=0-4095');
+        if (!rangeIgnored) return response(206, {
+          'content-range': `bytes 0-4095/${media.length}`,
+          'content-length': '4096',
+        }, Readable.from([media.subarray(0,4096)]));
+      } else assert.equal(headers.range, undefined);
+      return response(200, {'content-length': String(media.length)}, Readable.from([media]));
+    });
+    try {
+      const opened = await reader.openNamedReader({
+        ...resolvedSource, headers: {Authorization:'Bearer fixture',Referer:'https://fixture.example/'}
+      }, {signal:signal(),maxBytes:32768,probeBytes:4096});
+      assert(opened.sequential);
+      assert.equal(opened.reader,opened.sequential);
+      opened.sequential.enablePlayback();
+      assert.deepEqual(Buffer.concat(await (await opened.reader.open(0,media.length,signal())).toArray()),media);
+      assert.equal(issuer,1);
+      assert.equal(destinationReads,2);
+      await opened.sequential.close();
+    } finally {
+      await reader.closeSequentialReader();
+    }
+  }
+});
+
+test('named sequential fallback refuses another redirect from the admitted destination', async () => {
+  let calls = 0;
+  const reader = createHttpSourceOperations([], compatibleRedirectOptions, async (_, url) => {
+    calls++;
+    if(calls===1)return response(302,{location:'http://cdn.example/file'});
+    assert.equal(url.href,'http://cdn.example/file');
+    if(calls===2)return response(200,{'content-length':String(media.length)},Readable.from([media]));
+    if(calls===3)return response(302,{location:'http://cdn.example/replacement'});
+    assert.fail('replacement must not be contacted');
+  });
+  try {
+    await assert.rejects(reader.openNamedReader(resolvedSource,{signal:signal(),maxBytes:32768,probeBytes:4096}),reason('changed'));
+    assert.equal(calls,3);
+  } finally { await reader.closeSequentialReader(); }
 });

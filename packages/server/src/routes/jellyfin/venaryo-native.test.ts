@@ -1,3 +1,4 @@
+import type { PrepareFailure } from './venaryo-prepare-failure.js';
 import type { Request, Response } from 'express';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -372,7 +373,8 @@ function configureNativeFixture(modes: string[]) {
         directRelay?: true | 'prefer';
         audioRepair?: true;
       },
-      signal: AbortSignal
+      signal: AbortSignal,
+      report?: (reason: PrepareFailure) => void
     ) => Promise<
       { start: (signal: AbortSignal, expiresAt: number) => unknown } | undefined
     >;
@@ -381,7 +383,8 @@ function configureNativeFixture(modes: string[]) {
     signal: AbortSignal = new AbortController().signal,
     authorized = true,
     directRelay?: true | 'prefer',
-    audioRepair?: true
+    audioRepair?: true,
+    report?: (reason: PrepareFailure) => void
   ) =>
     prepareExactSource(
       { snapshot: authorized ? { userId: 'fixture-profile' } : undefined },
@@ -391,12 +394,35 @@ function configureNativeFixture(modes: string[]) {
         ...(audioRepair ? { audioRepair } : { audioStreamIndex: 1 }),
         ...(directRelay && { directRelay }),
       },
-      signal
+      signal,
+      report
     );
   return { prepare, lease };
 }
 
 describe('named Venaryo prepare diagnostics', () => {
+  it('projects a typed upstream failure and per-stage timing to the authenticated reporter', async () => {
+    const { prepare, lease } = configureNativeFixture([]);
+    const report = vi.fn();
+    const error = new harness.httpError('missing', undefined, 410);
+    lease.observe.mockRejectedValueOnce(error);
+    await expect(
+      prepare(undefined, true, undefined, undefined, report)
+    ).rejects.toBe(error);
+    expect(report).toHaveBeenCalledExactlyOnceWith('mediated-source-gone');
+    expect(harness.playbackLog).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        stage: 'probe',
+        httpStatus: 410,
+        elapsedMs: expect.any(Number),
+        stageMs: expect.any(Number),
+        resolveMs: expect.any(Number),
+        openMs: expect.any(Number),
+      }),
+      'Venaryo playback'
+    );
+  });
+
   it('reports the exact probe stage and safe policy evidence', async () => {
     const { prepare, lease } = configureNativeFixture([]);
     const error = new harness.exactError(

@@ -2,7 +2,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { EngineEvent, EngineFactory, EngineFile } from './engine.js';
-import type { VenaryoHlsPlayback } from './venaryo-hls.js';
+import {
+  VenaryoPrepareFailure,
+  type VenaryoHlsPlayback,
+} from './venaryo-hls.js';
 import { venaryoHlsFallback } from './venaryo-hls-engine.js';
 
 const file: EngineFile = {
@@ -32,6 +35,7 @@ function harness() {
   let latestSignal: AbortSignal | undefined;
   let preparations = 0;
   let requestedRepair = false;
+  let requestedSkipRelay = false;
   let released = 0;
   const lease = Promise.withResolvers<VenaryoHlsPlayback | undefined>();
   const converted = {
@@ -59,6 +63,7 @@ function harness() {
     inner,
     (selected, signal, onLeaseFailure, _skipRelay, audioRepair) => {
       requestedRepair = !!audioRepair;
+      requestedSkipRelay = !!_skipRelay;
       assert.equal(selected.source.Id, file.source.Id);
       latestSignal = signal;
       leaseFailure = onLeaseFailure;
@@ -79,6 +84,7 @@ function harness() {
     get released() {
       return released;
     },
+    get requestedSkipRelay() { return requestedSkipRelay; },
     get requestedRepair() {
       return requestedRepair;
     },
@@ -639,4 +645,52 @@ test('a failed audio repair restores the original once', async () => {
   assert.equal(h.loads[2].startMs, 11_000);
   assert.equal(h.released, 1);
   h.engine.close();
+});
+
+test('preserves the server failure instead of reverting to ambiguous native error', async () => {
+  const h = harness();
+  h.engine.load(file);
+  h.send({
+    type: 'failed',
+    error: unsupported.reason,
+    diagnostic: { reason: 'native-source-unusable' },
+  });
+  h.lease.reject(new VenaryoPrepareFailure('mediated-source-gone'));
+  await tick();
+  assert.deepEqual(h.events, [
+    {
+      type: 'failed',
+      error: unsupported.reason,
+      diagnostic: { reason: 'mediated-source-gone' },
+    },
+  ]);
+  assert.equal(h.preparations, 1);
+});
+
+test('startup decoder rejection requests conversion, never a byte relay', async () => {
+  const h = harness();
+  h.engine.load(file);
+  h.send({ type: 'failed', error: 'decoder rejected fixture',
+    diagnostic: { reason: 'native-decode' } });
+  h.engine.seek(9_000);
+  h.engine.setPaused(true);
+  h.lease.resolve(h.converted);
+  await tick();
+  assert.equal(h.preparations, 1);
+  assert.equal(h.requestedSkipRelay, true);
+  assert.equal(h.loads[1]?.startMs, 9_000);
+  assert.equal(h.loads[1]?.paused, true);
+});
+
+test('classified preparation failure is terminal for the old renderer', async () => {
+  const h = harness();
+  h.engine.load(file);
+  h.send(unsupported);
+  h.lease.reject(new VenaryoPrepareFailure('mediated-source-gone'));
+  await tick();
+  h.send(unsupported);
+  h.send({ type: 'failed', error: 'late failure' });
+  assert.equal(h.preparations, 1);
+  assert.deepEqual(h.events, [{ ...unsupported, diagnostic: { reason: 'mediated-source-gone' } }]);
+  assert.equal(h.signal?.aborted, true);
 });

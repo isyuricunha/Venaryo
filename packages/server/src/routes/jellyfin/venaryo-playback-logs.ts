@@ -1,4 +1,6 @@
+import { PREPARE_FAILURES } from './venaryo-prepare-failure.js';
 import type {
+  ExactSourceObservation,
   HttpSourcePolicyDetail,
   ExactSourceProbeError,
 } from '@aiostreams/core';
@@ -14,6 +16,7 @@ const CLIENT_REASONS = [
   'hls-other',
   'hls-lease-renewal-failed',
   'mediated-prepare-unavailable',
+  ...PREPARE_FAILURES,
 ] as const;
 type ClientReason = (typeof CLIENT_REASONS)[number];
 
@@ -81,9 +84,15 @@ export type PlanDetail =
   | 'no-compatible-plan';
 export interface PrepareEvidence {
   stage: PrepareStage;
+  elapsedMs?: number;
+  stageMs?: number;
+  resolveMs?: number;
+  openMs?: number;
+  probeMs?: number;
   policyDetail?: HttpSourcePolicyDetail;
   probeCode?: ExactSourceProbeError['code'];
   planDetail?: PlanDetail;
+  observation?: ExactSourceObservation;
   httpStatus?: number;
 }
 
@@ -133,13 +142,84 @@ const PLAN_DETAILS = new Set([
   'no-compatible-plan',
 ]);
 
+// Fixed vocabulary only: FFprobe can report arbitrary metadata strings.
+const MEDIA_CONTAINERS = new Set(['mp4', 'mkv', 'mpegts', 'webm', 'avi', 'mov']);
+const MEDIA_CODECS = new Set(['h264', 'hevc', 'av1', 'vp8', 'vp9', 'mpeg2video',
+  'aac', 'ac3', 'eac3', 'opus', 'mp3', 'flac', 'dts', 'truehd', 'subrip',
+  'ass', 'ssa', 'mov_text', 'hdmv_pgs_subtitle', 'dvd_subtitle']);
+const MEDIA_PIXELS = new Set(['yuv420p', 'yuv420p10le', 'yuv422p', 'yuv444p', 'nv12', 'p010le']);
+const MEDIA_COLORS = new Set(['bt709', 'bt2020', 'bt2020nc', 'smpte2084',
+  'arib-std-b67', 'smpte170m', 'bt470bg', 'bt470m', 'iec61966-2-1']);
+const MEDIA_PROFILES = new Set(['Baseline', 'Constrained Baseline', 'Main', 'High',
+  'High 10', 'Main 10', 'LC', 'HE-AAC', 'HE-AACv2']);
+function known(value: unknown, vocabulary: Set<string>) {
+  return value === undefined ? 'unknown' :
+    typeof value === 'string' && vocabulary.has(value) ? value : 'other';
+}
+function integer(value: unknown, min: number, max: number) {
+  return typeof value === 'number' && Number.isInteger(value) &&
+    value >= min && value <= max ? value : undefined;
+}
+function observedMedia(observation?: ExactSourceObservation) {
+  if (!observation || !Array.isArray(observation.tracks)) return undefined;
+  const tracks = observation.tracks;
+  const video = tracks.find(t => t?.type === 'video');
+  const audios = tracks.filter(t => t?.type === 'audio');
+  const subtitles = tracks.filter(t => t?.type === 'subtitle');
+  return {
+    container: known(observation.container, MEDIA_CONTAINERS),
+    videoCount: Math.min(100, tracks.filter(t => t?.type === 'video').length),
+    audioCount: Math.min(100, audios.length),
+    subtitleCount: Math.min(100, subtitles.length),
+    otherCount: Math.min(100, tracks.filter(t => !['video','audio','subtitle'].includes(t?.type)).length),
+    ...(video && { video: {
+      codec: known(video.codec, MEDIA_CODECS),
+      profile: known(video.profile, MEDIA_PROFILES),
+      pixelFormat: known(video.pixelFormat, MEDIA_PIXELS),
+      width: integer(video.width, 1, 16384),
+      height: integer(video.height, 1, 16384),
+      level: integer(video.level, 0, 255),
+      bitDepth: integer(video.bitDepth, 1, 32),
+      transfer: known(video.colorTransfer, MEDIA_COLORS),
+      primaries: known(video.colorPrimaries, MEDIA_COLORS),
+      space: known(video.colorSpace, MEDIA_COLORS),
+      hdrReported: Array.isArray(video.reportedVideoSideData?.hdrMarkers)
+        ? video.reportedVideoSideData.hdrMarkers.length > 0 : undefined,
+    }}),
+    audio: audios.slice(0, 8).map(t => ({
+      codec: known(t.codec, MEDIA_CODECS),
+      profile: known(t.profile, MEDIA_PROFILES),
+      channels: integer(t.channels, 1, 64),
+      default: typeof t.default === 'boolean' ? t.default : undefined,
+    })),
+    forcedSubtitles: Math.min(100, subtitles.filter(t => t.forced === true).length),
+    defaultSubtitles: Math.min(100, subtitles.filter(t => t.default === true).length),
+  };
+}
+
 // Explicit projection even for server-owned evidence; do not spread arbitrary
 // error properties, headers, messages, URLs or client-supplied values.
 function prepareFields(evidence?: PrepareEvidence) {
   if (!evidence || !PREPARE_STAGES.has(evidence.stage)) return {};
   const { stage, policyDetail, probeCode, planDetail, httpStatus } = evidence;
+  const media = stage === 'plan' ? observedMedia(evidence.observation) : undefined;
+  const timings = Object.fromEntries(
+    (
+      ['elapsedMs', 'stageMs', 'resolveMs', 'openMs', 'probeMs'] as const
+    ).flatMap((key) => {
+      const value = evidence[key];
+      return typeof value === 'number' &&
+        Number.isInteger(value) &&
+        value >= 0 &&
+        value <= 300_000
+        ? [[key, value]]
+        : [];
+    })
+  );
   return {
     stage,
+    ...timings,
+    ...(media && { media }),
     ...(policyDetail && POLICY_DETAILS.has(policyDetail) && { policyDetail }),
     ...(probeCode && PROBE_CODES.has(probeCode) && { probeCode }),
     ...(planDetail && PLAN_DETAILS.has(planDetail) && { planDetail }),
@@ -162,9 +242,15 @@ export interface PlaybackLog {
   selectionId?: string;
   httpStatus?: number;
   stage?: PrepareStage;
+  elapsedMs?: number;
+  stageMs?: number;
+  resolveMs?: number;
+  openMs?: number;
+  probeMs?: number;
   policyDetail?: HttpSourcePolicyDetail;
   probeCode?: ExactSourceProbeError['code'];
   planDetail?: PlanDetail;
+  media?: ReturnType<typeof observedMedia>;
 }
 
 interface SourceRef {
@@ -628,9 +714,10 @@ export function createPlaybackLogs(
     reason: PlaybackReason,
     source: SourceRef,
     signal: AbortSignal,
-    start: () => T
+    start: () => T,
+    evidence?: PrepareEvidence
   ): T {
-    const log = attempt(mode, reason, source);
+    const log = attempt(mode, reason, source, evidence);
     let ended = false;
     const failed = (error: unknown) => {
       if (ended) return;

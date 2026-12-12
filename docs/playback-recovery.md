@@ -148,8 +148,9 @@ interval or hostname errors permit one compatibility retry in an isolated
 public-media pool. Revocation and other invalid-certificate errors do not
 trigger this fallback. Explicit CA grants retain their strict policy.
 Reusable Authorization, Cookie and X-API-Key headers require verified TLS.
-HTTP remains supported under the existing public-source policy. No HTTPS
-to HTTP downgrade is introduced.
+HTTP remains supported under the public-source policy. TLS compatibility does
+not itself cause an HTTPS-to-HTTP retry. A separate public-media redirect policy
+permits an actual HTTP Location response as described below.
 
 The fallback does **not** authenticate the remote peer. An active network
 attacker can read signed URLs and other request metadata or alter media.
@@ -160,6 +161,37 @@ No global Node TLS environment variable is changed. A rate-limited warning
 reports the finite certificate error category without a URL or credential.
 Synthetic HTTPS fixtures verify all three retry categories, but cannot
 guarantee arbitrary providers or unsupported media formats.
+
+### Public HTTP/HTTPS redirects
+
+The authenticated, server-resolved public media lane accepts up to five actual
+301, 302, 303, 307 or 308 redirects, including HTTPS-to-HTTP transitions. Each
+new origin is independently validated on the socket's DNS path; private and
+reserved addresses, nonstandard ports, the application host, URL userinfo and
+non-HTTP schemes remain blocked. No arbitrary URL is accepted from a client.
+All provider headers are discarded on an origin change, including scheme changes
+and subsequent returns to an earlier origin. A signed Location URL is used as
+issued, without copying the previous URL's query parameters. The HTTP hop is
+plaintext: any token in that Location and the media are visible to network
+observers and can be altered in transit. Conditional validators apply only to
+the exact final URL; range and representation consistency remain mandatory.
+The same timeout and byte budgets apply throughout the redirect chain.
+
+Once the public progressive reader admits a representation, it binds the final
+URL and the remaining origin-scoped headers to that individual reader. Subsequent
+range requests go to that final URL directly, avoiding repeated issuer redirects
+and preventing a rotating issuer from substituting a different representation.
+Each request still uses the restricted socket DNS and TLS policy and validates
+the original size, validator and range. A redirect from the bound destination
+is treated as a changed representation; an expired destination is not silently
+renewed. Normal authenticated source renewal must open a new reader. No final
+URL is shared across readers or sent to the client.
+
+
+The internal transport defaults to the stricter policy unless its public-media
+caller opts in. Explicit and private media grants are unchanged; private
+credentialed readers can reject all redirects. No browser TLS or mixed-content
+settings are changed. HTTPS delivery from Venaryo remains authenticated.
 
 ### Origin-specific certificate trust
 

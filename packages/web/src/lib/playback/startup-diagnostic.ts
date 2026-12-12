@@ -9,7 +9,14 @@ export interface StartupDiagnostic {
     | 'hls-media'
     | 'hls-other'
     | 'hls-lease-renewal-failed'
-    | 'mediated-prepare-unavailable';
+    | 'mediated-prepare-unavailable'
+    | 'mediated-source-gone'
+    | 'mediated-source-refused'
+    | 'mediated-source-invalid'
+    | 'mediated-probe-timeout'
+    | 'mediated-prepare-busy'
+    | 'mediated-no-plan'
+    | 'mediated-prepare-transient';
   httpStatus?: number;
 }
 

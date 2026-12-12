@@ -712,3 +712,69 @@ test(
     );
   }
 );
+
+test(
+  'named budget overrides only its own probe and preserves cancellation',
+  { timeout: 15_000, skip: !available },
+  async () => {
+    const root = await sandbox();
+    try {
+      const path = join(root, 'fixture.mp4');
+      make([
+        '-f',
+        'lavfi',
+        '-i',
+        'testsrc2=size=160x96:rate=12',
+        '-t',
+        '2',
+        '-c:v',
+        'libx264',
+        '-threads:v',
+        '1',
+        '-movflags',
+        '+faststart',
+        path,
+      ]);
+      const input = await fromFile(path);
+      const reader = {
+        size: input.size,
+        async open(start: number, end: number, signal: AbortSignal) {
+          await new Promise<void>((resolve, reject) => {
+            const abort = () => {
+              clearTimeout(timer);
+              reject(signal.reason);
+            };
+            const timer = setTimeout(() => {
+              signal.removeEventListener('abort', abort);
+              resolve();
+            }, 160);
+            signal.addEventListener('abort', abort, { once: true });
+            if (signal.aborted) abort();
+          });
+          return input.open(start, end, signal);
+        },
+      };
+      const probe = new ExactSourceProber({
+        ffprobePath: ffprobe,
+        timeoutMs: 100,
+        maxConcurrent: 1,
+      });
+      await assert.rejects(probe.probe(reader), expectCode('timeout'));
+      assert.equal(
+        (await probe.probe(reader, undefined, 5000)).container,
+        'mp4'
+      );
+      await assert.rejects(probe.probe(reader), expectCode('timeout'));
+      const controller = new AbortController();
+      const pending = probe.probe(reader, controller.signal, 5000);
+      controller.abort();
+      await assert.rejects(pending, expectCode('cancelled'));
+      await assert.rejects(
+        probe.probe(reader, undefined, 20001),
+        expectCode('invalid-options')
+      );
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+);
