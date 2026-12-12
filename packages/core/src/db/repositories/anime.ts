@@ -219,6 +219,72 @@ export class AnimeRepository {
     return rows.map((row) => rowToRecord(row, synonyms.get(num(row.rid))));
   }
 
+  /** Resolve a bounded set in one SQL snapshot, so a concurrent database
+   * rebuild cannot mix record IDs from different generations. */
+  static async findSearchCandidates(
+    ids: readonly { type: IdType; value: IdValue }[]
+  ): Promise<Map<string, AnimeRecord[]>> {
+    const wanted = new Map(
+      ids.map(({ type, value }) => [
+        `${type}:${canonicalIdValue(value)}`,
+        { type, value: String(canonicalIdValue(value)) },
+      ])
+    );
+    if (!wanted.size) return new Map();
+    if (wanted.size > 512)
+      throw new RangeError('Search identity lookup limit exceeded');
+    const values = join(
+      [...wanted.values()].map(
+        ({ type, value }) =>
+          sql`(CAST(${type} AS TEXT), CAST(${value} AS TEXT))`
+      )
+    );
+    const rows = await getDb().query<
+      RecordRow & {
+        query_type: string;
+        query_value: string;
+        synonym: string | null;
+      }
+    >(sql`
+      WITH requested(id_type, id_value) AS (VALUES ${values})
+      SELECT q.id_type AS query_type, q.id_value AS query_value, r.*, s.synonym
+      FROM requested q
+      JOIN anime_ids a ON a.id_type = q.id_type AND a.id_value = q.id_value
+      JOIN anime_records r ON r.rid = a.rid
+      LEFT JOIN anime_synonyms s ON s.rid = r.rid
+      ORDER BY q.id_type, q.id_value, r.rid, s.ord`);
+    const records = new Map<
+      number,
+      { row: RecordRow; synonyms: Set<string> }
+    >();
+    const groups = new Map<string, Set<number>>();
+    for (const row of rows) {
+      const rid = num(row.rid);
+      let record = records.get(rid);
+      if (!record) {
+        record = { row, synonyms: new Set() };
+        records.set(rid, record);
+      }
+      if (row.synonym != null) record.synonyms.add(row.synonym);
+      const key = `${row.query_type}:${row.query_value}`;
+      let group = groups.get(key);
+      if (!group) groups.set(key, (group = new Set()));
+      group.add(rid);
+    }
+    const decoded = new Map(
+      [...records].map(([rid, { row, synonyms }]) => [
+        rid,
+        rowToRecord(row, [...synonyms]),
+      ])
+    );
+    return new Map(
+      [...groups].map(([key, rids]) => [
+        key,
+        [...rids].map((rid) => decoded.get(rid)!),
+      ])
+    );
+  }
+
   /** What the stored store was built from, or null if it never has been. */
   static async readBuild(): Promise<AnimeBuildInfo | null> {
     return readBuildWith(getDb());

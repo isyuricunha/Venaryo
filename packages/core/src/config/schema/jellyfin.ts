@@ -84,6 +84,28 @@ export const jellyfinSchema = {
     secret: false,
     ui: { min: 0, max: 500 },
   },
+  startupSources: {
+    schema: z.number().int().min(1).max(12),
+    default: 6,
+    label: 'Automatic web playback sources',
+    description:
+      'Total distinct sources including the first on a fresh automatic Play action. Set to 1 to disable alternate starts.',
+    env: 'VENARYO_STARTUP_SOURCES',
+    requiresRestart: false,
+    secret: false,
+    ui: { min: 1, max: 12 },
+  },
+  searchConcurrency: {
+    schema: z.number().int().min(1).max(16),
+    default: 4,
+    label: 'Concurrent search catalogs',
+    description:
+      'Maximum catalogs per search, also subject to the shared catalog concurrency limit.',
+    env: 'JELLYFIN_SEARCH_CONCURRENCY',
+    requiresRestart: false,
+    secret: false,
+    ui: { min: 1, max: 16 },
+  },
   catalogConcurrency: {
     schema: z.number().int().min(1).max(64),
     default: 8,

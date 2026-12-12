@@ -13,17 +13,10 @@ export async function readDiscoveryResponse<T>(
   response: Response,
   observe: (progress: DiscoveryProgress) => void
 ): Promise<T> {
-  if (!response.body) throw new Error('Missing discovery response');
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder('utf-8', { fatal: true });
-  let bytes = 0;
-  let buffer = '';
   let result: T | undefined;
   let doneResult = false;
   let last: DiscoveryProgress | undefined;
-  const line = (text: string) => {
-    if (!text.trim()) return;
-    const frame = JSON.parse(text);
+  await readFrames(response, (frame) => {
     if (doneResult || !frame || typeof frame !== 'object')
       throw new Error('Invalid discovery frame');
     if (
@@ -61,7 +54,61 @@ export async function readDiscoveryResponse<T>(
       return;
     last = progress;
     observe(progress);
+  });
+  if (!doneResult) throw new Error('Incomplete discovery response');
+  return result!;
+}
+
+type Frame = Record<string, any>;
+
+export async function readSearchResponse<T>(
+  response: Response,
+  preview: (data: T) => void
+): Promise<T> {
+  let result: T | undefined;
+  let previous: { Id: string }[] = [];
+  await readFrames(response, (frame) => {
+    if (
+      result ||
+      !frame ||
+      !['progress', 'result'].includes(frame.type) ||
+      !Array.isArray(frame.data?.Items) ||
+      !frame.data.Items.every(
+        (item: { Id?: unknown }) => typeof item?.Id === 'string'
+      )
+    )
+      throw new Error('Invalid search response');
+    const items = frame.data.Items as { Id: string }[];
+    // Pin surviving cards while retaining the server's final membership and metadata.
+    const rank = new Map(previous.map((item, i) => [item.Id, i]));
+    if (frame.type === 'progress') {
+      const found = new Set(items.map((item) => item.Id));
+      items.push(...previous.filter((item) => !found.has(item.Id)));
+    }
+    items.sort(
+      (a, b) => (rank.get(a.Id) ?? Infinity) - (rank.get(b.Id) ?? Infinity)
+    );
+    if (frame.type === 'progress') {
+      items.splice(48);
+      frame.data.TotalRecordCount = items.length;
+    }
+    previous = items;
+    if (frame.type === 'result') result = frame.data;
+    else preview(frame.data);
+  });
+  if (!result) throw new Error('Incomplete search response');
+  return result;
+}
+
+async function readFrames(response: Response, accept: (frame: Frame) => void) {
+  const line = (text: string) => {
+    if (text.trim()) accept(JSON.parse(text));
   };
+  if (!response.body) throw new Error('Missing discovery response');
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  let bytes = 0;
+  let buffer = '';
   try {
     for (;;) {
       const { done, value } = await reader.read();
@@ -77,8 +124,6 @@ export async function readDiscoveryResponse<T>(
     }
     buffer += decoder.decode();
     if (buffer.trim()) throw new Error('Incomplete discovery frame');
-    if (!doneResult) throw new Error('Incomplete discovery response');
-    return result!;
   } finally {
     await reader.cancel().catch(() => undefined);
     reader.releaseLock();

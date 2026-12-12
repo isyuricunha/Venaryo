@@ -1,5 +1,6 @@
 import {
   readDiscoveryResponse,
+  readSearchResponse,
   type DiscoveryProgress,
 } from './discovery-progress';
 import { t } from '@lingui/core/macro';
@@ -190,6 +191,7 @@ export class JellyfinClient {
       connectivity?: false;
       purpose?: Purpose;
       signal?: AbortSignal;
+      observeSearch?: (data: T) => void;
       observeDiscovery?: (progress: DiscoveryProgress) => void;
     } = {}
   ): Promise<T> {
@@ -242,6 +244,12 @@ export class JellyfinClient {
           throw new ConnectionError();
         }
       );
+    if (
+      init.observeSearch &&
+      res.headers.get('content-type')?.split(';')[0].trim() ===
+        'application/x-ndjson'
+    )
+      return readSearchResponse<T>(res, init.observeSearch);
     const text = await res.text();
     return (text ? JSON.parse(text) : undefined) as T;
   }

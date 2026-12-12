@@ -159,7 +159,7 @@ async function pingStreamUrls(
  *  - it declares idPrefixes and at least one matches the id, or
  *  - it declares no idPrefixes (accepts all ids)
  */
-function getAddonsForResource(
+export function getAddonsForResource(
   ctx: Pick<AIOStreamsContext, 'supportedResources' | 'addons'>,
   resourceName: string,
   type: string,

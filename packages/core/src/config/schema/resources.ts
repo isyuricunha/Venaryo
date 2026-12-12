@@ -200,6 +200,27 @@ export const resourcesSchema = {
     },
   },
   warm: {
+    profile: {
+      schema: z.enum(['normal', 'aggressive', 'maximum']),
+      default: 'normal',
+      label: 'Cache warming profile',
+      description:
+        'Aggressive and maximum increase default coverage and cache lifetimes, preload Cinemeta suggestions and index warmed titles in local RAM. Explicit settings take precedence.',
+      env: 'VENARYO_CACHE_WARM_PROFILE',
+      requiresRestart: true,
+      secret: false,
+    },
+    indexMiB: {
+      schema: z.number().int().min(0).max(256),
+      default: 32,
+      label: 'Local search index budget (MiB)',
+      description:
+        'Per-process estimated title index budget alongside Redis. Zero disables the index.',
+      env: 'VENARYO_SEARCH_INDEX_MIB',
+      requiresRestart: false,
+      secret: false,
+      ui: { min: 0, max: 256 },
+    },
     enabled: {
       schema: z.boolean(),
       default: false,

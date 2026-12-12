@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   readDiscoveryResponse,
+  readSearchResponse,
   type DiscoveryProgress,
 } from './discovery-progress.js';
 
@@ -64,4 +65,22 @@ test('rejects incomplete, invalid, duplicate and out-of-bounds replies', async (
     'x'.repeat(16 * 1024 * 1024 + 1),
   ])
     await assert.rejects(readDiscoveryResponse(new Response(raw), () => {}));
+});
+
+test('search previews pin surviving results and never complete a truncated stream', async () => {
+  const preview = frame({
+    type: 'progress',
+    data: { Items: [{ Id: 'b' }, { Id: 'gone' }] },
+  });
+  const final = frame({
+    type: 'result',
+    data: { Items: [{ Id: 'a' }, { Id: 'b', Name: 'Final' }] },
+  });
+  const seen: unknown[] = [];
+  const data = await readSearchResponse(new Response(preview + final), (p) =>
+    seen.push(p)
+  );
+  assert.equal(seen.length, 1);
+  assert.deepEqual(data, { Items: [{ Id: 'b', Name: 'Final' }, { Id: 'a' }] });
+  await assert.rejects(readSearchResponse(new Response(preview), () => {}));
 });

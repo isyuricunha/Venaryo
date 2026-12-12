@@ -9,6 +9,8 @@ import {
   decryptString,
   exposedCatalogs,
   limitedCatalog,
+  memoScope,
+  warmCinemetaSuggestions,
   prepareCacheWarmConfig,
   profilesOf,
   resolveConfigAlias,
@@ -27,6 +29,8 @@ import {
   watchTitles,
   type WarmTitle,
 } from './cache-warm-plan.js';
+
+import { indexBudget, searchIndexScope, titleIndex } from './search-index.js';
 
 const logger = createLogger('cache-warm');
 const TASK_ID = 'venaryo-cache-warm';
@@ -102,6 +106,12 @@ async function loadTarget(alias: string) {
     ? {
         data,
         current,
+        // A child can change when its parent changes without a new child revision.
+        scope: await searchIndexScope(
+          memoScope(data, revision),
+          parentUuid,
+          parentRevision
+        ),
         revision: JSON.stringify([
           target.uuid,
           revision,
@@ -153,11 +163,23 @@ async function run(
     };
   for (const key of offsets.keys())
     if (!aliases.includes(key)) offsets.delete(key);
-  const alias = aliases[aliasOffset++ % aliases.length];
+  let alias = aliases[aliasOffset++ % aliases.length];
   const started = Date.now();
   let warmRun: CacheWarmRun | undefined;
   try {
-    const target = await loadTarget(alias);
+    let target = await loadTarget(alias);
+    // Skip unavailable aliases inside the same time budget, without ever
+    // warming more than one configuration or revisiting an alias in a pass.
+    for (
+      let i = 1;
+      !target && cfg.profile !== 'normal' && i < aliases.length;
+      i++
+    ) {
+      if (signal.aborted || Date.now() - started >= cfg.budgetSeconds * 1000)
+        break;
+      alias = aliases[aliasOffset++ % aliases.length];
+      target = await loadTarget(alias);
+    }
     if (!target || signal.aborted)
       return {
         ok: true,
@@ -232,7 +254,24 @@ async function run(
         warm.signal
       );
       pages++;
-      if (page) shelfTitles.push(pageTitles(page, cfg.titlesPerCatalog));
+      if (page) {
+        shelfTitles.push(pageTitles(page, cfg.titlesPerCatalog));
+        const budget = indexBudget();
+        if (target.scope && budget) {
+          titleIndex.add(
+            alias,
+            target.scope,
+            page,
+            budget,
+            Date.now() +
+              Math.min(
+                3600,
+                Math.max(1, appConfig.resources.cache.catalog.ttl['*'] ?? 300)
+              ) *
+                1000
+          );
+        }
+      }
     };
     // A few foreground-relevant titles first; reserve the rest for shelves.
     if (cfg.includeWatchState && !warm.done) {
@@ -263,7 +302,16 @@ async function run(
     const { requested, refreshed, reused, failed, skipped } = warm.stats;
     const message = `checked ${pages} catalog page(s), ${metas} title(s); ${requested} upstream requests, ${refreshed} refreshed, ${reused} reused, ${failed} failed, ${skipped} skipped`;
     logger.info(
-      { pages, metas, requested, refreshed, reused, failed, skipped },
+      {
+        pages,
+        metas,
+        requested,
+        refreshed,
+        reused,
+        failed,
+        skipped,
+        ...titleIndex.stats(),
+      },
       'cache warm pass complete'
     );
     return { ok: true, message };
@@ -306,8 +354,16 @@ export function registerCacheWarmTask(): void {
 }
 
 export function startCacheWarmTask(): void {
-  if (appConfig.resources.warm.enabled)
-    void TaskManager.runNow(TASK_ID).catch(() => undefined);
+  const { warm } = appConfig.resources;
+  if (
+    warm.enabled &&
+    warm.aliases.length &&
+    warm.profile !== 'normal' &&
+    appConfig.jellyfin.enabled &&
+    appConfig.jellyfin.searchSuggestions === 'cinemeta'
+  )
+    void warmCinemetaSuggestions().catch(() => undefined);
+  if (warm.enabled) void TaskManager.runNow(TASK_ID).catch(() => undefined);
 }
 
 export async function stopCacheWarmTask(): Promise<void> {

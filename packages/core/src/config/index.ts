@@ -97,7 +97,21 @@ export const runtimeKeyAliases: Record<string, string> = {
 
 export const settingsStore = new SettingsStore(
   runtimeSchemas,
-  runtimeKeyAliases
+  runtimeKeyAliases,
+  ({ resources: { warm } }) => {
+    if (!warm.enabled || !warm.aliases.length || warm.profile === 'normal')
+      return {};
+    const maximum = warm.profile === 'maximum';
+    return {
+      'resources.warm.intervalSeconds': maximum ? 60 : 90,
+      'resources.warm.maxRequests': 128,
+      'resources.warm.catalogsPerRun': maximum ? 100 : 50,
+      'resources.warm.titlesPerCatalog': maximum ? 20 : 10,
+      'resources.warm.metadataPerRun': maximum ? 100 : 80,
+      'resources.cache.catalog.ttl': { '*': maximum ? 10800 : 3600 },
+      'resources.cache.meta.ttl': { '*': maximum ? 172800 : 86400 },
+    };
+  }
 );
 
 export const config = new Proxy(

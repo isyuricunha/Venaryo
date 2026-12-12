@@ -38,3 +38,47 @@ The request budget is intentionally bounded, not a promise to refresh every enab
 Review the native task status and aggregate pass counters in application logs (checked pages/titles, upstream requests, refreshed/reused/failed/skipped). These counters do not contain title names, account names or credentials. Check Redis memory, expiration and cache hit/miss metrics separately; Redis global hit ratio also includes other internal keys. Compare cold and warm navigation latency before increasing the budget. No extra cache database, downloaded media, or new service is required.
 
 Disable the task and restart to roll back the feature. Existing native cache entries continue to expire normally. No database migration is required.
+
+## Profiles and search
+
+Set `VENARYO_CACHE_WARM_PROFILE` in the environment or choose a profile in
+Resources. Enable warming, select existing aliases and restart. Explicit
+environment and dashboard settings override the profile defaults.
+
+| Default | normal | aggressive | maximum |
+|---|---:|---:|---:|
+| Interval in seconds | 120 | 90 | 60 |
+| Upstream requests per pass | 64 | 128 | 128 |
+| First pages | 24 | 50 | 100 |
+| Candidates per page | 4 | 10 | 20 |
+| Metadata titles | 40 | 80 | 100 |
+| Catalog TTL in seconds | 300 | 3600 | 10800 |
+| Metadata TTL in seconds | 300 | 86400 | 172800 |
+
+The longer TTLs apply to native catalog and metadata caches across the instance,
+including searches. Existing keys expire on their original schedule. Watch Redis
+memory and eviction rates as entries accumulate. The request and time budgets
+still apply across the entire pass.
+
+The two higher profiles load the Cinemeta suggestions feed in the background
+when selected. A small process-local index stores titles, original names,
+years and poster references from warmed shelves. Set `VENARYO_SEARCH_INDEX_MIB`
+to control its estimated size (32 MiB by default, 0 to disable). This limit
+covers only the index. It excludes Redis, the suggestion feed and other heap
+allocations. Logs include `indexedTitles` and `indexBytes`. Restarting clears
+the index. With Redis, only the process performing a pass indexes those pages.
+Inherited configurations use both the child and parent revisions for lookups.
+If an alias is unavailable, the higher profiles try the next alias within
+the same deadline, still warming at most one configuration per pass.
+
+The web app requests progressive results for first-page movie and series
+searches. It can display local matches and early catalog responses while other
+catalogs finish. Only the complete response enters the client query cache.
+Other clients continue to receive ordinary JSON. Disable response buffering
+for these requests if a reverse proxy delays streamed responses.
+
+`JELLYFIN_SEARCH_CONCURRENCY` limits each search to 4 concurrent catalog reads
+by default. The existing per-configuration limit also applies. Faster catalogs
+are scheduled first after sampling. The server interleaves final results in
+configured order. Changing terms cancels the browser request and skips queued
+reads. Already running shared addon requests may complete and populate Redis.

@@ -27,7 +27,7 @@ GRANT = "cc" * 16
 SESSION = "00000000-0000-4000-8000-000000000111"
 OFFER = "00000000-0000-4000-8000-000000000222"
 SOURCES = {name: f"{i:02x}" * 16 for i, name in enumerate(
-    ("native", "slow", "invalid", "switch", "next", "offline", "prepared", "named", "header", "headerbad", "relay", "retry", "stall"), 1)}
+    ("native", "slow", "invalid", "switch", "next", "offline", "prepared", "named", "header", "headerbad", "relay", "retry", "stall", "bad3", "bad4", "bad5"), 1)}
 NAMES = {v: k for k, v in SOURCES.items()}
 HLS = f"/Videos/{ITEM}/Venaryo/{SOURCES['prepared']}/{GRANT}"
 NAMED_HLS = f"/Videos/{ITEM}/Venaryo/{SOURCES['named']}/{GRANT}"
@@ -197,13 +197,13 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                 raise web.HTTPNotFound()
             alternate_reads.append(name)
             return web.FileResponse(clip.parent / name, headers={"Content-Type": "application/vnd.apple.mpegurl" if name.endswith(".m3u8") else "video/mp2t", "Cache-Control": "no-store"})
-        if ranked_startup and path in ("/media/invalid", "/media/slow", "/media/next"):
+        if ranked_startup and path in ("/media/invalid", "/media/slow", "/media/bad3", "/media/bad4", "/media/bad5", "/media/next"):
             ranked_reads.append(path)
             if path.endswith("/invalid"):
                 if ranked_status == 0:
                     raise web.HTTPFound(untrusted_origin + "/media/untrusted")
                 return web.Response(status=ranked_status, headers={"Cache-Control": "no-store"})
-            if path.endswith("/slow"):
+            if path.endswith(("/slow", "/bad3", "/bad4", "/bad5")):
                 return web.Response(status=503, headers={"Cache-Control": "no-store"})
             return web.FileResponse(clip.parent / "ranked-av.mp4", headers={"Content-Type":"video/mp4"})
         if ranked_startup and path == "/media/untrusted":
@@ -300,7 +300,7 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                             "Container":"mp4","IsRemote":True,"SupportsDirectPlay":True,
                             "SupportsTranscoding":False,"Path":origin+"/media/"+case,
                             "RunTimeTicks":40_000_000,"MediaStreams":[]}
-                cases = ["invalid","slow","next"] if not requested else [NAMES[requested]]
+                cases = ["invalid","slow","bad3","bad4","bad5","next"] if not requested else [NAMES[requested]]
                 return web.json_response({"PlaySessionId":"ranked-session","MediaSources":[ranked_version(case) for case in cases]})
             if persistent_stall:
                 def version(case):
@@ -732,13 +732,13 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                     except Exception:
                         print("Ranked fixture diagnostic:",kind,page.url,ranked_reads,ranked_prepare,[(k,b.get("MediaSourceId"),b.get("Event")) for k,b in reports],flush=True)
                         raise
-                    assert all(path in ranked_reads for path in ("/media/invalid", "/media/slow", "/media/next")), ranked_reads
+                    assert all(path in ranked_reads for path in ("/media/invalid", "/media/slow", "/media/bad3", "/media/bad4", "/media/bad5", "/media/next")), ranked_reads
                     if status == 0:
                         assert "/media/untrusted" not in ranked_reads
                         assert any("ERR_CERT_AUTHORITY_INVALID" in (reason or "") for reason in failed_requests), failed_requests
                     assert ranked_prepare.count(True)==(1 if kind=="Movie" and capability else 0),ranked_prepare
                     assert parse_qs(urlsplit(page.url).fragment.split("?",1)[1])["source"]==[SOURCES["next"]]
-                    print("Verified ranked startup:",kind,"mediated capability",capability,"first failure",status or "untrusted TLS","then HTTP 503, then decoded video and AAC",flush=True)
+                    print("Verified ranked startup:",kind,"mediated capability",capability,"first failure",status or "untrusted TLS","then four HTTP 503s, then decoded video and AAC",flush=True)
                     await page.close()
                 await context.close()
                 context = await browser.new_context()

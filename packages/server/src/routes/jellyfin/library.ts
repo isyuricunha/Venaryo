@@ -48,6 +48,8 @@ import {
   type WatchKind,
   type WatchStateRow,
 } from '@aiostreams/core';
+import { discoveryResponse } from './venaryo-discovery-progress.js';
+import { indexBudget, searchIndexScope, titleIndex } from './search-index.js';
 import { refreshWatchState } from './handoff.js';
 import {
   jf,
@@ -487,6 +489,7 @@ async function handleItems(
   res: Response,
   ctx: JellyfinRequestContext
 ) {
+  const signal = untilClosed(res);
   const startIndex = Math.max(0, qi(req, 'StartIndex', 0));
   const limit = browseLimit(req);
   const parentId = qs(req, 'ParentId');
@@ -816,13 +819,49 @@ async function handleItems(
   }
 
   if (searchTerm) {
+    const progressive =
+      qb(req, 'VenaryoSearchProgress') === true &&
+      !parentId &&
+      !startIndex &&
+      limit <= 48 &&
+      !!types?.size &&
+      [...types].every((t) => t === 'movie' || t === 'series');
+    const response = discoveryResponse<{ data: object }>(res, progressive);
+    const preview = async (rows: MetaPreview[]) => {
+      if (!response.observe || !rows.length || signal.aborted) return;
+      const items = filterByType(
+        await itemsFromPreviews(ctx, rows),
+        types
+      ).slice(0, limit);
+      if (!items.length || signal.aborted) return;
+      response.observe({
+        data: listResult(items.map(stripInternal), items.length, 0),
+      });
+    };
+    const budget = progressive ? indexBudget() : 0;
+    const scope = budget
+      ? await searchIndexScope(ctx.scope(), ctx.userData.parentConfig?.uuid)
+      : undefined;
+    if (scope) {
+      const local = titleIndex.find(
+        scope,
+        searchTerm,
+        appConfig.resources.warm.aliases,
+        budget
+      );
+      await preview(
+        local.filter((item) => engine.canGetMeta(item.type, item.id))
+      ).catch(() => undefined);
+    }
+    if (signal.aborted) return;
     const [previews, people, channels] = await Promise.all([
       searchCatalogs(
         engine,
         searchTerm,
         startIndex + limit,
         searchKindsFor(types),
-        ctx.userData
+        ctx.userData,
+        { signal, preview: progressive ? preview : undefined }
       ),
       types?.has('person')
         ? personResults(ctx, searchTerm, startIndex + limit)
@@ -831,18 +870,30 @@ async function handleItems(
         ? searchChannels(engine, ctx.scope(), searchTerm, startIndex + limit)
         : [],
     ]);
+    if (signal.aborted) return;
     const items = [
       ...filterByType(await itemsFromPreviews(ctx, previews), types),
       ...people,
       ...(await channelListItems(ctx, channels)),
     ];
-    send(
-      req,
-      res,
-      items.slice(startIndex, startIndex + limit),
-      items.length,
-      startIndex
-    );
+    if (progressive) {
+      const page = items.slice(0, limit);
+      rememberListMarkers(ctx, page);
+      response.send(
+        listResult(
+          page.map(stripInternal),
+          wantsTotal(req) ? items.length : page.length,
+          0
+        )
+      );
+    } else
+      send(
+        req,
+        res,
+        items.slice(startIndex, startIndex + limit),
+        items.length,
+        startIndex
+      );
     return;
   }
 

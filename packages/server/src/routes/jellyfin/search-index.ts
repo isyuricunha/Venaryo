@@ -1,0 +1,155 @@
+import {
+  config,
+  defaultVideoIdOf,
+  UserRepository,
+  type MetaPreview,
+} from '@aiostreams/core';
+import { warmTitle } from './cache-warm-plan.js';
+
+function normalize(value: string) {
+  return value
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+}
+
+interface Entry {
+  scope: string;
+  alias: string;
+  expires: number;
+  bytes: number;
+  text: string;
+  title: MetaPreview;
+}
+
+/** Only small display fields from opted-in shelves. No user searches, streams,
+ * watch history, addon settings or complete catalog responses are indexed. */
+export class SearchIndex {
+  private entries = new Map<string, Entry>();
+  private bytes = 0;
+
+  stats() {
+    return { indexedTitles: this.entries.size, indexBytes: this.bytes };
+  }
+
+  trim(max: number) {
+    while (this.bytes > max && this.entries.size) {
+      const [key, entry] = this.entries.entries().next().value!;
+      this.bytes -= entry.bytes;
+      this.entries.delete(key);
+    }
+  }
+
+  add(
+    alias: string,
+    scope: string,
+    items: readonly MetaPreview[],
+    max: number,
+    expires: number
+  ) {
+    this.trim(max);
+    if (!max) return;
+    for (const item of items.slice(0, 500)) {
+      if (
+        !warmTitle(item) ||
+        !item.name ||
+        item.collection ||
+        defaultVideoIdOf(item)
+      )
+        continue;
+      const title: MetaPreview = {
+        type: item.type,
+        id: item.id,
+        name: item.name.slice(0, 256),
+        poster:
+          item.poster && item.poster.length <= 2048 ? item.poster : undefined,
+        releaseInfo: String(item.releaseInfo ?? '').slice(0, 16),
+      };
+      const original =
+        typeof item.originalTitle === 'string'
+          ? item.originalTitle.slice(0, 256)
+          : '';
+      const text = normalize(
+        [title.name, original, title.releaseInfo].join(' ')
+      );
+      const key = JSON.stringify([scope, title.type, title.id]);
+      const bytes =
+        512 + 2 * (key.length + text.length + JSON.stringify(title).length);
+      if (bytes > max) continue;
+      const old = this.entries.get(key);
+      if (old) {
+        this.entries.delete(key);
+        this.bytes -= old.bytes;
+      }
+      this.entries.set(key, { alias, scope, expires, text, title, bytes });
+      this.bytes += bytes;
+      this.trim(max);
+    }
+  }
+
+  find(
+    scope: string,
+    term: string,
+    aliases: readonly string[],
+    max: number,
+    now = Date.now()
+  ) {
+    this.trim(max);
+    const query = normalize(term.slice(0, 128));
+    if (query.length < 2 || term.length > 128) return [];
+    const words = query.split(' ').slice(0, 12);
+    const matches: MetaPreview[] = [];
+    const hits: string[] = [];
+    for (const [key, entry] of this.entries) {
+      if (entry.expires <= now || !aliases.includes(entry.alias)) {
+        this.bytes -= entry.bytes;
+        this.entries.delete(key);
+        continue;
+      }
+      if (
+        entry.scope !== scope ||
+        !words.every(
+          (word) =>
+            entry.text.startsWith(word) || entry.text.includes(' ' + word)
+        )
+      )
+        continue;
+      matches.push(entry.title);
+      hits.push(key);
+      if (matches.length === 96) break;
+    }
+    for (const key of hits) {
+      const entry = this.entries.get(key)!;
+      this.entries.delete(key);
+      this.entries.set(key, entry);
+    }
+    return matches;
+  }
+}
+
+// Saving a parent does not rotate its children's revisions. Bind provisional
+// results to both and fail open to the regular search if the parent disappears.
+export async function searchIndexScope(
+  scope: string,
+  parentUuid?: string,
+  knownRevision?: string | null
+) {
+  if (!parentUuid) return scope;
+  const revision =
+    knownRevision ??
+    (await UserRepository.getConfigRevision(parentUuid).catch(() => null));
+  return revision ? JSON.stringify([scope, parentUuid, revision]) : undefined;
+}
+
+export const titleIndex = new SearchIndex();
+export function indexBudget() {
+  const warm = config.resources.warm;
+  const budget =
+    warm.enabled && warm.profile !== 'normal' && warm.aliases.length
+      ? warm.indexMiB * 1024 ** 2
+      : 0;
+  titleIndex.trim(budget);
+  return budget;
+}

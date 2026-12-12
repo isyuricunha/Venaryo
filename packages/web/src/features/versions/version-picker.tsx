@@ -24,6 +24,7 @@ import {
   firstPartyBase,
 } from '@/lib/playback/venaryo-hls';
 import { canOfferGrowingVod } from '@/lib/playback/venaryo-hls-browser';
+import { useServerInfo } from '@/lib/jellyfin/server-info';
 import { useSession } from '@/lib/jellyfin/session';
 import { createDiscoveryTracker } from '@/lib/jellyfin/discovery-progress';
 import { party } from '@/lib/party/party';
@@ -173,6 +174,7 @@ export function VersionPickerProvider({
   const downloaded = useFindDownloaded();
   const [autoPick] = useSetting(settings.playback.autoPlayFirst);
   const { client } = useSession();
+  const { startupSources } = useServerInfo();
   const { base } = client;
   const automatic = useQuery({
     queryKey: [...useKey(), 'venaryo-automatic-capability'],
@@ -200,6 +202,7 @@ export function VersionPickerProvider({
     base,
     client,
     automaticAvailable,
+    startupSources,
   });
   latest.current = {
     straight,
@@ -212,6 +215,7 @@ export function VersionPickerProvider({
     base,
     client,
     automaticAvailable,
+    startupSources,
   };
 
   const value = React.useMemo<PickerValue>(() => {
@@ -247,7 +251,8 @@ export function VersionPickerProvider({
           stageVenaryoAutomaticIntent(
             item.Id!,
             latest.current.client,
-            item.Type === 'Movie' && latest.current.automaticAvailable
+            item.Type === 'Movie' && latest.current.automaticAvailable,
+            latest.current.startupSources
           );
         }
         navigate(to.play(item.Id!, last?.id ?? '', startMs, playlist), {

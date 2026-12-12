@@ -364,20 +364,66 @@ export function useSearch(
   enabled = true
 ) {
   const { client, user } = useSession();
-  return useQuery({
+  const progressive =
+    useFeature('searchProgress') &&
+    ['Movie', 'Series', 'Movie,Series'].includes(types);
+  const [partial, setPartial] = React.useState<{
+    term: string;
+    types: string;
+    client: JellyfinClient;
+    userId?: string;
+    data: BaseItemDtoQueryResult;
+    signal: AbortSignal;
+  }>();
+  const result = useQuery({
     queryKey: [...useKey(), 'search', types, term],
     meta: { cache: 'search' },
-    queryFn: () =>
-      client.get<BaseItemDtoQueryResult>('/Items', {
-        userId: user.Id,
-        SearchTerm: term,
-        Recursive: true,
-        IncludeItemTypes: types,
-        Limit: 48,
+    queryFn: ({ signal }) =>
+      client.request<BaseItemDtoQueryResult>('GET', '/Items', {
+        signal,
+        query: {
+          userId: user.Id,
+          SearchTerm: term,
+          Recursive: true,
+          IncludeItemTypes: types,
+          Limit: 48,
+          ...(progressive && { VenaryoSearchProgress: true }),
+        },
+        observeSearch: progressive
+          ? (data) => {
+              if (!signal.aborted)
+                setPartial({
+                  term,
+                  types,
+                  client,
+                  userId: user.Id,
+                  data,
+                  signal,
+                });
+            }
+          : undefined,
       }),
     enabled: enabled && term.length >= 2,
     placeholderData: keepPreviousData,
   });
+  if (
+    partial &&
+    enabled &&
+    result.isFetching &&
+    (result.isLoading || result.isPlaceholderData) &&
+    !partial.signal.aborted &&
+    partial.term === term &&
+    partial.types === types &&
+    partial.client === client &&
+    partial.userId === user.Id
+  )
+    return {
+      ...result,
+      data: partial.data,
+      isLoading: false,
+      isPlaceholderData: false,
+    };
+  return result;
 }
 
 export function useSearchSuggestions(
@@ -388,13 +434,17 @@ export function useSearchSuggestions(
   const { client, user } = useSession();
   return useQuery({
     queryKey: [...useKey(), 'search-suggestions', term, limit],
-    queryFn: () =>
-      client.get<SearchHintResult>('/Search/Hints', {
-        userId: user.Id,
-        SearchTerm: term,
-        IncludeItemTypes: 'Movie,Series',
-        Limit: limit,
-      }),
+    queryFn: ({ signal }) =>
+      client.get<SearchHintResult>(
+        '/Search/Hints',
+        {
+          userId: user.Id,
+          SearchTerm: term,
+          IncludeItemTypes: 'Movie,Series',
+          Limit: limit,
+        },
+        signal
+      ),
     enabled: enabled && term.length >= 2,
     staleTime: 5 * 60_000,
     placeholderData: keepPreviousData,

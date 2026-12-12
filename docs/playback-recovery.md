@@ -2,7 +2,7 @@
 
 Automatic startup recovery and mediated preparation are independent. A fresh,
 unnamed **Play** action on a film or episode in the same-origin HTTPS web player
-can advance to two ordered alternates when the renderer chain reports a terminal
+can advance to five ordered alternates by default when the renderer chain reports a terminal
 startup failure. This is not an HTTP health verdict: it does not mark an addon
 globally unhealthy, reorder a shared stream list, or change saved preferences.
 
@@ -13,8 +13,10 @@ playlists, live channels, external players and manually chosen quality do not
 acquire the new automatic startup intent. The existing playback and recovery
 paths remain in place. A replacement is named, and only an exact, single-use
 in-memory handoff may carry the remaining automatic startup budget to that
-route. The action may try at most three distinct sources (initial plus two
-alternates), with a 90-second deadline for starting new alternate transitions.
+route. The action defaults to six distinct sources (the initial selection plus five alternates).
+Set `VENARYO_STARTUP_SOURCES` to a total from 1 to 12 in the environment or
+choose Automatic web playback sources in the Jellyfin settings. The client
+captures the limit at Play. New alternate transitions have a 90-second deadline.
 The deadline does not forcibly terminate media already opening or playing.
 The action cannot revisit a failed ID, restart automatic mediated preparation,
 or persist its authorization in a URL. Recovery is subject to the user's
@@ -32,8 +34,8 @@ python -B .github/scripts/test-venaryo-browser-startup.py --ranked-startup
 
 The scenario uses synthetic MP4 media on a temporary HTTPS origin and an actual
 HTTP 503, 404 or 429 response or a real untrusted TLS handshake from the leading
-version, followed by a second version returning HTTP 503. It verifies the playback
-report, decoded video frames and AAC bytes from the third version for an episode and a movie, including
+version, followed by four versions returning HTTP 503. It verifies the playback
+report, decoded video frames and AAC bytes from the sixth version for an episode and a movie, including
 when automatic mediated preparation is unavailable, and verifies that a named
 version does not silently switch. Each case gets an independent browser context.
 The second HTTPS fixture presents a different certificate from the pinned main

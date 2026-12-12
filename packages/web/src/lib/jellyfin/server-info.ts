@@ -15,6 +15,7 @@ export type Feature =
   | 'refreshVersions'
   | 'distinctHttpVersions'
   | 'discoveryStatus'
+  | 'searchProgress'
   | 'discoveryProgress'
   | 'renewSource'
   | 'publicTitlePages'
@@ -33,6 +34,7 @@ export interface ServerInfo extends Branding {
   /** A user's own sign-in address, which signs in that user alone. */
   personal: boolean;
   /** Each extension it implements, with its version. */
+  startupSources?: number;
   features: Partial<Record<Feature, number>>;
   /** Sends no extensions at all, as stock Jellyfin, which has its whole API. */
   publicTitleOrigin?: string | null;
@@ -68,6 +70,7 @@ interface PublicSystemInfo {
     configureUrl?: string | null;
     pinSignIn?: boolean;
     personal?: boolean;
+    startupSources?: number;
     features?: ServerInfo['features'];
     publicTitleOrigin?: string;
     css?: string | null;
@@ -115,6 +118,7 @@ export function useServerInfoQuery(client: JellyfinClient) {
         configureUrl: data.aiostreams?.configureUrl ?? null,
         pinSignIn: data.aiostreams?.pinSignIn ?? false,
         personal: data.aiostreams?.personal ?? false,
+        startupSources: data.aiostreams?.startupSources,
         features: data.aiostreams?.features ?? {},
         publicTitleOrigin: data.aiostreams?.publicTitleOrigin ?? null,
         stock: !data.aiostreams,

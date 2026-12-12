@@ -8,6 +8,11 @@ import { userScopeKey } from '../utils/user-scope.js';
 import { firstGenre } from '../utils/extras.js';
 import { shuffled } from '../utils/shuffle.js';
 import { viewId } from './ids.js';
+import {
+  catalogSearchIdentityDependencies,
+  SEARCH_IDENTITY_BUDGET,
+  deduplicateSearchPreviews,
+} from './search-identity.js';
 import { hasProgrammeVideos, isLeafEntry } from './dto.js';
 import type { LeafEvidence } from './dto.js';
 import type { Catalog, CollectionType } from './dto.js';
@@ -115,8 +120,20 @@ const WALK_TRAIL_TTL = 300;
 
 /** Skip pages fetched at once once the page size is known. */
 const WALK_CONCURRENCY = 4;
-/** Searchable catalogs queried at once; search runs on every keystroke. */
-const SEARCH_CONCURRENCY = 4;
+// Scheduling only. Result ranking always follows the configured catalog order.
+const searchLatency = new Map<string, number>();
+function recordLatency(key: string, ms: number) {
+  const prior = searchLatency.get(key);
+  searchLatency.delete(key);
+  if (searchLatency.size >= 4096)
+    searchLatency.delete(searchLatency.keys().next().value!);
+  searchLatency.set(key, prior === undefined ? ms : prior * 0.75 + ms * 0.25);
+}
+
+interface SearchOptions {
+  signal?: AbortSignal;
+  preview?: (items: MetaPreview[]) => Promise<void>;
+}
 
 const MAX_LIBRARIES = 500;
 const BACKGROUND_CONCURRENCY = 2;
@@ -180,7 +197,10 @@ export function limitedCatalog<T>(
         signal?.throwIfAborted();
         return request();
       })
-    : own.reads(request);
+    : own.reads(() => {
+        signal?.throwIfAborted();
+        return request();
+      });
   // p-limit frees the slot just after the request settles.
   return run.finally(() =>
     setTimeout(() => {
@@ -315,7 +335,8 @@ export async function getCatalogPage(
     const res = await limitedCatalog(
       engine.getUserData().uuid ?? '',
       () => engine.getCatalog(catalog.type, catalog.id, extras),
-      opts.background
+      opts.background,
+      opts.signal
     );
     if (res.errors?.length) {
       logger.debug(
@@ -1015,7 +1036,8 @@ export async function searchCatalogs(
   term: string,
   limit: number,
   kinds?: ContentKind[],
-  userData?: UserData
+  userData?: UserData,
+  options?: SearchOptions
 ): Promise<MetaPreview[]> {
   const wanted = kinds ? new Set(kinds) : null;
   if (wanted && !wanted.size) return [];
@@ -1043,7 +1065,9 @@ export async function searchCatalogs(
     catalogs,
     term,
     limit,
-    (i) => !wanted || wanted.has(entryKind(i, leafEvidence))
+    (i) => !wanted || wanted.has(entryKind(i, leafEvidence)),
+    true,
+    options
   );
 }
 
@@ -1067,7 +1091,9 @@ async function searchEach(
   catalogs: Catalog[],
   term: string,
   limit: number,
-  keep: (item: MetaPreview) => boolean = () => true
+  keep: (item: MetaPreview) => boolean = () => true,
+  groupTitles = false,
+  options: SearchOptions = {}
 ): Promise<MetaPreview[]> {
   if (!catalogs.length) return [];
   /*
@@ -1075,25 +1101,79 @@ async function searchEach(
    * every searchable catalog, and the interleave below fills `limit` from that
    * breadth instead.
    */
-  const pool = pLimit(SEARCH_CONCURRENCY);
-  const results = await Promise.allSettled(
-    catalogs.map((c) =>
-      pool(() =>
-        getCatalogPage(engine, c, {
-          startIndex: 0,
-          limit,
-          search: term,
-          singlePage: true,
-        })
-      )
+  const pool = pLimit(appConfig.jellyfin.searchConcurrency);
+  const lists: MetaPreview[][] = catalogs.map(() => []);
+  const scope = userScopeKey(engine.getUserData());
+  const jobs = catalogs
+    .map((catalog, index) => {
+      const key = scope + '|' + catalogKey(catalog);
+      return { catalog, index, key, latency: searchLatency.get(key) ?? 0 };
+    })
+    .sort((a, b) => a.latency - b.latency);
+  let completed = 0;
+  let nextPreview = 0;
+  let publishing: Promise<void> | undefined;
+  let frames = 0;
+  await Promise.allSettled(
+    jobs.map(({ catalog, index, key }) =>
+      pool(async () => {
+        if (options.signal?.aborted) return;
+        const started = performance.now();
+        try {
+          const page = await getCatalogPage(engine, catalog, {
+            startIndex: 0,
+            limit: groupTitles ? limit + Math.min(limit, 64) : limit,
+            search: term,
+            singlePage: true,
+            signal: options.signal,
+          });
+          if (options.signal?.aborted) return;
+          lists[index] = page.items.filter(keep);
+          recordLatency(key, performance.now() - started);
+        } catch {
+          if (!options.signal?.aborted)
+            recordLatency(key, appConfig.resources.timeouts.catalog);
+        } finally {
+          completed++;
+        }
+        // Never hold a catalog slot waiting for the client or enrichment.
+        if (
+          options.preview &&
+          lists[index].length &&
+          completed < jobs.length &&
+          !publishing &&
+          frames < 3 &&
+          performance.now() >= nextPreview
+        ) {
+          frames++;
+          nextPreview = performance.now() + 200;
+          publishing = combineSearchResults(engine, lists, limit, groupTitles)
+            .then((items) =>
+              options.signal?.aborted ? undefined : options.preview?.(items)
+            )
+            .catch(() => undefined)
+            .finally(() => {
+              publishing = undefined;
+            });
+        }
+      })
     )
   );
-  const lists = results.map((r) =>
-    r.status === 'fulfilled' ? r.value.items.filter(keep) : []
-  );
+  await publishing;
+  if (options.signal?.aborted) return [];
+  return combineSearchResults(engine, lists, limit, groupTitles);
+}
+
+async function combineSearchResults(
+  engine: AIOStreams,
+  lists: MetaPreview[][],
+  limit: number,
+  groupTitles: boolean
+): Promise<MetaPreview[]> {
   const seen = new Set<string>();
   const out: MetaPreview[] = [];
-  for (let rank = 0; out.length < limit; rank++) {
+  const candidateLimit = groupTitles ? limit + SEARCH_IDENTITY_BUDGET : limit;
+  for (let rank = 0; out.length < candidateLimit; rank++) {
     let drained = true;
     for (const list of lists) {
       if (rank >= list.length) continue;
@@ -1103,9 +1183,15 @@ async function searchEach(
       if (seen.has(key)) continue;
       seen.add(key);
       out.push(item);
-      if (out.length >= limit) break;
+      if (out.length >= candidateLimit) break;
     }
     if (drained) break;
   }
-  return out;
+  return groupTitles
+    ? deduplicateSearchPreviews(
+        out,
+        catalogSearchIdentityDependencies(engine),
+        limit
+      )
+    : out;
 }

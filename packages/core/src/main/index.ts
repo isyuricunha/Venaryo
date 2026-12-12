@@ -42,6 +42,7 @@ import {
   getStreams as _getStreams,
   getMeta as _getMeta,
   getMetaCandidates,
+  getAddonsForResource,
   getSubtitles as _getSubtitles,
   getAddonCatalog as _getAddonCatalog,
 } from './resources.js';
@@ -190,6 +191,21 @@ export class AIOStreams {
   public canGetMeta(type: string, id: string): boolean {
     this.checkInitialised();
     return getMetaCandidates(this.ctx, type, id).length > 0;
+  }
+
+  /** Per-addon, per-resource coverage used by conservative search grouping. */
+  public titleResourceCoverage(type: string, id: string): ReadonlySet<string> {
+    this.checkInitialised();
+    const coverage = new Set<string>();
+    for (const { instanceId } of getMetaCandidates(this.ctx, type, id)) {
+      coverage.add(`meta:${instanceId}`);
+    }
+    for (const resource of ['stream', 'subtitles']) {
+      for (const addon of getAddonsForResource(this.ctx, resource, type, id)) {
+        coverage.add(`${resource}:${addon.instanceId ?? addon.manifestUrl}`);
+      }
+    }
+    return coverage;
   }
 
   public getCatalogs(): Manifest['catalogs'] {

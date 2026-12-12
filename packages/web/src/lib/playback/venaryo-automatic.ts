@@ -4,6 +4,7 @@ export interface VenaryoAutomaticIntent {
   readonly viewer: object;
   readonly prepareMediated: boolean;
   readonly expiresAt: number;
+  readonly sourceLimit?: number;
   readonly startupUntil?: number;
   readonly alternate?: {
     readonly sourceId: string;
@@ -15,17 +16,22 @@ export interface VenaryoAutomaticIntent {
 let pending: VenaryoAutomaticIntent | undefined;
 const HANDOFF_MS = 2_000;
 const STARTUP_BUDGET_MS = 90_000;
-const MAX_STARTUP_ALTERNATES = 2;
+const DEFAULT_STARTUP_SOURCES = 6;
 
 export function stageVenaryoAutomaticIntent(
   itemId: string,
   viewer: object,
-  prepareMediated = true
+  prepareMediated = true,
+  limit = DEFAULT_STARTUP_SOURCES
 ) {
   pending = {
     itemId,
     viewer,
     prepareMediated,
+    sourceLimit:
+      Number.isInteger(limit) && limit >= 1 && limit <= 12
+        ? limit
+        : DEFAULT_STARTUP_SOURCES,
     expiresAt: performance.now() + HANDOFF_MS,
     startupUntil: performance.now() + STARTUP_BUDGET_MS,
   };
@@ -76,7 +82,7 @@ export function stageVenaryoStartupAlternate(
   if (
     owner.startupUntil === undefined ||
     now >= owner.startupUntil ||
-    attempted.length >= MAX_STARTUP_ALTERNATES ||
+    attempted.length + 1 >= (owner.sourceLimit ?? DEFAULT_STARTUP_SOURCES) ||
     !failedId ||
     !nextId ||
     failedId === nextId ||

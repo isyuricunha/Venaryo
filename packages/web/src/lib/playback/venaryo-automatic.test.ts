@@ -326,7 +326,7 @@ test('a prepared renderer fallback preserves its real error and does not classif
   assert.equal(b.early, 0);
 });
 
-test('ranked startup can hand off twice, never revisit an earlier source or restart mediated preparation', () => {
+test('ranked startup can hand off five times, never revisit an earlier source or restart mediated preparation', () => {
   stageVenaryoAutomaticIntent(selection.itemId, viewer);
   const first = takeVenaryoAutomaticIntent(selection)!;
   assert.equal(stageVenaryoStartupAlternate(first, 'first', 'second', 0), true);
@@ -349,14 +349,30 @@ test('ranked startup can hand off twice, never revisit an earlier source or rest
     sourceId: 'third',
   })!;
   assert.deepEqual(third.alternate?.attempted, ['first', 'second']);
+  let owner = third;
+  for (const id of ['fourth', 'fifth', 'sixth']) {
+    assert.equal(
+      stageVenaryoStartupAlternate(owner, owner.alternate!.sourceId, id, 0),
+      true
+    );
+    owner = takeVenaryoAutomaticIntent({ ...selection, sourceId: id })!;
+    assert.equal(owner.prepareMediated, false);
+    assert.equal(stageVenaryoStartupAlternate(owner, id, 'second', 0), false);
+  }
   assert.equal(
-    stageVenaryoStartupAlternate(third, 'third', 'fourth', 0),
+    stageVenaryoStartupAlternate(owner, 'sixth', 'seventh', 0),
     false
   );
   assert.equal(
-    takeVenaryoAutomaticIntent({ ...selection, sourceId: 'fourth' }),
+    takeVenaryoAutomaticIntent({ ...selection, sourceId: 'seventh' }),
     undefined
   );
+});
+
+test('a configured single source disables automatic handoffs', () => {
+  stageVenaryoAutomaticIntent(selection.itemId, viewer, false, 1);
+  const owner = takeVenaryoAutomaticIntent(selection)!;
+  assert.equal(stageVenaryoStartupAlternate(owner, 'one', 'two', 0), false);
 });
 
 test('alternate handoff is single-use and bound to target, position, deadline and item', () => {

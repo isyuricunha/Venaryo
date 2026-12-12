@@ -96,3 +96,29 @@ it('prioritizes known recent release dates without changing catalog order or gue
   ] as WatchStateRow[];
   expect(watchTitles(rows)).toEqual([{ type: 'series', id: 'series-a' }]);
 });
+
+import { SearchIndex } from '../../src/routes/jellyfin/search-index.js';
+it('keeps only bounded, unexpired public title fields for the matching alias and revision', () => {
+  const index = new SearchIndex();
+  const row = {
+    id: 'tt01',
+    type: 'movie',
+    name: 'Órbita',
+    originalTitle: 'Orbit',
+    releaseInfo: '2026',
+    streams: ['private'],
+  };
+  index.add('mine', 'scope', [row], 1024, 100);
+  const find = (query: string, scope = 'scope') =>
+    index.find(scope, query, ['mine'], 1024, 10);
+  assert.equal(find('orbita')[0].id, 'tt01');
+  assert.equal(find('orbit 2026').length, 1);
+  assert.equal(find('orbita')[0].streams, undefined);
+  assert.equal(find('orbit', 'other').length, 0);
+  index.add('mine', 'scope', [{ ...row, id: 'tt02' }], 1024, 100);
+  assert.equal(find('orbita').length, 1);
+  assert.equal(find('orbita')[0].id, 'tt02');
+  assert.ok(index.stats().indexBytes <= 1024);
+  assert.equal(index.find('scope', 'orbita', ['mine'], 1024, 101).length, 0);
+  assert.equal(index.stats().indexBytes, 0);
+});

@@ -71,6 +71,10 @@ export const cinemetaProvider: SuggestionProvider = {
   },
 };
 
+export async function warmCinemetaSuggestions(): Promise<void> {
+  await feedIndex();
+}
+
 async function feedIndex(): Promise<FeedIndex | null> {
   const stale = !feed || Date.now() - feed.loadedAt > FEED_TTL_MS;
   if (stale && !loading && Date.now() - failedAt > RETRY_MS) {

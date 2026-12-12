@@ -174,7 +174,10 @@ export class SettingsStore<TSections extends SectionSchemas> {
 
   constructor(
     private readonly schemas: TSections,
-    private readonly aliases: Record<string, string> = {}
+    private readonly aliases: Record<string, string> = {},
+    private readonly profileDefaults?: (
+      snapshot: Snapshot<TSections>
+    ) => Record<string, unknown>
   ) {
     this.fieldsByKey = new Map();
     for (const sectionName of Object.keys(schemas)) {
@@ -215,6 +218,9 @@ export class SettingsStore<TSections extends SectionSchemas> {
   get metadata(): RuntimeConfigMetadata[] {
     const result: RuntimeConfigMetadata[] = [];
     const storedKeysCache = this.storedKeys;
+    const defaults = this.initialisedFlag
+      ? this.profileDefaults?.(this.snapshot)
+      : undefined;
     for (const { field, key } of this.fieldsByKey.values()) {
       result.push({
         key,
@@ -224,7 +230,7 @@ export class SettingsStore<TSections extends SectionSchemas> {
         requiresRestart: field.requiresRestart,
         secret: field.secret,
         valueType: valueType(field.schema),
-        default: field.default,
+        default: (defaults?.[key] ?? field.default) as ConfigValue,
         source: resolveEnvOverride(field.env)
           ? 'environment'
           : storedKeysCache.has(key)
@@ -534,6 +540,19 @@ export class SettingsStore<TSections extends SectionSchemas> {
       throw new ConfigStartupError(lines.join('\n'));
     }
 
+    // Apply profile defaults only after all explicit values have been validated.
+    const defaults =
+      this.profileDefaults?.(snapshot as Snapshot<TSections>) ?? {};
+    for (const [key, raw] of Object.entries(defaults)) {
+      const { field, path } = this.requireField(key);
+      if (stored.has(key) || resolveEnvOverride(field.env)) continue;
+      const resolved = applyTransform(
+        field,
+        field.schema.parse(raw) as ConfigValue
+      );
+      configured.set(key, resolved.configured);
+      setAtPath(snapshot[path[0]], path.slice(1), resolved.value);
+    }
     return { snapshot: snapshot as Snapshot<TSections>, configured };
   }
 

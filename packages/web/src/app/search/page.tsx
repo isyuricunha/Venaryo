@@ -66,7 +66,7 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
   // A term picked rather than typed, which searches at once and suggests nothing.
   const [chosen, setChosen] = React.useState(initialTerm);
   const typed = term.trim();
-  const debounced = useDebounce(typed, 400);
+  const debounced = useDebounce(typed, 250);
   // A link plays rather than searches, and isn't kept as a recent search.
   const link = React.useMemo(() => parseLink(typed), [typed]);
   const query = link ? '' : typed === chosen ? typed : debounced;

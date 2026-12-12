@@ -58,6 +58,7 @@ const FEATURES = {
   distinctHttpVersions: 1,
   discoveryStatus: 1,
   discoveryProgress: 1,
+  searchProgress: 1,
   renewSource: 1,
   /** Every version carries the `aiostreams` object with its own `id`. */
   versions: 1,
@@ -87,6 +88,7 @@ export async function publicInfo(req: Request) {
       pinSignIn: appConfig.jellyfin.pinSignIn && !!mountOf(req),
       /** A user's own sign-in address, which signs in that user alone. */
       personal: !!req.jfMount?.profile,
+      startupSources: appConfig.jellyfin.startupSources,
       features: {
         ...FEATURES,
         ...(publicTitlesEnabled() && { publicTitlePages: 1 }),
