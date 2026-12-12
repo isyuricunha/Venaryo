@@ -639,7 +639,15 @@ export function usePlayer(
         // Another engine's offer comes first for a source that never played here.
         if (recovery && (!event.retry || recovery.played))
           return recovery.dropped(`failed: ${event.error}`);
-        const decline = () => failover.failed(event.error, event.retry);
+        const report = startupReport.current;
+        const decline = () => {
+          report?.decision(
+            settings.failover.enabled.read() && !liveSource
+              ? 'normal-failover'
+              : 'disabled'
+          );
+          failover.failed(event.error, event.retry);
+        };
         if (!retryNamedStartup(event, decline)) decline();
         return;
       }
@@ -651,7 +659,12 @@ export function usePlayer(
               failover.failed(event.reason);
             else patch({ error: event.reason });
           };
+          const report = startupReport.current;
           const continueFailover = () => {
+            const next = latest.current.onAutomaticTerminalUnplayable;
+            if (!settings.failover.enabled.read()) report?.decision('disabled');
+            else if (hasStarted.current) report?.decision('already-started');
+            else if (liveSource || !next) report?.decision('not-eligible');
             if (
               !automaticTerminal.offer({
                 allowed:
@@ -659,7 +672,20 @@ export function usePlayer(
                   !hasStarted.current &&
                   settings.failover.enabled.read(),
                 positionMs: latest.current.startMs,
-                next: latest.current.onAutomaticTerminalUnplayable,
+                next:
+                  next &&
+                  ((at, signal) => {
+                    const aborted = () =>
+                      report?.decision(
+                        signal.reason === 'timeout'
+                          ? 'lookup-timeout'
+                          : 'cancelled'
+                      );
+                    signal.addEventListener('abort', aborted, { once: true });
+                    return next(at, signal, report?.decision).finally(() =>
+                      signal.removeEventListener('abort', aborted)
+                    );
+                  }),
                 onDecline,
               })
             )

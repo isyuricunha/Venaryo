@@ -18,6 +18,7 @@ import { sameLanguage } from '@/lib/languages';
 import { party } from '@/lib/party/party';
 import { usePlayForParty } from '@/lib/party/actions';
 import type { BaseItemDto, SourceInfo } from '@/lib/jellyfin/types';
+import { markSelection } from '@/lib/playback/session';
 import { playableSources } from '@/lib/playback/sources';
 
 /** Enough to offer, few enough to keep the link short. */
@@ -74,6 +75,7 @@ export function usePlay() {
     item: BaseItemDto,
     opts: {
       source: SourceInfo;
+      manual?: boolean;
       startMs?: number;
       replace?: boolean;
       playlist?: string;
@@ -114,6 +116,7 @@ export function usePlay() {
         opts.onExternal?.();
       return;
     }
+    if (opts.manual) markSelection('manual', item.Id!, source.Id);
     navigate(to.play(item.Id!, source.Id, startMs, playlist), {
       replace: opts.replace,
     });

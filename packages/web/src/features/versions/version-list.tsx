@@ -274,6 +274,7 @@ export function Versions({
     });
     onDone();
     play(item, {
+      manual: true,
       source,
       startMs,
       replace: !!request.playing || !!request.replace,

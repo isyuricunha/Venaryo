@@ -140,3 +140,28 @@ issuer twice. It validates a new complete response from that destination,
 discards the old sample and refuses a new redirect. Existing bounded spool,
 DNS, authentication and certificate policy are unchanged. This does not
 guarantee single-use destination URLs or arbitrary streaming manifests.
+
+## Browser source changes
+
+For clients with startup reporting, correlate `client-opened`, the startup
+outcome and `client-switch-decision` by `attemptId`. A cached selection can
+serve several renderer attempts. Counting opens does not count unique sources.
+Compare the opaque `source` labels within a single process.
+
+- `selectionKind` distinguishes `manual` (version picker), `automatic-first`,
+  `automatic-alternate`, `automatic-failover`, `automatic-stall`,
+  `automatic-race`, `resume`, `retry`, `playlist`, `named` and `unscoped`.
+  A named URL alone cannot establish that the user chose a version.
+- `sourceOrdinal` and `sourceLimit` describe the ranked startup action.
+  `availableSources` counts listed versions excluding notices when known.
+  `failoverEnabled` captures the device preference at open.
+- `switchReason` records an accepted handoff (`advance`), a delegation to
+  ordinary recovery (`normal-failover`), or a stop such as `disabled`,
+  `not-eligible`, `lookup-timeout`, `lookup-failed`, `source-limit`,
+  `startup-expired`, `unowned`, `cancelled`, `handoff-rejected` or
+  `no-next-source`. Check the next open and start to confirm playback.
+
+These fields are optional, unverified client observations. A scoped receipt
+accepts one switch decision even when the failure report arrived first.
+Older clients and cancelled requests may omit it. No observation changes
+selection order, permissions or provider health.

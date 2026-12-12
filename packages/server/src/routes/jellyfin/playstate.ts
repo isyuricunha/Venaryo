@@ -407,7 +407,9 @@ router.post(
   '/Sessions/Playing/Attempt',
   jf(async (req, res, ctx) => {
     const scope = playbackObservationScope(req, ctx);
-    const AttemptId = scope && playbackLogs.begin(scope, bodyOf(req).OfferId);
+    const AttemptId =
+      scope &&
+      playbackLogs.begin(scope, bodyOf(req).OfferId, bodyOf(req).Selection);
     res.json(AttemptId ? { AttemptId } : {});
   })
 );

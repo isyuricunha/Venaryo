@@ -71,6 +71,41 @@ export function startupDeadline(onDelay: () => void, ms = 30_000) {
   };
 }
 
+export type SelectionKind =
+  | 'automatic-first'
+  | 'automatic-alternate'
+  | 'manual'
+  | 'resume'
+  | 'named'
+  | 'playlist'
+  | 'unscoped'
+  | 'retry'
+  | 'automatic-failover'
+  | 'automatic-stall'
+  | 'automatic-race';
+export type SwitchReason =
+  | 'advance'
+  | 'disabled'
+  | 'not-eligible'
+  | 'already-started'
+  | 'unowned'
+  | 'lookup-failed'
+  | 'lookup-timeout'
+  | 'no-next-source'
+  | 'source-limit'
+  | 'startup-expired'
+  | 'handoff-rejected'
+  | 'cancelled'
+  | 'retry-same'
+  | 'normal-failover';
+export interface SelectionReport {
+  Kind: SelectionKind;
+  Ordinal?: number;
+  Limit?: number;
+  Available?: number;
+  Failover: boolean;
+}
+
 interface ReportScope {
   ItemId: string;
   MediaSourceId: string;
@@ -85,7 +120,8 @@ type Send = (
 export function beginStartupReport(
   send: Send,
   scope: ReportScope,
-  offer: string
+  offer: string,
+  selection?: SelectionReport
 ) {
   const post = async (path: string, fields: object) => {
     const controller = new AbortController();
@@ -98,9 +134,10 @@ export function beginStartupReport(
       clearTimeout(timer);
     }
   };
-  const receipt = post('/Sessions/Playing/Attempt', { OfferId: offer }).then(
-    (result) => result?.AttemptId
-  );
+  const receipt = post('/Sessions/Playing/Attempt', {
+    OfferId: offer,
+    ...(selection && { Selection: selection }),
+  }).then((result) => result?.AttemptId);
   let tail = receipt.then(() => {});
   let warned = false,
     done = false;
@@ -124,7 +161,21 @@ export function beginStartupReport(
       });
     });
   };
+  let decided = false;
   return {
+    decision(reason: SwitchReason) {
+      if (decided) return;
+      decided = true;
+      tail = tail.then(async () => {
+        const AttemptId = await receipt;
+        if (AttemptId)
+          await post('/Sessions/Playing/Observation', {
+            AttemptId,
+            Event: 'switch',
+            Reason: reason,
+          });
+      });
+    },
     delayed: () => observe('delayed'),
     started: () => observe('started'),
     closed: () => observe('closed'),

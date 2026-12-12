@@ -72,6 +72,7 @@ export type PlaybackResult =
   | 'cancelled'
   | 'client-reported-start'
   | 'client-opened'
+  | 'client-switch-decision'
   | 'client-startup-delayed'
   | 'client-reported-failure'
   | 'client-renderer-fallback';
@@ -230,7 +231,66 @@ function prepareFields(evidence?: PrepareEvidence) {
   };
 }
 
+const selectionKinds = [
+  'automatic-first',
+  'automatic-alternate',
+  'manual',
+  'resume',
+  'named',
+  'playlist',
+  'unscoped',
+  'retry',
+  'automatic-failover',
+  'automatic-stall',
+  'automatic-race',
+] as const;
+const switchReasons = [
+  'advance',
+  'disabled',
+  'not-eligible',
+  'already-started',
+  'unowned',
+  'lookup-failed',
+  'lookup-timeout',
+  'no-next-source',
+  'source-limit',
+  'startup-expired',
+  'handoff-rejected',
+  'cancelled',
+  'retry-same',
+  'normal-failover',
+] as const;
+type SwitchReason = (typeof switchReasons)[number];
+
+function selectionFields(input: unknown) {
+  if (!input || typeof input !== 'object') return {};
+  const { Kind, Ordinal, Limit, Available, Failover } = input as Record<
+    string,
+    unknown
+  >;
+  const selectionKind = selectionKinds.find((k) => k === Kind);
+  if (!selectionKind) return {};
+  const bounded = (n: unknown, max: number): n is number =>
+    typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= max;
+  return {
+    selectionKind,
+    ...(bounded(Limit, 12) &&
+      bounded(Ordinal, Limit) && {
+        sourceLimit: Limit,
+        sourceOrdinal: Ordinal,
+      }),
+    ...(bounded(Available, 500) && { availableSources: Available }),
+    ...(typeof Failover === 'boolean' && { failoverEnabled: Failover }),
+  };
+}
+
 export interface PlaybackLog {
+  selectionKind?: (typeof selectionKinds)[number];
+  sourceOrdinal?: number;
+  sourceLimit?: number;
+  availableSources?: number;
+  failoverEnabled?: boolean;
+  switchReason?: SwitchReason;
   event: 'playback_attempt';
   attemptId: string;
   source: string | null;
@@ -364,7 +424,8 @@ export function createPlaybackLogs(
     reason: PlaybackReason,
     labels: ReturnType<typeof sourceLabels>,
     selectionId?: string,
-    evidence?: PrepareEvidence
+    evidence?: PrepareEvidence,
+    selection?: unknown
   ) {
     const base = {
       event: 'playback_attempt' as const,
@@ -374,9 +435,13 @@ export function createPlaybackLogs(
       mode,
       reason,
       ...prepareFields(evidence),
+      ...selectionFields(selection),
     };
     return {
       id: base.attemptId,
+      decision(switchReason: SwitchReason) {
+        emit({ ...base, result: 'client-switch-decision', switchReason });
+      },
       reportFailure(
         reason: ClientReason,
         httpStatus: number | undefined,
@@ -529,6 +594,7 @@ export function createPlaybackLogs(
     prepared: boolean;
     attempt: Plan['attempt'];
     delayed: boolean;
+    decided?: boolean;
     done: boolean;
   };
   const offers = new Map<string, Offer>();
@@ -566,7 +632,7 @@ export function createPlaybackLogs(
     attempt.log('selected');
     return { SessionId, OfferId: offer(k, attempt, labels, true) };
   }
-  function begin(scope: PlanKey, proof: unknown) {
+  function begin(scope: PlanKey, proof: unknown, selection?: unknown) {
     if (typeof proof !== 'string' || proof.length > 64) return;
     const at = now();
     const grant = offers.get(proof);
@@ -581,7 +647,9 @@ export function createPlaybackLogs(
       'unknown',
       'client-report-unverified',
       grant.labels,
-      proof
+      proof,
+      undefined,
+      selection
     );
     put(receipts, attempt.id, {
       key: grant.key,
@@ -603,13 +671,18 @@ export function createPlaybackLogs(
   ) {
     if (typeof id !== 'string' || id.length > 64) return;
     const receipt = receipts.get(id);
-    if (
-      !receipt ||
-      receipt.done ||
-      receipt.until <= now() ||
-      receipt.key !== planKey(scope)
-    )
+    if (!receipt || receipt.until <= now() || receipt.key !== planKey(scope))
       return;
+    // A decision may follow the terminal report, once per verified receipt.
+    if (event === 'switch') {
+      const code = switchReasons.find((value) => value === reason);
+      if (code && !receipt.decided) {
+        receipt.decided = true;
+        receipt.attempt.decision(code);
+      }
+      return;
+    }
+    if (receipt.done) return;
     if (event === 'delayed') {
       if (!receipt.delayed) receipt.attempt.log('client-startup-delayed');
       receipt.delayed = true;

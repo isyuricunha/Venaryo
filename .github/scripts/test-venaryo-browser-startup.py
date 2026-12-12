@@ -296,7 +296,7 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                 }]})
             if ranked_startup:
                 def ranked_version(case):
-                    return {"Id":SOURCES[case],"Name":case,"Type":"Default","Protocol":"Http",
+                    return {"Id":SOURCES[case],"VenaryoOfferId":"offer-"+case,"Name":case,"Type":"Default","Protocol":"Http",
                             "Container":"mp4","IsRemote":True,"SupportsDirectPlay":True,
                             "SupportsTranscoding":False,"Path":origin+"/media/"+case,
                             "RunTimeTicks":40_000_000,"MediaStreams":[]}
@@ -400,6 +400,8 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
             raise web.HTTPNotFound()
         if ranked_startup and path.endswith("/Venaryo/Prepare"):
             ranked_prepare.append(bool(body.get("VenaryoAutomaticMediated")))
+            if ranked_status == 403:
+                return web.Response(status=404, headers={"X-Venaryo-Prepare-Failure":"mediated-source-refused"})
             raise web.HTTPNotFound()
         if path.endswith("/Venaryo/Prepare") and body.get("VenaryoAutomaticMediated"):
             sid = SOURCES["prepared"]
@@ -709,7 +711,7 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                 await browser.close()
                 return
             if ranked_startup:
-                for kind, capability, status in (("Episode", True, 503), ("Movie", True, 404), ("Movie", False, 429), ("Movie", False, 0)):
+                for kind, capability, status in (("Episode", True, 403), ("Episode", True, 503), ("Movie", True, 404), ("Movie", False, 429), ("Movie", False, 0)):
                     # Separate local preferences, history and cached title metadata
                     # for each case; the synthetic item ID is deliberately reused.
                     await context.close()
@@ -736,6 +738,13 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                     if status == 0:
                         assert "/media/untrusted" not in ranked_reads
                         assert any("ERR_CERT_AUTHORITY_INVALID" in (reason or "") for reason in failed_requests), failed_requests
+                    await poll(lambda: bool(events("next", "/Attempt")))
+                    for ordinal, name in enumerate(("invalid","slow","bad3","bad4","bad5","next"), 1):
+                        receipt = events(name, "/Attempt")[-1]["Selection"]
+                        assert receipt["Kind"] == ("automatic-first" if ordinal == 1 else "automatic-alternate"), receipt
+                        assert receipt["Ordinal"] == ordinal and receipt["Limit"] == 6, receipt
+                        if ordinal < 6:
+                            assert any(e.get("Reason")=="advance" for e in events(name,event="switch")), events(name)
                     assert ranked_prepare.count(True)==(1 if kind=="Movie" and capability else 0),ranked_prepare
                     assert parse_qs(urlsplit(page.url).fragment.split("?",1)[1])["source"]==[SOURCES["next"]]
                     print("Verified ranked startup:",kind,"mediated capability",capability,"first failure",status or "untrusted TLS","then four HTTP 503s, then decoded video and AAC",flush=True)
@@ -745,14 +754,27 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                 await context.add_init_script(init_script)
                 ranked_reads.clear()
                 ranked_status = 503
+                reports.clear()
                 page=await launch(play("invalid"))
                 await poll(lambda:"/media/invalid" in ranked_reads)
                 await page.wait_for_function("document.querySelector('video')?.error?.code === 4",timeout=10_000)
                 await asyncio.sleep(2)
+                assert events("invalid","/Attempt")[-1]["Selection"]["Kind"]=="named"
+                assert any(e.get("Reason")=="not-eligible" for e in events("invalid",event="switch")), events("invalid")
                 assert "/media/next" not in ranked_reads and "/media/slow" not in ranked_reads
                 await page.close()
-                await browser.close()
                 print("Verified explicit source stays named after terminal HTTP failure.",flush=True)
+                await context.close()
+                context = await browser.new_context()
+                await context.add_init_script(init_script.replace("skip-versions', 'true'", "skip-versions', 'false'"))
+                reports.clear()
+                page = await launch(f"#/item/{ITEM}")
+                await page.locator('button[data-venaryo-automatic]').first.click(timeout=10_000)
+                await page.locator('[data-ui=version-play]').first.click(timeout=10_000)
+                await poll(lambda:bool(events("invalid","/Attempt")))
+                assert events("invalid","/Attempt")[-1]["Selection"]["Kind"] == "manual"
+                print("Verified explicit picker reports manual selection.",flush=True)
+                await browser.close()
                 return
             if prepared_stall:
                 page = await launch(f"#/item/{ITEM}")

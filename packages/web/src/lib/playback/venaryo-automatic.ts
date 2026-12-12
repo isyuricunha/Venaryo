@@ -145,26 +145,50 @@ export function nativePlaybackLookup(sourceId: string, instead?: string) {
   return { explicit, useRankedList: !explicit };
 }
 
+type ReportDecision = (
+  reason: import('./startup-diagnostic.js').SwitchReason
+) => void;
+
 /** One ordered native transition on terminal startup failure, not a health observation. */
 export function makeVenaryoStartupTransition(
   stillOwnsPlayback: () => boolean,
   nextVersion: () => Promise<string | undefined>,
-  play: (id: string, startMs: number) => boolean
+  play: (id: string, startMs: number, report?: ReportDecision) => boolean
 ) {
   let exhausted = false;
-  return async (startMs: number, signal: AbortSignal): Promise<boolean> => {
+  return async (
+    startMs: number,
+    signal: AbortSignal,
+    report?: ReportDecision
+  ): Promise<boolean> => {
     if (
       exhausted ||
       signal.aborted ||
       !Number.isFinite(startMs) ||
       startMs < 0 ||
       !stillOwnsPlayback()
-    )
+    ) {
+      report?.('unowned');
       return false;
+    }
     exhausted = true;
-    const next = await nextVersion().catch(() => undefined);
-    return next && !signal.aborted && stillOwnsPlayback()
-      ? play(next, startMs)
-      : false;
+    let next: string | undefined;
+    try {
+      next = await nextVersion();
+    } catch {
+      report?.('lookup-failed');
+      return false;
+    }
+    if (signal.aborted || !stillOwnsPlayback()) {
+      report?.('cancelled');
+      return false;
+    }
+    if (!next) {
+      report?.('no-next-source');
+      return false;
+    }
+    const moved = play(next, startMs, report);
+    report?.(moved ? 'advance' : 'handoff-rejected');
+    return moved;
   };
 }

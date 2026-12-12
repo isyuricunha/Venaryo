@@ -191,6 +191,10 @@ interface PlayerProps {
     paused: boolean,
     recovery?: RecoveryPreferences
   ) => void;
+  selectionReport?: Omit<
+    import('@/lib/playback/startup-diagnostic').SelectionReport,
+    'Failover'
+  >;
   attemptedMediatedSourceId?: string;
   onAutomaticTerminalUnplayable?: PlayerOptions['onAutomaticTerminalUnplayable'];
   onNamedStartupRetry?: PlayerOptions['onNamedStartupRetry'];
@@ -435,8 +439,19 @@ export function PlayerPage({
           )?.Id ?? undefined
         );
       },
-      (next, at) => {
+      (next, at, report) => {
         const { itemId, playing, venaryoAutomatic } = latestAutomatic.current;
+        if (
+          venaryoAutomatic &&
+          (venaryoAutomatic.alternate?.attempted.length ?? 0) + 1 >=
+            (venaryoAutomatic.sourceLimit ?? 6)
+        )
+          report?.('source-limit');
+        else if (
+          venaryoAutomatic?.startupUntil !== undefined &&
+          performance.now() >= venaryoAutomatic.startupUntil
+        )
+          report?.('startup-expired');
         // Only the exact automatic action may hand off to another named
         // source. No shared failure-map writes or manual source changes.
         if (
@@ -539,7 +554,10 @@ export function PlayerPage({
   React.useEffect(() => {
     if (!winner) return;
     winner.stream?.close();
-    playOn({ itemId, sourceId: winner.source.Id!, startMs, playlist });
+    playOn(
+      { itemId, sourceId: winner.source.Id!, startMs, playlist },
+      'automatic-race'
+    );
   }, [winner, itemId, startMs, playlist]);
   const miniNow = React.useRef(mini);
   miniNow.current = mini;
@@ -647,6 +665,29 @@ export function PlayerPage({
             // result can replace it without an intermediate empty render.
             key={`${playing.venaryoPrepared ? 'prepared' : 'native'}:${restart?.n ?? 0}`}
             {...playing}
+            selectionReport={{
+              Kind:
+                restart || instead
+                  ? 'retry'
+                  : selectedByUser
+                    ? venaryoAutomatic?.alternate
+                      ? 'automatic-alternate'
+                      : 'automatic-first'
+                    : (playbackNow()?.selectionKind ??
+                      (playlist
+                        ? 'playlist'
+                        : startMs > 0
+                          ? 'resume'
+                          : sourceId
+                            ? 'named'
+                            : 'unscoped')),
+              ...(selectedByUser && {
+                Ordinal:
+                  (venaryoAutomatic?.alternate?.attempted.length ?? 0) + 1,
+                Limit: venaryoAutomatic?.sourceLimit,
+              }),
+              Available: playableSources(listed.data).length || undefined,
+            }}
             startMs={restart?.at ?? startMs}
             playlist={playlist}
             onCovered={setCovered}
@@ -818,7 +859,10 @@ function useNextVersion(
         if (!next.Id || next.Id === source.Id) return false;
         // eslint-disable-next-line lingui/no-unlocalized-strings -- internal diagnostic
         appLog('info', 'failover: moving to next version');
-        playOn({ itemId: item.Id!, sourceId: next.Id, startMs, playlist });
+        playOn(
+          { itemId: item.Id!, sourceId: next.Id, startMs, playlist },
+          stalled ? 'automatic-stall' : 'automatic-failover'
+        );
         return true;
       },
       stalled?.signal
@@ -1191,6 +1235,7 @@ function Player({
   onVenaryoDeclined,
   onVenaryoNativeRetry,
   attemptedMediatedSourceId,
+  selectionReport,
   onAutomaticTerminalUnplayable,
   onNamedStartupRetry,
   retryPaused,
@@ -1373,7 +1418,11 @@ function Player({
               MediaSourceId: source.Id!,
               PlaySessionId: diagSession!,
             },
-            diagOffer!
+            diagOffer!,
+            selectionReport && {
+              ...selectionReport,
+              Failover: settings.failover.enabled.read(),
+            }
           )
       : undefined,
     client,

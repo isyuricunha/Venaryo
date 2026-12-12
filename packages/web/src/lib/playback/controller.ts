@@ -233,7 +233,8 @@ export interface PlayerOptions {
   /** Only for a verified explicit automatic Play and its existing scoped next candidate. */
   onAutomaticTerminalUnplayable?: (
     positionMs: number,
-    signal: AbortSignal
+    signal: AbortSignal,
+    report?: (reason: import('./startup-diagnostic.js').SwitchReason) => void
   ) => Promise<boolean>;
   /** The engine in the app serving the file, whose stats get a page. */
   stream?: EngineStream;

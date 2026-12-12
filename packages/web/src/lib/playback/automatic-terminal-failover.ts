@@ -35,7 +35,7 @@ export function createAutomaticTerminalFailover(deadlineMs = 10_000) {
         if (!accepted) onDecline();
       };
       const timer = setTimeout(() => {
-        controller.abort();
+        controller.abort('timeout');
         finish(false);
       }, deadlineMs);
       pending = { controller, timer };

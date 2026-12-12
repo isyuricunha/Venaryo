@@ -17,6 +17,20 @@ export interface Playback {
   playlist?: string;
 }
 
+type SwitchKind =
+  'manual' | 'automatic-failover' | 'automatic-stall' | 'automatic-race';
+// Diagnostic context only. Never grants an automatic transition or enters a URL.
+let selection:
+  | { kind: SwitchKind; itemId: string; sourceId: string; expires: number }
+  | undefined;
+export function markSelection(
+  kind: SwitchKind,
+  itemId: string,
+  sourceId: string
+) {
+  selection = { kind, itemId, sourceId, expires: performance.now() + 2000 };
+}
+
 /** A link from search, played outside any title. */
 export interface LinkPlayback {
   link: string;
@@ -32,6 +46,7 @@ export type Playing = (Playback | LinkPlayback) & {
   mini: boolean;
   docked?: boolean;
   venaryoAutomatic?: VenaryoAutomaticIntent;
+  selectionKind?: SwitchKind;
 };
 
 let current: Playing | null = null;
@@ -82,6 +97,16 @@ export const canPreview = (): boolean =>
 
 /** The player's page opened: what already plays grows back, anything else starts afresh. */
 export function openPlayback(next: Playback | LinkPlayback): void {
+  const pending = selection;
+  selection = undefined;
+  const selectionKind =
+    pending &&
+    'itemId' in next &&
+    next.itemId === pending.itemId &&
+    next.sourceId === pending.sourceId &&
+    pending.expires > performance.now()
+      ? pending.kind
+      : undefined;
   if (current && playbackKey(current) === playbackKey(next)) {
     takeVenaryoAutomaticIntent({});
     if (current.mini) set({ ...current, mini: false });
@@ -90,7 +115,13 @@ export function openPlayback(next: Playback | LinkPlayback): void {
   const venaryoAutomatic = takeVenaryoAutomaticIntent(
     'itemId' in next ? next : {}
   );
-  set({ ...next, mini: false, docked: zapping || undefined, venaryoAutomatic });
+  set({
+    ...next,
+    selectionKind,
+    mini: false,
+    docked: zapping || undefined,
+    venaryoAutomatic,
+  });
   zapping = false;
 }
 
@@ -171,10 +202,12 @@ export function zapTo(next: Playback): void {
 }
 
 /** A title the player moves on to: its page shows it, or the mini player plays it on. */
-export function playOn(next: Playback): void {
+export function playOn(next: Playback, selectionKind?: SwitchKind): void {
+  if (selectionKind && onPlayerPage())
+    markSelection(selectionKind, next.itemId, next.sourceId);
   if (onPlayerPage())
     navigate(to.play(next.itemId, next.sourceId, next.startMs, next.playlist), {
       replace: true,
     });
-  else set({ ...next, mini: true, docked: current?.docked });
+  else set({ ...next, selectionKind, mini: true, docked: current?.docked });
 }

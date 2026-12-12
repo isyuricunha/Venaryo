@@ -621,3 +621,24 @@ describe('independent first-party browser receipts', () => {
     expect(records).toHaveLength(length);
   });
 });
+
+it('keeps only bounded selection details and one scoped decision after failure', () => {
+  const {log,records}=recorder();
+  const offer=log.plan(scope,source)!;
+  const receipt=log.begin(scope,offer,{Kind:'automatic-alternate',Ordinal:2,Limit:6,Available:12,Failover:true,extra:secret});
+  log.observed(scope,receipt,'failed','mediated-source-refused',undefined);
+  log.observed({...scope,viewer:'wrong'},receipt,'switch','disabled',undefined);
+  log.observed(scope,receipt,'switch',secret,undefined);
+  log.observed(scope,receipt,'switch','advance',undefined);
+  log.observed(scope,receipt,'switch','advance',undefined);
+  const decisions=records.filter(row=>row.result==='client-switch-decision');
+  expect(decisions).toHaveLength(1);
+  expect(decisions[0]).toMatchObject({selectionId:offer,attemptId:receipt,selectionKind:'automatic-alternate',sourceOrdinal:2,sourceLimit:6,availableSources:12,failoverEnabled:true,switchReason:'advance'});
+  log.begin(scope,offer,{Kind:'manual',Ordinal:99,Limit:77,Available:Infinity,Failover:secret});
+  expect(records.at(-1)?.selectionKind).toBe('manual');
+  expect(records.at(-1)?.sourceLimit).toBeUndefined();
+  expect(records.at(-1)?.availableSources).toBeUndefined();
+  log.begin(scope,offer,{Kind:secret});
+  expect(records.at(-1)?.selectionKind).toBeUndefined();
+  expect(JSON.stringify(records)).not.toContain(secret);
+});
