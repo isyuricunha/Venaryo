@@ -122,3 +122,20 @@ it('keeps only bounded, unexpired public title fields for the matching alias and
   assert.equal(index.find('scope', 'orbita', ['mine'], 1024, 101).length, 0);
   assert.equal(index.stats().indexBytes, 0);
 });
+
+it('repeating a broad warm query does not rotate the capped window', () => {
+  const index = new SearchIndex();
+  const rows = Array.from({ length: 160 }, (_, i) => ({
+    id: 'tt' + (1000000 + i),
+    name: 'Test series ' + i,
+    type: 'series',
+  }));
+  const budget = 1024 * 1024;
+  index.add('one', 'scope', rows, budget, 100);
+  const find = () =>
+    index.find('scope', 'test', ['one'], budget, 10).map((r) => r.id);
+  const first = find();
+  assert.equal(first.length, 96);
+  assert.deepEqual(find(), first);
+  assert.deepEqual(find(), first);
+});

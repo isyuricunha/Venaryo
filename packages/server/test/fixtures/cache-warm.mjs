@@ -245,6 +245,53 @@ try {
     rows.map((x) => x.id),
     ['slow', 'fast']
   );
+  const noisy = {
+    ...engine,
+    getCatalogs: () => [
+      {
+        type: 'movie',
+        id: 'browse',
+        name: 'Browse',
+        extra: [{ name: 'search' }],
+      },
+      {
+        type: 'movie',
+        id: 'translated',
+        name: 'Translated',
+        extra: [{ name: 'search', isRequired: true }],
+      },
+    ],
+    async getCatalog(type, id, extras) {
+      const term = new URLSearchParams(extras).get('search');
+      return {
+        data:
+          id === 'browse'
+            ? [
+                ...Array.from({ length: 30 }, (_, i) => item('popular' + i)),
+                item(term),
+              ]
+            : [item('translated ' + term)],
+      };
+    },
+  };
+  for (const term of ['Avengers', 'Naruto', 'Avengers']) {
+    const partials = [];
+    const result = await core.searchCatalogs(
+      noisy,
+      term,
+      2,
+      ['movie'],
+      undefined,
+      {
+        preview: async (items) => partials.push(...items),
+      }
+    );
+    assert.deepEqual(
+      result.map((x) => x.name),
+      [term, 'translated ' + term]
+    );
+    assert.ok(partials.every((x) => x.name.includes(term)));
+  }
   const aborted = AbortSignal.abort();
   assert.deepEqual(
     await core.searchCatalogs(engine, 'cancel', 48, ['movie'], undefined, {

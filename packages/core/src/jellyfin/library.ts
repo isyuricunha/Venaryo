@@ -1,4 +1,5 @@
 import pLimit, { type LimitFunction } from 'p-limit';
+import { relevantCatalogHits } from './catalog-search.js';
 import { config as appConfig } from '../config/index.js';
 import type { Meta, MetaPreview, UserData } from '../db/schemas.js';
 import type { AIOStreams } from '../main/index.js';
@@ -1125,10 +1126,20 @@ async function searchEach(
             limit: groupTitles ? limit + Math.min(limit, 64) : limit,
             search: term,
             singlePage: true,
+            // Filter before pagination so a small limit cannot hide a
+            // matching item behind a provider's unfiltered browse rows.
+            select: groupTitles
+              ? (rows) =>
+                  relevantCatalogHits(
+                    rows.filter(keep),
+                    term,
+                    isBrowsable(catalog)
+                  )
+              : undefined,
             signal: options.signal,
           });
           if (options.signal?.aborted) return;
-          lists[index] = page.items.filter(keep);
+          lists[index] = groupTitles ? page.items : page.items.filter(keep);
           recordLatency(key, performance.now() - started);
         } catch {
           if (!options.signal?.aborted)

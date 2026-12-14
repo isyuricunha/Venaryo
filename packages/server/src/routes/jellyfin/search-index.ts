@@ -101,7 +101,8 @@ export class SearchIndex {
     if (query.length < 2 || term.length > 128) return [];
     const words = query.split(' ').slice(0, 12);
     const matches: MetaPreview[] = [];
-    const hits: string[] = [];
+    // Reads must not rotate the capped result window. Refreshes control
+    // eviction order independently of what a user happens to search for.
     for (const [key, entry] of this.entries) {
       if (entry.expires <= now || !aliases.includes(entry.alias)) {
         this.bytes -= entry.bytes;
@@ -117,13 +118,7 @@ export class SearchIndex {
       )
         continue;
       matches.push(entry.title);
-      hits.push(key);
       if (matches.length === 96) break;
-    }
-    for (const key of hits) {
-      const entry = this.entries.get(key)!;
-      this.entries.delete(key);
-      this.entries.set(key, entry);
     }
     return matches;
   }
