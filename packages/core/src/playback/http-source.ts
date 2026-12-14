@@ -102,7 +102,10 @@ export interface HttpSourceReader {
   openNamedReader(
     source: HealthSource,
     options: HttpSequentialOpeningOptions
-  ): Promise<{ reader: ProgressiveHttpReader; sequential?: SequentialHttpReader }>;
+  ): Promise<{
+    reader: ProgressiveHttpReader;
+    sequential?: SequentialHttpReader;
+  }>;
   /** Explicit playback only; one finite public representation, never a health probe. */
   openSequentialReader(
     source: HealthSource,
@@ -1356,15 +1359,31 @@ export function createHttpSourceOperations(
       const authorized = authorize(source);
       if (!authorized.grant.resolvedPublic)
         throw new HttpSourceError('not-authorized', 'sequential-not-public');
-      const result = await collect(authorized, PROBE_LIMIT, opening.signal, true, true);
+      const result = await collect(
+        authorized,
+        PROBE_LIMIT,
+        opening.signal,
+        true,
+        true
+      );
       if (result.range?.validator)
-        return { reader: progressiveFromOpening(authorized, result, opening.signal) };
+        return {
+          reader: progressiveFromOpening(authorized, result, opening.signal),
+        };
       // The final URL and its surviving headers were admitted by this very
       // opening. Start a new finite representation there; discard the sample,
       // never splice it into the new response or contact the rotating issuer.
-      if (!result.finalSource || !result.prefix || !isProgressive(result.prefix))
+      if (
+        !result.finalSource ||
+        !result.prefix ||
+        !isProgressive(result.prefix)
+      )
         throw new HttpSourceError('unsupported-media');
-      const sequential = await openSequential(source, opening, result.finalSource);
+      const sequential = await openSequential(
+        source,
+        opening,
+        result.finalSource
+      );
       return { reader: sequential, sequential };
     },
     openSequentialReader: (source, opening) => openSequential(source, opening),

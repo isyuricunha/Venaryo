@@ -437,29 +437,46 @@ export function createVenaryoRuntime(
       assertOpen(signal);
       const sourceSignal = scopedSignal(signal);
       const selected = selectTransport(source, actor);
-      if (selected.reader === transport && resolvedPublicOrigin &&
-          selected.source.credentialScope === 'public-direct') {
+      if (
+        selected.reader === transport &&
+        resolvedPublicOrigin &&
+        selected.source.credentialScope === 'public-direct'
+      ) {
         // Named playback only. The transport retains redirect state privately
         // and validates the new finite response before admitting a spool.
-        const { reader, sequential } = await transport.openNamedReader(selected.source, {
-          signal: sourceSignal,
-          maxBytes: maxSourceBytes,
-          probeBytes: maxProbeBytes,
-          reservedOutputBytes: config.maxOutputBytes * config.maxArtifacts,
-        });
+        const { reader, sequential } = await transport.openNamedReader(
+          selected.source,
+          {
+            signal: sourceSignal,
+            maxBytes: maxSourceBytes,
+            probeBytes: maxProbeBytes,
+            reservedOutputBytes: config.maxOutputBytes * config.maxArtifacts,
+          }
+        );
         try {
           assertOpen(signal);
-          return sourceLease(reader, sourceSignal, sequential,
-            namedProbeBudgetMs(reader.size, performance.now() - openingAt));
+          return sourceLease(
+            reader,
+            sourceSignal,
+            sequential,
+            namedProbeBudgetMs(reader.size, performance.now() - openingAt)
+          );
         } catch (failure) {
           await sequential?.close();
           throw failure;
         }
       }
-      const input = await selected.reader.openProgressiveReader(selected.source, sourceSignal);
+      const input = await selected.reader.openProgressiveReader(
+        selected.source,
+        sourceSignal
+      );
       assertOpen(signal);
-      return sourceLease(input, sourceSignal, undefined,
-        namedProbeBudgetMs(input.size, performance.now() - openingAt));
+      return sourceLease(
+        input,
+        sourceSignal,
+        undefined,
+        namedProbeBudgetMs(input.size, performance.now() - openingAt)
+      );
     },
     async inspectSource(source, signal, actor) {
       assertOpen(signal);

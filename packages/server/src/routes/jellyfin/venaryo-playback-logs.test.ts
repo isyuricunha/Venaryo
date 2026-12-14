@@ -75,21 +75,45 @@ describe('server playback logs', () => {
       stage: 'plan',
       planDetail: 'no-compatible-plan',
       observation: {
-        container: 'mp4', format: 'mov', durationSeconds: 2, size: 1000,
+        container: 'mp4',
+        format: 'mov',
+        durationSeconds: 2,
+        size: 1000,
         tracks: [
-          { index: 0, type: 'video', codec: 'h264', profile: secret,
-            pixelFormat: 'yuv420p', width: 1920, height: 1080, level: 41,
-            colorTransfer: 'bt709', colorPrimaries: secret },
+          {
+            index: 0,
+            type: 'video',
+            codec: 'h264',
+            profile: secret,
+            pixelFormat: 'yuv420p',
+            width: 1920,
+            height: 1080,
+            level: 41,
+            colorTransfer: 'bt709',
+            colorPrimaries: secret,
+          },
           { index: 1, type: 'audio', codec: 'aac', channels: 2, default: true },
           { index: 2, type: 'subtitle', codec: 'subrip', forced: true },
         ],
       },
     })('unavailable');
-    expect(records[0]).toMatchObject({ media: {
-      container: 'mp4', videoCount: 1, audioCount: 1, subtitleCount: 1,
-      video: { codec: 'h264', profile: 'other', width: 1920, level: 41, primaries: 'other' },
-      audio: [{ codec: 'aac', channels: 2, default: true }], forcedSubtitles: 1,
-    }});
+    expect(records[0]).toMatchObject({
+      media: {
+        container: 'mp4',
+        videoCount: 1,
+        audioCount: 1,
+        subtitleCount: 1,
+        video: {
+          codec: 'h264',
+          profile: 'other',
+          width: 1920,
+          level: 41,
+          primaries: 'other',
+        },
+        audio: [{ codec: 'aac', channels: 2, default: true }],
+        forcedSubtitles: 1,
+      },
+    });
     expect(JSON.stringify(records)).not.toContain(secret);
   });
 
@@ -623,22 +647,52 @@ describe('independent first-party browser receipts', () => {
 });
 
 it('keeps only bounded selection details and one scoped decision after failure', () => {
-  const {log,records}=recorder();
-  const offer=log.plan(scope,source)!;
-  const receipt=log.begin(scope,offer,{Kind:'automatic-alternate',Ordinal:2,Limit:6,Available:12,Failover:true,extra:secret});
-  log.observed(scope,receipt,'failed','mediated-source-refused',undefined);
-  log.observed({...scope,viewer:'wrong'},receipt,'switch','disabled',undefined);
-  log.observed(scope,receipt,'switch',secret,undefined);
-  log.observed(scope,receipt,'switch','advance',undefined);
-  log.observed(scope,receipt,'switch','advance',undefined);
-  const decisions=records.filter(row=>row.result==='client-switch-decision');
+  const { log, records } = recorder();
+  const offer = log.plan(scope, source)!;
+  const receipt = log.begin(scope, offer, {
+    Kind: 'automatic-alternate',
+    Ordinal: 2,
+    Limit: 6,
+    Available: 12,
+    Failover: true,
+    extra: secret,
+  });
+  log.observed(scope, receipt, 'failed', 'mediated-source-refused', undefined);
+  log.observed(
+    { ...scope, viewer: 'wrong' },
+    receipt,
+    'switch',
+    'disabled',
+    undefined
+  );
+  log.observed(scope, receipt, 'switch', secret, undefined);
+  log.observed(scope, receipt, 'switch', 'advance', undefined);
+  log.observed(scope, receipt, 'switch', 'advance', undefined);
+  const decisions = records.filter(
+    (row) => row.result === 'client-switch-decision'
+  );
   expect(decisions).toHaveLength(1);
-  expect(decisions[0]).toMatchObject({selectionId:offer,attemptId:receipt,selectionKind:'automatic-alternate',sourceOrdinal:2,sourceLimit:6,availableSources:12,failoverEnabled:true,switchReason:'advance'});
-  log.begin(scope,offer,{Kind:'manual',Ordinal:99,Limit:77,Available:Infinity,Failover:secret});
+  expect(decisions[0]).toMatchObject({
+    selectionId: offer,
+    attemptId: receipt,
+    selectionKind: 'automatic-alternate',
+    sourceOrdinal: 2,
+    sourceLimit: 6,
+    availableSources: 12,
+    failoverEnabled: true,
+    switchReason: 'advance',
+  });
+  log.begin(scope, offer, {
+    Kind: 'manual',
+    Ordinal: 99,
+    Limit: 77,
+    Available: Infinity,
+    Failover: secret,
+  });
   expect(records.at(-1)?.selectionKind).toBe('manual');
   expect(records.at(-1)?.sourceLimit).toBeUndefined();
   expect(records.at(-1)?.availableSources).toBeUndefined();
-  log.begin(scope,offer,{Kind:secret});
+  log.begin(scope, offer, { Kind: secret });
   expect(records.at(-1)?.selectionKind).toBeUndefined();
   expect(JSON.stringify(records)).not.toContain(secret);
 });

@@ -2660,35 +2660,61 @@ test('bound reader preserves same-origin required headers but does not renew an 
 
 test('named fallback never recontacts a rotating redirect issuer without Range or validator', async () => {
   for (const rangeIgnored of [true, false]) {
-    let issuer = 0, destinationReads = 0;
+    let issuer = 0,
+      destinationReads = 0;
     const destination = 'http://cdn.example/file?lease=fixture';
-    const reader = createHttpSourceOperations([], compatibleRedirectOptions, async (_, url, headers) => {
-      if (url.href === resolvedSource.url) {
-        assert.equal(++issuer, 1);
-        return response(302, { location: destination });
+    const reader = createHttpSourceOperations(
+      [],
+      compatibleRedirectOptions,
+      async (_, url, headers) => {
+        if (url.href === resolvedSource.url) {
+          assert.equal(++issuer, 1);
+          return response(302, { location: destination });
+        }
+        assert.equal(url.href, destination);
+        assert.equal(headers.authorization, undefined);
+        assert.equal(headers.referer, undefined);
+        if (++destinationReads === 1) {
+          assert.equal(headers.range, 'bytes=0-4095');
+          if (!rangeIgnored)
+            return response(
+              206,
+              {
+                'content-range': `bytes 0-4095/${media.length}`,
+                'content-length': '4096',
+              },
+              Readable.from([media.subarray(0, 4096)])
+            );
+        } else assert.equal(headers.range, undefined);
+        return response(
+          200,
+          { 'content-length': String(media.length) },
+          Readable.from([media])
+        );
       }
-      assert.equal(url.href, destination);
-      assert.equal(headers.authorization, undefined);
-      assert.equal(headers.referer, undefined);
-      if (++destinationReads === 1) {
-        assert.equal(headers.range, 'bytes=0-4095');
-        if (!rangeIgnored) return response(206, {
-          'content-range': `bytes 0-4095/${media.length}`,
-          'content-length': '4096',
-        }, Readable.from([media.subarray(0,4096)]));
-      } else assert.equal(headers.range, undefined);
-      return response(200, {'content-length': String(media.length)}, Readable.from([media]));
-    });
+    );
     try {
-      const opened = await reader.openNamedReader({
-        ...resolvedSource, headers: {Authorization:'Bearer fixture',Referer:'https://fixture.example/'}
-      }, {signal:signal(),maxBytes:32768,probeBytes:4096});
+      const opened = await reader.openNamedReader(
+        {
+          ...resolvedSource,
+          headers: {
+            Authorization: 'Bearer fixture',
+            Referer: 'https://fixture.example/',
+          },
+        },
+        { signal: signal(), maxBytes: 32768, probeBytes: 4096 }
+      );
       assert(opened.sequential);
-      assert.equal(opened.reader,opened.sequential);
+      assert.equal(opened.reader, opened.sequential);
       opened.sequential.enablePlayback();
-      assert.deepEqual(Buffer.concat(await (await opened.reader.open(0,media.length,signal())).toArray()),media);
-      assert.equal(issuer,1);
-      assert.equal(destinationReads,2);
+      assert.deepEqual(
+        Buffer.concat(
+          await (await opened.reader.open(0, media.length, signal())).toArray()
+        ),
+        media
+      );
+      assert.equal(issuer, 1);
+      assert.equal(destinationReads, 2);
       await opened.sequential.close();
     } finally {
       await reader.closeSequentialReader();
@@ -2698,16 +2724,36 @@ test('named fallback never recontacts a rotating redirect issuer without Range o
 
 test('named sequential fallback refuses another redirect from the admitted destination', async () => {
   let calls = 0;
-  const reader = createHttpSourceOperations([], compatibleRedirectOptions, async (_, url) => {
-    calls++;
-    if(calls===1)return response(302,{location:'http://cdn.example/file'});
-    assert.equal(url.href,'http://cdn.example/file');
-    if(calls===2)return response(200,{'content-length':String(media.length)},Readable.from([media]));
-    if(calls===3)return response(302,{location:'http://cdn.example/replacement'});
-    assert.fail('replacement must not be contacted');
-  });
+  const reader = createHttpSourceOperations(
+    [],
+    compatibleRedirectOptions,
+    async (_, url) => {
+      calls++;
+      if (calls === 1)
+        return response(302, { location: 'http://cdn.example/file' });
+      assert.equal(url.href, 'http://cdn.example/file');
+      if (calls === 2)
+        return response(
+          200,
+          { 'content-length': String(media.length) },
+          Readable.from([media])
+        );
+      if (calls === 3)
+        return response(302, { location: 'http://cdn.example/replacement' });
+      assert.fail('replacement must not be contacted');
+    }
+  );
   try {
-    await assert.rejects(reader.openNamedReader(resolvedSource,{signal:signal(),maxBytes:32768,probeBytes:4096}),reason('changed'));
-    assert.equal(calls,3);
-  } finally { await reader.closeSequentialReader(); }
+    await assert.rejects(
+      reader.openNamedReader(resolvedSource, {
+        signal: signal(),
+        maxBytes: 32768,
+        probeBytes: 4096,
+      }),
+      reason('changed')
+    );
+    assert.equal(calls, 3);
+  } finally {
+    await reader.closeSequentialReader();
+  }
 });

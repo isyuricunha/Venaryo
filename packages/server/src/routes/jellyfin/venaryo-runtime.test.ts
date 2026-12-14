@@ -127,7 +127,9 @@ beforeEach(() => {
     // property still must not reach the proc boundary.
     unexpected: source.url,
   });
-  calls.openNamedReader.mockResolvedValue({ reader: { size: 16, open: calls.read } });
+  calls.openNamedReader.mockResolvedValue({
+    reader: { size: 16, open: calls.read },
+  });
   calls.read.mockImplementation(() => Promise.resolve(Readable.from(['test'])));
   calls.observe.mockResolvedValue(observation);
   calls.softwareCandidate.mockResolvedValue({
@@ -170,7 +172,7 @@ describe('Venaryo server runtime composition', () => {
     await runtime.openSource(publicSource);
     expect(calls.openNamedReader).toHaveBeenCalledWith(
       publicSource,
-      expect.objectContaining({signal: expect.any(AbortSignal)})
+      expect.objectContaining({ signal: expect.any(AbortSignal) })
     );
     await runtime.close();
   });
@@ -699,7 +701,10 @@ describe('bounded sequential playback fallback', () => {
     const enablePlayback = vi.fn();
     const close = vi.fn(async () => {});
     const sequential = { size: 16, open: calls.read, enablePlayback, close };
-    calls.openNamedReader.mockResolvedValueOnce({reader: sequential, sequential});
+    calls.openNamedReader.mockResolvedValueOnce({
+      reader: sequential,
+      sequential,
+    });
     const lease = await runtime.openSource(publicSource);
     expect(calls.openNamedReader).toHaveBeenCalledWith(publicSource, {
       signal: expect.any(AbortSignal),

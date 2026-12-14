@@ -419,7 +419,11 @@ export function venaryoHlsFallback(
             attempt.file = { ...attempt.file, startMs: unsupported.positionMs };
           // Decoding already failed: do not retry the identical bytes through
           // a relay. Let the exact-source planner choose a supported conversion.
-          void open(attempt, unsupported, event.diagnostic?.reason === 'native-decode');
+          void open(
+            attempt,
+            unsupported,
+            event.diagnostic?.reason === 'native-decode'
+          );
           return;
         }
       }
