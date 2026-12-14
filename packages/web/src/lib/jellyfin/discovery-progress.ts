@@ -81,10 +81,8 @@ export async function readSearchResponse<T>(
     const items = frame.data.Items as { Id: string }[];
     // Pin surviving cards while retaining the server's final membership and metadata.
     const rank = new Map(previous.map((item, i) => [item.Id, i]));
-    if (frame.type === 'progress') {
-      const found = new Set(items.map((item) => item.Id));
-      items.push(...previous.filter((item) => !found.has(item.Id)));
-    }
+    // Each frame is a full snapshot. A newer one can supersede a warm
+    // index match or replace a duplicate with a better descriptor.
     items.sort(
       (a, b) => (rank.get(a.Id) ?? Infinity) - (rank.get(b.Id) ?? Infinity)
     );

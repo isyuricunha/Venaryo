@@ -82,3 +82,50 @@ by default. The existing per-configuration limit also applies. Faster catalogs
 are scheduled first after sampling. The server interleaves final results in
 configured order. Changing terms cancels the browser request and skips queued
 reads. Already running shared addon requests may complete and populate Redis.
+
+### Search consistency and alternate listings
+
+The web app separates results by server, profile, item types and exact term.
+Editing the field hides the previous term and its suggestions immediately.
+The browser cancels obsolete requests. Each progress frame replaces the
+previous snapshot, keeping the relative positions of surviving IDs. The
+search indicator stays visible until the title requests settle. A provisional
+match can disappear if the providers do not confirm it. Reading the same
+warm index no longer rotates its 96-entry window.
+
+A fresh in-memory result can still be reused. On revalidation the browser
+waits for the server. It saves only complete search replies to IndexedDB,
+without the pagination delay. It reads a saved search only after a connection
+failure, subject to the device retention setting. Application errors do not
+trigger that fallback. The search key version isolates older entries without
+clearing any other cache. Existing server-side catalog TTLs still apply.
+
+For Jellyfin title search, a browsable catalog can advertise a search filter
+and still return its regular shelf. Before applying the result limit, the
+server checks pages with at least ten eligible titles and a normalized search
+of at least two characters (raw input at most 128 characters). When fewer
+than half match, only matches from that page enter previews and results.
+The check uses word prefixes in names, aliases, original titles, identifiers
+and release information. It ignores a leading article. Dedicated search
+providers and small pages keep their original results. This heuristic can
+miss a translation if a browse provider omits all matching names. It does
+not validate the relevance of each result from a dedicated search provider.
+
+Within each home catalog row, Discover grid or search result set, the web
+app groups compatible movie or series listings by type, year and normalized
+title. Exact IMDb or TMDB movie IDs also connect translations from the same
+year. Conflicting provider IDs, missing years and distinct season labels stay
+separate. A shared series ID alone never identifies a particular anime cour.
+The card favors a listing with playback progress, then a favorite, a watched
+listing or one with known provider IDs. Use the count on a card or its
+context menu to open an alternate listing. Each keeps its original details,
+sources and watch state. Catalog pagination, favorites, history, stock
+Jellyfin libraries and the native API response format are unchanged.
+
+Run `pnpm -F core test`, `pnpm -F web test:venaryo` and, after building core,
+`pnpm -F server exec vitest run src/routes/jellyfin/cache-warm-plan.test.ts`.
+After building the web app, run
+`python3 .github/scripts/test-venaryo-browser-search.py` with aiohttp,
+Playwright and Chromium installed. Set `CHROME` to use an existing Chromium
+binary. The browser test uses a loopback server, synthetic catalog data and
+isolated browser contexts.

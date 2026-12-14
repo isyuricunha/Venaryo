@@ -84,3 +84,21 @@ test('search previews pin surviving results and never complete a truncated strea
   assert.deepEqual(data, { Items: [{ Id: 'b', Name: 'Final' }, { Id: 'a' }] });
   await assert.rejects(readSearchResponse(new Response(preview), () => {}));
 });
+
+test('later frames remove superseded warm and duplicate cards before the final reply', async () => {
+  const ids = (values: string[]) => ({ Items: values.map((Id) => ({ Id })) });
+  const body =
+    frame({ type: 'progress', data: ids(['warm', 'b']) }) +
+    frame({ type: 'progress', data: ids(['a', 'b']) }) +
+    frame({ type: 'result', data: ids(['a', 'b']) });
+  const seen: string[][] = [];
+  const result = await readSearchResponse<ReturnType<typeof ids>>(
+    new Response(body),
+    (p) => seen.push(p.Items.map((x) => x.Id))
+  );
+  assert.deepEqual(seen, [
+    ['warm', 'b'],
+    ['b', 'a'],
+  ]);
+  assert.deepEqual(result.Items, ids(['b', 'a']).Items);
+});

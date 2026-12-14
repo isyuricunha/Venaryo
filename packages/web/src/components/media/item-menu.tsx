@@ -130,6 +130,7 @@ function DownloadEntry({
 }
 
 interface MenuTarget {
+  alternatives?: BaseItemDto[];
   item: BaseItemDto;
   /** Shown on the page the item opens, so it offers no way there. */
   onPage?: boolean;
@@ -236,6 +237,7 @@ export function ItemMenu({
   return (
     <div
       {...watched}
+      className={target.alternatives?.length ? 'relative' : undefined}
       style={{ WebkitTouchCallout: 'none' }}
       onContextMenu={(e) => {
         window.clearTimeout(pressTimer);
@@ -261,11 +263,38 @@ export function ItemMenu({
       onPointerCancel={endPress}
     >
       {children}
+      {!!target.alternatives?.length && (
+        <button
+          type="button"
+          data-ui="title-alternatives"
+          data-focus="own"
+          aria-haspopup="menu"
+          aria-label={t`Choose a version`}
+          title={t`Choose a version`}
+          className="absolute start-2 top-2 z-[2] inline-flex min-h-7 items-center gap-1 rounded-full bg-black/80 px-2 text-xs font-semibold text-white shadow focus-visible:ring-2"
+          onClick={(e) => {
+            const box = e.currentTarget.getBoundingClientRect();
+            open(
+              target,
+              { clientX: box.left, clientY: box.bottom },
+              e.currentTarget.parentElement ?? undefined
+            );
+          }}
+        >
+          <BiListUl aria-hidden />
+          {1 + target.alternatives.length}
+        </button>
+      )}
     </div>
   );
 }
 
-function ItemMenuContent({ item, onPage, onDetails }: MenuTarget) {
+function ItemMenuContent({
+  item,
+  alternatives,
+  onPage,
+  onDetails,
+}: MenuTarget) {
   const setPlayed = useSetPlayed();
   const setPlayedUpTo = useSetPlayedUpTo();
   const clearResume = useClearResume();
@@ -295,6 +324,23 @@ function ItemMenuContent({ item, onPage, onDetails }: MenuTarget) {
       <ContextMenuLabel className="line-clamp-1">
         {onPage ? item.Name : itemTitle(item)}
       </ContextMenuLabel>
+      {!!alternatives?.length && (
+        <>
+          {[item, ...alternatives].map((variant, index) => (
+            <ContextMenuItem
+              key={variant.Id}
+              data-name="open-variant"
+              onSelect={() => navigate(itemPath(variant))}
+            >
+              <BiInfoCircle />
+              <span className="line-clamp-2">
+                {index + 1}. {itemTitle(variant)}
+              </span>
+            </ContextMenuItem>
+          ))}
+          <ContextMenuSeparator />
+        </>
+      )}
       {playable && <PlayEntries item={item} />}
       {playable && !channel && (
         <ContextMenuItem

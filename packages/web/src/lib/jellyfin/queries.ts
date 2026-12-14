@@ -1,7 +1,6 @@
 import { t } from '@lingui/core/macro';
 import React from 'react';
 import {
-  keepPreviousData,
   type QueryCache,
   queryOptions,
   useInfiniteQuery,
@@ -376,7 +375,7 @@ export function useSearch(
     signal: AbortSignal;
   }>();
   const result = useQuery({
-    queryKey: [...useKey(), 'search', types, term],
+    queryKey: [...useKey(), 'search', 'v2', types, term],
     meta: { cache: 'search' },
     queryFn: ({ signal }) =>
       client.request<BaseItemDtoQueryResult>('GET', '/Items', {
@@ -404,13 +403,12 @@ export function useSearch(
           : undefined,
       }),
     enabled: enabled && term.length >= 2,
-    placeholderData: keepPreviousData,
   });
   if (
     partial &&
     enabled &&
     result.isFetching &&
-    (result.isLoading || result.isPlaceholderData) &&
+    result.isLoading &&
     !partial.signal.aborted &&
     partial.term === term &&
     partial.types === types &&
@@ -423,6 +421,13 @@ export function useSearch(
       isLoading: false,
       isPlaceholderData: false,
     };
+  // TanStack retains the previous data on a failed refetch. A transport
+  // fallback is handled by the persister. Other errors must stay visible.
+  if (
+    result.data !== undefined &&
+    (result.isError || (result.isFetching && result.isStale))
+  )
+    return { ...result, data: undefined, isLoading: result.isFetching };
   return result;
 }
 
@@ -447,7 +452,6 @@ export function useSearchSuggestions(
       ),
     enabled: enabled && term.length >= 2,
     staleTime: 5 * 60_000,
-    placeholderData: keepPreviousData,
   });
 }
 

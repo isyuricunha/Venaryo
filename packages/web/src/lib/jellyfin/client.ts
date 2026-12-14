@@ -209,6 +209,7 @@ export class JellyfinClient {
         body: init.body === undefined ? undefined : JSON.stringify(init.body),
         keepalive: init.keepalive,
         signal: init.signal,
+        ...(init.query?.SearchTerm && { cache: 'no-store' as const }),
       });
     } catch (error) {
       // Dropped by the app, which says nothing about the server.

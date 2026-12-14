@@ -202,15 +202,19 @@ export function writeQuery(
     older.done();
   }
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      unsaved.delete(entry.id);
-      const json = JSON.stringify(data);
-      // UTF-16, as the engine keeps it.
-      write(
-        { ...entry, size: json.length * 2 },
-        { id: entry.id, savedAt, json }
-      ).then(resolve, reject);
-    }, QUERY_QUIET_MS);
+    // Search writes only the final snapshot and needs no pagination delay.
+    const timer = setTimeout(
+      () => {
+        unsaved.delete(entry.id);
+        const json = JSON.stringify(data);
+        // UTF-16, as the engine keeps it.
+        write(
+          { ...entry, size: json.length * 2 },
+          { id: entry.id, savedAt, json }
+        ).then(resolve, reject);
+      },
+      entry.category === 'search' ? 0 : QUERY_QUIET_MS
+    );
     unsaved.set(entry.id, { entry, timer, done: () => resolve(0) });
   });
 }

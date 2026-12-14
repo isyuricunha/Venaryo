@@ -1,6 +1,7 @@
 import { plural, t } from '@lingui/core/macro';
 import { Trans } from '@lingui/react/macro';
 import React from 'react';
+import { titleCards } from '@/lib/jellyfin/title-cards';
 import { Button } from '@aiostreams/ui/button';
 import { Combobox } from '@aiostreams/ui/combobox';
 import { Skeleton } from '@aiostreams/ui/skeleton';
@@ -278,12 +279,16 @@ export function DiscoverPage({
     enabled: !!view && !genres.isLoading,
     ...(stock && { sortBy: SORTS[sort.key], descending: sort.descending }),
   });
-  const items = pages.data?.pages.flatMap((p) => p.Items ?? []) ?? [];
+  const items = React.useMemo(
+    () => pages.data?.pages.flatMap((p) => p.Items ?? []) ?? [],
+    [pages.data]
+  );
   // A catalog's total is a guess until it has been read to the end.
-  const total =
-    stock || !pages.hasNextPage
-      ? pages.data?.pages.at(-1)?.TotalRecordCount
-      : undefined;
+  const total = stock
+    ? pages.data?.pages.at(-1)?.TotalRecordCount
+    : pages.hasNextPage || !pages.data
+      ? undefined
+      : titleCards(items).length;
   const label = view ? libraryLabel(view) : undefined;
 
   React.useEffect(() => {
@@ -434,6 +439,7 @@ export function DiscoverPage({
           <>
             <div data-nav-start>
               <MixedGrid
+                groupTitles={!stock}
                 items={items}
                 client={client}
                 loading={pages.isLoading}

@@ -1,4 +1,5 @@
 import React from 'react';
+import { titleCards } from '@/lib/jellyfin/title-cards';
 import { Skeleton } from '@aiostreams/ui/skeleton';
 import type { JellyfinClient } from '@/lib/jellyfin/client';
 import { cardImages, cardShape, animatedPosterOf } from '@/lib/artwork/urls';
@@ -18,12 +19,18 @@ export function MixedGrid({
   items,
   client,
   loading,
+  groupTitles = false,
 }: {
   items: BaseItemDto[];
   client: JellyfinClient;
   loading?: boolean;
+  groupTitles?: boolean;
 }) {
   const height = React.useRef(0);
+  const cards = React.useMemo(
+    () => titleCards(items, groupTitles),
+    [items, groupTitles]
+  );
   const landscape =
     items.length > 0 &&
     items.filter((i) => cardShape(i) === 'landscape').length > items.length / 2;
@@ -37,7 +44,7 @@ export function MixedGrid({
               className="aspect-[2/3] h-auto w-full rounded-lg"
             />
           ))}
-        {items.map((child, i) => (
+        {cards.map(({ item: child, alternatives }, i) => (
           <NearCell
             key={child.Id}
             first={i < FIRST_DRAWN}
@@ -45,7 +52,7 @@ export function MixedGrid({
             estimate={landscape ? 'aspect-video' : 'aspect-[2/3]'}
             {...fadeIn(i)}
           >
-            <ItemMenu item={child}>
+            <ItemMenu item={child} alternatives={alternatives}>
               <PosterCard
                 href={href(itemPath(child))}
                 shape={landscape ? 'landscape' : cardShape(child)}

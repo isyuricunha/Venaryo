@@ -1,6 +1,7 @@
 import { t } from '@lingui/core/macro';
 import { Trans } from '@lingui/react/macro';
 import React from 'react';
+import { titleCards } from '@/lib/jellyfin/title-cards';
 import { toast } from 'sonner';
 import {
   BiCog,
@@ -69,7 +70,8 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
   const debounced = useDebounce(typed, 250);
   // A link plays rather than searches, and isn't kept as a recent search.
   const link = React.useMemo(() => parseLink(typed), [typed]);
-  const query = link ? '' : typed === chosen ? typed : debounced;
+  const settled = typed === chosen || typed === debounced;
+  const query = link || !settled ? '' : typed;
   const [combine] = useSetting(settings.interface.combineSearch);
   // One search per kind, so neither fills the other's result limit.
   const mixed = useSearch(query, 'Movie,Series', combine);
@@ -89,10 +91,11 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
     ? []
     : (episodes.data?.Items ?? []);
   const suggesting = typed !== chosen && !link;
+  const hintTerm = useDebounce(typed, 200);
   const suggestions = useSearchSuggestions(
-    useDebounce(typed, 200),
+    hintTerm,
     SUGGESTIONS,
-    suggesting
+    suggesting && hintTerm === typed
   );
   const history = useSearchHistory(user.Id!);
   const choose = (picked: string) => {
@@ -107,13 +110,16 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
 
   // Keeps the term in the address, so back returns to the same results.
   React.useEffect(() => {
-    if (query !== initialTerm) {
+    if ((settled || link) && query !== initialTerm) {
       navigate(to.search(query), { replace: true });
     }
-  }, [query, initialTerm]);
+  }, [query, initialTerm, settled, link]);
 
   const hints =
-    suggesting && typed.length >= 2
+    suggesting &&
+    typed.length >= 2 &&
+    hintTerm === typed &&
+    !suggestions.isError
       ? (suggestions.data?.SearchHints ?? [])
       : [];
   useKeyboardCompletions(hints.map((h) => h.Name ?? '').filter(Boolean));
@@ -153,6 +159,10 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
     (combine ? mixed.isLoading : moviesLoading || showsLoading) ||
     people.isLoading ||
     people.isPlaceholderData;
+  const updating = combine
+    ? mixed.isFetching
+    : movies.isFetching || shows.isFetching;
+  const failed = combine ? mixed.isError : movies.isError || shows.isError;
   const found =
     (combine
       ? !!mixed.data?.Items?.length || !!named.length
@@ -188,6 +198,11 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
           fieldClass="flex-1"
         />
         {!voiceFirst && voice?.button}
+        {searching && updating && (
+          <span role="status" className="text-sm text-[--muted]">
+            <Trans>Searching</Trans>
+          </span>
+        )}
       </div>
       {link && <LinkRow link={link} text={typed} />}
       {hints.length > 0 && (
@@ -261,6 +276,8 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
       )}
       {searching && (
         <div
+          key={query}
+          aria-busy={updating}
           data-ui="search-results"
           className="space-y-8"
           onClickCapture={(e) => {
@@ -271,6 +288,7 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
             {peopleFirst && peopleRow}
             {combine ? (
               <MixedGrid
+                groupTitles={!stock}
                 items={mixed.data?.Items ?? []}
                 client={client}
                 loading={mixed.isLoading}
@@ -321,7 +339,12 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
           </CardPreviewHost>
         </div>
       )}
-      {searching && !loading && !found && (
+      {searching && !loading && failed && (
+        <p role="alert" className="text-[--muted]">
+          <Trans>Could not load this catalog</Trans>
+        </p>
+      )}
+      {searching && !loading && !failed && !found && (
         <p className="text-[--muted]">
           <Trans>Nothing found for “{query}”.</Trans>
         </p>
@@ -448,6 +471,7 @@ function ResultRow({
   loading: boolean;
   client: JellyfinClient;
 }) {
+  const { stock } = useServerInfo();
   const landscape =
     items.length > 0 &&
     items.filter((i) => cardShape(i) === 'landscape').length > items.length / 2;
@@ -458,8 +482,8 @@ function ResultRow({
       shape={landscape ? 'wide' : 'poster'}
       loading={loading}
     >
-      {items.map((item) => (
-        <ItemMenu key={item.Id} item={item}>
+      {titleCards(items, !stock).map(({ item, alternatives }) => (
+        <ItemMenu key={item.Id} item={item} alternatives={alternatives}>
           <PosterCard
             href={href(itemPath(item))}
             shape={landscape ? 'landscape' : cardShape(item)}

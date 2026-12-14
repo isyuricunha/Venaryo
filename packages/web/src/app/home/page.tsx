@@ -1,6 +1,7 @@
 import { t } from '@lingui/core/macro';
 import { Trans } from '@lingui/react/macro';
 import React from 'react';
+import { titleCards } from '@/lib/jellyfin/title-cards';
 import { BiCalendar, BiHistory, BiTv } from 'react-icons/bi';
 import { Button } from '@aiostreams/ui/button';
 import { Badge } from '@aiostreams/ui/badge';
@@ -120,16 +121,20 @@ export function HomePage() {
   const heroViews = viewIds.flatMap((id) => all.find((v) => v.Id === id) ?? []);
   const heads = useLibraryHeads(heroViews, HERO_ITEMS);
   const headOf = new Map(heroViews.map((view, i) => [view.Id, heads[i]]));
-  const heroItems = interleave(
-    sources.map((s) =>
-      s === 'resume'
-        ? continueItems.slice(0, HERO_ITEMS)
-        : s === 'next-up'
-          ? (nextUp.data?.Items ?? []).slice(0, HERO_ITEMS)
-          : (headOf.get(s.slice(5))?.data?.Items ?? [])
+  const { stock } = useServerInfo();
+  const heroItems = titleCards(
+    interleave(
+      sources.map((s) =>
+        s === 'resume'
+          ? continueItems.slice(0, HERO_ITEMS)
+          : s === 'next-up'
+            ? (nextUp.data?.Items ?? []).slice(0, HERO_ITEMS)
+            : (headOf.get(s.slice(5))?.data?.Items ?? [])
+      ),
+      HERO_MAX
     ),
-    HERO_MAX
-  );
+    !stock
+  ).map(({ item }) => item);
   const heroLoading =
     views.isLoading ||
     (sources.includes('resume') && continueLoading) ||
@@ -374,6 +379,7 @@ function LibraryRow({ view, first }: { view: BaseItemDto; first: boolean }) {
   const { stock } = useServerInfo();
   return (
     <ItemsRow
+      groupTitles={!stock}
       id={`view:${view.Id}`}
       parentId={view.Id!}
       query={{

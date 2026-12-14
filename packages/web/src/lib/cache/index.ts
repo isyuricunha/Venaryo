@@ -143,6 +143,33 @@ export async function persister(
       .then(schedulePrune)
       .catch(() => undefined);
   };
+  // Search results are snapshots of many catalogs. Never race a live
+  // stream against an older IndexedDB response or stamp a canceled answer.
+  if (category === 'search') {
+    const { signal } = context;
+    try {
+      const data = await queryFn(context);
+      signal.throwIfAborted();
+      if (!signedOut.has(scope) && saving(category)) save(data);
+      return data;
+    } catch (error) {
+      if (!(error instanceof ConnectionError) || signal.aborted) throw error;
+      const cached =
+        shown.data === undefined
+          ? await readQuery(query.queryHash).catch(() => null)
+          : { data: shown.data, savedAt: shown.dataUpdatedAt };
+      signal.throwIfAborted();
+      if (
+        !cached ||
+        !recent(cached) ||
+        signedOut.has(scope) ||
+        !saving(category)
+      )
+        throw error;
+      stampLater(query, cached.savedAt);
+      return cached.data;
+    }
+  }
   // Sent before the read, whose answer waits for the main thread to finish drawing.
   // Behind a saved copy it outlives TanStack's own fetch, so it is dropped here
   // once nothing shows the query.
