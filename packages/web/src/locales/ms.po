@@ -1395,6 +1395,7 @@ msgid "Could not load their work"
 msgstr "Tidak dapat memuatkan karya mereka"
 
 #: src/app/discover/page.tsx
+#: src/app/search/page.tsx
 msgid "Could not load this catalog"
 msgstr "Tidak dapat memuatkan katalog ini"
 
@@ -4591,6 +4592,7 @@ msgstr "Cari dialog"
 msgid "Searches"
 msgstr "Carian"
 
+#: src/app/search/page.tsx
 #: src/lib/discord.ts
 msgid "Searching"
 msgstr "Mencari"

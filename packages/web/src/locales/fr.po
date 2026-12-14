@@ -1408,6 +1408,7 @@ msgid "Could not load their work"
 msgstr "Impossible de charger leurs œuvres"
 
 #: src/app/discover/page.tsx
+#: src/app/search/page.tsx
 msgid "Could not load this catalog"
 msgstr "Impossible de charger ce catalogue"
 
@@ -4649,6 +4650,7 @@ msgstr "Rechercher dans les répliques"
 msgid "Searches"
 msgstr "Recherches"
 
+#: src/app/search/page.tsx
 #: src/lib/discord.ts
 msgid "Searching"
 msgstr "Recherche en cours"

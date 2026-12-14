@@ -1395,6 +1395,7 @@ msgid "Could not load their work"
 msgstr "Nie udało się wczytać dorobku tej osoby"
 
 #: src/app/discover/page.tsx
+#: src/app/search/page.tsx
 msgid "Could not load this catalog"
 msgstr "Nie udało się wczytać tego katalogu"
 
@@ -4591,6 +4592,7 @@ msgstr "Przeszukaj kwestie"
 msgid "Searches"
 msgstr "Wyszukiwania"
 
+#: src/app/search/page.tsx
 #: src/lib/discord.ts
 msgid "Searching"
 msgstr "Wyszukiwanie"

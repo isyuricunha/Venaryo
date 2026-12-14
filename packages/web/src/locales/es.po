@@ -1399,6 +1399,7 @@ msgid "Could not load their work"
 msgstr "No se pudieron cargar sus trabajos"
 
 #: src/app/discover/page.tsx
+#: src/app/search/page.tsx
 msgid "Could not load this catalog"
 msgstr "No se pudo cargar este catálogo"
 
@@ -4611,6 +4612,7 @@ msgstr "Buscar las líneas"
 msgid "Searches"
 msgstr "Búsquedas"
 
+#: src/app/search/page.tsx
 #: src/lib/discord.ts
 msgid "Searching"
 msgstr "Buscando"

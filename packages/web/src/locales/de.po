@@ -1396,6 +1396,7 @@ msgid "Could not load their work"
 msgstr "Filmografie konnte nicht geladen werden"
 
 #: src/app/discover/page.tsx
+#: src/app/search/page.tsx
 msgid "Could not load this catalog"
 msgstr "Katalog konnte nicht geladen werden"
 
@@ -4595,6 +4596,7 @@ msgstr "Untertitelzeilen durchsuchen"
 msgid "Searches"
 msgstr "Suchergebnisse"
 
+#: src/app/search/page.tsx
 #: src/lib/discord.ts
 msgid "Searching"
 msgstr "Suche läuft"

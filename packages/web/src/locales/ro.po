@@ -1398,6 +1398,7 @@ msgid "Could not load their work"
 msgstr "Nu s-a putut încărca opera lor"
 
 #: src/app/discover/page.tsx
+#: src/app/search/page.tsx
 msgid "Could not load this catalog"
 msgstr "Nu s-a putut încărca acest catalog"
 
@@ -4608,6 +4609,7 @@ msgstr "Caută în replici"
 msgid "Searches"
 msgstr "Căutări"
 
+#: src/app/search/page.tsx
 #: src/lib/discord.ts
 msgid "Searching"
 msgstr "Se caută"

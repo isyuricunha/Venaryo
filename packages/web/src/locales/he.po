@@ -1388,6 +1388,7 @@ msgid "Could not load their work"
 msgstr "לא ניתן לטעון את היצירות"
 
 #: src/app/discover/page.tsx
+#: src/app/search/page.tsx
 msgid "Could not load this catalog"
 msgstr "לא ניתן לטעון את הקטלוג הזה"
 
@@ -4565,6 +4566,7 @@ msgstr "חיפוש בשורות"
 msgid "Searches"
 msgstr "חיפושים"
 
+#: src/app/search/page.tsx
 #: src/lib/discord.ts
 msgid "Searching"
 msgstr "מתבצע חיפוש"

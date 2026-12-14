@@ -761,7 +761,9 @@ test('named preparation propagates only recognized failure codes and retains leg
     await assert.rejects(
       openVenaryoHls(initial, io),
       (error: unknown) =>
-        error instanceof VenaryoPrepareFailure && error.reason === reason
+        error instanceof VenaryoPrepareFailure &&
+        error.reason === reason &&
+        error.message === reason
     );
     assert.equal(io.calls.length, 1);
   }

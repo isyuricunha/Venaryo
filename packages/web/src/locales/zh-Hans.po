@@ -1407,6 +1407,7 @@ msgid "Could not load their work"
 msgstr "无法加载其作品"
 
 #: src/app/discover/page.tsx
+#: src/app/search/page.tsx
 msgid "Could not load this catalog"
 msgstr "无法加载此目录"
 
@@ -4648,6 +4649,7 @@ msgstr "搜索台词"
 msgid "Searches"
 msgstr "搜索"
 
+#: src/app/search/page.tsx
 #: src/lib/discord.ts
 msgid "Searching"
 msgstr "正在搜索"

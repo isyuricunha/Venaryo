@@ -1395,6 +1395,7 @@ msgid "Could not load their work"
 msgstr "Δεν ήταν δυνατή η φόρτωση των έργων"
 
 #: src/app/discover/page.tsx
+#: src/app/search/page.tsx
 msgid "Could not load this catalog"
 msgstr "Δεν ήταν δυνατή η φόρτωση αυτού του καταλόγου"
 
@@ -4591,6 +4592,7 @@ msgstr "Αναζήτηση στις ατάκες"
 msgid "Searches"
 msgstr "Αναζητήσεις"
 
+#: src/app/search/page.tsx
 #: src/lib/discord.ts
 msgid "Searching"
 msgstr "Γίνεται αναζήτηση"

@@ -1383,6 +1383,7 @@ msgid "Could not load their work"
 msgstr ""
 
 #: src/app/discover/page.tsx
+#: src/app/search/page.tsx
 msgid "Could not load this catalog"
 msgstr ""
 
@@ -4560,6 +4561,7 @@ msgstr ""
 msgid "Searches"
 msgstr ""
 
+#: src/app/search/page.tsx
 #: src/lib/discord.ts
 msgid "Searching"
 msgstr ""

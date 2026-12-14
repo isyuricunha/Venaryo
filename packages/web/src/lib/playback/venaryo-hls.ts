@@ -84,7 +84,7 @@ const PREPARE_FAILURE_REASONS = [
 type PrepareFailureReason = (typeof PREPARE_FAILURE_REASONS)[number];
 export class VenaryoPrepareFailure extends Error {
   constructor(readonly reason: PrepareFailureReason) {
-    super('Venaryo preparation failed');
+    super(reason);
   }
 }
 

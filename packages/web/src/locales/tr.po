@@ -1407,6 +1407,7 @@ msgid "Could not load their work"
 msgstr "Yer aldığı yapımlar yüklenemedi"
 
 #: src/app/discover/page.tsx
+#: src/app/search/page.tsx
 msgid "Could not load this catalog"
 msgstr "Bu katalog yüklenemedi"
 
@@ -4645,6 +4646,7 @@ msgstr "Repliklerde ara"
 msgid "Searches"
 msgstr "Arama sonuçları"
 
+#: src/app/search/page.tsx
 #: src/lib/discord.ts
 msgid "Searching"
 msgstr "Aranıyor"
