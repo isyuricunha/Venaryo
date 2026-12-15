@@ -178,6 +178,8 @@ export default defineConfig(async ({ envMode }) => {
       },
     },
   };
+  // Entry-mode polyfills run before dependencies and avoid injecting imports into
+  // CSS extraction modules (which are evaluated in the build process).
   if (standalone) {
     return {
       plugins: [pluginReact(), pluginLicenses([engine.root])],
@@ -189,6 +191,7 @@ export default defineConfig(async ({ envMode }) => {
       },
       output: {
         distPath: { root: 'dist-standalone' },
+        polyfill: 'entry',
         // Relative, since the TV apps load it from their package's files.
         assetPrefix: 'auto',
         copy: [
@@ -208,7 +211,11 @@ export default defineConfig(async ({ envMode }) => {
       template: './index.html',
       templateParameters: { root: '/', icons: true, splash: false },
     },
-    output: { assetPrefix: ASSET_PREFIX, copy: [engine.copy] },
+    output: {
+      assetPrefix: ASSET_PREFIX,
+      copy: [engine.copy],
+      polyfill: 'entry',
+    },
     dev: { assetPrefix: ASSET_PREFIX },
     server: {
       port: devServerPort,
