@@ -79,6 +79,13 @@ router.post(
         return;
       }
 
+      // The invite email is unique per account: a second invite to the same
+      // address must fail clearly (409) instead of a raw unique-index error.
+      if (await UserRepository.findByEmail(row.email)) {
+        next(new APIError(constants.ErrorCode.USER_ALREADY_EXISTS));
+        return;
+      }
+
       const snapshotRaw = (getMailSettings().inheritConfigBlob ?? '').trim();
       // Empty and undecryptable snapshots are indistinguishable to the
       // holder: both answers come back as the same generic error.
