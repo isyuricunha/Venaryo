@@ -166,6 +166,12 @@ router.get('/', async (req, res, next) => {
     if (userData.parentConfig) {
       (userData.parentConfig as { password?: string }).password = undefined;
     }
+    // The configurator renames addonPassword into accessKey on save so the
+    // config-write gate accepts the write; the schema strips addonPassword
+    // when configs are stored, so hand the legitimate owner the current key
+    // here (the same value an install URL would carry).
+    (userData as { addonPassword?: string }).addonPassword =
+      getConfigAccessKey() ?? undefined;
   }
 
   res.status(200).json(
