@@ -21,7 +21,6 @@ export interface MailSettings {
   inviteTtlHours: number;
   resetTtlHours: number;
   inheritFromUuid: string | null;
-  inheritConfigBlob: string;
 }
 
 export function getMailSettings(): MailSettings {
@@ -37,7 +36,6 @@ export function getMailSettings(): MailSettings {
     inviteTtlHours: mail.inviteTtlHours,
     resetTtlHours: mail.resetTtlHours,
     inheritFromUuid: mail.inheritFromUuid ?? null,
-    inheritConfigBlob: mail.inheritConfigBlob ?? '',
   };
 }
 

@@ -3,8 +3,8 @@ import type { RuntimeConfigSection } from '../types.js';
 
 /**
  * Outgoing mail for account invites and password resets, edited from the
- * dashboard. The SMTP password and the inheritance snapshot are stored
- * encrypted with the instance key and only touched by their dedicated
+ * dashboard. The SMTP password is stored encrypted with the instance key
+ * and only touched by their dedicated
  * dashboard routes (`ui.hidden` keeps the generic settings editor away).
  */
 const passwordSecret = z
@@ -114,17 +114,6 @@ export const mailSchema = {
     env: null,
     requiresRestart: false,
     secret: false,
-    ui: { hidden: true },
-  },
-  inheritConfigBlob: {
-    schema: passwordSecret,
-    default: '',
-    label: 'Inheritance snapshot',
-    description:
-      'The source configuration, encrypted with the instance key, captured when inheritance was last updated.',
-    env: null,
-    requiresRestart: false,
-    secret: true,
     ui: { hidden: true },
   },
 } as const satisfies RuntimeConfigSection;

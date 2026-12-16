@@ -210,7 +210,7 @@ export function MailSettingsPage() {
             <h2 className="text-base font-semibold">Profile inheritance</h2>
             <p className="text-sm text-[--muted] mt-1">
               Invited profiles receive a copy of this configuration's sources.
-              Update the snapshot here whenever the sources change.
+              Invited profiles follow this configuration live, so update it whenever the sources change.
             </p>
           </div>
           <div className="text-sm text-[--muted]">
