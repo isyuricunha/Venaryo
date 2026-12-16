@@ -276,6 +276,15 @@ export class UserRepository {
       return { uuid, encryptedPassword };
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
+      // Dialect-aware duplicate-email detection: the unique index on
+      // users(email) is the source of truth against invite races.
+      if (
+        msg.includes('UNIQUE constraint failed: users.email') ||
+        (msg.includes('duplicate key') && msg.includes('users_email'))
+      ) {
+        logger.warn(`Duplicate email on user creation`);
+        throw new APIError(constants.ErrorCode.USER_ALREADY_EXISTS);
+      }
       logger.error(`Failed to create user: ${msg}`);
       throw dbError(error);
     }

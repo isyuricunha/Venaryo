@@ -354,6 +354,69 @@ it('answers generically (and restores the token) when the invited email already 
   expect(restored.status).toBe('pending');
 });
 
+it('answers generically with the token restored when the createUser email insert races', async () => {
+  // Arm the fixture: findByEmail swallows the invited address once, so the
+  // upfront guard passes and the race lands inside createUser's insert.
+  const armed = new Promise((resolve) => {
+    const handler = (value: any) => {
+      if (value?.type === 'mail-race-armed') {
+        fixture.child.off('message', handler);
+        resolve(null);
+      }
+    };
+    fixture.child.on('message', handler);
+  });
+  fixture.child.send({ type: 'arm-mail-race', email: 'race@example.com' });
+  await armed;
+
+  // A user with that email lands right before the accept's insert.
+  const created = new Promise((resolve) => {
+    const handler = (value: any) => {
+      if (value?.type === 'user-created' || value?.type === 'user-create-failed') {
+        fixture.child.off('message', handler);
+        resolve(value);
+      }
+    };
+    fixture.child.on('message', handler);
+  });
+  fixture.child.send({
+    type: 'create-user-with-email',
+    email: 'race@example.com',
+    password: 'pre-existing-1',
+  });
+  const createdMessage = (await created) as { type: string };
+  expect(createdMessage.type).toBe('user-created');
+
+  // Invite + accept: the guard is blinded, the insert hits the unique index.
+  const sent = await request('/api/v1/dashboard/invites', {
+    method: 'POST',
+    headers: { Cookie: adminCookie },
+    body: JSON.stringify({ email: 'race@example.com' }),
+  });
+  expect(sent.status).toBe(201);
+  const mail = await lastMailpitMessage();
+  const token = inviteLinkFrom(mail.Text);
+  const accepted = await request(
+    `/api/v1/user/invite/${encodeURIComponent(token)}/accept`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ username: 'race-viewer', password: 'race-pass-1' }),
+    }
+  );
+  expect(accepted.status).toBe(400);
+  expect(accepted.body.error.code).toBe('INVALID_TOKEN');
+
+  // The token was restored: pending again for a retry with another username.
+  const invites = await request('/api/v1/dashboard/invites', {
+    headers: { Cookie: adminCookie },
+  });
+  const restored = invites.body.data.invites.find(
+    (i: { id: string }) => i.id === sent.body.data.id
+  );
+  expect(restored.status).toBe('pending');
+  fixture.child.send('disarm-mail-race');
+});
+
 it('keeps the legacy create-user route guarded by the new required email', async () => {
   const withoutEmail = await request('/api/v1/user', {
     method: 'POST',

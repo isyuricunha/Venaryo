@@ -158,6 +158,51 @@ try {
       pinOnly: config.jellyfin.pinSignIn,
     });
     let configSave = 0;
+    // Mail-flow race gates: the test arms a swallowed findByEmail and a
+    // direct user creation so the invite accept path hits the createUser
+    // unique-violation catch with a real database.
+    let mailRaceArmed = false;
+    let mailRaceEmail = null;
+    const realFindByEmail = UserRepository.findByEmail.bind(UserRepository);
+    UserRepository.findByEmail = async (email) => {
+      if (mailRaceArmed && mailRaceEmail && email === mailRaceEmail) {
+        process.send?.({ type: 'mail-race-hit' });
+        return null;
+      }
+      return realFindByEmail(email);
+    };
+    process.on('message', async (command) => {
+      if (command?.type === 'arm-mail-race') {
+        mailRaceArmed = true;
+        mailRaceEmail = command.email;
+        process.send?.({ type: 'mail-race-armed' });
+      }
+      if (command === 'disarm-mail-race') {
+        mailRaceArmed = false;
+        mailRaceEmail = null;
+        process.send?.({ type: 'mail-race-disarmed' });
+      }
+      if (command?.type === 'create-user-with-email') {
+        try {
+          const created = await UserRepository.createUser(
+            {
+              presets: [],
+              checkOwned: true,
+              formatter: { id: 'gdrive' },
+              sortCriteria: { global: [] },
+            },
+            command.password,
+            command.email
+          );
+          process.send?.({ type: 'user-created', uuid: created.uuid });
+        } catch (error) {
+          process.send?.({
+            type: 'user-create-failed',
+            err: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+    });
     process.on('message', async (command) => {
       if (command === 'stop') process.disconnect();
       if (

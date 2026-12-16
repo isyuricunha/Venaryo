@@ -3,6 +3,7 @@ import {
   createLogger,
   constants,
   decryptString,
+  getDb,
   AuthTokensRepository,
   UserRepository,
   ConfigProfileRepository,
@@ -89,6 +90,11 @@ router.post(
         ? decryptString(snapshotRaw)
         : { success: false as const };
       if (emailTaken || !snapshotOk || !blob) {
+        // Ops-facing diagnosis without disclosing state to the holder.
+        logger.debug(
+          { inviteId: row.id, emailTaken, snapshotOk: !!snapshotRaw, blob: !!blob },
+          'invite acceptance rejected; generic invalid-token answer returned'
+        );
         await AuthTokensRepository.restore(row.id).catch((restoreError: unknown) =>
           logger.error(
             { inviteId: row.id, err: restoreError instanceof Error ? restoreError.message : restoreError },
@@ -165,14 +171,21 @@ router.post(
         );
       } catch (error) {
         // The apply failed before taking effect; give the token back so the
-        // holder can retry until the link expires. A racing duplicate email
-        // surfaces the same generic answer as everything else.
-        const msg = error instanceof Error ? error.message : String(error);
+        // holder can retry until the link expires. A duplicate email (a racing
+        // accept, or the address already has an account) answers the same
+        // generic INVALID_TOKEN as every other rejected state, with the token
+        // restored for the holder.
         if (
-          msg.includes('UNIQUE constraint failed: users.email') ||
-          msg.includes('users.email')
+          error instanceof APIError &&
+          error.code === constants.ErrorCode.USER_ALREADY_EXISTS
         ) {
-          await AuthTokensRepository.restore(row.id).catch(() => undefined);
+          await AuthTokensRepository.restore(row.id).catch(
+            (restoreError: unknown) =>
+              logger.error(
+                { inviteId: row.id, err: restoreError instanceof Error ? restoreError.message : restoreError },
+                'failed to restore invite token after rejected acceptance'
+              )
+          );
           next(new APIError(constants.ErrorCode.INVALID_TOKEN));
           return;
         }
