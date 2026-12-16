@@ -49,6 +49,12 @@ export enum ErrorCode {
   COMMUNITY_NOT_FOUND = 'COMMUNITY_NOT_FOUND',
   COMMUNITY_ALREADY_LIKED = 'COMMUNITY_ALREADY_LIKED',
   COMMUNITY_VERSION_NOT_NEWER = 'COMMUNITY_VERSION_NOT_NEWER',
+  // Mail-driven account flows (invites, password resets)
+  MAIL_NOT_ENABLED = 'MAIL_NOT_ENABLED',
+  MAIL_NOT_CONFIGURED = 'MAIL_NOT_CONFIGURED',
+  MAIL_SEND_FAILED = 'MAIL_SEND_FAILED',
+  INVALID_TOKEN = 'INVALID_TOKEN',
+  USERNAME_TAKEN = 'USERNAME_TAKEN',
 }
 
 interface ErrorDetails {
@@ -212,6 +218,26 @@ export const ErrorMap: Record<ErrorCode, ErrorDetails> = {
   [ErrorCode.COMMUNITY_VERSION_NOT_NEWER]: {
     statusCode: 400,
     message: 'The version must be higher than the published one',
+  },
+  [ErrorCode.MAIL_NOT_ENABLED]: {
+    statusCode: 503,
+    message: 'Outgoing mail is not enabled on this instance',
+  },
+  [ErrorCode.MAIL_NOT_CONFIGURED]: {
+    statusCode: 503,
+    message: 'Outgoing mail is not configured',
+  },
+  [ErrorCode.MAIL_SEND_FAILED]: {
+    statusCode: 502,
+    message: 'Failed to send the email. Check the mail settings and try again.',
+  },
+  [ErrorCode.INVALID_TOKEN]: {
+    statusCode: 400,
+    message: 'This link is invalid, expired, or already used',
+  },
+  [ErrorCode.USERNAME_TAKEN]: {
+    statusCode: 409,
+    message: 'That username is already taken',
   },
 };
 

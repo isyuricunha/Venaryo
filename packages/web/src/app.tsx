@@ -9,7 +9,6 @@ import { Toaster } from '@aiostreams/ui/toaster';
 import { DirectionProvider } from '@aiostreams/ui/core/direction';
 import { LoadingOverlay } from '@aiostreams/ui/loading-spinner';
 import {
-  asksWho,
   enterOn,
   pickerAccount,
   SessionProvider,
@@ -135,10 +134,9 @@ function Standalone() {
   const queryClient = useQueryClient();
   const [base, setBase] = React.useState(currentServer);
   // Who's watching, asked across the saved servers.
-  const [picking, setPicking] = React.useState(() => {
-    const here = currentServer();
-    return !!here && pickerServers(here).length > 0 && asksWho(here);
-  });
+  // The sign-in screen never shows a profile picker; picking happens from
+  // inside a session only.
+  const [picking, setPicking] = React.useState(false);
   // A linked server fills in the add form; it never connects on its own.
   const [linked, setLinked] = React.useState<string | null>(null);
   const [asking, setAsking] = React.useState<string | null>(null);

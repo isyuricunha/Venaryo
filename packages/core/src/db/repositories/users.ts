@@ -191,7 +191,8 @@ export function isTrustedUuid(uuid: string): boolean {
 export class UserRepository {
   static async createUser(
     config: UserData,
-    password: string
+    password: string,
+    email?: string | null
   ): Promise<{ uuid: string; encryptedPassword: string }> {
     if (password.length < 6) {
       throw new APIError(constants.ErrorCode.USER_NEW_PASSWORD_TOO_SHORT);
@@ -260,8 +261,8 @@ export class UserRepository {
     try {
       await getDb().tx(async (tx) => {
         await tx.exec(
-          sql`INSERT INTO users (uuid, password_hash, config, config_salt, config_revision)
-              VALUES (${uuid}, ${hashedPassword}, ${encryptedConfig}, ${configSalt}, ${randomUUID()})`
+          sql`INSERT INTO users (uuid, password_hash, config, config_salt, config_revision, email, encrypted_password)
+              VALUES (${uuid}, ${hashedPassword}, ${encryptedConfig}, ${configSalt}, ${randomUUID()}, ${email ?? null}, ${encryptedPassword})`
         );
         await JellyfinAddressRepository.syncForUuid(
           tx,
@@ -889,6 +890,12 @@ export class UserRepository {
         );
         // Not rotated like the above: a password change ends them everywhere.
         await ConfigSessionRepository.deleteAllForUuid(uuid, tx);
+        // Email recovery needs the current password server-side; rotate the
+        // stored blob with the password itself.
+        await tx.exec(
+          sql`UPDATE users SET encrypted_password = ${newEncryptedPasswordToken}
+               WHERE uuid = ${uuid}`
+        );
       });
       logger.info(`Changed password for user ${uuid}`);
       return { encryptedPassword: newEncryptedPasswordToken };
@@ -899,8 +906,67 @@ export class UserRepository {
     }
   }
 
-  // --- helpers (unchanged from v2) ---
+  /**
+   * Locate an account by its (already normalised, lowercased) email. Legacy
+   * accounts may have no email at all.
+   */
+  static async findByEmail(
+    email: string
+  ): Promise<{ uuid: string; email: string | null } | null> {
+    return getDb().maybeOne<{ uuid: string; email: string | null }>(
+      sql`SELECT uuid, email FROM users WHERE email = ${email}`
+    );
+  }
 
+  static async hasEmailConfigured(uuid: string): Promise<boolean> {
+    const row = await getDb().maybeOne<{ email: string | null }>(
+      sql`SELECT email FROM users WHERE uuid = ${uuid}`
+    );
+    return Boolean(row?.email);
+  }
+
+  /** The email on file for a profile, when it has one. */
+  static async getEmail(uuid: string): Promise<string | null> {
+    const row = await getDb().maybeOne<{ email: string | null }>(
+      sql`SELECT email FROM users WHERE uuid = ${uuid}`
+    );
+    return row?.email ?? null;
+  }
+
+  /**
+   * Email-driven password reset. The user's configuration is encrypted with a
+   * key derived from the current password, so the reset re-encrypts it: the
+   * stored `encrypted_password` blob (instance-key protected, the same
+   * technique used by config profiles) yields the current password, and the
+   * standard change path does the rest.
+   */
+  static async resetPasswordViaRecovery(
+    uuid: string,
+    newPassword: string
+  ): Promise<{ encryptedPassword: string }> {
+    if (newPassword.length < 6) {
+      throw new APIError(constants.ErrorCode.USER_NEW_PASSWORD_TOO_SHORT);
+    }
+    const stored = await getDb().maybeOne<{ encrypted_password: string | null }>(
+      sql`SELECT encrypted_password FROM users WHERE uuid = ${uuid}`
+    );
+    if (!stored?.encrypted_password) {
+      throw new APIError(
+        constants.ErrorCode.FORBIDDEN,
+        undefined,
+        'This account cannot reset its password by email'
+      );
+    }
+    const { success, data: currentPassword } = decryptString(
+      stored.encrypted_password
+    );
+    if (!success || !currentPassword) {
+      throw new APIError(constants.ErrorCode.ENCRYPTION_ERROR);
+    }
+    return this.changePassword(uuid, currentPassword, newPassword);
+  }
+
+  // --- helpers (unchanged from v2) ---
   private static async encryptConfig(
     config: UserData,
     password: string,

@@ -176,13 +176,20 @@ router.get('/', async (req, res, next) => {
 
 // new user creation
 router.post('/', userCreateRateLimiter, async (req, res, next) => {
-  const { config, password } = req.body;
-  if (!config || !password) {
+  const { config, password, email } = req.body ?? {};
+  const normalisedEmail =
+    typeof email === 'string' ? email.trim().toLowerCase() : '';
+  if (
+    !config ||
+    !password ||
+    !normalisedEmail ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalisedEmail)
+  ) {
     next(
       new APIError(
         constants.ErrorCode.MISSING_REQUIRED_FIELDS,
         undefined,
-        'config and password are required'
+        'config, password and a valid email are required'
       )
     );
     return;
@@ -207,7 +214,8 @@ router.post('/', userCreateRateLimiter, async (req, res, next) => {
   try {
     const { uuid, encryptedPassword } = await UserRepository.createUser(
       config,
-      password
+      password,
+      normalisedEmail
     );
     res.status(201).json(
       createResponse({

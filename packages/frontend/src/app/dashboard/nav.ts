@@ -12,6 +12,8 @@ import {
   BiGroup,
   BiHistory,
   BiLibrary,
+  BiMailSend,
+  BiEnvelope,
   BiListUl,
   BiPlayCircle,
   BiPulse,
@@ -84,6 +86,18 @@ export const DASHBOARD_PAGES = {
     title: 'Configurations',
     description: 'Every configuration on this instance.',
     icon: BiGroup,
+  },
+  mail: {
+    href: '/dashboard/mail',
+    title: 'Mail',
+    description: 'SMTP relay, profile invites and password resets.',
+    icon: BiMailSend,
+  },
+  invites: {
+    href: '/dashboard/invites',
+    title: 'Invites',
+    description: 'Sent profile invites.',
+    icon: BiEnvelope,
   },
   community: {
     href: '/dashboard/community',

@@ -1,0 +1,342 @@
+import { fork } from 'node:child_process';
+import { once } from 'node:events';
+import { fileURLToPath } from 'node:url';
+import { expect, it, beforeAll, afterAll } from 'vitest';
+
+type Fixture = {
+  origin: string;
+  uuid: string;
+  password: string;
+  apiKey: string;
+};
+
+const MAILPIT_API = 'http://127.0.0.1:8025';
+
+function startFixture() {
+  const child = fork(
+    fileURLToPath(new URL('../../../test/fixtures/self-pin.mjs', import.meta.url)),
+    [],
+    {
+      execArgv: ['--import', 'tsx'],
+      silent: true,
+      env: {
+        ...process.env,
+        // The dashboard identity the mail routes require.
+        AIOSTREAMS_AUTH: 'admin:mail-test-password',
+        // Mirror production: the admin list is explicit, so inherited
+        // profiles never fall into the legacy everyone-is-admin fallback.
+        AIOSTREAMS_AUTH_ADMINS: 'admin',
+        DISABLE_RATE_LIMITS: 'true',
+      },
+    }
+  );
+  let logs = '';
+  child.stdout!.on('data', (chunk) => {
+    logs += String(chunk);
+  });
+  child.stderr!.on('data', (chunk) => {
+    logs += String(chunk);
+  });
+  const exit = once(child, 'exit');
+  const ready = Promise.race([
+    once(child, 'message').then(([value]) => value as Fixture),
+    exit.then(() => {
+      throw new Error(`mail fixture exited before startup:\n${logs}`);
+    }),
+  ]);
+  return {
+    child,
+    ready,
+    logs: () => logs,
+    async stop() {
+      if (child.connected) await new Promise<void>((resolve) => child.send('stop', () => resolve()));
+      await exit;
+    },
+  };
+}
+
+let fixture: ReturnType<typeof startFixture>;
+let origin: string;
+let adminCookie: string;
+let fixtureUuid = '';
+let fixturePassword = '';
+
+async function request(
+  path: string,
+  init: RequestInit = {}
+): Promise<{ status: number; body: any; setCookie: string[] }> {
+  const response = await fetch(`${origin}${path}`, {
+    ...init,
+    headers: {
+      'Content-Type': 'application/json',
+      // API callers get JSON 401/403 instead of the HTML login redirect.
+      Accept: 'application/json',
+      ...(init.headers ?? {}),
+    },
+  });
+  const body = await response.json().catch(() => null);
+  const setCookie = response.headers.getSetCookie?.() ?? [];
+  return { status: response.status, body, setCookie };
+}
+
+/** Pull the most recent message from Mailpit and return its text + html. */
+async function lastMailpitMessage(): Promise<{ Subject: string; Text: string }> {
+  const list = (await (
+    await fetch(`${MAILPIT_API}/api/v1/messages?limit=1`)
+  ).json()) as { messages: Array<{ ID: string }> };
+  expect(list.messages.length).toBeGreaterThan(0);
+  const id = list.messages[0].ID;
+  const detail = (await (
+    await fetch(`${MAILPIT_API}/api/v1/message/${id}`)
+  ).json()) as { Subject: string; Text: string };
+  return { Subject: detail.Subject, Text: detail.Text ?? '' };
+}
+
+function inviteLinkFrom(text: string): string {
+  const match = text.match(/https?:\/\/\S+\/invite\/(\S+)/);
+  expect(match, `no invite link in email:\n${text}`).toBeTruthy();
+  return match![1].trim();
+}
+
+function resetLinkFrom(text: string): string {
+  const match = text.match(/https?:\/\/\S+\/reset\/(\S+)/);
+  expect(match, `no reset link in email:\n${text}`).toBeTruthy();
+  return match![1].trim();
+}
+
+let inviteUsername: string;
+let invitePassword: string;
+let inviteUuid: string;
+
+beforeAll(async () => {
+  fixture = startFixture();
+  const message = await fixture.ready;
+  origin = message.origin;
+  fixtureUuid = message.uuid;
+  fixturePassword = message.password;
+});
+
+afterAll(async () => {
+  await fixture.stop();
+});
+
+it('configures the SMTP relay and the inheritance snapshot', async () => {
+  const login = await request('/api/v1/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ username: 'admin', password: 'mail-test-password' }),
+  });
+  expect(login.status).toBe(200);
+  const cookie = login.setCookie.find((c) => c.startsWith('aiostreams.session='));
+  expect(cookie, 'no session cookie from login').toBeTruthy();
+  adminCookie = cookie!.split(';')[0];
+
+  const save = await request('/api/v1/dashboard/mail', {
+    method: 'PUT',
+    headers: { Cookie: adminCookie },
+    body: JSON.stringify({
+      enabled: true,
+      host: '127.0.0.1',
+      port: 1025,
+      secure: false,
+      username: '',
+      password: 'smtp-secret',
+      fromAddress: 'Venaryo <venaryo@test.local>',
+      inviteTtlHours: 48,
+      resetTtlHours: 24,
+    }),
+  });
+  expect(save.status).toBe(200);
+
+  const read = await request('/api/v1/dashboard/mail', {
+    headers: { Cookie: adminCookie },
+  });
+  expect(read.status).toBe(200);
+  expect(read.body.data.enabled).toBe(true);
+  expect(read.body.data.hasPassword).toBe(true);
+  // The password never comes back.
+  expect(JSON.stringify(read.body)).not.toContain('smtp-secret');
+
+  // Capture the inheritance snapshot from the fixture's own configuration.
+  const configLogin = await request(`/api/v1/user/session`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Basic ${Buffer.from(
+        `${fixtureUuid}:${fixturePassword}`
+      ).toString('base64')}`,
+    },
+    body: JSON.stringify({ remember: false }),
+  });
+  expect(configLogin.status).toBe(200);
+
+  const snapshot = await request('/api/v1/dashboard/mail/inheritance', {
+    method: 'PUT',
+    headers: { Cookie: adminCookie },
+    body: JSON.stringify({ uuid: fixtureUuid, password: fixturePassword }),
+  });
+  expect(snapshot.status).toBe(200);
+  expect(snapshot.body.data.inheritFromUuid).toBe(fixtureUuid);
+});
+
+it('sends an invite by email and the link carries the invited address', async () => {
+  const sent = await request('/api/v1/dashboard/invites', {
+    method: 'POST',
+    headers: { Cookie: adminCookie },
+    body: JSON.stringify({ email: 'guest@example.com' }),
+  });
+  expect(sent.status).toBe(201);
+
+  const mail = await lastMailpitMessage();
+  expect(mail.Subject).toContain('invite');
+  const token = inviteLinkFrom(mail.Text);
+  expect(token.length).toBeGreaterThan(20);
+
+  const meta = await request(
+    `/api/v1/user/invite/${encodeURIComponent(token)}`
+  );
+  expect(meta.status).toBe(200);
+  expect(meta.body.data.email).toBe('guest@example.com');
+});
+
+it('accepts the invite with a username and password and inherits the sources', async () => {
+  // Fetch the invite link again through a fresh invite? No — reuse the link
+  // captured above by re-reading the last message.
+  const mail = await lastMailpitMessage();
+  const token = inviteLinkFrom(mail.Text);
+
+  inviteUsername = `guest${Date.now().toString().slice(-6)}`;
+  invitePassword = 'guest-pass-123';
+
+  const accept = await request(
+    `/api/v1/user/invite/${encodeURIComponent(token)}/accept`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        username: inviteUsername,
+        password: invitePassword,
+      }),
+    }
+  );
+  expect(accept.status).toBe(201);
+  inviteUuid = accept.body.data.uuid;
+  expect(inviteUuid).toBeTruthy();
+
+  // The alias signs in like a user: username + password.
+  const auth = await request('/jellyfin/Users/AuthenticateByName', {
+    method: 'POST',
+    body: JSON.stringify({ Username: inviteUsername, Pw: invitePassword }),
+  });
+  expect(auth.status).toBe(200);
+  expect(String(auth.body.User?.Id).replace(/-/g, '')).toBe(inviteUuid.replace(/-/g, ''));
+
+  // The inherited configuration carries the same sources as the owner's.
+  const own = await request(`/api/v1/user`, {
+    headers: {
+      Authorization: `Basic ${Buffer.from(
+        `${inviteUuid}:${invitePassword}`
+      ).toString('base64')}`,
+    },
+  });
+  expect(own.status).toBe(200);
+  const inherited = own.body.data.userData;
+
+  const owner = await request(`/api/v1/user`, {
+    headers: {
+      Authorization: `Basic ${Buffer.from(
+        `${fixtureUuid}:${fixturePassword}`
+      ).toString('base64')}`,
+    },
+  });
+  expect(owner.status).toBe(200);
+  const ownerConfig = owner.body.data.userData;
+
+  // Sources travel: presets, formatter and sort criteria match the owner's.
+  expect(inherited.presets).toEqual(ownerConfig.presets);
+  expect(inherited.formatter).toEqual(ownerConfig.formatter);
+  expect(inherited.sortCriteria).toEqual(ownerConfig.sortCriteria);
+  // Personal state does not travel: no sub-profiles with the owner's PINs.
+  expect(inherited.profiles ?? []).toEqual([]);
+});
+
+it('denies the invited profile any administrative access', async () => {
+  const attempt = await request('/api/v1/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({
+      username: inviteUsername,
+      password: invitePassword,
+    }),
+  });
+  // Dashboard login only accepts AIOSTREAMS_AUTH identities.
+  if (attempt.status !== 401) {
+    console.error('unexpected dashboard login body', attempt.body);
+  }
+  expect(attempt.status).toBe(401);
+
+  const dashboard = await request('/api/v1/dashboard/users', {
+    headers: {
+      Authorization: `Basic ${Buffer.from(
+        `${inviteUuid}:${invitePassword}`
+      ).toString('base64')}`,
+    },
+  });
+  expect(dashboard.status).toBe(401);
+});
+
+it('resets the password through the emailed link', async () => {
+  const forgot = await request('/api/v1/user/forgot-password', {
+    method: 'POST',
+    body: JSON.stringify({ email: 'guest@example.com' }),
+  });
+  expect(forgot.status).toBe(200);
+  expect(forgot.body.detail).toContain('If that email has an account');
+
+  const mail = await lastMailpitMessage();
+  expect(mail.Subject).toContain('Reset');
+  const token = resetLinkFrom(mail.Text);
+
+  const reset = await request('/api/v1/user/reset-password', {
+    method: 'POST',
+    body: JSON.stringify({ token, password: 'new-pass-456' }),
+  });
+  expect(reset.status).toBe(200);
+
+  // The old password stops working; the new one signs in.
+  const oldAuth = await request('/jellyfin/Users/AuthenticateByName', {
+    method: 'POST',
+    body: JSON.stringify({ Username: inviteUsername, Pw: 'guest-pass-123' }),
+  });
+  expect(oldAuth.status).toBe(401);
+  const newAuth = await request('/jellyfin/Users/AuthenticateByName', {
+    method: 'POST',
+    body: JSON.stringify({ Username: inviteUsername, Pw: 'new-pass-456' }),
+  });
+  expect(newAuth.status).toBe(200);
+
+  // A reset token is single-use.
+  const again = await request('/api/v1/user/reset-password', {
+    method: 'POST',
+    body: JSON.stringify({ token, password: 'reused-789' }),
+  });
+  expect(again.status).toBe(400);
+});
+
+it('keeps the legacy create-user route guarded by the new required email', async () => {
+  const withoutEmail = await request('/api/v1/user', {
+    method: 'POST',
+    body: JSON.stringify({
+      config: { presets: [], checkOwned: true, formatter: { id: 'gdrive' }, sortCriteria: { global: [] } },
+      password: 'whatever-1',
+    }),
+  });
+  expect(withoutEmail.status).toBe(400);
+  expect(withoutEmail.body.error.code).toBe('MISSING_REQUIRED_FIELDS');
+
+  const withEmail = await request('/api/v1/user', {
+    method: 'POST',
+    body: JSON.stringify({
+      config: { presets: [], checkOwned: true, formatter: { id: 'gdrive' }, sortCriteria: { global: [] } },
+      password: 'whatever-1',
+      email: 'legacy-created@example.com',
+    }),
+  });
+  expect(withEmail.status).toBe(201);
+});

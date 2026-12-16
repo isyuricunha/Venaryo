@@ -1,4 +1,6 @@
 export { default as userApi } from './user.js';
+export { default as userInviteApi } from './user-invite.js';
+export { default as userRecoveryApi } from './user-recovery.js';
 export { default as profilesApi } from './profiles.js';
 export { default as healthApi } from './health.js';
 export { default as statusApi } from './status.js';

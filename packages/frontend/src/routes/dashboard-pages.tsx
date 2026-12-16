@@ -3,6 +3,8 @@ export { SettingsPage } from '@/app/dashboard/settings/settings-page';
 export { AnalyticsPage } from '@/app/dashboard/analytics/analytics-page';
 export { SystemPage } from '@/app/dashboard/system/system-page';
 export { UsersPage } from '@/app/dashboard/users/users-page';
+export { MailSettingsPage } from '@/app/dashboard/mail/mail-page';
+export { InvitesPage } from '@/app/dashboard/mail/invites-page';
 export { TasksPage } from '@/app/dashboard/tasks/tasks-page';
 export { CachePage } from '@/app/dashboard/cache/cache-page';
 export { BlocklistLayout } from '@/app/dashboard/blocklist/blocklist-layout';

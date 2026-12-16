@@ -264,33 +264,16 @@ export function useSessionPhase(base: string, askAll?: () => void) {
     []
   );
 
-  /** Takes the only user or the last one used, and asks otherwise. */
+  /**
+   * Sign-in always carries the signed-in identity straight in: the sign-in
+   * screen never shows a profile picker (profiles are reached from inside the
+   * session instead).
+   */
   const enter = React.useCallback(
-    async (proof: JellyfinClient, signedIn?: AuthenticationResult) => {
-      const users = await proof
-        .get<PickableUser[]>('/AIOStreams/Users')
-        .catch((error: unknown) => {
-          // A server without the user picker has signed in the only user.
-          if (signedIn && error instanceof JellyfinError) return null;
-          throw error;
-        });
-      if (!users) return adopt(proof, signedIn!);
-      const last = storage.get<string>(lastUserKey(base));
-      const target =
-        users.length === 1 ? users[0] : users.find((u) => u.user.Id === last);
-      if (target && signedIn && signedIn.User?.Id === target.user.Id) {
-        adopt(proof, signedIn);
-      } else if (
-        !target ||
-        target.needs ||
-        (settings.account.askWho.read() && users.length > 1)
-      ) {
-        pick(proof, users);
-      } else {
-        await switchTo(proof, target.user.Id!);
-      }
+    async (proof: JellyfinClient, signedIn: AuthenticationResult) => {
+      adopt(proof, signedIn);
     },
-    [adopt, base, pick, switchTo]
+    [adopt]
   );
 
   const [attempt, setAttempt] = React.useState(0);
@@ -308,22 +291,17 @@ export function useSessionPhase(base: string, askAll?: () => void) {
         const client = anonymous.withToken(stored.token);
         // Opens with the saved user at once; the server's answer replaces it.
         const saved = savedUser(base, stored.userId);
-        const left = storage.get<string>(leftKey(base)) === stored.userId;
-        const mayAsk = asksWho(base);
         storage.remove(pickedKey(base));
-        if (saved && !mayAsk && !cancelled)
+        if (saved && !cancelled)
           setPhase({ kind: 'ready', client, user: saved });
-        const [me, asking] = await Promise.all([
+        const [me] = await Promise.all([
           client.get<UserDto>('/Users/Me').then(
             (user) => ({ user }),
             (error: unknown) => ({ error })
           ),
-          mayAsk ? askWho(client, left) : null,
         ]);
         if ('user' in me) {
           saveUser(base, me.user);
-          if (!cancelled && asking)
-            return pick(client, asking, left ? undefined : me.user);
           if (!cancelled)
             setPhase((current) =>
               current.kind === 'ready' &&

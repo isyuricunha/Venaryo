@@ -1,6 +1,8 @@
 import express, { Express } from 'express';
 import {
   userApi,
+  userInviteApi,
+  userRecoveryApi,
   profilesApi,
   healthApi,
   statusApi,
@@ -136,6 +138,8 @@ if (appConfig.bootstrap.nodeEnv === 'development') {
 // API Routes
 const apiRouter = express.Router();
 apiRouter.use('/user', userApi);
+apiRouter.use('/user', userInviteApi);
+apiRouter.use('/user', userRecoveryApi);
 apiRouter.use('/profiles', profilesApi);
 apiRouter.use('/health', healthApi);
 apiRouter.use('/status', statusApi);

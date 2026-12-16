@@ -1,7 +1,7 @@
 import React from 'react';
 import { toast } from 'sonner';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BiTrash, BiSearch, BiInfoCircle } from 'react-icons/bi';
+import { BiTrash, BiSearch, BiInfoCircle, BiMailSend } from 'react-icons/bi';
 import { DashboardPage } from '@/app/dashboard/dashboard-page';
 import { Card } from '@aiostreams/ui/card';
 import { Button, IconButton } from '@aiostreams/ui/button';
@@ -74,6 +74,14 @@ export function UsersPage() {
       qc.invalidateQueries({ queryKey: ['dashboard', 'users'] });
     },
     onError: (e: any) => toast.error(e?.message ?? 'Delete failed'),
+  });
+
+  const sendReset = useMutation({
+    mutationFn: (uuid: string) =>
+      api(`POST /dashboard/invites/users/${uuid}/reset-link`, { body: {} }),
+    onSuccess: () => toast.success('Password reset link sent'),
+    onError: (err) =>
+      toast.error(err instanceof Error ? err.message : 'Failed to send reset link'),
   });
 
   const batchDel = useMutation({
@@ -295,6 +303,13 @@ export function UsersPage() {
                             icon={<BiInfoCircle />}
                             aria-label="Details"
                             onClick={() => openDetail(u.uuid)}
+                          />
+                          <IconButton
+                            size="sm"
+                            intent="gray-subtle"
+                            icon={<BiMailSend />}
+                            aria-label="Send password reset link"
+                            onClick={() => sendReset.mutate(u.uuid)}
                           />
                           <IconButton
                             size="sm"

@@ -184,10 +184,10 @@ function signInCopy(
       : t`Use the configuration’s password.`
     : pinSignIn
       ? t`Use your user name and PIN, or the configuration’s UUID and its password.`
-      : t`Use your configuration’s UUID or alias and its password.`;
+      : t`Use your username (alias or UUID) and its password.`;
   return {
     help,
-    username: pinSignIn ? t`User or UUID` : t`UUID or alias`,
+    username: pinSignIn ? t`User or UUID` : t`Username, alias or UUID`,
     password: pinSignIn ? t`PIN or password` : t`Password`,
   };
 }

@@ -10,6 +10,8 @@ import {
   SystemPage,
   SettingsPage,
   UsersPage,
+  MailSettingsPage,
+  InvitesPage,
   TasksPage,
   CachePage,
   BlocklistLayout,
@@ -38,6 +40,9 @@ import { slideDashboardPages } from './app/dashboard/phone-slide';
 import { SplashscreenPage } from './routes/splashscreen-page';
 import { ConfigureRoute } from './routes/configure-route';
 import { OAuthCallback } from './routes/oauth-callback';
+import { InvitePage } from './routes/invite-page';
+import { ResetPage } from './routes/reset-page';
+import { ForgotPage } from './routes/forgot-page';
 import { PartyInvitePage } from './routes/party-invite-page';
 import { sessionQuery, statusQuery } from './lib/queries';
 import { queryClient } from './lib/query-client';
@@ -90,6 +95,24 @@ const partyInviteRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/party/join',
   component: PartyInvitePage,
+});
+
+const inviteRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/invite/$token',
+  component: InvitePage,
+});
+
+const resetRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/reset/$token',
+  component: ResetPage,
+});
+
+const forgotRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/forgot-password',
+  component: ForgotPage,
 });
 
 // Auth gate for the configure routes: if the instance is protected, a valid
@@ -284,6 +307,18 @@ const dashboardUsersRoute = createRoute({
   component: UsersPage,
 });
 
+const dashboardMailRoute = createRoute({
+  getParentRoute: () => dashboardRoute,
+  path: 'mail',
+  component: MailSettingsPage,
+});
+
+const dashboardInvitesRoute = createRoute({
+  getParentRoute: () => dashboardRoute,
+  path: 'invites',
+  component: InvitesPage,
+});
+
 const dashboardTasksRoute = createRoute({
   getParentRoute: () => dashboardRoute,
   path: 'tasks',
@@ -444,6 +479,9 @@ const routeTree = rootRoute.addChildren([
   oauthGdriveRoute,
   splashscreenRoute,
   partyInviteRoute,
+  inviteRoute,
+  resetRoute,
+  forgotRoute,
   dashboardRoute.addChildren([
     dashboardIndexRoute,
     dashboardPagesRoute,
@@ -453,6 +491,8 @@ const routeTree = rootRoute.addChildren([
     dashboardSettingsRoute,
     dashboardUsersRoute,
     dashboardTasksRoute,
+    dashboardMailRoute,
+    dashboardInvitesRoute,
     dashboardCacheRoute,
     dashboardStreamsRoute.addChildren([
       dashboardStreamsIndexRoute,

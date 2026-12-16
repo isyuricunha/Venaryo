@@ -2,6 +2,12 @@ export { initDb, getDb, closeDb } from './db.js';
 export { DirectMediaSessionRepository } from './repositories/direct-media-sessions.js';
 export { UserRepository } from './repositories/users.js';
 export {
+  AuthTokensRepository,
+  type AuthTokenRow,
+  type AuthTokenType,
+  type CreatedToken,
+} from './repositories/auth-tokens.js';
+export {
   AdminUsersRepository,
   type AdminUserListItem,
   type AdminUserDetail,
