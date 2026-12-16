@@ -717,9 +717,19 @@ export class UserRepository {
 
     let configToValidate: UserData = config;
     if (config.parentConfig?.uuid) {
+      // Clients never send or see the source account's password; the server
+      // resolves the current one so the merge and the stored config always
+      // carry the up-to-date value even across owner password rotations.
+      const parentPassword = await this.resolveParentPassword(
+        config.parentConfig.uuid
+      );
+      if (!parentPassword) {
+        throw new APIError(constants.ErrorCode.PARENT_CONFIG_UNAVAILABLE);
+      }
+      config.parentConfig.password = parentPassword;
       const rawParent = await this.getRawUser(
         config.parentConfig.uuid,
-        config.parentConfig.password
+        parentPassword
       );
       if (!rawParent) {
         throw new APIError(constants.ErrorCode.PARENT_CONFIG_UNAVAILABLE);
@@ -1042,6 +1052,29 @@ export class UserRepository {
       throw new APIError(constants.ErrorCode.INVALID_TOKEN);
     }
     return this.changePassword(uuid, currentPassword, newPassword);
+  }
+
+  /**
+   * Resolve the source account's password for a live-inherited profile.
+   * Clients never send or see it: the server holds both blobs (the user's
+   * encrypted_password, or the saved config profile's for accounts created
+   * before encrypted_password existed) and decrypts with the instance key.
+   */
+  static async resolveParentPassword(parentUuid: string): Promise<string | null> {
+    const db = getDb();
+    const user = await db.maybeOne<{ encrypted_password: string | null }>(
+      sql`SELECT encrypted_password FROM users WHERE uuid = ${parentUuid}`
+    );
+    if (user?.encrypted_password) {
+      const { success, data } = decryptString(user.encrypted_password);
+      if (success && data) return data;
+    }
+    const profile = await ConfigProfileRepository.secretForUuid(parentUuid);
+    if (profile) {
+      const { success, data } = decryptString(profile.encryptedPassword);
+      if (success && data) return data;
+    }
+    return null;
   }
 
   // --- helpers (unchanged from v2) ---

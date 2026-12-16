@@ -505,6 +505,60 @@ it('propagates source changes and password rotation to inherited profiles', asyn
   expect(restore.status).toBe(200);
 });
 
+it('never exposes the source password and accepts client writes without it', async () => {
+  // The inherited profile's GET must not carry the source account's
+  // password inside parentConfig.
+  const read = await request('/api/v1/user', {
+    headers: {
+      Authorization: `Basic ${Buffer.from(
+        `${inviteUuid}:${'new-pass-456'}`
+      ).toString('base64')}`,
+    },
+  });
+  expect(read.status).toBe(200);
+  const parentConfig = read.body.data.userData.parentConfig;
+  expect(parentConfig?.uuid).toBe(fixtureUuid);
+  expect(
+    parentConfig?.password,
+    'parent password leaked in GET /user response'
+  ).toBeFalsy();
+
+  // A client write without the source password still merges live: the
+  // server resolves the password itself.
+  const userData = read.body.data.userData;
+  const write = await request('/api/v1/user', {
+    method: 'PUT',
+    headers: {
+      Authorization: `Basic ${Buffer.from(
+        `${inviteUuid}:${'new-pass-456'}`
+      ).toString('base64')}`,
+    },
+    body: JSON.stringify({
+      config: {
+        ...userData,
+        parentConfig: {
+          uuid: fixtureUuid,
+          mergeStrategies: {},
+        },
+      },
+    }),
+  });
+  expect(write.status).toBe(200);
+
+  // And the stored config still carries a resolvable password: the owner's
+  // live sources keep flowing after the write.
+  const after = await request('/api/v1/user', {
+    headers: {
+      Authorization: `Basic ${Buffer.from(
+        `${inviteUuid}:${'new-pass-456'}`
+      ).toString('base64')}`,
+    },
+  });
+  expect(after.status).toBe(200);
+  expect(after.body.data.userData.parentConfig?.uuid).toBe(fixtureUuid);
+  expect(after.body.data.userData.parentConfig?.password).toBeFalsy();
+});
+
 it('keeps the legacy create-user route guarded by the new required email', async () => {
   const withoutEmail = await request('/api/v1/user', {
     method: 'POST',

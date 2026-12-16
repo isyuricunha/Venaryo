@@ -160,6 +160,12 @@ router.get('/', async (req, res, next) => {
   // dont send accessKey to clients
   if (userData) {
     userData.accessKey = undefined;
+    // Live inheritance embeds parentConfig.password so the server can run
+    // the merge; that password belongs to the source account and must never
+    // reach the client. The server re-injects it on config writes.
+    if (userData.parentConfig) {
+      (userData.parentConfig as { password?: string }).password = undefined;
+    }
   }
 
   res.status(200).json(
