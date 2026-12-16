@@ -79,20 +79,22 @@ router.post(
         return;
       }
 
-      // The invite email is unique per account: a second invite to the same
-      // address must fail clearly (409) instead of a raw unique-index error.
-      if (await UserRepository.findByEmail(row.email)) {
-        next(new APIError(constants.ErrorCode.USER_ALREADY_EXISTS));
-        return;
-      }
-
+      // The invite email is unique per account. Whether the address already
+      // accepted, the snapshot is missing, or anything else about the state
+      // is broken, the holder gets the same generic answer: no registration
+      // state is disclosed. The unique indexes are the source of truth.
+      const emailTaken = await UserRepository.findByEmail(row.email);
       const snapshotRaw = (getMailSettings().inheritConfigBlob ?? '').trim();
-      // Empty and undecryptable snapshots are indistinguishable to the
-      // holder: both answers come back as the same generic error.
-      const { success, data: blob } = snapshotRaw
+      const { success: snapshotOk, data: blob } = snapshotRaw
         ? decryptString(snapshotRaw)
         : { success: false as const };
-      if (!success || !blob) {
+      if (emailTaken || !snapshotOk || !blob) {
+        await AuthTokensRepository.restore(row.id).catch((restoreError: unknown) =>
+          logger.error(
+            { inviteId: row.id, err: restoreError instanceof Error ? restoreError.message : restoreError },
+            'failed to restore invite token after rejected acceptance'
+          )
+        );
         next(new APIError(constants.ErrorCode.INVALID_TOKEN));
         return;
       }
@@ -163,7 +165,17 @@ router.post(
         );
       } catch (error) {
         // The apply failed before taking effect; give the token back so the
-        // holder can retry until the link expires.
+        // holder can retry until the link expires. A racing duplicate email
+        // surfaces the same generic answer as everything else.
+        const msg = error instanceof Error ? error.message : String(error);
+        if (
+          msg.includes('UNIQUE constraint failed: users.email') ||
+          msg.includes('users.email')
+        ) {
+          await AuthTokensRepository.restore(row.id).catch(() => undefined);
+          next(new APIError(constants.ErrorCode.INVALID_TOKEN));
+          return;
+        }
         await AuthTokensRepository.restore(row.id).catch((restoreError: unknown) =>
           logger.error(
             { inviteId: row.id, err: restoreError instanceof Error ? restoreError.message : restoreError },

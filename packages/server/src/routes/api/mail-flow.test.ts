@@ -322,6 +322,38 @@ it('resets the password through the emailed link', async () => {
   expect(again.status).toBe(400);
 });
 
+it('answers generically (and restores the token) when the invited email already has an account', async () => {
+  const sent = await request('/api/v1/dashboard/invites', {
+    method: 'POST',
+    headers: { Cookie: adminCookie },
+    body: JSON.stringify({ email: 'guest@example.com' }),
+  });
+  expect(sent.status).toBe(201);
+
+  const mail = await lastMailpitMessage();
+  const token = inviteLinkFrom(mail.Text);
+  const accepted = await request(
+    `/api/v1/user/invite/${encodeURIComponent(token)}/accept`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ username: 'another-viewer', password: 'whatever-9' }),
+    }
+  );
+  // No registration state is disclosed: the answer is the same generic
+  // invalid-token error every other rejected state produces.
+  expect(accepted.status).toBe(400);
+  expect(accepted.body.error.code).toBe('INVALID_TOKEN');
+
+  // The token was restored: the invite is pending again on the dashboard.
+  const invites = await request('/api/v1/dashboard/invites', {
+    headers: { Cookie: adminCookie },
+  });
+  const restored = invites.body.data.invites.find(
+    (i: { id: string }) => i.id === sent.body.data.id
+  );
+  expect(restored.status).toBe('pending');
+});
+
 it('keeps the legacy create-user route guarded by the new required email', async () => {
   const withoutEmail = await request('/api/v1/user', {
     method: 'POST',
