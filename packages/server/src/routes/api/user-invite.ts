@@ -128,6 +128,9 @@ router.post(
         // edit the profile in the configurator (the frontend renames it to
         // accessKey on save) and the config-write gate accepts it.
         const config = {
+          // accessKey satisfies the server-side config-write gate;
+          // addonPassword is what the configurator renames back into it.
+          accessKey: getConfigAccessKey() ?? undefined,
           addonPassword: getConfigAccessKey() ?? undefined,
           parentConfig: {
             uuid: sourceUuid,
