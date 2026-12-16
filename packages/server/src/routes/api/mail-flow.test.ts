@@ -559,6 +559,26 @@ it('never exposes the source password and accepts client writes without it', asy
   expect(after.body.data.userData.parentConfig?.password).toBeFalsy();
 });
 
+it('serves catalogs for an inherited profile without any client-held parent password', async () => {
+  const read = await request('/api/v1/user', {
+    headers: {
+      Authorization: `Basic ${Buffer.from(
+        `${inviteUuid}:${'new-pass-456'}`
+      ).toString('base64')}`,
+    },
+  });
+  expect(read.status).toBe(200);
+  const userData = read.body.data.userData;
+  userData.parentConfig = { uuid: fixtureUuid, mergeStrategies: {} };
+
+  const catalogs = await request('/api/v1/catalogs', {
+    method: 'POST',
+    body: JSON.stringify({ userData }),
+  });
+  expect(catalogs.status).toBe(200);
+  expect(JSON.stringify(catalogs.body)).not.toContain('password');
+});
+
 it('keeps the legacy create-user route guarded by the new required email', async () => {
   const withoutEmail = await request('/api/v1/user', {
     method: 'POST',

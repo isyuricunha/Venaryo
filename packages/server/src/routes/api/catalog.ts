@@ -30,9 +30,15 @@ router.post('/', async (req: Request, res: Response, next: NextFunction) => {
     if (userData.parentConfig?.uuid) {
       let parent: UserData;
       try {
+        // Clients never hold the source account's password; resolve it
+        // server-side so the live merge works for inherited profiles.
+        const parentPassword =
+          (await UserRepository.resolveParentPassword(
+            userData.parentConfig.uuid
+          )) ?? userData.parentConfig.password;
         const rawParent = await UserRepository.getRawUser(
           userData.parentConfig.uuid,
-          userData.parentConfig.password
+          parentPassword
         );
         if (!rawParent) throw new Error('Parent config not found');
         parent = rawParent;

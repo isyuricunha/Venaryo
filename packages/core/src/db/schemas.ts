@@ -689,7 +689,9 @@ const BinaryMergeStrategy = z.enum(['inherit', 'override']);
 
 export const ParentConfigSchema = z.object({
   uuid: z.string().uuid(),
-  password: z.string().min(1),
+  // The source account's password is resolved server-side; clients never
+  // hold or send it (inherited profiles are read-only by design).
+  password: z.string().min(1).optional(),
   mergeStrategies: z
     .object({
       presets: MergeStrategy.default('inherit'),

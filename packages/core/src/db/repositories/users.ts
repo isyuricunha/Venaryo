@@ -193,12 +193,23 @@ export class UserRepository {
     config: UserData,
     password: string,
     email?: string | null,
-    options?: { skipAddonReachability?: boolean; parentUuid?: string | null }
+    options?: {
+      skipAddonReachability?: boolean;
+      parentUuid?: string | null;
+      bypassAccessKey?: boolean;
+    }
   ): Promise<{ uuid: string; encryptedPassword: string }> {
     if (password.length < 6) {
       throw new APIError(constants.ErrorCode.USER_NEW_PASSWORD_TOO_SHORT);
     }
-    assertConfigAccessKey(config);
+    if (options?.bypassAccessKey) {
+      // Server-minted profile (invite acceptance): no client key involved,
+      // and the stored config must not embed instance key material.
+      delete (config as { accessKey?: string }).accessKey;
+      delete (config as { addonPassword?: string }).addonPassword;
+    } else {
+      assertConfigAccessKey(config);
+    }
     config.trusted = false;
     config.ip = undefined;
     config.activeVariants = undefined;
@@ -210,9 +221,15 @@ export class UserRepository {
     if (config.parentConfig?.uuid) {
       let parent: UserData;
       try {
+        const parentPassword =
+          config.parentConfig.password ??
+          (await this.resolveParentPassword(config.parentConfig.uuid));
+        if (!parentPassword) {
+          throw new Error('Source account password is not resolvable');
+        }
         const rawParent = await this.getRawUser(
           config.parentConfig.uuid,
-          config.parentConfig.password
+          parentPassword
         );
         if (!rawParent) throw new Error('Parent config not found');
         parent = rawParent;
@@ -329,9 +346,15 @@ export class UserRepository {
 
       if (config.parentConfig?.uuid) {
         try {
+          const parentPassword =
+            config.parentConfig.password ??
+            (await this.resolveParentPassword(config.parentConfig.uuid));
+          if (!parentPassword) {
+            throw new Error('Source account password is not resolvable');
+          }
           const parent = await this.loadRawUser(
             config.parentConfig.uuid,
-            config.parentConfig.password,
+            parentPassword,
             touch
           );
           config = mergeConfigs(parent, config);

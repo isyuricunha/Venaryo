@@ -3,7 +3,6 @@ import {
   createLogger,
   constants,
   decryptString,
-  getConfigAccessKey,
   getDb,
   AuthTokensRepository,
   UserRepository,
@@ -123,15 +122,10 @@ router.post(
       try {
         // Live inheritance: the profile references the source configuration
         // (parentConfig) instead of copying it, so source changes made by the
-        // owner propagate on every read through mergeConfigs. The addon
-        // password carries the current config access key so the holder can
-        // edit the profile in the configurator (the frontend renames it to
-        // accessKey on save) and the config-write gate accepts it.
+        // owner propagate on every read through mergeConfigs. No instance key
+        // is embedded: the profile is server-minted (bypassAccessKey) and
+        // inherited profiles are read-only by design.
         const config = {
-          // accessKey satisfies the server-side config-write gate;
-          // addonPassword is what the configurator renames back into it.
-          accessKey: getConfigAccessKey() ?? undefined,
-          addonPassword: getConfigAccessKey() ?? undefined,
           parentConfig: {
             uuid: sourceUuid,
             password: sourcePassword,
@@ -147,7 +141,7 @@ router.post(
           // The inherited sources come from a profile that already runs in
           // production; an addon being unreachable at acceptance time must
           // not block creating the invited profile.
-          { skipAddonReachability: true, parentUuid: sourceUuid }
+          { skipAddonReachability: true, parentUuid: sourceUuid, bypassAccessKey: true }
         );
 
         // Alias = the invited username, so the player sign-in accepts
