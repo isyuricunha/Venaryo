@@ -51,6 +51,8 @@ router.post(
         const created = await AuthTokensRepository.create('password-reset', {
           email: body.data.email,
           uuid: found.uuid,
+          // Self-service: the requester identifies itself by the email.
+          createdBy: body.data.email,
           ttlMs: settings.resetTtlHours * 3_600_000,
         });
         const link = absoluteUrl(`reset/${created.token}`);
@@ -64,10 +66,8 @@ router.post(
           'password reset link sent (self-service)'
         );
       } else {
-        logger.info(
-          { email: body.data.email },
-          'password reset requested for unknown email; ignored'
-        );
+        // No raw email in logs: probed addresses stay out of log aggregation.
+        logger.info('password reset requested for unknown email; ignored');
       }
       res.status(200).json(
         createResponse({

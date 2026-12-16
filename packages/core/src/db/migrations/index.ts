@@ -57,7 +57,7 @@ import { usenetLibraryRebuilds } from './0057_usenet_library_rebuilds.js';
 import { userConfigRevision } from './0058_user_config_revision.js';
 import { directMediaSessions } from './0060_direct_media_sessions.js';
 import { jellyfinQuickConnect } from './0059_jellyfin_quick_connect.js';
-import { mailAccounts } from './0061_mail_accounts.js';
+import { mailAccounts } from './0064_mail_accounts.js';
 import type { Migration } from './types.js';
 
 export const MIGRATIONS: readonly Migration[] = [

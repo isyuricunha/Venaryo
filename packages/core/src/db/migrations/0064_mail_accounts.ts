@@ -41,14 +41,14 @@ const tokensDdl = `
     token_hash  TEXT NOT NULL,
     email       TEXT NOT NULL,
     uuid        TEXT REFERENCES users(uuid) ON DELETE CASCADE,
-    created_by  TEXT,
+    created_by  TEXT NOT NULL,
     expires_at  BIGINT NOT NULL,
     used_at     BIGINT,
     created_at  BIGINT NOT NULL
   );
 
   CREATE UNIQUE INDEX IF NOT EXISTS idx_auth_tokens_token_hash
-    ON auth_tokens (token_hash);
+    ON auth_tokens (token_hash, type);
 
   CREATE INDEX IF NOT EXISTS idx_auth_tokens_uuid
     ON auth_tokens (uuid);
@@ -58,7 +58,7 @@ const tokensDdl = `
 `;
 
 export const mailAccounts: Migration = {
-  id: 61,
+  id: 64,
   name: 'mail_accounts',
   up: {
     sqlite: `${emailColumn}

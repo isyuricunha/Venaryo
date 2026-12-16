@@ -62,8 +62,25 @@ export function assertMailReady(settings: MailSettings = getMailSettings()) {
   }
 }
 
+// Rebuilding a transporter on every send re-authenticates the relay each
+// time; cache it while the connection settings stay identical.
+let cachedTransport: {
+  key: string;
+  transporter: ReturnType<typeof nodemailer.createTransport>;
+} | null = null;
+
 function buildTransport(settings: MailSettings) {
-  return nodemailer.createTransport({
+  const key = [
+    settings.host,
+    settings.port,
+    settings.secure,
+    settings.username,
+    settings.password,
+  ].join('|');
+  if (cachedTransport && cachedTransport.key === key) {
+    return cachedTransport.transporter;
+  }
+  const transporter = nodemailer.createTransport({
     host: settings.host,
     port: settings.port,
     secure: settings.secure,
@@ -72,6 +89,16 @@ function buildTransport(settings: MailSettings) {
         ? { user: settings.username, pass: settings.password }
         : undefined,
   });
+  cachedTransport = { key, transporter };
+  return transporter;
+}
+
+function formatExpiry(expiresAt: Date): string {
+  // Readable UTC: the recipient may be anywhere.
+  return expiresAt
+    .toISOString()
+    .replace('T', ' ')
+    .replace(/\.\d+Z$/, ' UTC');
 }
 
 function decryptSmtpPassword(settings: MailSettings): MailSettings {
@@ -131,26 +158,26 @@ export function absoluteUrl(path: string): string {
 export function renderInviteEmail(link: string, expiresAt: Date) {
   const title = 'You have been invited to Venaryo';
   const body = `
-<p style="font-size:14px;line-height:1.6;">You were invited to create your own Venaryo profile with the same sources as this instance. The link below expires on <strong>${expiresAt.toISOString()}</strong>.</p>
+<p style="font-size:14px;line-height:1.6;">You were invited to create your own Venaryo profile with the same sources as this instance. The link below expires on <strong>${formatExpiry(expiresAt)}</strong>.</p>
 ${button(link, 'Create your profile')}
 <p style="font-size:12px;color:#8a919e;">If you were not expecting this, you can safely ignore it.</p>`;
   return {
     subject: 'Your Venaryo invite',
     html: page(title, body),
-    text: `You have been invited to Venaryo. Create your profile (username and password) at: ${link}\nThe link expires on ${expiresAt.toISOString()}.`,
+    text: `You have been invited to Venaryo. Create your profile (username and password) at: ${link}\nThe link expires on ${formatExpiry(expiresAt)}.`,
   };
 }
 
 export function renderResetEmail(link: string, expiresAt: Date) {
   const title = 'Reset your Venaryo password';
   const body = `
-<p style="font-size:14px;line-height:1.6;">Use the link below to choose a new password. It expires on <strong>${expiresAt.toISOString()}</strong> and can be used once.</p>
+<p style="font-size:14px;line-height:1.6;">Use the link below to choose a new password. It expires on <strong>${formatExpiry(expiresAt)}</strong> and can be used once.</p>
 ${button(link, 'Reset password')}
 <p style="font-size:12px;color:#8a919e;">If you did not request this, you can safely ignore it.</p>`;
   return {
     subject: 'Reset your Venaryo password',
     html: page(title, body),
-    text: `Reset your Venaryo password at: ${link}\nThe link expires on ${expiresAt.toISOString()}.`,
+    text: `Reset your Venaryo password at: ${link}\nThe link expires on ${formatExpiry(expiresAt)}.`,
   };
 }
 

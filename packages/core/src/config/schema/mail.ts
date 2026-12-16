@@ -88,7 +88,7 @@ export const mailSchema = {
     secret: false,
   },
   inviteTtlHours: {
-    schema: z.number().int().min(1).max(24 * 30),
+    schema: z.number().int().min(1).max(168),
     default: 48,
     label: 'Invite link expiry (hours)',
     description: 'How long an invite link can be accepted after it is sent.',
@@ -97,8 +97,8 @@ export const mailSchema = {
     secret: false,
   },
   resetTtlHours: {
-    schema: z.number().int().min(1).max(24),
-    default: 24,
+    schema: z.number().int().min(1).max(12),
+    default: 6,
     label: 'Password reset link expiry (hours)',
     description: 'How long a password reset link stays valid after it is sent.',
     env: null,

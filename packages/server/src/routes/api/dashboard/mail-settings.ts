@@ -12,7 +12,8 @@ import {
   sendMail,
   renderTestEmail,
 } from '../../../utils/mail.js';
-import { z } from 'zod';
+import { z, ZodError } from 'zod';
+import { formatZodError } from '@aiostreams/core';
 import { requireAdmin } from '../../../middlewares/auth.js';
 import { createResponse } from '../../../utils/responses.js';
 
@@ -109,6 +110,16 @@ router.put('/', async (req, res, next) => {
   } catch (error) {
     if (error instanceof APIError) {
       next(error);
+      return;
+    }
+    if (error instanceof ZodError) {
+      next(
+        new APIError(
+          constants.ErrorCode.BAD_REQUEST,
+          undefined,
+          formatZodError(error, { singleLine: true })
+        )
+      );
       return;
     }
     logger.error(error);

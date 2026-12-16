@@ -142,7 +142,7 @@ it('configures the SMTP relay and the inheritance snapshot', async () => {
       password: 'smtp-secret',
       fromAddress: 'Venaryo <venaryo@test.local>',
       inviteTtlHours: 48,
-      resetTtlHours: 24,
+      resetTtlHours: 6,
     }),
   });
   expect(save.status).toBe(200);
@@ -290,6 +290,9 @@ it('resets the password through the emailed link', async () => {
   expect(forgot.body.detail).toContain('If that email has an account');
 
   const mail = await lastMailpitMessage();
+  if (!mail.Subject.includes('Reset')) {
+    console.error('=== FIXTURE LOGS TAIL ===\n', fixture.logs().slice(-3000));
+  }
   expect(mail.Subject).toContain('Reset');
   const token = resetLinkFrom(mail.Text);
 

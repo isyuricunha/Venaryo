@@ -105,13 +105,26 @@ export class AuthTokensRepository {
     }
   }
 
-  /** Burn a token. Returns false when it was already used in a racing request. */
+  /**
+   * Burn a token. Returns false when it was already used in a racing request.
+   * Burning before the change it authorises closes the double-spend window;
+   * when the authorised change fails, `restore` gives the token back so the
+   * holder can retry instead of asking for a fresh invite.
+   */
   static async markUsed(id: string): Promise<boolean> {
     const result = await getDb().exec(
       sql`UPDATE auth_tokens SET used_at = ${Date.now()}
            WHERE id = ${id} AND used_at IS NULL`
     );
     return result.rowCount === 1;
+  }
+
+  /** Undo a burn whose authorised change failed before taking effect. */
+  static async restore(id: string): Promise<void> {
+    await getDb().exec(
+      sql`UPDATE auth_tokens SET used_at = NULL
+           WHERE id = ${id} AND used_at IS NOT NULL`
+    );
   }
 
   static async list(type: AuthTokenType): Promise<AuthTokenRow[]> {

@@ -80,26 +80,24 @@ router.post(
       }
 
       const snapshotRaw = (getMailSettings().inheritConfigBlob ?? '').trim();
-      if (!snapshotRaw) {
-        next(
-          new APIError(
-            constants.ErrorCode.MAIL_NOT_CONFIGURED,
-            undefined,
-            'No source profile is configured for inherited profiles yet'
-          )
-        );
-        return;
-      }
-      const { success, data: blob } = decryptString(snapshotRaw);
+      // Empty and undecryptable snapshots are indistinguishable to the
+      // holder: both answers come back as the same generic error.
+      const { success, data: blob } = snapshotRaw
+        ? decryptString(snapshotRaw)
+        : { success: false as const };
       if (!success || !blob) {
-        throw new APIError(constants.ErrorCode.ENCRYPTION_ERROR);
+        next(new APIError(constants.ErrorCode.INVALID_TOKEN));
+        return;
       }
       const config = JSON.parse(blob) as import('@aiostreams/core').UserData;
 
-      // Burn the token before creating anything: a failed create means the
-      // invite is gone and a new one can be sent, but two racing accepts can
-      // never both create a profile.
-      await AuthTokensRepository.markUsed(row.id);
+      // Burn first so two racing accepts can never both create a profile.
+      // If the creation itself fails, the token is restored below and stays
+      // usable until its expiry.
+      if (!(await AuthTokensRepository.markUsed(row.id))) {
+        next(new APIError(constants.ErrorCode.INVALID_TOKEN));
+        return;
+      }
 
       try {
         const { uuid, encryptedPassword } = await UserRepository.createUser(
@@ -109,16 +107,36 @@ router.post(
         );
 
         // Alias = the invited username, so the player sign-in accepts
-        // `username` + password directly.
-        const profile = await ConfigProfileRepository.save(username, {
-          uuid,
-          encryptedPassword,
-          label: username,
-        });
-        if (profile) {
-          await ConfigProfileRepository.update(username, profile.id, {
-            alias: username,
+        // `username` + password directly. The unique index on
+        // config_profiles(alias) is the source of truth against races: a
+        // losing insert is reported as a taken username and the token is
+        // restored below.
+        let profile;
+        try {
+          profile = await ConfigProfileRepository.save(username, {
+            uuid,
+            encryptedPassword,
+            label: username,
           });
+          if (profile) {
+            const updated = await ConfigProfileRepository.update(
+              username,
+              profile.id,
+              { alias: username }
+            );
+            if (!updated) {
+              throw new Error('alias registration lost the race');
+            }
+          }
+        } catch (error) {
+          await UserRepository.deleteUser(uuid, input.data.password);
+          next(new APIError(constants.ErrorCode.USERNAME_TAKEN));
+          logger.warn(
+            { username, inviteId: row.id },
+            'invite username lost the uniqueness race; token restored'
+          );
+          await AuthTokensRepository.restore(row.id);
+          return;
         }
 
         logger.info(
@@ -133,11 +151,12 @@ router.post(
           })
         );
       } catch (error) {
-        // The token is already burnt; surface the failure so the operator
-        // knows a fresh invite is required.
+        // The apply failed before taking effect; give the token back so the
+        // holder can retry until the link expires.
+        await AuthTokensRepository.restore(row.id).catch(() => undefined);
         logger.error(
           { inviteId: row.id, err: error instanceof Error ? error.message : error },
-          'invited profile creation failed after token burn'
+          'invited profile creation failed; token restored'
         );
         throw error;
       }

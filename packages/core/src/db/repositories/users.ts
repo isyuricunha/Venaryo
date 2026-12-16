@@ -950,18 +950,16 @@ export class UserRepository {
     const stored = await getDb().maybeOne<{ encrypted_password: string | null }>(
       sql`SELECT encrypted_password FROM users WHERE uuid = ${uuid}`
     );
+    // A missing or undecryptable blob answers exactly like an invalid token,
+    // so the endpoint never distinguishes legacy accounts from broken state.
     if (!stored?.encrypted_password) {
-      throw new APIError(
-        constants.ErrorCode.FORBIDDEN,
-        undefined,
-        'This account cannot reset its password by email'
-      );
+      throw new APIError(constants.ErrorCode.INVALID_TOKEN);
     }
     const { success, data: currentPassword } = decryptString(
       stored.encrypted_password
     );
     if (!success || !currentPassword) {
-      throw new APIError(constants.ErrorCode.ENCRYPTION_ERROR);
+      throw new APIError(constants.ErrorCode.INVALID_TOKEN);
     }
     return this.changePassword(uuid, currentPassword, newPassword);
   }
