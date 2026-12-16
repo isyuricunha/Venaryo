@@ -49,7 +49,6 @@ export function MailSettingsPage() {
   const [smtpPassword, setSmtpPassword] = React.useState('');
   const [testTo, setTestTo] = React.useState('');
   const [inheritUuid, setInheritUuid] = React.useState('');
-  const [inheritPassword, setInheritPassword] = React.useState('');
 
   React.useEffect(() => {
     if (list.data) {
@@ -90,7 +89,7 @@ export function MailSettingsPage() {
   const inherit = useMutation({
     mutationFn: () =>
       api('PUT /dashboard/mail/inheritance', {
-        body: { uuid: inheritUuid, password: inheritPassword },
+        body: { uuid: inheritUuid },
       }),
     onSuccess: () => {
       toast.success('Source profile snapshot captured');
@@ -215,30 +214,24 @@ export function MailSettingsPage() {
             </p>
           </div>
           <div className="text-sm text-[--muted]">
-            {form.hasInheritSnapshot
-              ? `Snapshot captured for ${form.inheritFromUuid ?? '(unknown)'}`
-              : 'No snapshot captured yet.'}
+            {form.inheritFromUuid
+              ? `Invited profiles inherit live from ${form.inheritFromUuid}`
+              : 'No source configuration selected yet.'}
           </div>
           <TextInput
             label="Source configuration UUID"
             value={inheritUuid}
             onValueChange={setInheritUuid}
-            placeholder="uuid of the profile whose sources are inherited"
-          />
-          <PasswordInput
-            label="Source configuration password"
-            value={inheritPassword}
-            onValueChange={setInheritPassword}
-            placeholder="Password of that configuration"
+            placeholder="uuid of the profile whose sources are inherited live"
           />
           <div>
             <Button
               intent="primary"
               onClick={() => inherit.mutate()}
               loading={inherit.isPending}
-              disabled={inherit.isPending || !inheritUuid || !inheritPassword}
+              disabled={inherit.isPending || !inheritUuid}
             >
-              Capture snapshot
+              Set source profile
             </Button>
           </div>
         </Card>

@@ -184,6 +184,19 @@ export class ConfigProfileRepository {
     return removed;
   }
 
+  /**
+   * The password blob for a saved configuration, addressed by its uuid alone.
+   * Used by public flows (invite acceptance) that hold no dashboard session:
+   * uuids are unique across owners for the same saved configuration.
+   */
+  static async secretForUuid(
+    uuid: string
+  ): Promise<{ uuid: string; encryptedPassword: string } | null> {
+    return getDb().maybeOne(
+      sql`SELECT uuid, encrypted_password AS encryptedPassword FROM config_profiles WHERE uuid = ${uuid} LIMIT 1`
+    );
+  }
+
   /** The only read that returns the password blob. */
   static async openSecret(
     owner: string,

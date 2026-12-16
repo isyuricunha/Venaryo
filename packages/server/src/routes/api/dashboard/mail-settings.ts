@@ -4,8 +4,9 @@ import {
   constants,
   settingsStore,
   encryptString,
+  decryptString,
   UserRepository,
-  type UserData,
+  ConfigProfileRepository,
 } from '@aiostreams/core';
 import {
   getMailSettings,
@@ -41,7 +42,7 @@ router.get('/', async (_req, res) => {
         inviteTtlHours: settings.inviteTtlHours,
         resetTtlHours: settings.resetTtlHours,
         inheritFromUuid: settings.inheritFromUuid,
-        hasInheritSnapshot: settings.inheritConfigBlob !== '',
+        hasInheritSnapshot: settings.inheritFromUuid !== null,
       },
     })
   );
@@ -152,16 +153,14 @@ router.post('/test', async (req, res, next) => {
   }
 });
 
-// PUT /dashboard/mail/inheritance — capture the source configuration snapshot
-// that invited profiles will inherit their sources from. The configuration is
-// decrypted with the provided password, cleaned of personal state, and
-// re-encrypted with the instance key.
+// PUT /dashboard/mail/inheritance — choose the source configuration that
+// invited profiles inherit live. Validated against the admin's own saved
+// config profiles: the stored password is decrypted with the instance key
+// and the configuration is loaded once here so problems surface in the
+// dashboard instead of at invite acceptance.
 router.put('/inheritance', async (req, res, next) => {
   const body = z
-    .object({
-      uuid: z.string().uuid(),
-      password: z.string().min(1),
-    })
+    .object({ uuid: z.string().uuid() })
     .safeParse(req.body ?? {});
 
   if (!body.success) {
@@ -173,38 +172,42 @@ router.put('/inheritance', async (req, res, next) => {
     (req as { user?: { username?: string } }).user?.username ?? 'admin';
 
   try {
-    const source: UserData | null = await UserRepository.getRawUser(
+    const stored = await ConfigProfileRepository.secretForUuid(body.data.uuid);
+    if (!stored) {
+      next(
+        new APIError(
+          constants.ErrorCode.MISSING_REQUIRED_FIELDS,
+          undefined,
+          'That configuration is not saved on this account'
+        )
+      );
+      return;
+    }
+    const { success, data: sourcePassword } = decryptString(
+      stored.encryptedPassword
+    );
+    if (!success || !sourcePassword) {
+      throw new APIError(constants.ErrorCode.ENCRYPTION_ERROR);
+    }
+    const source = await UserRepository.getRawUser(
       body.data.uuid,
-      body.data.password
+      sourcePassword
     );
     if (!source) {
       next(new APIError(constants.ErrorCode.USER_INVALID_DETAILS));
       return;
     }
 
-    // Personal/derived state never carries into inherited profiles.
-    const snapshot: UserData = {
-      ...source,
-      profiles: [],
-      watched: undefined,
-      parentConfig: undefined,
-    } as UserData;
-
-    const blob = JSON.stringify(snapshot);
-    const { success, data } = encryptString(blob);
-    if (!success) throw new APIError(constants.ErrorCode.ENCRYPTION_ERROR);
-
     await settingsStore.set('mail.inheritFromUuid', body.data.uuid, username);
-    await settingsStore.set('mail.inheritConfigBlob', data, username);
 
     logger.info(
       { uuid: body.data.uuid, username },
-      'mail inheritance snapshot updated'
+      'inheritance source profile updated'
     );
     res.status(200).json(
       createResponse({
         success: true,
-        detail: 'Source profile snapshot captured',
+        detail: 'Source profile set',
         data: { inheritFromUuid: body.data.uuid },
       })
     );
@@ -217,5 +220,7 @@ router.put('/inheritance', async (req, res, next) => {
     next(new APIError(constants.ErrorCode.INTERNAL_SERVER_ERROR));
   }
 });
+
+// POST /dashboard/mail/send-invite
 
 export default router;

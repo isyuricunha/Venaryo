@@ -290,9 +290,6 @@ it('resets the password through the emailed link', async () => {
   expect(forgot.body.detail).toContain('If that email has an account');
 
   const mail = await lastMailpitMessage();
-  if (!mail.Subject.includes('Reset')) {
-    console.error('=== FIXTURE LOGS TAIL ===\n', fixture.logs().slice(-3000));
-  }
   expect(mail.Subject).toContain('Reset');
   const token = resetLinkFrom(mail.Text);
 
@@ -415,6 +412,97 @@ it('answers generically with the token restored when the createUser email insert
   );
   expect(restored.status).toBe('pending');
   fixture.child.send('disarm-mail-race');
+});
+
+it('propagates source changes and password rotation to inherited profiles', async () => {
+  // The inherited profile reads the owner's live configuration on every
+  // request; changing the source must show up without a new invite.
+  // (Runs after the reset test, so the invited profile's password is the
+  // rotated one.)
+  const invitedNow = 'new-pass-456';
+  const before = await request('/api/v1/user', {
+    headers: {
+      Authorization: `Basic ${Buffer.from(
+        `${inviteUuid}:${invitedNow}`
+      ).toString('base64')}`,
+    },
+  });
+  expect(before.status).toBe(200);
+  const inheritedFormatter = before.body.data.userData.formatter?.id;
+  expect(inheritedFormatter).toBeTruthy();
+
+  // Owner's own configuration (no parentConfig): the source to edit.
+  const ownerRead = await request('/api/v1/user', {
+    headers: {
+      Authorization: `Basic ${Buffer.from(
+        `${fixtureUuid}:${fixturePassword}`
+      ).toString('base64')}`,
+    },
+  });
+  expect(ownerRead.status).toBe(200);
+  const ownerConfig = ownerRead.body.data.userData;
+  expect(ownerConfig.parentConfig).toBeFalsy();
+  const nextFormatter = inheritedFormatter === 'gdrive' ? 'prism' : 'gdrive';
+  const updated = {
+    ...ownerConfig,
+    formatter: { ...ownerConfig.formatter, id: nextFormatter },
+  };
+  const ownerUpdate = await request('/api/v1/user', {
+    method: 'PUT',
+    headers: {
+      Authorization: `Basic ${Buffer.from(
+        `${fixtureUuid}:${fixturePassword}`
+      ).toString('base64')}`,
+    },
+    body: JSON.stringify({ config: updated }),
+  });
+  expect(ownerUpdate.status).toBe(200);
+
+  const after = await request('/api/v1/user', {
+    headers: {
+      Authorization: `Basic ${Buffer.from(
+        `${inviteUuid}:${invitedNow}`
+      ).toString('base64')}`,
+    },
+  });
+  expect(after.status).toBe(200);
+  expect(after.body.data.userData.formatter?.id).toBe(nextFormatter);
+
+  // Owner rotates the password: the embedded parentConfig password is
+  // rotated too, so the inherited profile keeps resolving the live merge.
+  const nextOwnerPassword = 'rotated-owner-pass-9';
+  const rotate = await request('/api/v1/user/password', {
+    method: 'POST',
+    headers: {
+      Authorization: `Basic ${Buffer.from(
+        `${fixtureUuid}:${fixturePassword}`
+      ).toString('base64')}`,
+    },
+    body: JSON.stringify({ newPassword: nextOwnerPassword }),
+  });
+  expect(rotate.status).toBe(200);
+
+  const afterRotation = await request('/api/v1/user', {
+    headers: {
+      Authorization: `Basic ${Buffer.from(
+        `${inviteUuid}:${invitedNow}`
+      ).toString('base64')}`,
+    },
+  });
+  expect(afterRotation.status).toBe(200);
+  expect(afterRotation.body.data.userData.formatter?.id).toBe(nextFormatter);
+
+  // Restore the owner password so later tests keep using the fixture value.
+  const restore = await request('/api/v1/user/password', {
+    method: 'POST',
+    headers: {
+      Authorization: `Basic ${Buffer.from(
+        `${fixtureUuid}:${nextOwnerPassword}`
+      ).toString('base64')}`,
+    },
+    body: JSON.stringify({ newPassword: fixturePassword }),
+  });
+  expect(restore.status).toBe(200);
 });
 
 it('keeps the legacy create-user route guarded by the new required email', async () => {

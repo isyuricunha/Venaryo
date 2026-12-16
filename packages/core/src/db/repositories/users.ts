@@ -193,7 +193,7 @@ export class UserRepository {
     config: UserData,
     password: string,
     email?: string | null,
-    options?: { skipAddonReachability?: boolean }
+    options?: { skipAddonReachability?: boolean; parentUuid?: string | null }
   ): Promise<{ uuid: string; encryptedPassword: string }> {
     if (password.length < 6) {
       throw new APIError(constants.ErrorCode.USER_NEW_PASSWORD_TOO_SHORT);
@@ -262,8 +262,8 @@ export class UserRepository {
     try {
       await getDb().tx(async (tx) => {
         await tx.exec(
-          sql`INSERT INTO users (uuid, password_hash, config, config_salt, config_revision, email, encrypted_password)
-              VALUES (${uuid}, ${hashedPassword}, ${encryptedConfig}, ${configSalt}, ${randomUUID()}, ${email ?? null}, ${encryptedPassword})`
+          sql`INSERT INTO users (uuid, password_hash, config, config_salt, config_revision, email, encrypted_password, parent_uuid)
+              VALUES (${uuid}, ${hashedPassword}, ${encryptedConfig}, ${configSalt}, ${randomUUID()}, ${email ?? null}, ${encryptedPassword}, ${options?.parentUuid ?? null})`
         );
         await JellyfinAddressRepository.syncForUuid(
           tx,
@@ -913,6 +913,76 @@ export class UserRepository {
       const msg = error instanceof Error ? error.message : String(error);
       logger.error(`Failed to change password for user ${uuid}: ${msg}`);
       throw dbError(error);
+    } finally {
+      // Live-inherited profiles embed parentConfig.password to run the merge
+      // on every read; rotate it so a password change on the source account
+      // never breaks them. Best effort per child: a broken child degrades to
+      // its own stored config (the merge warns) instead of failing the whole
+      // rotation.
+      await this.rotateEmbeddedParentPassword(uuid, newPassword).catch(
+        (rotateError: unknown) =>
+          logger.error(
+            `Failed to rotate embedded parent password for children of ${uuid}: ${rotateError instanceof Error ? rotateError.message : rotateError}`
+          )
+      );
+    }
+  }
+
+  /**
+   * Live-inherited profiles embed parentConfig.password to run the merge
+   * on every read; rotate it so a password change on the source account
+   * never breaks them. Best effort per child: a broken child degrades to
+   * its own stored config (the merge warns) instead of failing the whole
+   * rotation.
+   */
+  static async rotateEmbeddedParentPassword(
+    parentUuid: string,
+    newParentPassword: string
+  ): Promise<void> {
+    const db = getDb();
+    const children = await db.query<{
+      uuid: string;
+      encrypted_password: string | null;
+      config: string;
+      config_salt: string;
+    }>(
+      sql`SELECT uuid, encrypted_password, config, config_salt FROM users
+           WHERE parent_uuid = ${parentUuid}`
+    );
+    for (const child of children) {
+      if (!child.encrypted_password) continue;
+      try {
+        const { success, data: childPassword } = decryptString(
+          child.encrypted_password
+        );
+        if (!success || !childPassword) continue;
+        const decrypted = await this.decryptConfig(
+          child.config,
+          childPassword,
+          child.config_salt
+        );
+        if (
+          !decrypted.parentConfig ||
+          decrypted.parentConfig.uuid !== parentUuid
+        )
+          continue;
+        decrypted.parentConfig.password = newParentPassword;
+        const { encryptedConfig, salt } = await this.encryptConfig(
+          decrypted,
+          childPassword
+        );
+        await db.exec(
+          sql`UPDATE users SET config = ${encryptedConfig}, config_salt = ${salt}, config_revision = ${randomUUID()}, updated_at = CURRENT_TIMESTAMP WHERE uuid = ${child.uuid}`
+        );
+        logger.info(
+          `Rotated embedded parent password for inherited profile ${child.uuid}`
+        );
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        logger.warn(
+          `Failed to rotate embedded parent password for inherited profile ${child.uuid}: ${msg}`
+        );
+      }
     }
   }
 

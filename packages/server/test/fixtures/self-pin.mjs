@@ -41,8 +41,16 @@ if (
   !process.argv.includes('--browser-gate')
 )
   delete process.env.VENARYO_DIRECT_MEDIA_BROWSER_GATE_ENABLED;
-const { initDb, initialiseConfig, closeDb, UserRepository, mintToken, config } =
-  await import('@aiostreams/core');
+const {
+  initDb,
+  initialiseConfig,
+  closeDb,
+  UserRepository,
+  ConfigProfileRepository,
+  encryptString,
+  mintToken,
+  config,
+} = await import('@aiostreams/core');
 let server;
 let peer;
 let peerExit;
@@ -119,6 +127,13 @@ try {
       },
       password
     );
+    // Mail-flow tests need the master config saved as an admin-owned profile
+    // (the dashboard inheritance flow reads the password blob by uuid).
+    await ConfigProfileRepository.save('admin', {
+      uuid,
+      encryptedPassword: encryptString(password).data,
+      label: 'Fixture owner',
+    });
     const apiKey = mintToken({ u: uuid, p: encryptedPassword, a: apiKeyId });
     const legacyToken = process.argv.includes('--gateway-fixture')
       ? mintToken({

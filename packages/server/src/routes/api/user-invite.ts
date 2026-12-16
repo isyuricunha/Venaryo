@@ -80,19 +80,25 @@ router.post(
         return;
       }
 
-      // The invite email is unique per account. Whether the address already
-      // accepted, the snapshot is missing, or anything else about the state
-      // is broken, the holder gets the same generic answer: no registration
-      // state is disclosed. The unique indexes are the source of truth.
+      // The invited email is unique per account. Whether the address already
+      // accepted, the source profile is not configured, or anything else about
+      // the state is broken, the holder gets the same generic answer: no
+      // registration state is disclosed. The unique indexes are the source of
+      // truth.
       const emailTaken = await UserRepository.findByEmail(row.email);
-      const snapshotRaw = (getMailSettings().inheritConfigBlob ?? '').trim();
-      const { success: snapshotOk, data: blob } = snapshotRaw
-        ? decryptString(snapshotRaw)
-        : { success: false as const };
-      if (emailTaken || !snapshotOk || !blob) {
+      const sourceUuid = getMailSettings().inheritFromUuid;
+      let sourcePassword: string | null = null;
+      if (sourceUuid) {
+        const stored = await ConfigProfileRepository.secretForUuid(sourceUuid);
+        if (stored) {
+          const { success, data } = decryptString(stored.encryptedPassword);
+          if (success && data) sourcePassword = data;
+        }
+      }
+      if (emailTaken || !sourceUuid || !sourcePassword) {
         // Ops-facing diagnosis without disclosing state to the holder.
         logger.debug(
-          { inviteId: row.id, emailTaken, snapshotOk: !!snapshotRaw, blob: !!blob },
+          { inviteId: row.id, emailTaken, sourceConfigured: !!sourceUuid },
           'invite acceptance rejected; generic invalid-token answer returned'
         );
         await AuthTokensRepository.restore(row.id).catch((restoreError: unknown) =>
@@ -104,7 +110,6 @@ router.post(
         next(new APIError(constants.ErrorCode.INVALID_TOKEN));
         return;
       }
-      const config = JSON.parse(blob) as import('@aiostreams/core').UserData;
 
       // Burn first so two racing accepts can never both create a profile.
       // If the creation itself fails, the token is restored below and stays
@@ -115,14 +120,26 @@ router.post(
       }
 
       try {
+        // Live inheritance: the profile references the source configuration
+        // (parentConfig) instead of copying it, so source changes made by the
+        // owner propagate on every read through mergeConfigs.
+        const config = {
+          parentConfig: {
+            uuid: sourceUuid,
+            password: sourcePassword,
+            mergeStrategies: {},
+          },
+          presets: [],
+        } as unknown as import('@aiostreams/core').UserData;
+
         const { uuid, encryptedPassword } = await UserRepository.createUser(
           config,
           input.data.password,
           row.email,
-          // The snapshot came from a profile that already runs in production;
-          // an addon being unreachable at acceptance time (different network,
-          // relay down) must not block creating the invited profile.
-          { skipAddonReachability: true }
+          // The inherited sources come from a profile that already runs in
+          // production; an addon being unreachable at acceptance time must
+          // not block creating the invited profile.
+          { skipAddonReachability: true, parentUuid: sourceUuid }
         );
 
         // Alias = the invited username, so the player sign-in accepts
@@ -159,7 +176,7 @@ router.post(
         }
 
         logger.info(
-          { uuid, username, inviteId: row.id },
+          { uuid, username, inviteId: row.id, inheritedFrom: sourceUuid },
           'invited profile created'
         );
         res.status(201).json(
@@ -192,7 +209,7 @@ router.post(
         await AuthTokensRepository.restore(row.id).catch((restoreError: unknown) =>
           logger.error(
             { inviteId: row.id, err: restoreError instanceof Error ? restoreError.message : restoreError },
-            'failed to restore invite token after failed apply; the invite is now burned'
+            'failed to restore invite token after rejected acceptance'
           )
         );
         logger.error(
