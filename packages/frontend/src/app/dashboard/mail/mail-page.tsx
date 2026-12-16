@@ -92,7 +92,7 @@ export function MailSettingsPage() {
         body: { uuid: inheritUuid },
       }),
     onSuccess: () => {
-      toast.success('Source profile snapshot captured');
+      toast.success('Source profile set');
       setInheritPassword('');
       invalidate();
     },

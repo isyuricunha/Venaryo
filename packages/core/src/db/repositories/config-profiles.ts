@@ -186,8 +186,10 @@ export class ConfigProfileRepository {
 
   /**
    * The password blob for a saved configuration, addressed by its uuid alone.
-   * Used by public flows (invite acceptance) that hold no dashboard session:
-   * uuids are unique across owners for the same saved configuration.
+   * Used by public flows (invite acceptance) that hold no dashboard session.
+   * Uniqueness is enforced per (owner, uuid); when several owners saved the
+   * same configuration, every row carries the same password blob for that
+   * uuid, so LIMIT 1 is deterministic in content.
    */
   static async secretForUuid(
     uuid: string

@@ -176,7 +176,7 @@ router.put('/inheritance', async (req, res, next) => {
     if (!stored) {
       next(
         new APIError(
-          constants.ErrorCode.MISSING_REQUIRED_FIELDS,
+          constants.ErrorCode.USER_INVALID_DETAILS,
           undefined,
           'That configuration is not saved on this account'
         )
