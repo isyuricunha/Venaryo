@@ -103,7 +103,11 @@ router.post(
         const { uuid, encryptedPassword } = await UserRepository.createUser(
           config,
           input.data.password,
-          row.email
+          row.email,
+          // The snapshot came from a profile that already runs in production;
+          // an addon being unreachable at acceptance time (different network,
+          // relay down) must not block creating the invited profile.
+          { skipAddonReachability: true }
         );
 
         // Alias = the invited username, so the player sign-in accepts

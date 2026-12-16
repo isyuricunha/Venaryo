@@ -192,7 +192,8 @@ export class UserRepository {
   static async createUser(
     config: UserData,
     password: string,
-    email?: string | null
+    email?: string | null,
+    options?: { skipAddonReachability?: boolean }
   ): Promise<{ uuid: string; encryptedPassword: string }> {
     if (password.length < 6) {
       throw new APIError(constants.ErrorCode.USER_NEW_PASSWORD_TOO_SHORT);
@@ -230,7 +231,7 @@ export class UserRepository {
     let validatedConfig: UserData;
     try {
       validatedConfig = await validateConfig(configToValidate, {
-        skipErrorsFromAddonsOrProxies: false,
+        skipErrorsFromAddonsOrProxies: options?.skipAddonReachability === true,
         decryptValues: false,
         increasedManifestTimeout: true,
         bypassManifestCache: true,
