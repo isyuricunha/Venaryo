@@ -110,8 +110,12 @@ router.post(
         return;
       }
 
-      // Burn first: a reset link works exactly once, even under a race, and a
-      // failed apply leaves the user to request a fresh link.
+      // Burn first: a reset link works exactly once, even under a race.
+      // Unlike invites, a burned reset token is NOT restored on failure on
+      // purpose: the token holder already proved control of the email, and a
+      // partially-applied reset (new hash written, config re-encryption
+      // pending) must never be retried with the same link. The user simply
+      // requests a fresh link.
       await AuthTokensRepository.markUsed(row.id);
 
       try {

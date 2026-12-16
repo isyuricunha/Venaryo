@@ -157,7 +157,12 @@ router.post(
       } catch (error) {
         // The apply failed before taking effect; give the token back so the
         // holder can retry until the link expires.
-        await AuthTokensRepository.restore(row.id).catch(() => undefined);
+        await AuthTokensRepository.restore(row.id).catch((restoreError: unknown) =>
+          logger.error(
+            { inviteId: row.id, err: restoreError instanceof Error ? restoreError.message : restoreError },
+            'failed to restore invite token after failed apply; the invite is now burned'
+          )
+        );
         logger.error(
           { inviteId: row.id, err: error instanceof Error ? error.message : error },
           'invited profile creation failed; token restored'

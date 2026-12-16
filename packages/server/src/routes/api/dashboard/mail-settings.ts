@@ -59,8 +59,8 @@ router.put('/', async (req, res, next) => {
       username: z.string().max(255).optional(),
       password: z.string().max(255).optional(),
       fromAddress: z.string().max(320).optional(),
-      inviteTtlHours: z.number().int().min(1).max(24 * 30).optional(),
-      resetTtlHours: z.number().int().min(1).max(24).optional(),
+      inviteTtlHours: z.number().int().min(1).max(168).optional(),
+      resetTtlHours: z.number().int().min(1).max(12).optional(),
     })
     .safeParse(req.body ?? {});
 
