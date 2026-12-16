@@ -3,6 +3,7 @@ import {
   createLogger,
   constants,
   decryptString,
+  getConfigAccessKey,
   getDb,
   AuthTokensRepository,
   UserRepository,
@@ -122,8 +123,11 @@ router.post(
       try {
         // Live inheritance: the profile references the source configuration
         // (parentConfig) instead of copying it, so source changes made by the
-        // owner propagate on every read through mergeConfigs.
+        // owner propagate on every read through mergeConfigs. The current
+        // config access key rides along so the config-write gate accepts the
+        // profile we are minting.
         const config = {
+          accessKey: getConfigAccessKey() ?? undefined,
           parentConfig: {
             uuid: sourceUuid,
             password: sourcePassword,
