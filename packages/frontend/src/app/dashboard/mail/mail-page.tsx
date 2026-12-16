@@ -21,7 +21,6 @@ interface MailSettings {
   inviteTtlHours: number;
   resetTtlHours: number;
   inheritFromUuid: string | null;
-  hasInheritSnapshot: boolean;
 }
 
 const empty: MailSettings = {
@@ -35,7 +34,6 @@ const empty: MailSettings = {
   inviteTtlHours: 48,
   resetTtlHours: 24,
   inheritFromUuid: null,
-  hasInheritSnapshot: false,
 };
 
 export function MailSettingsPage() {

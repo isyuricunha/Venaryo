@@ -42,7 +42,6 @@ router.get('/', async (_req, res) => {
         inviteTtlHours: settings.inviteTtlHours,
         resetTtlHours: settings.resetTtlHours,
         inheritFromUuid: settings.inheritFromUuid,
-        hasInheritSnapshot: settings.inheritFromUuid !== null,
       },
     })
   );

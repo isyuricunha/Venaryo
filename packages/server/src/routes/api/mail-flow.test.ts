@@ -120,7 +120,7 @@ afterAll(async () => {
   await fixture.stop();
 });
 
-it('configures the SMTP relay and the inheritance snapshot', async () => {
+it('configures the SMTP relay and the inheritance source', async () => {
   const login = await request('/api/v1/auth/login', {
     method: 'POST',
     body: JSON.stringify({ username: 'admin', password: 'mail-test-password' }),
