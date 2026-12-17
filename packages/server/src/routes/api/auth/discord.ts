@@ -63,6 +63,9 @@ const parseAllowedRoles = (): string[] =>
 
 const DISCORD_API =
   process.env.AIOSTREAMS_DISCORD_API_URL ?? 'https://discord.com/api';
+// Test-only override: documented in the routes README as pointing at a local
+// mock; operators must never point it anywhere but their own mock, since the
+// OAuth client secret is posted to it during token exchange.
 
 /** The owner config that Discord profiles inherit live, same as invite flow. */
 const resolveInheritableSource = async (): Promise<{
@@ -270,10 +273,16 @@ router.get('/discord/callback', loginRateLimiter, async (req, res) => {
     try {
       await UserRepository.setDiscordIdentity(uuid, user.id, user.username);
     } catch (error) {
-      // A concurrent sign-in for the same Discord account claimed the unique
-      // discord_id between our lookup and this update. Fall back to that
-      // winner's profile instead of failing the login (design: account
-      // resolution falls back to the existing profile).
+      // Only a concurrent sign-in for the same Discord account can claim the
+      // unique discord_id between our lookup and this update; anything else
+      // is a real failure and rethrows. Fall back to the winner's profile
+      // instead of failing the login (design: account resolution falls back
+      // to the existing profile).
+      const message = error instanceof Error ? error.message : String(error);
+      const duplicate =
+        message.includes('UNIQUE constraint failed: users.discord_id') ||
+        (message.includes('duplicate key') && message.includes('users_discord_id'));
+      if (!duplicate) throw error;
       const winner = await UserRepository.findByDiscordId(user.id).catch(
         () => null
       );
