@@ -318,15 +318,41 @@ function Session({
   // Built anew in another language, as some text is written outside React.
   const { i18n } = useLingui();
   const anonymous = React.useMemo(() => new JellyfinClient(base), [base]);
-  const infoQuery = useServerInfoQuery(
+  // The server advertises features (like Discord sign-in) only on the base
+  // mount; a signed-in mount hides its config, so ask both and merge. The
+  // base mount is the app mount with any /u/<alias> or /p/<uuid> removed.
+  const baseMount = React.useMemo(() => {
+    try {
+      const url = new URL(base);
+      const parts = url.pathname.split('/').filter(Boolean);
+      if (parts.length >= 3 && (parts[1] === 'u' || parts[1] === 'p')) {
+        url.pathname = '/' + parts[0];
+        return url.origin + url.pathname;
+      }
+    } catch {
+      /* fall through to base */
+    }
+    return base;
+  }, [base]);
+  const baseInfoQuery = useServerInfoQuery(
+    React.useMemo(() => new JellyfinClient(baseMount), [baseMount])
+  );
+  const sessionInfoQuery = useServerInfoQuery(
     phase.kind === 'ready' || phase.kind === 'picking'
       ? phase.client
       : anonymous
   );
   const branding = phase.kind === 'picking' ? phase.branding : undefined;
   const info = React.useMemo(
-    () => ({ ...(infoQuery.data ?? NO_SERVER_INFO), ...branding }),
-    [infoQuery.data, branding]
+    () => ({
+      ...(sessionInfoQuery.data ?? baseInfoQuery.data ?? NO_SERVER_INFO),
+      features: {
+        ...(baseInfoQuery.data?.features ?? {}),
+        ...(sessionInfoQuery.data?.features ?? {}),
+      },
+      ...branding,
+    }),
+    [sessionInfoQuery.data, baseInfoQuery.data, branding]
   );
   const defaultTitle = useVenaryoTitle();
   const title = info.name || defaultTitle;
@@ -339,7 +365,7 @@ function Session({
 
   const waiting =
     phase.kind === 'loading' ||
-    (phase.kind === 'signed-out' && infoQuery.isLoading);
+    (phase.kind === 'signed-out' && sessionInfoQuery.isLoading);
   let screen: React.ReactNode;
   switch (phase.kind) {
     case 'loading':
@@ -357,12 +383,12 @@ function Session({
       break;
     case 'signed-out':
       // The form asks for what this server takes, so it waits to know.
-      screen = infoQuery.isLoading ? (
+      screen = sessionInfoQuery.isLoading ? (
         <LoadingOverlay />
-      ) : infoQuery.isError ? (
+      ) : sessionInfoQuery.isError ? (
         <Unreachable
           address={serverAddress(base)}
-          onRetry={() => void infoQuery.refetch()}
+          onRetry={() => void sessionInfoQuery.refetch()}
           onChangeServer={changeServer}
         />
       ) : (

@@ -4930,6 +4930,10 @@ msgstr "Oturum aç"
 msgid "Sign in failed"
 msgstr "Oturum açılamadı"
 
+#: src/app/sign-in/page.tsx
+msgid "Sign in with Discord"
+msgstr ""
+
 #: src/app/servers/page.tsx
 #: src/app/settings/account.tsx
 msgid "Sign out"
@@ -6247,10 +6251,6 @@ msgid "Use this server's CSS"
 msgstr "Bu sunucunun CSS'ini kullan"
 
 #: src/app/sign-in/page.tsx
-msgid "Use your configuration’s UUID or alias and its password."
-msgstr "Yapılandırmanın UUID'sini veya takma adını ve parolasını kullan."
-
-#: src/app/sign-in/page.tsx
 msgid "Use your PIN, or the configuration’s password."
 msgstr "PIN'ini veya yapılandırma parolasını kullan."
 
@@ -6266,6 +6266,10 @@ msgstr "Kullanıcı adını ve parolanı kullan."
 msgid "Use your user name and PIN, or the configuration’s UUID and its password."
 msgstr "Kullanıcı adını ve PIN'ini ya da yapılandırmanın UUID'sini ve parolasını kullan."
 
+#: src/app/sign-in/page.tsx
+msgid "Use your username (alias or UUID) and its password."
+msgstr ""
+
 #: src/app/settings/playback.tsx
 msgid "Used when an episode has no credits marked."
 msgstr "Bölümde jenerik işaretlenmemişse kullanılır."
@@ -6279,8 +6283,8 @@ msgid "User or UUID"
 msgstr "Kullanıcı veya UUID"
 
 #: src/app/sign-in/page.tsx
-msgid "UUID or alias"
-msgstr "UUID veya takma ad"
+msgid "Username, alias or UUID"
+msgstr ""
 
 #. Application brand name. Keep the spelling unchanged.
 #. js-lingui-explicit-id

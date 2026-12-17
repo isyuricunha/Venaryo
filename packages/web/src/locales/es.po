@@ -4892,6 +4892,10 @@ msgstr "Iniciar sesión"
 msgid "Sign in failed"
 msgstr "El inicio sesión falló"
 
+#: src/app/sign-in/page.tsx
+msgid "Sign in with Discord"
+msgstr ""
+
 #: src/app/servers/page.tsx
 #: src/app/settings/account.tsx
 msgid "Sign out"
@@ -6200,10 +6204,6 @@ msgid "Use this server's CSS"
 msgstr "Utilizar CSS de este servidor"
 
 #: src/app/sign-in/page.tsx
-msgid "Use your configuration’s UUID or alias and its password."
-msgstr "Usar el UUID o alias de tu configuración y su contraseña."
-
-#: src/app/sign-in/page.tsx
 msgid "Use your PIN, or the configuration’s password."
 msgstr "Usar tu PIN o la contraseña de configuración."
 
@@ -6219,6 +6219,10 @@ msgstr "Usar tu nombre de usuario y tu contraseña."
 msgid "Use your user name and PIN, or the configuration’s UUID and its password."
 msgstr "Usar tu nombre de usuario y PIN, o bien el UUID de la configuración y su contraseña."
 
+#: src/app/sign-in/page.tsx
+msgid "Use your username (alias or UUID) and its password."
+msgstr ""
+
 #: src/app/settings/playback.tsx
 msgid "Used when an episode has no credits marked."
 msgstr "Se usa cuando un episodio no tiene créditos marcados."
@@ -6232,8 +6236,8 @@ msgid "User or UUID"
 msgstr "Usuario o UUID"
 
 #: src/app/sign-in/page.tsx
-msgid "UUID or alias"
-msgstr "UUID o alias"
+msgid "Username, alias or UUID"
+msgstr ""
 
 #. Application brand name. Keep the spelling unchanged.
 #. js-lingui-explicit-id

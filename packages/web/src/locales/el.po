@@ -4870,6 +4870,10 @@ msgstr "Σύνδεση"
 msgid "Sign in failed"
 msgstr "Η σύνδεση απέτυχε"
 
+#: src/app/sign-in/page.tsx
+msgid "Sign in with Discord"
+msgstr ""
+
 #: src/app/servers/page.tsx
 #: src/app/settings/account.tsx
 msgid "Sign out"
@@ -6173,10 +6177,6 @@ msgid "Use this server's CSS"
 msgstr "Χρήση του CSS αυτού του διακομιστή"
 
 #: src/app/sign-in/page.tsx
-msgid "Use your configuration’s UUID or alias and its password."
-msgstr "Χρησιμοποίησε το UUID ή το ψευδώνυμο της διαμόρφωσής σου και τον κωδικό πρόσβασής της."
-
-#: src/app/sign-in/page.tsx
 msgid "Use your PIN, or the configuration’s password."
 msgstr "Χρησιμοποίησε το PIN σου ή τον κωδικό πρόσβασης της διαμόρφωσης."
 
@@ -6192,6 +6192,10 @@ msgstr "Χρησιμοποίησε το όνομα χρήστη και τον κ
 msgid "Use your user name and PIN, or the configuration’s UUID and its password."
 msgstr "Χρησιμοποίησε το όνομα χρήστη και το PIN σου ή το UUID της διαμόρφωσης και τον κωδικό πρόσβασής της."
 
+#: src/app/sign-in/page.tsx
+msgid "Use your username (alias or UUID) and its password."
+msgstr ""
+
 #: src/app/settings/playback.tsx
 msgid "Used when an episode has no credits marked."
 msgstr "Χρησιμοποιείται όταν δεν έχουν επισημανθεί τίτλοι τέλους σε ένα επεισόδιο."
@@ -6205,8 +6209,8 @@ msgid "User or UUID"
 msgstr "Χρήστης ή UUID"
 
 #: src/app/sign-in/page.tsx
-msgid "UUID or alias"
-msgstr "UUID ή ψευδώνυμο"
+msgid "Username, alias or UUID"
+msgstr ""
 
 #. Application brand name. Keep the spelling unchanged.
 #. js-lingui-explicit-id

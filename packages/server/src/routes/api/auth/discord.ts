@@ -22,7 +22,7 @@ import {
   authenticationResult,
   resolveSignIn,
 } from '../../jellyfin/users.js';
-import { resolveConfig } from '../../jellyfin/context.js';
+import { resolveConfig, requestOrigin } from '../../jellyfin/context.js';
 import { createResponse } from '../../../utils/responses.js';
 
 const router: Router = Router();
@@ -143,7 +143,7 @@ router.get('/discord/start', loginRateLimiter, (req, res) => {
     client_id: appConfig.discord.clientId,
     response_type: 'code',
     scope: 'identify guilds.members.read email',
-    redirect_uri: `${appConfig.bootstrap.baseUrl}/api/v1/auth/discord/callback`,
+    redirect_uri: `${requestOrigin(req)}/api/v1/auth/discord/callback`,
     state: nonce,
   });
   res.redirect(
@@ -179,7 +179,7 @@ router.get('/discord/callback', loginRateLimiter, async (req, res) => {
 
     const accessToken = await discordTokenExchange(
       code,
-      `${appConfig.bootstrap.baseUrl}/api/v1/auth/discord/callback`
+      `${requestOrigin(req)}/api/v1/auth/discord/callback`
     );
 
     const user = (await discordJson(accessToken, '/users/@me')) as
