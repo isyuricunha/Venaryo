@@ -36,7 +36,6 @@ import { summaryItem } from './items.js';
 import { mapLimited, ROW_CONCURRENCY } from './library.js';
 import {
   authenticationResult,
-  listedFor,
   sessionFromRow,
   userDto,
   withControls,
@@ -218,9 +217,9 @@ router.get(
   })
 );
 
-/** Who the caller may switch to; a separate user is reached only by its own sign-in. */
+/** Only the signed-in profile: no signed-in session may list who else uses the instance. */
 function switchable(ctx: JellyfinRequestContext): WebUser[] {
-  return usersOf(ctx).filter((u) => listedFor(ctx.profile, u.profile));
+  return usersOf(ctx).filter((u) => u.profile.id === ctx.profile.id);
 }
 
 router.get(

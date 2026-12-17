@@ -133,6 +133,32 @@ it('lists no profiles publicly and still signs in by profile name with PIN or pa
   }
 }, 60_000);
 
+it('lists only the signed-in profile to a signed-in session', async () => {
+  const running = startFixture();
+  try {
+    const f = await running.ready;
+    const main = requests(f.origin, f);
+    const signed = await main.authenticate('Viewer', f.current);
+    const token = signed.AccessToken;
+    const list = await main.send('/AIOStreams/Users', token);
+    expect(list.status).toBe(200);
+    const users = (await list.json()) as { user: { Name: string } }[];
+    // A signed-in session may not enumerate who else uses the instance, its
+    // own profile included in the list it can act on.
+    expect(users).toHaveLength(1);
+    expect(users[0]!.user.Name).toBe('Viewer');
+    // Switching to another profile by id is refused for the same reason.
+    const other = await main.send(
+      '/AIOStreams/Token',
+      token,
+      { UserId: 'x'.repeat(32) }
+    );
+    expect(other.status).toBe(404);
+  } finally {
+    await running.stop();
+  }
+}, 60_000);
+
 it('changes only the signed-in profile and invalidates HTTP, Quick Connect and WebSocket authorization in a second process', async () => {
   const running = startFixture();
   const sockets: WebSocket[] = [];
