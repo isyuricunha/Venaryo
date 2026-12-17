@@ -42,6 +42,7 @@ import {
   torrentSchema,
   engineSchema,
   mailSchema,
+  discordSchema,
 } from './schema/index.js';
 
 export const runtimeSchemas = {
@@ -79,6 +80,7 @@ export const runtimeSchemas = {
   torrent: torrentSchema,
   engine: engineSchema,
   mail: mailSchema,
+  discord: discordSchema,
 } as const;
 
 export const runtimeKeyAliases: Record<string, string> = {

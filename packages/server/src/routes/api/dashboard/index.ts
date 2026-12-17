@@ -37,6 +37,7 @@ import reportsDashboard from './reports.js';
 import torrentsDashboard from './torrents.js';
 import engineDashboard from './engine.js';
 import mailSettingsDashboard from './mail-settings.js';
+import discordSettingsDashboard from './discord-settings.js';
 import invitesDashboard from './invites.js';
 
 const router: Router = Router();
@@ -75,6 +76,7 @@ router.use('/torrents', torrentsDashboard);
 // The engine's library across usenet and torrents.
 router.use('/engine', engineDashboard);
 router.use('/mail', mailSettingsDashboard);
+router.use('/discord', discordSettingsDashboard);
 router.use('/invites', invitesDashboard);
 
 function csv(v: unknown): string[] | undefined {

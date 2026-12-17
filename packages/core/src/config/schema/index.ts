@@ -11,6 +11,7 @@ export { proxySchema } from './proxy.js';
 export { servicesSchema } from './services.js';
 export { metadataSchema } from './metadata.js';
 export { mailSchema } from './mail.js';
+export { discordSchema } from './discord.js';
 export { posterSchema } from './poster.js';
 export { rateLimitsSchema } from './rate-limits.js';
 export { presetsSchema } from './presets.js';

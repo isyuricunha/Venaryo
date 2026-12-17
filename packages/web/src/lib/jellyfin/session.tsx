@@ -286,11 +286,44 @@ export function useSessionPhase(base: string, askAll?: () => void) {
     let cancelled = false;
     const anonymous = new JellyfinClient(base);
     const run = async () => {
+      // A Discord OAuth callback lands on this app with a fresh player token
+      // in the URL fragment; from here it is exactly a stored-token sign-in.
+      const discordMatch = /^#discord-token=(.+)$/.exec(window.location.hash);
+      if (discordMatch) {
+        window.history.replaceState(
+          null,
+          '',
+          window.location.pathname + window.location.search
+        );
+      }
       const stored = readCredentials(base);
-      if (stored) {
-        const client = anonymous.withToken(stored.token);
+      const bootToken = discordMatch
+        ? decodeURIComponent(discordMatch[1])
+        : stored?.token ?? null;
+      if (bootToken) {
+        const client = anonymous.withToken(bootToken);
+        if (discordMatch) {
+          // The token is validated by the server call below; nothing is
+          // trusted from the URL beyond the token itself.
+          const [me] = await Promise.all([
+            client.get<UserDto>('/Users/Me').then(
+              (user) => ({ user }),
+              (error: unknown) => ({ error })
+            ),
+          ]);
+          if ('user' in me && !cancelled) {
+            saveUser(base, me.user);
+            setPhase({ kind: 'ready', client, user: me.user });
+            return;
+          }
+          if (!cancelled) {
+            setPhase({ kind: 'signed-out' });
+            return;
+          }
+          return;
+        }
         // Opens with the saved user at once; the server's answer replaces it.
-        const saved = savedUser(base, stored.userId);
+        const saved = savedUser(base, stored!.userId);
         storage.remove(pickedKey(base));
         if (saved && !cancelled)
           setPhase({ kind: 'ready', client, user: saved });

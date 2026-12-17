@@ -159,6 +159,61 @@ export function clearOidcStateCookie(res: Response): void {
   res.clearCookie(OIDC_STATE_COOKIE, { path: OIDC_COOKIE_PATH });
 }
 
+export const DISCORD_STATE_COOKIE = 'aiostreams.discord';
+const DISCORD_COOKIE_PATH = '/api/v1/auth/discord';
+const DISCORD_STATE_TTL_SECONDS = 600;
+
+export interface DiscordStateBlob {
+  /** state nonce */
+  n: string;
+  /** player path the callback redirects back to (sanitised relative path) */
+  p: string;
+  exp: number;
+}
+
+/**
+ * CSRF binding for one in-flight Discord sign-in. Same sameSite reasoning as
+ * the OIDC cookie: the callback is a top-level navigation from Discord's
+ * origin, so 'strict' would withhold the cookie.
+ */
+export function setDiscordStateCookie(
+  req: Request,
+  res: Response,
+  blob: Omit<DiscordStateBlob, 'exp'>
+): void {
+  const payload: DiscordStateBlob = {
+    ...blob,
+    exp: Math.floor(Date.now() / 1000) + DISCORD_STATE_TTL_SECONDS,
+  };
+  res.cookie(DISCORD_STATE_COOKIE, encodeSignedPayload(payload), {
+    httpOnly: true,
+    secure: req.secure,
+    sameSite: 'lax',
+    path: DISCORD_COOKIE_PATH,
+    maxAge: DISCORD_STATE_TTL_SECONDS * 1000,
+  });
+}
+
+export function readDiscordStateCookie(req: Request): DiscordStateBlob | null {
+  const blob = decodeSignedPayload<DiscordStateBlob>(
+    readCookie(req, DISCORD_STATE_COOKIE)
+  );
+  if (!blob) return null;
+  if (
+    typeof blob.n !== 'string' ||
+    typeof blob.p !== 'string' ||
+    typeof blob.exp !== 'number' ||
+    blob.exp < Math.floor(Date.now() / 1000)
+  ) {
+    return null;
+  }
+  return blob;
+}
+
+export function clearDiscordStateCookie(res: Response): void {
+  res.clearCookie(DISCORD_STATE_COOKIE, { path: DISCORD_COOKIE_PATH });
+}
+
 /**
  * Reads the session cookie if present and attaches req.user. Never rejects —
  * downstream middleware decides whether a session is required.

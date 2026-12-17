@@ -16,11 +16,13 @@ import {
 } from '../../../middlewares/auth.js';
 import { createResponse } from '../../../utils/responses.js';
 import oidcRouter from './oidc.js';
+import discordRouter from './discord.js';
 
 const router: Router = Router();
 const logger = createLogger('server');
 
 router.use(oidcRouter);
+router.use(discordRouter);
 
 // POST /auth/login — validate credentials, set the session cookie.
 router.post('/login', loginRateLimiter, (req, res, next) => {

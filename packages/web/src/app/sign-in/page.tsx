@@ -317,6 +317,17 @@ export function SignInPage({
           >
             <Trans>Sign in</Trans>
           </Button>
+          {/* Discord sign-in, only when the server enables it. The callback
+              lands back on this address with the token in the fragment. */}
+          {info.features.discordSignIn ? (
+            <a
+              href={`${window.location.pathname.replace(/\/web\/?$/, '')}/api/v1/auth/discord/start?next=${encodeURIComponent(window.location.pathname)}`}
+              data-ui="discord-sign-in"
+              className="flex w-full items-center justify-center gap-2 rounded-full border border-[--muted] px-4 py-2 text-sm"
+            >
+              <Trans>Sign in with Discord</Trans>
+            </a>
+          ) : null}
           <LinkRow
             links={[
               ...links,

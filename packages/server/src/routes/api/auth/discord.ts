@@ -1,0 +1,321 @@
+import {
+  Router,
+  type Request,
+  type Response,
+} from 'express';
+import {
+  config as appConfig,
+  constants,
+  createLogger,
+  decryptString,
+  UserRepository,
+  ConfigProfileRepository,
+  sanitiseNextPath,
+} from '@aiostreams/core';
+import { loginRateLimiter } from '../../../middlewares/ratelimit.js';
+import {
+  setDiscordStateCookie,
+  readDiscordStateCookie,
+  clearDiscordStateCookie,
+} from '../../../middlewares/auth.js';
+import {
+  authenticationResult,
+  resolveSignIn,
+} from '../../jellyfin/users.js';
+import { resolveConfig } from '../../jellyfin/context.js';
+import { createResponse } from '../../../utils/responses.js';
+
+const router: Router = Router();
+const logger = createLogger('server');
+
+/**
+ * Browser navigations: every failure redirects with the same generic flag,
+ * never a JSON body in the address bar, never a distinguishing detail.
+ */
+function failToPlayer(res: Response, playerPath: string): void {
+  res.redirect(302, `${playerPath}#discord-error`);
+}
+
+interface DiscordUser {
+  id: string;
+  username: string;
+  global_name: string | null;
+  verified?: boolean;
+  email?: string | null;
+}
+
+interface DiscordGuildMember {
+  roles: string[];
+  pending: boolean | null;
+  nick: string | null;
+}
+
+const isDiscordConfigured = (): boolean =>
+  appConfig.discord.enabled &&
+  appConfig.discord.clientId !== '' &&
+  appConfig.discord.clientSecret !== '';
+
+const parseAllowedRoles = (): string[] =>
+  appConfig.discord.allowedRoleIds
+    .split(',')
+    .map((id) => id.trim())
+    .filter(Boolean);
+
+const DISCORD_API = 'https://discord.com/api';
+
+/** The owner config that Discord profiles inherit live, same as invite flow. */
+const resolveInheritableSource = async (): Promise<{
+  uuid: string;
+  password: string;
+} | null> => {
+  const sourceUuid = appConfig.mail.inheritFromUuid;
+  if (!sourceUuid) return null;
+  const stored = await ConfigProfileRepository.secretForUuid(sourceUuid);
+  if (!stored) return null;
+  const { success, data } = decryptString(stored.encryptedPassword);
+  if (!success || !data) return null;
+  return { uuid: sourceUuid, password: data };
+};
+
+const discordTokenExchange = async (
+  code: string,
+  redirectUri: string
+): Promise<string> => {
+  const { success, data } = decryptString(appConfig.discord.clientSecret);
+  if (!success) throw new Error('failed to decrypt the Discord client secret');
+  const res = await fetch(`${DISCORD_API}/oauth2/token`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      client_id: appConfig.discord.clientId,
+      client_secret: data,
+      grant_type: 'authorization_code',
+      code,
+      redirect_uri: redirectUri,
+    }),
+  });
+  if (!res.ok) {
+    logger.warn(
+      { status: res.status },
+      'Discord token exchange failed'
+    );
+    throw new Error('token exchange failed');
+  }
+  const body = (await res.json()) as { access_token?: string };
+  if (!body.access_token) throw new Error('token response missing access token');
+  return body.access_token;
+};
+
+const discordJson = async (
+  token: string,
+  path: string
+): Promise<unknown | null> => {
+  const res = await fetch(`${DISCORD_API}${path}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    // 404 means "not a member": consume the attempt, never retry (Discord
+    // bans IPs that repeat 401/403/429 and discourages repeating 404s).
+    logger.warn({ status: res.status, path }, 'Discord API call failed');
+    return null;
+  }
+  return (await res.json()) as unknown;
+};
+
+const resolvePlayerPath = (req: Request): string => {
+  const next = sanitiseNextPath(req.query.next);
+  return next.startsWith('/') ? next : '/';
+};
+
+// GET /auth/discord/start — bind a nonce, redirect to Discord's consent screen.
+router.get('/discord/start', loginRateLimiter, (req, res) => {
+  if (!appConfig.discord.enabled) return failToPlayer(res, resolvePlayerPath(req));
+  if (!isDiscordConfigured()) {
+    logger.warn('Discord sign-in attempted but not configured');
+    return failToPlayer(res, resolvePlayerPath(req));
+  }
+
+  const playerPath = resolvePlayerPath(req);
+  const nonce = crypto.randomUUID().replace(/-/g, '');
+  setDiscordStateCookie(req, res, { n: nonce, p: playerPath });
+
+  const params = new URLSearchParams({
+    client_id: appConfig.discord.clientId,
+    response_type: 'code',
+    scope: 'identify guilds.members.read email',
+    redirect_uri: `${appConfig.bootstrap.baseUrl}/api/v1/auth/discord/callback`,
+    state: nonce,
+  });
+  res.redirect(
+    302,
+    `https://discord.com/oauth2/authorize?${params.toString()}`
+  );
+});
+
+// GET /auth/discord/callback — verify, gate, resolve or create, sign in.
+router.get('/discord/callback', loginRateLimiter, async (req, res) => {
+  const blob = readDiscordStateCookie(req);
+  clearDiscordStateCookie(res);
+  const playerPath = blob?.p ?? '/';
+
+  try {
+    // Issuer identification (RFC 9207): only accept Discord's own responses.
+    if (req.query.iss !== 'https://discord.com') {
+      logger.warn('Discord callback carried a wrong issuer');
+      return failToPlayer(res, playerPath);
+    }
+    if (!blob || blob.n !== String(req.query.state ?? '')) {
+      logger.warn('Discord callback failed state validation');
+      return failToPlayer(res, playerPath);
+    }
+    if (typeof req.query.error === 'string') {
+      logger.info({ error: req.query.error }, 'user denied Discord consent');
+      return failToPlayer(res, playerPath);
+    }
+    if (!isDiscordConfigured()) return failToPlayer(res, playerPath);
+
+    const code = String(req.query.code ?? '');
+    if (!code) return failToPlayer(res, playerPath);
+
+    const accessToken = await discordTokenExchange(
+      code,
+      `${appConfig.bootstrap.baseUrl}/api/v1/auth/discord/callback`
+    );
+
+    const user = (await discordJson(accessToken, '/users/@me')) as
+      | DiscordUser
+      | null;
+    const member = (await discordJson(
+      accessToken,
+      `/users/@me/guilds/${appConfig.discord.guildId}/member`
+    )) as DiscordGuildMember | null;
+
+    if (!user || !user.id || !user.username) {
+      logger.warn('Discord identity fetch failed');
+      return failToPlayer(res, playerPath);
+    }
+
+    // Gates, in order. Every refusal is the same generic failure.
+    if (!member) {
+      logger.info({ discordId: user.id }, 'not a member of the configured guild');
+      return failToPlayer(res, playerPath);
+    }
+    if (member.pending === true) {
+      logger.info({ discordId: user.id }, 'guild membership still pending');
+      return failToPlayer(res, playerPath);
+    }
+    const allowed = parseAllowedRoles();
+    if (allowed.length > 0 && !member.roles.some((r) => allowed.includes(r))) {
+      logger.info({ discordId: user.id }, 'no allowed Discord role');
+      return failToPlayer(res, playerPath);
+    }
+    if (!user.email || user.verified === false) {
+      logger.info({ discordId: user.id }, 'no verified Discord email');
+      return failToPlayer(res, playerPath);
+    }
+
+    // Existing account: sign straight in. Unique discord_id → one profile per account.
+    const existing = await UserRepository.findByDiscordId(user.id);
+    if (existing) {
+      return completeSignIn(
+        req,
+        res,
+        playerPath,
+        existing.uuid,
+        existing.encryptedPassword
+      );
+    }
+
+    // Quota before creation.
+    const max = appConfig.discord.maxAccounts;
+    if (max > 0) {
+      const count = await UserRepository.countDiscordLinked();
+      if (count >= max) {
+        logger.info({ discordId: user.id }, 'Discord profile quota reached');
+        return failToPlayer(res, playerPath);
+      }
+    }
+
+    const source = await resolveInheritableSource();
+    if (!source) {
+      logger.error('no inheritable source configuration for Discord sign-up');
+      return failToPlayer(res, playerPath);
+    }
+
+    // Discord itself is the credential: the profile password is random noise
+    // that nobody is ever given.
+    const randomPassword =
+      crypto.randomUUID() + crypto.randomUUID();
+
+    const config = {
+      parentConfig: {
+        uuid: source.uuid,
+        password: source.password,
+        mergeStrategies: {},
+      },
+      presets: [],
+    } as unknown as import('@aiostreams/core').UserData;
+
+    const { uuid, encryptedPassword } = await UserRepository.createUser(
+      config,
+      randomPassword,
+      user.email,
+      {
+        skipAddonReachability: true,
+        parentUuid: source.uuid,
+        bypassAccessKey: true,
+      }
+    );
+    await UserRepository.setDiscordIdentity(uuid, user.id, user.username);
+
+    return completeSignIn(
+      req,
+      res,
+      playerPath,
+      uuid,
+      encryptedPassword
+    );
+  } catch (error) {
+    logger.error(
+      { err: error instanceof Error ? error.message : String(error) },
+      'Discord sign-in failed'
+    );
+    return failToPlayer(res, playerPath);
+  }
+});
+
+async function completeSignIn(
+  req: Request,
+  res: Response,
+  playerPath: string,
+  uuid: string,
+  encryptedPassword: string
+): Promise<void> {
+  const userData = await resolveConfig(uuid, encryptedPassword);
+  if (!userData) {
+    logger.error({ uuid }, 'Discord profile config failed to resolve');
+    return failToPlayer(res, playerPath);
+  }
+  // Empty name = the owner profile of that config.
+  const profile = resolveSignIn(userData, '');
+  if (!profile) {
+    logger.error({ uuid }, 'Discord profile has no owner profile');
+    return failToPlayer(res, playerPath);
+  }
+  const auth = await authenticationResult(
+    req,
+    uuid,
+    encryptedPassword,
+    userData,
+    profile
+  );
+  const token = auth.AccessToken ?? '';
+  if (!token) {
+    logger.error({ uuid }, 'Discord sign-in produced no access token');
+    return failToPlayer(res, playerPath);
+  }
+  // Fragment, not query: the token never reaches any server log.
+  res.redirect(302, `${playerPath}#discord-token=${encodeURIComponent(token)}`);
+}
+
+export default router;

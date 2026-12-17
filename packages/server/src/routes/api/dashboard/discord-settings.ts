@@ -1,0 +1,102 @@
+import { Router } from 'express';
+import {
+  createLogger,
+  constants,
+  settingsStore,
+  encryptString,
+  config as appConfig,
+} from '@aiostreams/core';
+import { z } from 'zod';
+import { requireAdmin } from '../../../middlewares/auth.js';
+import { createResponse } from '../../../utils/responses.js';
+
+const logger = createLogger('dashboard-discord');
+const APIError = constants.APIError;
+
+const router: Router = Router();
+router.use(requireAdmin);
+
+const readDiscordSettings = () => ({
+  enabled: appConfig.discord.enabled,
+  clientId: appConfig.discord.clientId,
+  clientSecret: appConfig.discord.clientSecret,
+  guildId: appConfig.discord.guildId,
+  allowedRoleIds: appConfig.discord.allowedRoleIds,
+  maxAccounts: appConfig.discord.maxAccounts,
+});
+
+// GET /dashboard/discord — current Discord OAuth settings without secrets.
+router.get('/', (_req, res) => {
+  const settings = readDiscordSettings();
+  res.status(200).json(
+    createResponse({
+      success: true,
+      data: {
+        enabled: settings.enabled,
+        clientId: settings.clientId,
+        hasSecret: settings.clientSecret !== '',
+        guildId: settings.guildId,
+        allowedRoleIds: settings.allowedRoleIds,
+        maxAccounts: settings.maxAccounts,
+      },
+    })
+  );
+});
+
+// PUT /dashboard/discord — update Discord OAuth settings. An absent or empty
+// client secret keeps the stored one (it is never echoed back).
+router.put('/', (req, res, next) => {
+  const body = z
+    .object({
+      enabled: z.boolean().optional(),
+      clientId: z.string().max(64).optional(),
+      clientSecret: z.string().max(128).optional(),
+      guildId: z.string().max(32).optional(),
+      allowedRoleIds: z.string().max(512).optional(),
+      maxAccounts: z.number().int().min(0).max(10000).optional(),
+    })
+    .safeParse(req.body ?? {});
+
+  if (!body.success) {
+    next(new APIError(constants.ErrorCode.BAD_REQUEST));
+    return;
+  }
+
+  const username =
+    (req as { user?: { username?: string } }).user?.username ?? 'admin';
+
+  try {
+    const store = async (key: string, value: unknown) =>
+      await settingsStore.set(key, value, username);
+
+    const input = body.data;
+    if (input.enabled !== undefined)
+      void store('discord.enabled', input.enabled);
+    if (input.clientId !== undefined)
+      void store('discord.clientId', input.clientId.trim());
+    if (input.clientSecret !== undefined && input.clientSecret !== '') {
+      const { success, data } = encryptString(input.clientSecret);
+      if (!success) throw new APIError(constants.ErrorCode.ENCRYPTION_ERROR);
+      void store('discord.clientSecret', data);
+    }
+    if (input.guildId !== undefined)
+      void store('discord.guildId', input.guildId.trim());
+    if (input.allowedRoleIds !== undefined)
+      void store(
+        'discord.allowedRoleIds',
+        input.allowedRoleIds.replace(/\s/g, '')
+      );
+    if (input.maxAccounts !== undefined)
+      void store('discord.maxAccounts', input.maxAccounts);
+
+    res.status(200).json(createResponse({ success: true }));
+  } catch (error) {
+    logger.error(
+      { err: error instanceof Error ? error.message : String(error) },
+      'failed to update Discord settings'
+    );
+    next(error);
+  }
+});
+
+export default router;

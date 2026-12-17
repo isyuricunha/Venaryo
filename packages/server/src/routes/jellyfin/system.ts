@@ -92,6 +92,7 @@ export async function publicInfo(req: Request) {
       features: {
         ...FEATURES,
         ...(publicTitlesEnabled() && { publicTitlePages: 1 }),
+        ...(appConfig.discord.enabled && { discordSignIn: 1 }),
       },
       ...(publicTitlesEnabled() && { publicTitleOrigin: publicTitleOrigin() }),
       // Not Branding's CustomCss, which stock clients apply too.

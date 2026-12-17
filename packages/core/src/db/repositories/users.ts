@@ -1031,6 +1031,38 @@ export class UserRepository {
     );
   }
 
+  /** The profile linked to a Discord account, when one exists (one per account). */
+  static async findByDiscordId(
+    discordId: string
+  ): Promise<{ uuid: string; encryptedPassword: string } | null> {
+    return getDb().maybeOne<{
+      uuid: string;
+      encryptedPassword: string;
+    }>(
+      sql`SELECT uuid, encrypted_password AS "encryptedPassword" FROM users WHERE discord_id = ${discordId}`
+    );
+  }
+
+  /** How many profiles are linked to a Discord account (quota enforcement). */
+  static async countDiscordLinked(): Promise<number> {
+    const row = await getDb().maybeOne<{ count: string }>(
+      sql`SELECT count(*) AS count FROM users WHERE discord_id IS NOT NULL`
+    );
+    return Number(row?.count ?? 0);
+  }
+
+  /** Binds a Discord identity to a profile. `discord_id` stays unique per account. */
+  static async setDiscordIdentity(
+    uuid: string,
+    discordId: string,
+    discordUsername: string
+  ): Promise<void> {
+    const db = getDb();
+    await db.exec(
+      sql`UPDATE users SET discord_id = ${discordId}, discord_username = ${discordUsername} WHERE uuid = ${uuid}`
+    );
+  }
+
   static async hasEmailConfigured(uuid: string): Promise<boolean> {
     const row = await getDb().maybeOne<{ email: string | null }>(
       sql`SELECT email FROM users WHERE uuid = ${uuid}`
