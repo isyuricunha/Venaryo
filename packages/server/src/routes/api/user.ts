@@ -165,6 +165,26 @@ router.get('/', async (req, res, next) => {
     // reach the client. The server re-injects it on config writes.
     if (userData.parentConfig) {
       (userData.parentConfig as { password?: string }).password = undefined;
+      // Inherited profiles also never receive the source account's global
+      // metadata API keys: the server uses them server-side for the merged
+      // configuration (metadata strategy = inherit), but the guest's browser
+      // must not carry them. Guests fall back to the built-in metadata
+      // provider client-side. The owner's own GET keeps the keys editable.
+      const inherited = userData.parentConfig.uuid !== uuid;
+      if (inherited) {
+        for (const key of [
+          'tmdbApiKey',
+          'tmdbAccessToken',
+          'tvdbApiKey',
+          'pmdbApiKey',
+          'rpdbApiKey',
+          'topPosterApiKey',
+          'aioratingsApiKey',
+          'openposterdbApiKey',
+        ]) {
+          (userData as Record<string, unknown>)[key] = undefined;
+        }
+      }
     }
   }
 

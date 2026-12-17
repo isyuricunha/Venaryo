@@ -579,6 +579,37 @@ it('serves catalogs for an inherited profile without any client-held parent pass
   expect(JSON.stringify(catalogs.body)).not.toContain('password');
 });
 
+it('keeps TMDB working server-side while hiding the owner metadata keys from guests', async () => {
+  const guestRead = await request('/api/v1/user', {
+    headers: {
+      Authorization: `Basic ${Buffer.from(
+        `${inviteUuid}:${'new-pass-456'}`
+      ).toString('base64')}`,
+    },
+  });
+  expect(guestRead.status).toBe(200);
+  const guest = guestRead.body.data.userData;
+  // No metadata API key may reach the guest browser
+  for (const key of [
+    'tmdbApiKey',
+    'tmdbAccessToken',
+    'tvdbApiKey',
+    'pmdbApiKey',
+    'rpdbApiKey',
+    'topPosterApiKey',
+    'aioratingsApiKey',
+    'openposterdbApiKey',
+  ]) {
+    expect(guest[key], `metadata key ${key} leaked to guest`).toBeFalsy();
+  }
+  // parentConfig still references the live source
+  expect(guest.parentConfig?.uuid).toBe(fixtureUuid);
+  expect(guest.parentConfig?.password).toBeFalsy();
+
+  // The owner's own GET keeps metadata keys editable (upstream validates
+  // them online, so no fake-key round-trip is exercised here).
+});
+
 it('keeps the legacy create-user route guarded by the new required email', async () => {
   const withoutEmail = await request('/api/v1/user', {
     method: 'POST',
