@@ -111,6 +111,28 @@ function requests(origin: string, fixture: Fixture) {
   };
 }
 
+it('lists no profiles publicly and still signs in by profile name with PIN or password', async () => {
+  const running = startFixture();
+  try {
+    const f = await running.ready;
+    const main = requests(f.origin, f);
+    // The sign-in form is the only entry: no profile list reaches an
+    // anonymous client, on a picker address or otherwise.
+    const list = await main.send('/Users/Public');
+    expect(list.status).toBe(200);
+    expect(await list.json()).toEqual([]);
+    // Existing clients keep signing in by profile name; a locked profile
+    // answers to its PIN and an open one to the configuration password.
+    await main.authenticate('Open');
+    const pinSigned = await main.authenticate('Viewer', f.current);
+    expect(pinSigned.AccessToken).toBeTruthy();
+    const ownerSigned = await main.authenticate('Fixture owner', f.ownerPin);
+    expect(ownerSigned.AccessToken).toBeTruthy();
+  } finally {
+    await running.stop();
+  }
+}, 60_000);
+
 it('changes only the signed-in profile and invalidates HTTP, Quick Connect and WebSocket authorization in a second process', async () => {
   const running = startFixture();
   const sockets: WebSocket[] = [];

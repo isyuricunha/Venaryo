@@ -316,20 +316,13 @@ function resolveSignIn(userData: UserData, name: string): Profile | null {
 
 router.get(
   '/Users/Public',
-  jfOptional(async (req, res) => {
-    const mount = req.jfMount;
-    const userData = mount
-      ? await resolveConfig(mount.uuid, mount.encryptedPassword)
-      : null;
-    // Without a configuration to list for, an empty list is what makes a
-    // client show the manual form that takes a uuid or alias.
-    res.json(
-      mount && userData
-        ? pickerListed(mount, userData).map((p) =>
-            userDto(mount.uuid, userData, p)
-          )
-        : []
-    );
+  jfOptional(async (_req, res) => {
+    // A picker or sign-in address never lists profiles: the sign-in form that
+    // takes a profile name is the only entry, and the list would disclose who
+    // else uses the instance to anyone who opens the address. Existing
+    // clients authenticate by profile name with the profile PIN or the
+    // configuration password, which the sign-in endpoint accepts unchanged.
+    res.json([]);
   })
 );
 
