@@ -191,6 +191,18 @@ afterAll(async () => {
   discordMock.close();
 });
 
+/** Asks the fixture's server process for its linked-Discord profile count. */
+async function discordProfileCount(): Promise<number> {
+  const reply = new Promise<number>((resolve) => {
+    fixture.child.once('message', (value: unknown) => {
+      const record = value as { type?: string; count?: number };
+      if (record?.type === 'discord-user-count') resolve(record.count ?? 0);
+    });
+  });
+  fixture.child.send({ type: 'count-discord-users' });
+  return await reply;
+}
+
 describe('Discord callback gates (mocked Discord API)', () => {
   beforeEach(() => {
     gateState = { member: passingMember(), user: DISCORD_USER };
@@ -238,11 +250,20 @@ describe('Discord callback gates (mocked Discord API)', () => {
   });
 
   it('is idempotent per Discord account: a second sign-in reuses the profile', async () => {
+    const beforeFirst = await discordProfileCount();
     const first = await discordCallback();
     expect(first.location).toContain('#discord-token=');
+    const afterFirst = await discordProfileCount();
     const second = await discordCallback();
     expect(second.location).toContain('#discord-token=');
-    // Same profile signs in: no error, and the account stays one profile.
     expect(second.location).not.toContain('#discord-error');
+    // One profile per Discord account: however many profiles existed before,
+    // neither sign-in may add a second row for the same account. The first
+    // sign-in may create the account's single profile (beforeFirst+1) or
+    // reuse one left by an earlier test in this shared fixture; the second
+    // sign-in must add nothing.
+    expect(afterFirst).toBeGreaterThanOrEqual(beforeFirst);
+    expect(afterFirst).toBeLessThanOrEqual(beforeFirst + 1);
+    expect(await discordProfileCount()).toBe(afterFirst);
   });
 });

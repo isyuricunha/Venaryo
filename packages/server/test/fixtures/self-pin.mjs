@@ -192,6 +192,10 @@ try {
         mailRaceEmail = command.email;
         process.send?.({ type: 'mail-race-armed' });
       }
+      if (command?.type === 'count-discord-users') {
+        const count = await UserRepository.countDiscordLinked();
+        process.send?.({ type: 'discord-user-count', count });
+      }
       if (command === 'disarm-mail-race') {
         mailRaceArmed = false;
         mailRaceEmail = null;
