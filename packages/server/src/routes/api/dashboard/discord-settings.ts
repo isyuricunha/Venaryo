@@ -45,7 +45,7 @@ router.get('/', (_req, res) => {
 
 // PUT /dashboard/discord — update Discord OAuth settings. An absent or empty
 // client secret keeps the stored one (it is never echoed back).
-router.put('/', (req, res, next) => {
+router.put('/', async (req, res, next) => {
   const body = z
     .object({
       enabled: z.boolean().optional(),
@@ -66,30 +66,36 @@ router.put('/', (req, res, next) => {
     (req as { user?: { username?: string } }).user?.username ?? 'admin';
 
   try {
-    const store = async (key: string, value: unknown) =>
+    const changes: string[] = [];
+    const store = async (key: string, value: unknown) => {
       await settingsStore.set(key, value, username);
+      changes.push(key);
+    };
 
     const input = body.data;
     if (input.enabled !== undefined)
-      void store('discord.enabled', input.enabled);
+      await store('discord.enabled', input.enabled);
     if (input.clientId !== undefined)
-      void store('discord.clientId', input.clientId.trim());
+      await store('discord.clientId', input.clientId.trim());
     if (input.clientSecret !== undefined && input.clientSecret !== '') {
       const { success, data } = encryptString(input.clientSecret);
       if (!success) throw new APIError(constants.ErrorCode.ENCRYPTION_ERROR);
-      void store('discord.clientSecret', data);
+      await store('discord.clientSecret', data);
     }
     if (input.guildId !== undefined)
-      void store('discord.guildId', input.guildId.trim());
+      await store('discord.guildId', input.guildId.trim());
     if (input.allowedRoleIds !== undefined)
-      void store(
+      await store(
         'discord.allowedRoleIds',
         input.allowedRoleIds.replace(/\s/g, '')
       );
     if (input.maxAccounts !== undefined)
-      void store('discord.maxAccounts', input.maxAccounts);
+      await store('discord.maxAccounts', input.maxAccounts);
 
-    res.status(200).json(createResponse({ success: true }));
+    logger.info({ updated: changes, username }, 'Discord settings updated');
+    res
+      .status(200)
+      .json(createResponse({ success: true, data: { updated: changes } }));
   } catch (error) {
     logger.error(
       { err: error instanceof Error ? error.message : String(error) },

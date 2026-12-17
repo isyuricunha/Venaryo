@@ -61,7 +61,8 @@ const parseAllowedRoles = (): string[] =>
     .map((id) => id.trim())
     .filter(Boolean);
 
-const DISCORD_API = 'https://discord.com/api';
+const DISCORD_API =
+  process.env.AIOSTREAMS_DISCORD_API_URL ?? 'https://discord.com/api';
 
 /** The owner config that Discord profiles inherit live, same as invite flow. */
 const resolveInheritableSource = async (): Promise<{
@@ -209,7 +210,7 @@ router.get('/discord/callback', loginRateLimiter, async (req, res) => {
       logger.info({ discordId: user.id }, 'no allowed Discord role');
       return failToPlayer(res, playerPath);
     }
-    if (!user.email || user.verified === false) {
+    if (!user.email || !user.verified) {
       logger.info({ discordId: user.id }, 'no verified Discord email');
       return failToPlayer(res, playerPath);
     }
@@ -266,7 +267,72 @@ router.get('/discord/callback', loginRateLimiter, async (req, res) => {
         bypassAccessKey: true,
       }
     );
-    await UserRepository.setDiscordIdentity(uuid, user.id, user.username);
+    try {
+      await UserRepository.setDiscordIdentity(uuid, user.id, user.username);
+    } catch (error) {
+      // A concurrent sign-in for the same Discord account claimed the unique
+      // discord_id between our lookup and this update. Fall back to that
+      // winner's profile instead of failing the login (design: account
+      // resolution falls back to the existing profile).
+      const winner = await UserRepository.findByDiscordId(user.id).catch(
+        () => null
+      );
+      if (winner) {
+        return completeSignIn(
+          req,
+          res,
+          playerPath,
+          winner.uuid,
+          winner.encryptedPassword
+        );
+      }
+      throw error;
+    }
+
+    // Profile alias = the Discord username, so the sign-in form accepts it
+    // like an invited profile's name. A collision falls back to appending a
+    // short discord_id, keeping one recognizable name per account. A losing
+    // alias race only costs the alias: the profile still signs in via
+    // completeSignIn below.
+    const aliasCandidate = user.username
+      .slice(0, 24)
+      .replace(/[^a-zA-Z0-9_-]/g, '_');
+    try {
+      const profile = await ConfigProfileRepository.save(aliasCandidate, {
+        uuid,
+        encryptedPassword,
+        label: aliasCandidate,
+      });
+      if (profile) {
+        await ConfigProfileRepository.update(aliasCandidate, profile.id, {
+          alias: aliasCandidate,
+        });
+      }
+    } catch (error) {
+      const collision = `${aliasCandidate}_${user.id.slice(-6)}`;
+      try {
+        const profile = await ConfigProfileRepository.save(collision, {
+          uuid,
+          encryptedPassword,
+          label: collision,
+        });
+        if (profile) {
+          await ConfigProfileRepository.update(collision, profile.id, {
+            alias: collision,
+          });
+        }
+      } catch (fallbackError) {
+        logger.warn(
+          {
+            err:
+              fallbackError instanceof Error
+                ? fallbackError.message
+                : String(fallbackError),
+          },
+          'Discord profile alias registration failed; sign-in still proceeds'
+        );
+      }
+    }
 
     return completeSignIn(
       req,
