@@ -93,7 +93,6 @@ export function MailSettingsPage() {
       }),
     onSuccess: () => {
       toast.success('Source profile set');
-      setInheritPassword('');
       invalidate();
     },
   });
