@@ -50,6 +50,14 @@ jobs:
   validate:
     name: ${{ matrix.check_name }}
     runs-on: ${{ matrix.runner }}
+    # mail-flow.test.ts sends real SMTP and reads captured messages via HTTP.
+    # Each native runner gets an empty, disposable inbox.
+    services:
+      mailpit:
+        image: axllent/mailpit@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721 # v1.35.1
+        ports:
+          - '127.0.0.1:1025:1025'
+          - '127.0.0.1:8025:8025'
     strategy:
       fail-fast: false
       matrix:
