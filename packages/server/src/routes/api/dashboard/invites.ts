@@ -24,7 +24,10 @@ const APIError = constants.APIError;
 const router: Router = Router();
 router.use(requireAdmin);
 
-const emailSchema = z.string().email().transform((v) => v.trim().toLowerCase());
+const emailSchema = z
+  .string()
+  .email()
+  .transform((v) => v.trim().toLowerCase());
 
 function tokenStatus(row: {
   expiresAt: number;

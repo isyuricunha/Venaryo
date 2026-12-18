@@ -31,7 +31,9 @@ export function ResetPage() {
       } else if (err instanceof APIError && err.is('RATE_LIMIT_EXCEEDED')) {
         toast.error('Too many attempts. Please try again later.');
       } else {
-        toast.error(err instanceof Error ? err.message : 'Could not reset the password');
+        toast.error(
+          err instanceof Error ? err.message : 'Could not reset the password'
+        );
       }
     },
   });
@@ -70,7 +72,11 @@ export function ResetPage() {
     <main className="min-h-screen flex items-center justify-center px-6">
       <Card className="w-full max-w-sm p-6">
         <div className="flex flex-col items-center gap-2 mb-6">
-          <img src="/logo.png" alt="Venaryo" className="max-h-[60px] object-contain" />
+          <img
+            src="/logo.png"
+            alt="Venaryo"
+            className="max-h-[60px] object-contain"
+          />
           <h1 className="text-xl font-semibold">Choose a new password</h1>
           <p className="text-sm text-[--muted] text-center">
             Enter the new password for your profile.

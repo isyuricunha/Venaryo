@@ -24,7 +24,11 @@ export function ForgotPage() {
     <main className="min-h-screen flex items-center justify-center px-6">
       <Card className="w-full max-w-sm p-6">
         <div className="flex flex-col items-center gap-2 mb-6">
-          <img src="/logo.png" alt="Venaryo" className="max-h-[60px] object-contain" />
+          <img
+            src="/logo.png"
+            alt="Venaryo"
+            className="max-h-[60px] object-contain"
+          />
           <h1 className="text-xl font-semibold">Forgot your password?</h1>
           <p className="text-sm text-[--muted] text-center">
             Enter the email on your profile and we will send a reset link.

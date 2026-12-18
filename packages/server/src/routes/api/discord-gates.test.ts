@@ -2,7 +2,15 @@ import { fork } from 'node:child_process';
 import { createServer, type Server } from 'node:http';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
-import { afterEach, afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  afterEach,
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from 'vitest';
 
 type Fixture = {
   origin: string;
@@ -77,21 +85,28 @@ function startFixture(discordUrl: string) {
     }
   );
   let logs = '';
-  child.stdout!.on('data', (chunk) => { logs += String(chunk); });
-  child.stderr!.on('data', (chunk) => { logs += String(chunk); });
+  child.stdout!.on('data', (chunk) => {
+    logs += String(chunk);
+  });
+  child.stderr!.on('data', (chunk) => {
+    logs += String(chunk);
+  });
   // Expose the child log for failing tests (process.env.VITEST_DEBUG or always).
   (globalThis as { __gateLogs?: string }).__gateLogs = logs;
   const exit = once(child, 'exit');
   const ready = Promise.race([
     once(child, 'message').then(([value]) => value as Fixture),
-    exit.then(() => { throw new Error(`gate fixture exited:\n${logs}`); }),
+    exit.then(() => {
+      throw new Error(`gate fixture exited:\n${logs}`);
+    }),
   ]);
   return {
     child,
     ready,
     logs: () => logs,
     async stop() {
-      if (child.connected) await new Promise<void>((r) => child.send('stop', () => r()));
+      if (child.connected)
+        await new Promise<void>((r) => child.send('stop', () => r()));
       await exit;
     },
   };
@@ -101,7 +116,10 @@ let fixture: ReturnType<typeof startFixture>;
 let origin: string;
 let adminCookie = '';
 
-async function request(path: string, init: RequestInit = {}): Promise<{ status: number; body: any; setCookie: string[] }> {
+async function request(
+  path: string,
+  init: RequestInit = {}
+): Promise<{ status: number; body: any; setCookie: string[] }> {
   const response = await fetch(`${origin}${path}`, {
     ...init,
     headers: { 'Content-Type': 'application/json', ...(init.headers ?? {}) },
@@ -115,7 +133,10 @@ async function request(path: string, init: RequestInit = {}): Promise<{ status: 
 }
 
 /** Runs start then the callback, replaying the state cookie like a browser. */
-async function discordCallback(): Promise<{ status: number; location: string }> {
+async function discordCallback(): Promise<{
+  status: number;
+  location: string;
+}> {
   const start = await fetch(`${origin}/api/v1/auth/discord/start`, {
     redirect: 'manual',
   });
@@ -148,9 +169,14 @@ beforeAll(async () => {
   origin = message.origin;
   const login = await request('/api/v1/auth/login', {
     method: 'POST',
-    body: JSON.stringify({ username: 'admin', password: 'discord-gate-password' }),
+    body: JSON.stringify({
+      username: 'admin',
+      password: 'discord-gate-password',
+    }),
   });
-  const cookie = login.setCookie.find((c) => c.startsWith('aiostreams.session='));
+  const cookie = login.setCookie.find((c) =>
+    c.startsWith('aiostreams.session=')
+  );
   adminCookie = cookie?.split(';')[0] ?? '';
   await request('/api/v1/dashboard/discord', {
     method: 'PUT',
@@ -212,7 +238,11 @@ describe('Discord callback gates (mocked Discord API)', () => {
     const result = await discordCallback();
     if (result.location.includes('discord-error')) {
       throw new Error(
-        `gate failed:\n${(fixture.logs() || '').split('\n').filter((l) => l.toLowerCase().includes('discord')).slice(-6).join('\n')}`
+        `gate failed:\n${(fixture.logs() || '')
+          .split('\n')
+          .filter((l) => l.toLowerCase().includes('discord'))
+          .slice(-6)
+          .join('\n')}`
       );
     }
     // Success lands on the player with the token in the fragment.

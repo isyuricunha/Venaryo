@@ -81,7 +81,9 @@ export function UsersPage() {
       api(`POST /dashboard/invites/users/${uuid}/reset-link`, { body: {} }),
     onSuccess: () => toast.success('Password reset link sent'),
     onError: (err) =>
-      toast.error(err instanceof Error ? err.message : 'Failed to send reset link'),
+      toast.error(
+        err instanceof Error ? err.message : 'Failed to send reset link'
+      ),
   });
 
   const batchDel = useMutation({

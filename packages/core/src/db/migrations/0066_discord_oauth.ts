@@ -5,7 +5,7 @@ import type { Migration } from './types.js';
  *
  * `users.discord_id` links a Discord account to a login-only profile created
  * through the OAuth flow. The unique index enforces one profile per Discord
-  * account at the database level; repeated OAuth logins resolve to the same
+ * account at the database level; repeated OAuth logins resolve to the same
  * row instead of racing a duplicate insert.
  *
  * `discord_username` is display metadata only (which Discord handle owns the

@@ -216,12 +216,12 @@ export function LoginPage() {
             >
               Sign in
             </Button>
-                  <p className="text-sm text-center mt-4">
-          <a href="/forgot-password" className="text-[--muted] underline">
-            Forgot your password?
-          </a>
-        </p>
-</form>
+            <p className="text-sm text-center mt-4">
+              <a href="/forgot-password" className="text-[--muted] underline">
+                Forgot your password?
+              </a>
+            </p>
+          </form>
         )}
       </Card>
     </main>

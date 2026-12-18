@@ -101,11 +101,18 @@ router.post(
           { inviteId: row.id, emailTaken, sourceConfigured: !!sourceUuid },
           'invite acceptance rejected; generic invalid-token answer returned'
         );
-        await AuthTokensRepository.restore(row.id).catch((restoreError: unknown) =>
-          logger.error(
-            { inviteId: row.id, err: restoreError instanceof Error ? restoreError.message : restoreError },
-            'failed to restore invite token after rejected acceptance'
-          )
+        await AuthTokensRepository.restore(row.id).catch(
+          (restoreError: unknown) =>
+            logger.error(
+              {
+                inviteId: row.id,
+                err:
+                  restoreError instanceof Error
+                    ? restoreError.message
+                    : restoreError,
+              },
+              'failed to restore invite token after rejected acceptance'
+            )
         );
         next(new APIError(constants.ErrorCode.INVALID_TOKEN));
         return;
@@ -141,7 +148,11 @@ router.post(
           // The inherited sources come from a profile that already runs in
           // production; an addon being unreachable at acceptance time must
           // not block creating the invited profile.
-          { skipAddonReachability: true, parentUuid: sourceUuid, bypassAccessKey: true }
+          {
+            skipAddonReachability: true,
+            parentUuid: sourceUuid,
+            bypassAccessKey: true,
+          }
         );
 
         // Alias = the invited username, so the player sign-in accepts
@@ -201,21 +212,37 @@ router.post(
           await AuthTokensRepository.restore(row.id).catch(
             (restoreError: unknown) =>
               logger.error(
-                { inviteId: row.id, err: restoreError instanceof Error ? restoreError.message : restoreError },
+                {
+                  inviteId: row.id,
+                  err:
+                    restoreError instanceof Error
+                      ? restoreError.message
+                      : restoreError,
+                },
                 'failed to restore invite token after rejected acceptance'
               )
           );
           next(new APIError(constants.ErrorCode.INVALID_TOKEN));
           return;
         }
-        await AuthTokensRepository.restore(row.id).catch((restoreError: unknown) =>
-          logger.error(
-            { inviteId: row.id, err: restoreError instanceof Error ? restoreError.message : restoreError },
-            'failed to restore invite token after rejected acceptance'
-          )
+        await AuthTokensRepository.restore(row.id).catch(
+          (restoreError: unknown) =>
+            logger.error(
+              {
+                inviteId: row.id,
+                err:
+                  restoreError instanceof Error
+                    ? restoreError.message
+                    : restoreError,
+              },
+              'failed to restore invite token after rejected acceptance'
+            )
         );
         logger.error(
-          { inviteId: row.id, err: error instanceof Error ? error.message : error },
+          {
+            inviteId: row.id,
+            err: error instanceof Error ? error.message : error,
+          },
           'invited profile creation failed; token restored'
         );
         throw error;

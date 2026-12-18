@@ -299,7 +299,7 @@ export function useSessionPhase(base: string, askAll?: () => void) {
       const stored = readCredentials(base);
       const bootToken = discordMatch
         ? decodeURIComponent(discordMatch[1])
-        : stored?.token ?? null;
+        : (stored?.token ?? null);
       if (bootToken) {
         const client = anonymous.withToken(bootToken);
         if (discordMatch) {

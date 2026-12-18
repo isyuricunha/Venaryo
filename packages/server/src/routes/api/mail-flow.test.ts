@@ -14,7 +14,9 @@ const MAILPIT_API = 'http://127.0.0.1:8025';
 
 function startFixture() {
   const child = fork(
-    fileURLToPath(new URL('../../../test/fixtures/self-pin.mjs', import.meta.url)),
+    fileURLToPath(
+      new URL('../../../test/fixtures/self-pin.mjs', import.meta.url)
+    ),
     [],
     {
       execArgv: ['--import', 'tsx'],
@@ -49,7 +51,10 @@ function startFixture() {
     ready,
     logs: () => logs,
     async stop() {
-      if (child.connected) await new Promise<void>((resolve) => child.send('stop', () => resolve()));
+      if (child.connected)
+        await new Promise<void>((resolve) =>
+          child.send('stop', () => resolve())
+        );
       await exit;
     },
   };
@@ -80,7 +85,10 @@ async function request(
 }
 
 /** Pull the most recent message from Mailpit and return its text + html. */
-async function lastMailpitMessage(): Promise<{ Subject: string; Text: string }> {
+async function lastMailpitMessage(): Promise<{
+  Subject: string;
+  Text: string;
+}> {
   const list = (await (
     await fetch(`${MAILPIT_API}/api/v1/messages?limit=1`)
   ).json()) as { messages: Array<{ ID: string }> };
@@ -126,7 +134,9 @@ it('configures the SMTP relay and the inheritance source', async () => {
     body: JSON.stringify({ username: 'admin', password: 'mail-test-password' }),
   });
   expect(login.status).toBe(200);
-  const cookie = login.setCookie.find((c) => c.startsWith('aiostreams.session='));
+  const cookie = login.setCookie.find((c) =>
+    c.startsWith('aiostreams.session=')
+  );
   expect(cookie, 'no session cookie from login').toBeTruthy();
   adminCookie = cookie!.split(';')[0];
 
@@ -226,7 +236,9 @@ it('accepts the invite with a username and password and inherits the sources', a
     body: JSON.stringify({ Username: inviteUsername, Pw: invitePassword }),
   });
   expect(auth.status).toBe(200);
-  expect(String(auth.body.User?.Id).replace(/-/g, '')).toBe(inviteUuid.replace(/-/g, ''));
+  expect(String(auth.body.User?.Id).replace(/-/g, '')).toBe(
+    inviteUuid.replace(/-/g, '')
+  );
 
   // The inherited configuration carries the same sources as the owner's.
   const own = await request(`/api/v1/user`, {
@@ -333,7 +345,10 @@ it('answers generically (and restores the token) when the invited email already 
     `/api/v1/user/invite/${encodeURIComponent(token)}/accept`,
     {
       method: 'POST',
-      body: JSON.stringify({ username: 'another-viewer', password: 'whatever-9' }),
+      body: JSON.stringify({
+        username: 'another-viewer',
+        password: 'whatever-9',
+      }),
     }
   );
   // No registration state is disclosed: the answer is the same generic
@@ -369,7 +384,10 @@ it('answers generically with the token restored when the createUser email insert
   // A user with that email lands right before the accept's insert.
   const created = new Promise((resolve) => {
     const handler = (value: any) => {
-      if (value?.type === 'user-created' || value?.type === 'user-create-failed') {
+      if (
+        value?.type === 'user-created' ||
+        value?.type === 'user-create-failed'
+      ) {
         fixture.child.off('message', handler);
         resolve(value);
       }
@@ -397,7 +415,10 @@ it('answers generically with the token restored when the createUser email insert
     `/api/v1/user/invite/${encodeURIComponent(token)}/accept`,
     {
       method: 'POST',
-      body: JSON.stringify({ username: 'race-viewer', password: 'race-pass-1' }),
+      body: JSON.stringify({
+        username: 'race-viewer',
+        password: 'race-pass-1',
+      }),
     }
   );
   expect(accepted.status).toBe(400);
@@ -614,7 +635,12 @@ it('keeps the legacy create-user route guarded by the new required email', async
   const withoutEmail = await request('/api/v1/user', {
     method: 'POST',
     body: JSON.stringify({
-      config: { presets: [], checkOwned: true, formatter: { id: 'gdrive' }, sortCriteria: { global: [] } },
+      config: {
+        presets: [],
+        checkOwned: true,
+        formatter: { id: 'gdrive' },
+        sortCriteria: { global: [] },
+      },
       password: 'whatever-1',
     }),
   });
@@ -624,7 +650,12 @@ it('keeps the legacy create-user route guarded by the new required email', async
   const withEmail = await request('/api/v1/user', {
     method: 'POST',
     body: JSON.stringify({
-      config: { presets: [], checkOwned: true, formatter: { id: 'gdrive' }, sortCriteria: { global: [] } },
+      config: {
+        presets: [],
+        checkOwned: true,
+        formatter: { id: 'gdrive' },
+        sortCriteria: { global: [] },
+      },
       password: 'whatever-1',
       email: 'legacy-created@example.com',
     }),

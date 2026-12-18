@@ -305,7 +305,10 @@ export function pickerListed(
  */
 /** Resolves a profile by name; an empty name is the owner. Exported for the
  * Discord callback, which signs the user in on the owner profile. */
-export function resolveSignIn(userData: UserData, name: string): Profile | null {
+export function resolveSignIn(
+  userData: UserData,
+  name: string
+): Profile | null {
   if (!name) return ownerOf(userData);
   const named = profileByName(userData, name);
   if (named) return named;

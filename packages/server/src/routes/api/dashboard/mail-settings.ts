@@ -18,7 +18,6 @@ import { formatZodError } from '@aiostreams/core';
 import { requireAdmin } from '../../../middlewares/auth.js';
 import { createResponse } from '../../../utils/responses.js';
 
-
 const logger = createLogger('dashboard-mail');
 const APIError = constants.APIError;
 
@@ -80,8 +79,7 @@ router.put('/', async (req, res, next) => {
     };
 
     const input = body.data;
-    if (input.enabled !== undefined)
-      await store('mail.enabled', input.enabled);
+    if (input.enabled !== undefined) await store('mail.enabled', input.enabled);
     if (input.host !== undefined) await store('mail.host', input.host.trim());
     if (input.port !== undefined) await store('mail.port', input.port);
     if (input.secure !== undefined) await store('mail.secure', input.secure);
@@ -158,9 +156,7 @@ router.post('/test', async (req, res, next) => {
 // and the configuration is loaded once here so problems surface in the
 // dashboard instead of at invite acceptance.
 router.put('/inheritance', async (req, res, next) => {
-  const body = z
-    .object({ uuid: z.string().uuid() })
-    .safeParse(req.body ?? {});
+  const body = z.object({ uuid: z.string().uuid() }).safeParse(req.body ?? {});
 
   if (!body.success) {
     next(new APIError(constants.ErrorCode.MISSING_REQUIRED_FIELDS));

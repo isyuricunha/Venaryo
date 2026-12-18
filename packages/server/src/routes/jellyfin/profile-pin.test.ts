@@ -148,11 +148,9 @@ it('lists only the signed-in profile to a signed-in session', async () => {
     expect(users).toHaveLength(1);
     expect(users[0]!.user.Name).toBe('Viewer');
     // Switching to another profile by id is refused for the same reason.
-    const other = await main.send(
-      '/AIOStreams/Token',
-      token,
-      { UserId: 'x'.repeat(32) }
-    );
+    const other = await main.send('/AIOStreams/Token', token, {
+      UserId: 'x'.repeat(32),
+    });
     expect(other.status).toBe(404);
   } finally {
     await running.stop();

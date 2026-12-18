@@ -82,7 +82,8 @@ export const mailSchema = {
     schema: z.string(),
     default: '',
     label: 'From address',
-    description: 'Sender address for outgoing mail (e.g. Venaryo <noreply@example.com>).',
+    description:
+      'Sender address for outgoing mail (e.g. Venaryo <noreply@example.com>).',
     env: null,
     requiresRestart: false,
     secret: false,
@@ -110,7 +111,7 @@ export const mailSchema = {
     default: null,
     label: 'Source configuration for profile inheritance',
     description:
-      'New invited profiles receive a copy of this configuration\'s sources. Managed by the mail settings editor.',
+      "New invited profiles receive a copy of this configuration's sources. Managed by the mail settings editor.",
     env: null,
     requiresRestart: false,
     secret: false,

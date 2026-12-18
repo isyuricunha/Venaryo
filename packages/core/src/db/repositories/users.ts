@@ -1092,9 +1092,9 @@ export class UserRepository {
     if (newPassword.length < 6) {
       throw new APIError(constants.ErrorCode.USER_NEW_PASSWORD_TOO_SHORT);
     }
-    const stored = await getDb().maybeOne<{ encrypted_password: string | null }>(
-      sql`SELECT encrypted_password FROM users WHERE uuid = ${uuid}`
-    );
+    const stored = await getDb().maybeOne<{
+      encrypted_password: string | null;
+    }>(sql`SELECT encrypted_password FROM users WHERE uuid = ${uuid}`);
     // A missing or undecryptable blob answers exactly like an invalid token,
     // so the endpoint never distinguishes legacy accounts from broken state.
     if (!stored?.encrypted_password) {
@@ -1115,7 +1115,9 @@ export class UserRepository {
    * encrypted_password, or the saved config profile's for accounts created
    * before encrypted_password existed) and decrypts with the instance key.
    */
-  static async resolveParentPassword(parentUuid: string): Promise<string | null> {
+  static async resolveParentPassword(
+    parentUuid: string
+  ): Promise<string | null> {
     const db = getDb();
     const user = await db.maybeOne<{ encrypted_password: string | null }>(
       sql`SELECT encrypted_password FROM users WHERE uuid = ${parentUuid}`

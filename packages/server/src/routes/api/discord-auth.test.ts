@@ -12,7 +12,9 @@ type Fixture = {
 
 function startFixture() {
   const child = fork(
-    fileURLToPath(new URL('../../../test/fixtures/self-pin.mjs', import.meta.url)),
+    fileURLToPath(
+      new URL('../../../test/fixtures/self-pin.mjs', import.meta.url)
+    ),
     [],
     {
       execArgv: ['--import', 'tsx'],
@@ -26,19 +28,28 @@ function startFixture() {
     }
   );
   let logs = '';
-  child.stdout!.on('data', (chunk) => { logs += String(chunk); });
-  child.stderr!.on('data', (chunk) => { logs += String(chunk); });
+  child.stdout!.on('data', (chunk) => {
+    logs += String(chunk);
+  });
+  child.stderr!.on('data', (chunk) => {
+    logs += String(chunk);
+  });
   const exit = once(child, 'exit');
   const ready = Promise.race([
     once(child, 'message').then(([value]) => value as Fixture),
-    exit.then(() => { throw new Error(`discord fixture exited before startup:\n${logs}`); }),
+    exit.then(() => {
+      throw new Error(`discord fixture exited before startup:\n${logs}`);
+    }),
   ]);
   return {
     child,
     ready,
     logs: () => logs,
     async stop() {
-      if (child.connected) await new Promise<void>((resolve) => child.send('stop', () => resolve()));
+      if (child.connected)
+        await new Promise<void>((resolve) =>
+          child.send('stop', () => resolve())
+        );
       await exit;
     },
   };
@@ -49,8 +60,14 @@ let origin: string;
 let adminCookie = '';
 
 /** Follows nothing: returns the 3xx itself so the redirect target is assertable. */
-async function redirectOf(path: string, init: RequestInit = {}): Promise<{ status: number; location: string; setCookie: string[] }> {
-  const response = await fetch(`${origin}${path}`, { redirect: 'manual', ...init });
+async function redirectOf(
+  path: string,
+  init: RequestInit = {}
+): Promise<{ status: number; location: string; setCookie: string[] }> {
+  const response = await fetch(`${origin}${path}`, {
+    redirect: 'manual',
+    ...init,
+  });
   return {
     status: response.status,
     location: response.headers.get('location') ?? '',
@@ -58,13 +75,24 @@ async function redirectOf(path: string, init: RequestInit = {}): Promise<{ statu
   };
 }
 
-async function request(path: string, init: RequestInit = {}): Promise<{ status: number; body: any; setCookie: string[] }> {
+async function request(
+  path: string,
+  init: RequestInit = {}
+): Promise<{ status: number; body: any; setCookie: string[] }> {
   const response = await fetch(`${origin}${path}`, {
     ...init,
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...(init.headers ?? {}) },
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      ...(init.headers ?? {}),
+    },
   });
   const body = await response.json().catch(() => null);
-  return { status: response.status, body, setCookie: response.headers.getSetCookie?.() ?? [] };
+  return {
+    status: response.status,
+    body,
+    setCookie: response.headers.getSetCookie?.() ?? [],
+  };
 }
 
 beforeAll(async () => {
@@ -73,10 +101,15 @@ beforeAll(async () => {
   origin = message.origin;
   const login = await request('/api/v1/auth/login', {
     method: 'POST',
-    body: JSON.stringify({ username: 'admin', password: 'discord-test-password' }),
+    body: JSON.stringify({
+      username: 'admin',
+      password: 'discord-test-password',
+    }),
   });
   expect(login.status).toBe(200);
-  const cookie = login.setCookie.find((c) => c.startsWith('aiostreams.session='));
+  const cookie = login.setCookie.find((c) =>
+    c.startsWith('aiostreams.session=')
+  );
   expect(cookie, 'no session cookie from login').toBeTruthy();
   adminCookie = cookie!.split(';')[0];
 });
@@ -100,13 +133,17 @@ it('saves Discord OAuth settings and masks the secret', async () => {
   });
   expect(save.status).toBe(200);
 
-  const read = await request('/api/v1/dashboard/discord', { headers: { Cookie: adminCookie } });
+  const read = await request('/api/v1/dashboard/discord', {
+    headers: { Cookie: adminCookie },
+  });
   expect(read.status).toBe(200);
   expect(read.body.data.enabled).toBe(true);
   expect(read.body.data.clientId).toBe('1234567890123456789');
   expect(read.body.data.hasSecret).toBe(true);
   // The secret is never echoed back, in any shape.
-  expect(JSON.stringify(read.body)).not.toContain('discord-secret-never-echoed');
+  expect(JSON.stringify(read.body)).not.toContain(
+    'discord-secret-never-echoed'
+  );
 });
 
 it('start redirects to the Discord consent screen only when configured', async () => {
@@ -132,7 +169,9 @@ it('start redirects to the Discord consent screen only when configured', async (
   expect(on.location).toContain('guilds.members.read');
   expect(on.location).toContain('state=');
   // The state binding is an httpOnly cookie scoped to the Discord paths.
-  expect(on.setCookie.some((c) => c.startsWith('aiostreams.discord='))).toBe(true);
+  expect(on.setCookie.some((c) => c.startsWith('aiostreams.discord='))).toBe(
+    true
+  );
 });
 
 it('callback refuses a wrong issuer without touching Discord', async () => {

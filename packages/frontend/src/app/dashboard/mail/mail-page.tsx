@@ -55,7 +55,8 @@ export function MailSettingsPage() {
     }
   }, [list.data]);
 
-  const invalidate = () => qc.invalidateQueries({ queryKey: ['dashboard', 'mail'] });
+  const invalidate = () =>
+    qc.invalidateQueries({ queryKey: ['dashboard', 'mail'] });
 
   const save = useMutation({
     mutationFn: () => {
@@ -80,7 +81,8 @@ export function MailSettingsPage() {
   });
 
   const test = useMutation({
-    mutationFn: () => api('POST /dashboard/mail/test', { body: { to: testTo || undefined } }),
+    mutationFn: () =>
+      api('POST /dashboard/mail/test', { body: { to: testTo || undefined } }),
     onSuccess: () => toast.success('Test email sent'),
   });
 
@@ -101,14 +103,20 @@ export function MailSettingsPage() {
 
   if (list.isLoading) {
     return (
-      <DashboardPage className="space-y-4" description="SMTP relay, profile invites and password resets">
+      <DashboardPage
+        className="space-y-4"
+        description="SMTP relay, profile invites and password resets"
+      >
         <Card className="p-6">Loading…</Card>
       </DashboardPage>
     );
   }
 
   return (
-    <DashboardPage className="space-y-4" description="SMTP relay, profile invites and password resets">
+    <DashboardPage
+      className="space-y-4"
+      description="SMTP relay, profile invites and password resets"
+    >
       <div className="flex flex-col gap-4 max-w-2xl">
         <Card className="p-5 flex flex-col gap-4">
           <div className="flex items-center justify-between">
@@ -152,7 +160,9 @@ export function MailSettingsPage() {
               label={form.hasPassword ? 'Password (saved)' : 'Password'}
               value={smtpPassword}
               onValueChange={setSmtpPassword}
-              placeholder={form.hasPassword ? 'Leave empty to keep' : 'SMTP password'}
+              placeholder={
+                form.hasPassword ? 'Leave empty to keep' : 'SMTP password'
+              }
             />
           </div>
           <TextInput
@@ -197,7 +207,11 @@ export function MailSettingsPage() {
                 placeholder="you@example.com (optional)"
               />
             </div>
-            <Button onClick={() => test.mutate()} loading={test.isPending} disabled={test.isPending}>
+            <Button
+              onClick={() => test.mutate()}
+              loading={test.isPending}
+              disabled={test.isPending}
+            >
               Send test email
             </Button>
           </div>
@@ -208,7 +222,8 @@ export function MailSettingsPage() {
             <h2 className="text-base font-semibold">Profile inheritance</h2>
             <p className="text-sm text-[--muted] mt-1">
               Invited profiles receive a copy of this configuration's sources.
-              Invited profiles follow this configuration live, so update it whenever the sources change.
+              Invited profiles follow this configuration live, so update it
+              whenever the sources change.
             </p>
           </div>
           <div className="text-sm text-[--muted]">

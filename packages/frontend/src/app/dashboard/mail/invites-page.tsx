@@ -49,7 +49,10 @@ export function InvitesPage() {
   });
 
   return (
-    <DashboardPage className="space-y-4" description="Invite new profiles and manage sent invites">
+    <DashboardPage
+      className="space-y-4"
+      description="Invite new profiles and manage sent invites"
+    >
       <div className="flex flex-col gap-4 max-w-2xl">
         <Card className="p-5 flex flex-col gap-3">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end">

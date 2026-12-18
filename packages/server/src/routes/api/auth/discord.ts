@@ -1,8 +1,4 @@
-import {
-  Router,
-  type Request,
-  type Response,
-} from 'express';
+import { Router, type Request, type Response } from 'express';
 import {
   config as appConfig,
   constants,
@@ -18,10 +14,7 @@ import {
   readDiscordStateCookie,
   clearDiscordStateCookie,
 } from '../../../middlewares/auth.js';
-import {
-  authenticationResult,
-  resolveSignIn,
-} from '../../jellyfin/users.js';
+import { authenticationResult, resolveSignIn } from '../../jellyfin/users.js';
 import { resolveConfig, requestOrigin } from '../../jellyfin/context.js';
 import { createResponse } from '../../../utils/responses.js';
 
@@ -99,14 +92,12 @@ const discordTokenExchange = async (
     }),
   });
   if (!res.ok) {
-    logger.warn(
-      { status: res.status },
-      'Discord token exchange failed'
-    );
+    logger.warn({ status: res.status }, 'Discord token exchange failed');
     throw new Error('token exchange failed');
   }
   const body = (await res.json()) as { access_token?: string };
-  if (!body.access_token) throw new Error('token response missing access token');
+  if (!body.access_token)
+    throw new Error('token response missing access token');
   return body.access_token;
 };
 
@@ -133,7 +124,8 @@ const resolvePlayerPath = (req: Request): string => {
 
 // GET /auth/discord/start — bind a nonce, redirect to Discord's consent screen.
 router.get('/discord/start', loginRateLimiter, (req, res) => {
-  if (!appConfig.discord.enabled) return failToPlayer(res, resolvePlayerPath(req));
+  if (!appConfig.discord.enabled)
+    return failToPlayer(res, resolvePlayerPath(req));
   if (!isDiscordConfigured()) {
     logger.warn('Discord sign-in attempted but not configured');
     return failToPlayer(res, resolvePlayerPath(req));
@@ -186,9 +178,10 @@ router.get('/discord/callback', loginRateLimiter, async (req, res) => {
       `${requestOrigin(req)}/api/v1/auth/discord/callback`
     );
 
-    const user = (await discordJson(accessToken, '/users/@me')) as
-      | DiscordUser
-      | null;
+    const user = (await discordJson(
+      accessToken,
+      '/users/@me'
+    )) as DiscordUser | null;
     const member = (await discordJson(
       accessToken,
       `/users/@me/guilds/${appConfig.discord.guildId}/member`
@@ -201,7 +194,10 @@ router.get('/discord/callback', loginRateLimiter, async (req, res) => {
 
     // Gates, in order. Every refusal is the same generic failure.
     if (!member) {
-      logger.info({ discordId: user.id }, 'not a member of the configured guild');
+      logger.info(
+        { discordId: user.id },
+        'not a member of the configured guild'
+      );
       return failToPlayer(res, playerPath);
     }
     if (member.pending === true) {
@@ -248,8 +244,7 @@ router.get('/discord/callback', loginRateLimiter, async (req, res) => {
 
     // Discord itself is the credential: the profile password is random noise
     // that nobody is ever given.
-    const randomPassword =
-      crypto.randomUUID() + crypto.randomUUID();
+    const randomPassword = crypto.randomUUID() + crypto.randomUUID();
 
     const config = {
       parentConfig: {
@@ -281,7 +276,8 @@ router.get('/discord/callback', loginRateLimiter, async (req, res) => {
       const message = error instanceof Error ? error.message : String(error);
       const duplicate =
         message.includes('UNIQUE constraint failed: users.discord_id') ||
-        (message.includes('duplicate key') && message.includes('users_discord_id'));
+        (message.includes('duplicate key') &&
+          message.includes('users_discord_id'));
       if (!duplicate) throw error;
       const winner = await UserRepository.findByDiscordId(user.id).catch(
         () => null
@@ -343,13 +339,7 @@ router.get('/discord/callback', loginRateLimiter, async (req, res) => {
       }
     }
 
-    return completeSignIn(
-      req,
-      res,
-      playerPath,
-      uuid,
-      encryptedPassword
-    );
+    return completeSignIn(req, res, playerPath, uuid, encryptedPassword);
   } catch (error) {
     logger.error(
       { err: error instanceof Error ? error.message : String(error) },
