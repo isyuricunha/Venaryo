@@ -380,7 +380,25 @@ export function venaryoDirectRelayPlan(
   audioStreamIndex?: number
 ): 'mp4' | undefined {
   if (observation.container !== 'mp4') return;
-  const tracks = selectTracks(observation, audioStreamIndex);
+  // Some MP4s carry a non-default QuickTime text data stream. Only the
+  // byte-for-byte relay preserves it without needing to interpret it.
+  const tracks = selectTracks(
+    {
+      ...observation,
+      tracks: observation.tracks.filter(
+        (track) =>
+          !(
+            observation.format === 'mov' &&
+            track.type === 'data' &&
+            track.codec === 'bin_data' &&
+            track.codecTag === 'text' &&
+            track.default === false &&
+            track.forced === false
+          )
+      ),
+    },
+    audioStreamIndex
+  );
   if (
     !tracks ||
     observation.tracks.filter((track) => track.type === 'audio').length > 1

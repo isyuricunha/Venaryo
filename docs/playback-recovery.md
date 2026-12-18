@@ -22,6 +22,16 @@ The action cannot revisit a failed ID, restart automatic mediated preparation,
 or persist its authorization in a URL. Recovery is subject to the user's
 failover setting and is abandoned if the action changes or its deadline expires.
 
+## MP4 relay after a direct playback failure
+
+When a browser cannot follow a redirect, the exact-source fallback can
+deliver the original MP4 through the authenticated relay. A MOV/MP4 data
+stream identified by FFprobe as `bin_data` with tag `text` is allowed for
+this path only when both default and forced flags are explicitly false.
+The relay preserves all bytes. This does not guarantee text rendering.
+Codec, device and audio selection checks still apply. Remux and transcode
+eligibility remain unchanged.
+
 ## Reproducing the regression
 
 On a development host with FFmpeg, OpenSSL, Chromium, Playwright and aiohttp,

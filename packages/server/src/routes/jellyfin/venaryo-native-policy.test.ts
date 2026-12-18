@@ -138,6 +138,35 @@ describe('native Venaryo eligibility', () => {
         },
       ],
     };
+    const textData = {
+      index: 2,
+      type: 'data' as const,
+      codec: 'bin_data',
+      codecTag: 'text',
+      default: false,
+      forced: false,
+    };
+    const withData = { ...measured, tracks: [...measured.tracks, textData] };
+    expect(venaryoDirectRelayPlan(withData, native)).toBe('mp4');
+    expect(venaryoInitialPlan(withData, device)).toBeUndefined();
+    for (const change of [
+      { forced: true },
+      { default: true },
+      { forced: undefined },
+      { codecTag: 'meta' },
+      { codec: 'other' },
+      { type: 'subtitle' as const },
+    ]) {
+      expect(
+        venaryoDirectRelayPlan(
+          {
+            ...measured,
+            tracks: [...measured.tracks, { ...textData, ...change }],
+          },
+          native
+        )
+      ).toBeUndefined();
+    }
     expect(venaryoDirectRelayPlan(measured, native)).toBe('mp4');
     expect(venaryoDirectRelayPlan(measured, device)).toBeUndefined();
     expect(
