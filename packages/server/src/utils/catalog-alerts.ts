@@ -1,6 +1,7 @@
 import {
   hash,
   type Entry,
+  type Snapshot,
   sendDigest,
   validWebhook,
   updates,
@@ -24,7 +25,7 @@ import {
 let status = 'Waiting for first check.';
 export const notificationStatus = () => status;
 let busy = false;
-let cursor = 0;
+
 let shelfCursor = 0;
 export async function checkCatalogs() {
   const uuid = config.mail.inheritFromUuid;
@@ -36,6 +37,8 @@ export async function checkCatalogs() {
     uuid === config.mail.inheritFromUuid;
   if (!uuid || !active() || busy) return;
   busy = true;
+  let stage = 'configuration';
+  const stamp = () => new Date().toISOString();
   try {
     const url = decryptString(hook);
     if (!url.success || !url.data || !validWebhook(url.data)) throw Error();
@@ -46,6 +49,25 @@ export async function checkCatalogs() {
     const data = await UserRepository.getUser(uuid, pw.data, false);
     if (!data) throw Error();
     assertConfigAccessKey(data);
+    const file = join(getDataFolder(), 'venaryo-catalog-alerts.json');
+    const scope = hash(uuid + ':' + hook);
+    stage = 'snapshot';
+    const raw = await readFile(file, 'utf8').catch((e) => {
+      if (e.code === 'ENOENT') return '';
+      throw e;
+    });
+    const prior: Snapshot | null = raw ? JSON.parse(raw) : null;
+    const old: Snapshot =
+      prior?.scope === scope ? prior : { scope, seen: [], initialized: [] };
+    const started = old.started ?? Date.now();
+    const checked = { ...old.checked };
+    const seen = new Set(old.seen);
+    const initialized = new Set(old.initialized);
+    const priority = new Set<string>();
+    let failures = 0,
+      scanned = 0,
+      episodes = 0;
+    stage = 'catalog discovery';
     const engine = await new AIOStreams(
       {
         ...data,
@@ -57,8 +79,8 @@ export async function checkCatalogs() {
     ).initialise();
     const all = exposedCatalogs(engine).filter(
       (c) =>
-        ['anime', 'series', 'movie'].includes(c.type) &&
-        /novos?|novas?|recent|lançamento|latest|new\b|atualiza|estreia|release/i.test(
+        ['anime', 'series', 'movie', 'mixed'].includes(c.type) &&
+        /novos?|novas?|recent|lan[cç]amento|latest|new\b|atualiza|estreia|release|epis[oó]dio|episode|adicionado|airing|updated/i.test(
           c.name || ''
         )
     );
@@ -80,8 +102,10 @@ export async function checkCatalogs() {
             12
           );
     shelfCursor = all.length > 12 ? (shelfCursor + 12) % all.length : 0;
+    stage = 'catalog pages';
     for (const c of shelves) {
-      if (!active() || signal.aborted) return;
+      if (!active()) return;
+      if (signal.aborted) break;
       const page = await limitedCatalog(
         uuid,
         () =>
@@ -94,7 +118,15 @@ export async function checkCatalogs() {
         true,
         signal
       ).catch(() => null);
-      if (!page?.items.length) continue;
+      if (!page?.items.length) {
+        failures++;
+        continue;
+      }
+      scanned++;
+      const titles: Entry[] = [];
+      const titleGroup = hash('titles:' + c.type + ':' + c.id);
+      const anime = /anime/i.test(c.name || '') || c.type === 'anime';
+      const episodeFeed = /epis[oó]dio|episode/i.test(c.name || '');
       const movies: Entry[] = [];
       for (const item of page.items) {
         if (
@@ -108,15 +140,59 @@ export async function checkCatalogs() {
             id: hash('movie:' + item.id),
             line: '🎬 ' + clean(item.name),
           });
-        else if (['series', 'anime'].includes(item.type))
-          shows.set(item.type + ':' + item.id, item);
+        else if (['series', 'anime'].includes(item.type)) {
+          // A sorted episode window differs from the legacy last-100 array.
+          // Baseline it separately to avoid announcing old specials on upgrade.
+          const key = hash('episodes-v2:' + item.id);
+          const id = hash('title:' + item.id);
+          const label =
+            anime || item.type === 'anime'
+              ? '🌸 Anime'
+              : c.type === 'mixed'
+                ? '🆕 Novo título'
+                : '📺 Série';
+          titles.push({ id, line: label + ' · ' + clean(item.name) });
+          if (!shows.has(key) || episodeFeed) shows.set(key, item);
+          if (
+            (initialized.has(titleGroup) && !seen.has(id)) ||
+            (episodeFeed && titles.length <= 3)
+          )
+            priority.add(key);
+        }
       }
+      if (titles.length) groups.set(titleGroup, titles);
       if (movies.length) groups.set(hash('shelf:' + c.id), movies);
     }
-    const queue = [...shows.values()];
-    for (let i = 0; i < Math.min(12, queue.length); i++) {
-      if (!active() || signal.aborted) return;
-      const show = queue[(cursor + i) % queue.length];
+    // Prefer specific anime and series labels over generic mixed results.
+    const preferred = new Map<string, string>();
+    for (const group of groups.values())
+      for (const entry of group) {
+        if (
+          entry.line.startsWith('🌸') ||
+          (!preferred.has(entry.id) && entry.line.startsWith('📺'))
+        )
+          preferred.set(entry.id, entry.line);
+      }
+    for (const group of groups.values())
+      for (const entry of group)
+        entry.line = preferred.get(entry.id) ?? entry.line;
+    stage = 'episode metadata';
+    // Reserve most slots for the least recently checked shows, even when a
+    // release shelf changes on every poll. Keep the rotation across restarts.
+    const oldest = [...shows.keys()].sort(
+      (a, b) => (checked[a] ?? 0) - (checked[b] ?? 0)
+    );
+    const queue = [
+      ...new Set([
+        ...oldest.filter((k) => priority.has(k)).slice(0, 4),
+        ...oldest,
+      ]),
+    ].slice(0, 12);
+    for (const key of queue) {
+      if (!active()) return;
+      if (signal.aborted) break;
+      const show = shows.get(key)!;
+      checked[key] = Date.now();
       const meta = await limitedCatalog(
         uuid,
         () => engine.getMeta(show.type, show.id),
@@ -124,7 +200,11 @@ export async function checkCatalogs() {
         signal
       ).catch(() => null);
       const videos = meta?.data?.videos;
-      if (!videos?.length) continue;
+      if (!videos?.length) {
+        failures++;
+        continue;
+      }
+      episodes++;
       const entries: Entry[] = [];
       for (const v of videos) {
         if (
@@ -139,46 +219,73 @@ export async function checkCatalogs() {
         const ep = 'S' + (v.season ?? 1) + 'E' + v.episode;
         entries.push({
           id: hash(show.id + ':' + ep),
-          line: '📺 ' + clean(show.name!) + ' · ' + ep,
+          line: '▶️ ' + clean(show.name!) + ' · ' + ep,
+          released: v.released ? Date.parse(v.released) : undefined,
         });
       }
-      groups.set(hash('show:' + show.id), entries.slice(-100));
+      groups.set(
+        key,
+        entries
+          .reverse()
+          .sort((a, b) => (b.released ?? 0) - (a.released ?? 0))
+          .slice(0, 100)
+      );
     }
-    cursor = queue.length ? (cursor + 12) % queue.length : 0;
+    if (!active()) return;
+    const summary =
+      scanned +
+      '/' +
+      shelves.length +
+      ' shelves · ' +
+      shows.size +
+      ' shows · ' +
+      episodes +
+      ' episode checks · ' +
+      failures +
+      ' empty or failed' +
+      (signal.aborted ? ' · timed out' : '');
     if (!groups.size) {
-      status = 'No matching release shelves or episode data.';
+      status = stamp() + ' · ' + summary + ' · no usable data.';
       return;
     }
-    const file = join(getDataFolder(), 'venaryo-catalog-alerts.json');
-    const scope = hash(uuid + ':' + hook);
-    const raw = await readFile(file, 'utf8').catch((e) => {
-      if (e.code === 'ENOENT') return '';
-      throw e;
-    });
-    const old = raw ? JSON.parse(raw) : null;
-    const { state, lines } = updates(
-      old?.scope === scope ? old : { scope, seen: [], initialized: [] },
-      groups
+    stage = 'comparison';
+    const { state, lines } = updates(old, groups);
+    state.started = started;
+    state.checked = Object.fromEntries(
+      Object.entries(checked)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 3000)
     );
-    if (!active()) return;
-    await sendDigest(url.data, lines);
+    stage = 'Discord delivery';
+    if (lines.length) {
+      await sendDigest(url.data, lines);
+      state.delivered = Date.now();
+    }
+    stage = 'saving snapshot';
     await writeFile(file + '.tmp', JSON.stringify(state), { mode: 0o600 });
     await rename(file + '.tmp', file);
     status =
-      'Last check ' +
-      new Date().toISOString() +
+      stamp() +
       ' · ' +
-      groups.size +
-      ' groups · ' +
+      summary +
+      ' · ' +
       lines.length +
-      ' updates.';
-  } catch {
-    status = 'Check failed. Retrying at the next interval.';
+      ' updates · last delivery: ' +
+      (state.delivered
+        ? new Date(state.delivered).toISOString()
+        : 'none recorded');
+  } catch (error) {
+    const detail =
+      error instanceof Error && /^Discord HTTP [0-9]{3}$/.test(error.message)
+        ? ' (' + error.message + ')'
+        : '';
+    status =
+      stamp() + ' · Failed at ' + stage + detail + '. Retrying next check.';
   } finally {
     busy = false;
   }
 }
 export function startCatalogAlerts() {
   setTimeout(() => void checkCatalogs(), 60000).unref();
-  setInterval(() => void checkCatalogs(), 900000).unref();
+  setInterval(() => void checkCatalogs(), 300000).unref();
 }

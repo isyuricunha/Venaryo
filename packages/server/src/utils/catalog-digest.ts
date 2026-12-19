@@ -5,16 +5,29 @@ export const validWebhook = (url: string) =>
   );
 export const hash = (text: string) =>
   createHash('sha256').update(text).digest('hex');
-type Snapshot = { scope: string; seen: string[]; initialized: string[] };
-export type Entry = { id: string; line: string };
+export type Snapshot = {
+  scope: string;
+  seen: string[];
+  initialized: string[];
+  started?: number;
+  checked?: Record<string, number>;
+  delivered?: number;
+};
+export type Entry = { id: string; line: string; released?: number };
 export function updates(old: Snapshot, groups: Map<string, Entry[]>) {
   const initialized = new Set(old.initialized);
+  const oldSeen = new Set(old.seen);
   const seen = new Set(old.seen);
-  const lines = new Set<string>();
+  const lines = new Map<string, string>();
   for (const [group, entries] of groups) {
     const known = initialized.has(group);
     for (const item of entries) {
-      if (known && !seen.has(item.id)) lines.add(item.line);
+      const recent =
+        old.started !== undefined &&
+        item.released !== undefined &&
+        item.released > old.started;
+      if ((known || recent) && !oldSeen.has(item.id) && !lines.has(item.id))
+        lines.set(item.id, item.line);
       seen.delete(item.id);
       seen.add(item.id);
     }
@@ -23,11 +36,11 @@ export function updates(old: Snapshot, groups: Map<string, Entry[]>) {
   }
   return {
     state: {
-      scope: old.scope,
+      ...old,
       seen: [...seen].slice(-10000),
       initialized: [...initialized].slice(-3000),
     },
-    lines: [...lines],
+    lines: [...new Set(lines.values())],
   };
 }
 export async function sendDigest(
@@ -52,5 +65,5 @@ export async function sendDigest(
     }),
   });
   await response.body?.cancel();
-  if (!response.ok) throw Error('Discord rejected digest');
+  if (!response.ok) throw Error('Discord HTTP ' + response.status);
 }

@@ -363,9 +363,13 @@ export function UserManagement({ embedded = false }: { embedded?: boolean }) {
               {access.enabled ? 'Enabled' : 'Off'}
             </summary>
             <p className="text-sm text-[--muted] my-2">
-              Checks recent movies and episodes every 15 minutes. The first
-              check establishes a baseline. Only titles and episode numbers are
-              sent. {access.status}
+              Checks release shelves every 5 minutes. The first scan records
+              existing titles silently. Movies, series and anime are announced
+              when added. Episode checks rotate through shows and depend on
+              release dates or availability from the addon.
+            </p>
+            <p className="text-sm my-2" role="status">
+              {access.status}
             </p>
             <input
               className="w-full rounded-lg bg-black/30 px-3 py-2"

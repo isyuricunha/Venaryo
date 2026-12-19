@@ -41,24 +41,45 @@ vi.mock('@aiostreams/core', () => ({
     }
   },
   exposedCatalogs: () => [
+    { id: 'mix', name: 'Lançamentos e Estreias', type: 'mixed' },
     { id: 'film', name: 'Filmes recentes', type: 'movie' },
     { id: 'anime', name: 'Novos episódios', type: 'anime' },
   ],
   limitedCatalog: (_uuid: string, fn: () => unknown) => fn(),
   getCatalogPage: async (_: unknown, c: { type: string }) => ({
     items:
-      c.type === 'movie'
+      c.type === 'mixed'
         ? [
             {
-              id: 'movie' + state.round,
+              id: 'new' + state.round,
+              type: 'series',
+              name: 'Series ' + state.round,
+            },
+            {
+              id: 'filmMix' + state.round,
               type: 'movie',
-              name: 'Movie ' + state.round,
+              name: 'Mixed film ' + state.round,
             },
           ]
-        : [{ id: 'show', type: 'anime', name: 'Show' }],
+        : c.type === 'movie'
+          ? [
+              {
+                id: 'movie' + state.round,
+                type: 'movie',
+                name: 'Movie ' + state.round,
+              },
+            ]
+          : [
+              { id: 'show', type: 'anime', name: 'Show' },
+              {
+                id: 'anime' + state.round,
+                type: 'series',
+                name: 'Anime ' + state.round,
+              },
+            ],
   }),
 }));
-import { checkCatalogs } from './catalog-alerts.js';
+import { checkCatalogs, notificationStatus } from './catalog-alerts.js';
 it('baselines, retries a failed delivery, then persists only delivered updates', async () => {
   state.folder = await mkdtemp(join(tmpdir(), 'venaryo-alerts-'));
   const send = vi
@@ -73,11 +94,17 @@ it('baselines, retries a failed delivery, then persists only delivered updates',
     expect(send).not.toHaveBeenCalled();
     state.round = 2;
     await checkCatalogs();
+    expect(notificationStatus()).toContain('Discord HTTP 429');
     await checkCatalogs();
+    expect(notificationStatus()).toContain('last delivery: 20');
     await checkCatalogs();
     expect(send).toHaveBeenCalledTimes(2);
     const body = String(send.mock.calls[1][1].body);
     expect(body).toContain('Movie 2');
+    expect(body).toContain('Mixed film 2');
+    expect(body).toContain('Series 2');
+    expect(body).toContain('🌸 Anime · Anime 2');
+    expect(body).not.toContain('Movie 1');
     expect(body).toContain('Show · S1E2');
     expect(body).not.toContain('S1E3');
     state.enabled = false;

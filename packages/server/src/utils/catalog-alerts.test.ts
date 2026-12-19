@@ -31,3 +31,34 @@ it('only posts a bounded digest to Discord without redirects or mentions', async
   ).rejects.toThrow();
   expect(send).toHaveBeenCalledTimes(1);
 });
+
+it('recognizes an episode released during rotation without replaying an older season', () => {
+  const prior = { scope: 'test', seen: [], initialized: [], started: 100 };
+  const groups = new Map([
+    [
+      'first lookup',
+      [
+        { id: 'old', line: 'S1E1', released: 50 },
+        { id: 'current', line: 'S2E1', released: 150 },
+        { id: 'undated', line: 'special' },
+      ],
+    ],
+  ]);
+  const fresh = updates(prior, groups);
+  expect(fresh.lines).toEqual(['S2E1']);
+  expect(updates(fresh.state, groups).lines).toEqual([]);
+});
+
+it('a newly added shelf cannot mask an update on a known shelf', () => {
+  const entry = { id: 'same', line: 'Film' };
+  const groups = new Map([
+    ['mixed', [entry]],
+    ['movies', [entry]],
+    ['recent', [entry]],
+  ]);
+  const result = updates(
+    { scope: 'test', seen: [], initialized: ['movies', 'recent'] },
+    groups
+  );
+  expect(result.lines).toEqual(['Film']);
+});

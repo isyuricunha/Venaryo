@@ -65,7 +65,7 @@ Operators manage the instance. Viewers use a player account or a profile with it
 | Invite by email | Configure and test the SMTP relay in **Mail**, then use **Invites**. Password-based viewers can request a reset by email. |
 | Sign in with Discord | Register the displayed callback, set the server and allowed role IDs, and choose the account limit. Zero removes the Discord account cap. An empty role list allows all eligible server members. |
 | Pause access | Use maintenance mode during service work. Keep the administrator session and source owner profile available to verify recovery. |
-| Announce releases | Configure an optional Discord webhook for catalog digests. The server checks eligible recent-release catalogs every 15 minutes. Coverage depends on what the addons publish. |
+| Announce releases | Configure an optional Discord webhook for catalog digests. The server checks recent-release shelves every five minutes. The first scan records existing titles silently. Subsequent additions include movies, series and anime. Episode discovery rotates through shows and depends on addon metadata. Check the last scan and delivery status in the dashboard. |
 
 Linked viewers inherit version selection preferences from the source configuration. The owner can configure automatic first-version playback and version discovery when a title opens. Restricting the copy-link control helps avoid accidental sharing. A client receiving a direct stream can still inspect its URL.
 
