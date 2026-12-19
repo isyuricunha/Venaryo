@@ -2,6 +2,8 @@
 
 A public, static preview for [Venaryo on GitHub Pages](https://isyuricunha.github.io/Venaryo/). Visitors can choose among three original nine-second silent shorts, play, pause and seek, switch away and resume in the same tab, or explore how a self-hosted server delivers media. The clips play directly from this site. There is no connection to an instance, external catalog, addon, account, or transcoder. No analytics, cookies, or remote assets.
 
+Search by title or theme. Use the heart to add a short to **My list**, then switch between Alex and Sam to see separate histories, resume positions and lists. **Versions** switches between two H.264 MP4 encodes (800 × 450 and 416 × 234) at the same playback position. **Back to details** pauses the player. Reset one profile in the switcher or reload to clear both.
+
 ## Preview and test
 
 Serve `demo/public/` with any static HTTP server. For example, from the repository root run `python3 -m http.server --bind 127.0.0.1 --directory demo/public 8080`, then open <http://127.0.0.1:8080/>.

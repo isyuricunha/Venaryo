@@ -1,69 +1,277 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light">
-  <meta name="theme-color" content="#f8f6ef">
-  <meta name="description" content="Take a seat in Venaryo’s screening room. Play three original shorts and see how a self-hosted player handles different sources.">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; connect-src 'none'; font-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
-  <title>Screening room · Venaryo</title>
-  <link rel="icon" href="./mark.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./screen.css">
-  <script src="./screen.js" defer></script>
-</head>
-<body>
-  <a class="skip" href="#room">Skip to the screening room</a>
-  <header class="mast"><div class="container mast-inner">
-    <a class="brand" href="#room" aria-label="Venaryo screening room"><img width="33" height="33" src="./mark.svg" alt="">Venaryo<span>.</span></a>
-    <nav aria-label="Main navigation">
-      <a href="#delivery">Playback notes</a>
-      <a class="repo" href="https://github.com/isyuricunha/Venaryo">GitHub <svg class="arrow" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M3 13 13 3M4 3h9v9" fill="none" stroke="currentColor" stroke-width="1.7"/></svg></a>
-    </nav>
-  </div></header>
-  <main class="container">
-    <section id="room" aria-labelledby="room-heading">
-      <div class="intro"><div>
-        <p class="kicker"><span class="signal" aria-hidden="true"></span> Open screening <span aria-hidden="true">/</span> Player demo</p>
-        <h1 id="room-heading">The screening <em>room.</em></h1>
-      </div><p class="intro-copy">Three original shorts in your browser. Try one, switch films, then come back to where you left off.</p></div>
-      <div class="screen-grid">
-        <div class="feature">
-          <div class="frame">
-            <video id="screen" controls playsinline preload="metadata" width="800" height="450" poster="./media/afterglow.webp" aria-label="Afterglow, silent animated short" aria-describedby="synopsis">
-              <source src="./media/afterglow.mp4" type="video/mp4">
-              Your browser does not support embedded video.
-            </video>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#0a0b0e" />
+    <meta
+      name="description"
+      content="Try Venaryo in your browser. Play three original short films, switch versions, save favorites and try separate viewer profiles."
+    />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; connect-src 'none'; font-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'"
+    />
+    <title>Screening room · Venaryo</title>
+    <link rel="icon" href="./mark.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./screen.css" />
+    <script src="./screen.js" defer></script>
+  </head>
+  <body>
+    <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <symbol id="search" viewBox="0 0 24 24">
+        <circle cx="10" cy="10" r="7" />
+        <path d="m15 15 6 6" />
+      </symbol>
+      <symbol id="heart" viewBox="0 0 24 24">
+        <path d="M12 21 3.8 13C-2 6 6 0 12 6c6-6 14 0 8.2 7Z" />
+      </symbol>
+      <symbol id="stack" viewBox="0 0 24 24">
+        <path d="m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5" />
+      </symbol>
+      <symbol id="play" viewBox="0 0 24 24">
+        <path fill="currentColor" d="M6 4 20 12 6 20Z" />
+      </symbol>
+      <symbol id="pause" viewBox="0 0 24 24">
+        <path stroke-width="5" d="M7 5v14M17 5v14" />
+      </symbol>
+      <symbol id="close" viewBox="0 0 24 24">
+        <path d="m6 6 12 12M6 18 18 6" />
+      </symbol>
+    </svg>
+    <a class="skip" href="#library">Skip to films</a>
+    <header>
+      <a class="brand" href="./"
+        ><img src="./mark.svg" width="36" height="36" alt="" />Venaryo</a
+      >
+      <span class="badge">Demo</span>
+      <nav hidden aria-label="Library">
+        <button id="home" aria-pressed="true">Home</button>
+        <button id="saved" aria-pressed="false">My list</button>
+        <button id="history" aria-pressed="false">History</button>
+      </nav>
+      <div class="tools" hidden>
+        <button id="find" aria-label="Search" title="Search">
+          <svg><use href="#search" /></svg>
+        </button>
+        <button id="who" title="Switch profile" aria-label="Switch profile">
+          <span class="avatar">A</span><span id="viewer">Alex</span
+          ><span aria-hidden="true">⌄</span>
+        </button>
+      </div>
+    </header>
+    <main>
+      <section class="hero" aria-label="Now showing">
+        <button id="back">← Back to details</button>
+        <video
+          id="screen"
+          controls
+          playsinline
+          preload="metadata"
+          width="800"
+          height="450"
+          poster="./media/afterglow.webp"
+          aria-label="Afterglow, silent animated short"
+          aria-describedby="synopsis"
+        >
+          <source src="./media/afterglow.mp4" type="video/mp4" />
+        </video>
+        <div class="info">
+          <div class="copy" aria-live="polite">
+            <p class="eyebrow">
+              <span class="line"></span>Original shorts
+              <span class="separator">/</span>
+              <span id="catalog-no">Short no. 01</span>
+            </p>
+            <h1 id="feature-title">Afterglow</h1>
+            <p id="synopsis">
+              The sun slips behind a sea of rose-colored mountains. Each ridge
+              moves at its own pace.
+            </p>
           </div>
-          <div class="caption" aria-live="polite" aria-atomic="true">
-            <div><p class="eyebrow" id="catalog-no">Short no. 01</p><h2 id="feature-title">Afterglow</h2><p id="synopsis">A low sun drifts above ridges of dusty rose. The nearer hills move against the distant ones.</p></div>
-            <button type="button" id="transport" class="transport" hidden>Play short</button>
+          <div class="actions" hidden>
+            <button id="transport">
+              <svg><use href="#play" /></svg><span>Play short</span>
+            </button>
+            <button id="versions">
+              <svg><use href="#stack" /></svg>Versions
+            </button>
+            <button
+              id="favorite"
+              aria-pressed="false"
+              aria-label="Add to my list"
+              title="Add to my list"
+            >
+              <svg><use href="#heart" /></svg>
+            </button>
           </div>
-          <p class="error" id="media-error" role="status" hidden>The clip could not play in this browser. <a id="direct-film" href="./media/afterglow.mp4">Open the MP4 file</a>.</p>
         </div>
-        <aside class="list" aria-labelledby="program-heading">
-          <div class="program-title"><p class="eyebrow">Program 001</p><h2 id="program-heading">On the reel</h2></div>
-          <div class="film-list" hidden role="group" aria-label="Choose a short">
-            <button type="button" class="film" data-film="afterglow" aria-pressed="true"><img src="./media/afterglow.webp" width="92" height="65" alt=""><span class="film-info"><small>01 / LAND</small><strong>Afterglow</strong><span class="selected-word">Selected</span></span><span class="duration">0:09</span></button>
-            <button type="button" class="film" data-film="tide" aria-pressed="false"><img src="./media/tide.webp" width="92" height="65" alt=""><span class="film-info"><small>02 / SEA</small><strong>Tide Studies</strong><span class="selected-word">Selected</span></span><span class="duration">0:09</span></button>
-            <button type="button" class="film" data-film="meridian" aria-pressed="false"><img src="./media/meridian.webp" width="92" height="65" alt=""><span class="film-info"><small>03 / SKY</small><strong>Meridian</strong><span class="selected-word">Selected</span></span><span class="duration">0:09</span></button>
-          </div>
-          <p class="program-note">Progress stays in this tab until you reload. No sign-in, external catalogs, or streaming subscriptions.</p>
-        </aside>
+        <p class="error" id="media-error" role="status" hidden>
+          Couldn’t play this clip.
+          <a id="direct-film" href="./media/afterglow.mp4">Open the MP4 file</a>
+          or choose another version.
+        </p>
+      </section>
+      <section id="library" hidden aria-labelledby="shelf">
+        <div class="section-head">
+          <h2 id="shelf">Explore the collection</h2>
+          <span id="count">3 shorts</span>
+        </div>
+        <div class="query" hidden>
+          <svg><use href="#search" /></svg
+          ><input
+            type="search"
+            id="query"
+            placeholder="Search by title or theme"
+            aria-label="Search by title or theme"
+          /><button id="clear" aria-label="Close search">
+            <svg><use href="#close" /></svg>
+          </button>
+        </div>
+        <p hidden id="empty" role="status"></p>
+        <div class="film-list" role="group" aria-label="Choose a short">
+          <button class="film" data-film="afterglow" aria-pressed="true">
+            <span class="poster"
+              ><img
+                src="./media/afterglow.webp"
+                width="800"
+                height="450"
+                alt="" /><span class="duration">0:09</span
+              ><span class="pin" hidden
+                ><svg><use href="#heart" /></svg></span
+              ><progress
+                hidden
+                max="9"
+                value="0"
+                aria-label="Watch progress"
+              ></progress></span
+            ><span class="title-line"
+              ><strong>Afterglow</strong
+              ><span class="selected-word"></span></span
+            ><span class="genre">Land · Silent animation</span>
+          </button>
+          <button class="film" data-film="tide" aria-pressed="false">
+            <span class="poster"
+              ><img
+                src="./media/tide.webp"
+                width="800"
+                height="450"
+                alt="" /><span class="duration">0:09</span
+              ><span class="pin" hidden
+                ><svg><use href="#heart" /></svg></span
+              ><progress
+                hidden
+                max="9"
+                value="0"
+                aria-label="Watch progress"
+              ></progress></span
+            ><span class="title-line"
+              ><strong>Tide Studies</strong
+              ><span class="selected-word"></span></span
+            ><span class="genre">Ocean · Silent animation</span>
+          </button>
+          <button class="film" data-film="meridian" aria-pressed="false">
+            <span class="poster"
+              ><img
+                src="./media/meridian.webp"
+                width="800"
+                height="450"
+                alt="" /><span class="duration">0:09</span
+              ><span class="pin" hidden
+                ><svg><use href="#heart" /></svg></span
+              ><progress
+                hidden
+                max="9"
+                value="0"
+                aria-label="Watch progress"
+              ></progress></span
+            ><span class="title-line"
+              ><strong>Meridian</strong
+              ><span class="selected-word"></span></span
+            ><span class="genre">Space · Silent animation</span>
+          </button>
+        </div>
+      </section>
+      <noscript
+        ><p>
+          Watch <a href="./media/afterglow.mp4">Afterglow</a>,
+          <a href="./media/tide.mp4">Tide Studies</a> or
+          <a href="./media/meridian.mp4">Meridian</a> directly. Enable
+          JavaScript for the interactive player.
+        </p></noscript
+      >
+      <section id="delivery">
+        <div>
+          <p class="eyebrow">Inside Venaryo</p>
+          <h2>How playback works</h2>
+          <p>
+            These three silent films play locally in your browser. A self-hosted
+            server can also adapt eligible streams to your device.
+          </p>
+          <a
+            class="link"
+            href="https://github.com/isyuricunha/Venaryo#quick-start"
+            >Set up your own server ↗</a
+          >
+        </div>
+        <div>
+          <details>
+            <summary>Direct play</summary>
+            <p>
+              The player reads the original file. Try Versions to switch between
+              two real MP4 files while keeping your place.
+            </p>
+          </details>
+          <details>
+            <summary>Remux</summary>
+            <p>
+              When your device supports the tracks but needs a different
+              container, Venaryo can repackage them without re-encoding.
+            </p>
+          </details>
+          <details>
+            <summary>Transcode</summary>
+            <p>
+              A server can convert an incompatible track, such as AC-3 audio,
+              while copying compatible video. This runs on your server, not on
+              GitHub Pages.
+            </p>
+          </details>
+        </div>
+      </section>
+    </main>
+    <footer>
+      Venaryo · Interactive preview<a
+        href="https://github.com/isyuricunha/Venaryo"
+        >Source on GitHub ↗</a
+      >
+    </footer>
+    <dialog id="chooser" aria-labelledby="dialog-title">
+      <div class="section-head">
+        <h2 id="dialog-title">Versions</h2>
+        <button id="dismiss" aria-label="Close">
+          <svg><use href="#close" /></svg>
+        </button>
       </div>
-      <noscript><p>JavaScript is off. Watch Afterglow above, or open <a href="./media/tide.mp4">Tide Studies</a> or <a href="./media/meridian.mp4">Meridian</a> directly.</p></noscript>
-    </section>
-    <section id="delivery" class="notes" aria-labelledby="notes-heading">
-      <div class="notes-intro"><p class="kicker"><span class="signal" aria-hidden="true"></span> Projection notes</p>
-        <h2 id="notes-heading">One player. <br><em>Three paths.</em></h2><p>The shorts above play directly from this site. On your own Venaryo server, the file and the client determine what happens next.</p>
+      <div id="qualities">
+        <p>Switch files without losing your place.</p>
+        <button data-quality="original">
+          <strong>Original</strong>800 × 450 · MP4
+        </button>
+        <button data-quality="lite">
+          <strong>Data saver</strong>416 × 234 · MP4
+        </button>
       </div>
-      <div class="route-list">
-        <details open><summary><span class="route-no">01</span>Direct play</summary><div class="route-body"><p>The browser reads a file it already understands. Neither the video nor the audio needs to change. That’s how this demo plays its silent MP4s.</p></div></details>
-        <details><summary><span class="route-no">02</span>Remux</summary><div class="route-body"><p>When the tracks are compatible but the delivery format isn’t, an enabled Venaryo worker can repackage eligible tracks as HLS. It copies them without re-encoding.</p></div></details>
-        <details><summary><span class="route-no">03</span>Transcode</summary><div class="route-body"><p>When an eligible track needs a different codec, an enabled worker can re-encode it. For example, it can convert supported AC-3 audio to AAC without re-encoding compatible video. This runs on a server, not on GitHub Pages.</p></div></details>
+      <div id="profiles">
+        <p>
+          Each profile has its own list, history and playback quality. Reloading
+          clears the demo for everyone.
+        </p>
+        <button data-profile="Alex"><span class="avatar">A</span>Alex</button>
+        <button data-profile="Sam"><span class="avatar">S</span>Sam</button>
+        <button id="reset">Reset this profile</button>
       </div>
-    </section>
-  </main>
-  <footer><div class="container foot"><strong>Venaryo <span aria-hidden="true">/</span> <span>Screening room</span></strong><a href="https://github.com/isyuricunha/Venaryo#readme">Self-host Venaryo <svg class="arrow" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M3 13 13 3M4 3h9v9" fill="none" stroke="currentColor" stroke-width="1.7"/></svg></a></div></footer>
-</body>
+    </dialog>
+  </body>
 </html>

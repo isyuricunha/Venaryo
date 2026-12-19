@@ -90,6 +90,12 @@ def main():
             proc.stdin.close()
             if proc.wait() != 0:
                 raise SystemExit("FFmpeg failed")
+        subprocess.run([
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+            "-i", str(OUT / f"{name}.mp4"), "-an", "-vf", "scale=416:234",
+            "-c:v", "libx264", "-threads", "2", "-crf", "26", "-pix_fmt", "yuv420p",
+            "-profile:v", "main", "-movflags", "+faststart", str(OUT / f"{name}-lite.mp4")
+        ], check=True)
         print(name, "rendered", flush=True)
 
 

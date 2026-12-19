@@ -15,7 +15,7 @@ const expected = [
   'screen.js',
   'mark.svg',
   ...films.flatMap((film) =>
-    ['mp4', 'webp'].map((ext) => 'media/' + film + '.' + ext)
+    ['.mp4', '-lite.mp4', '.webp'].map((ext) => 'media/' + film + ext)
   ),
 ];
 async function walk(root, prefix = '') {
@@ -205,11 +205,52 @@ try {
     await page.keyboard.press('Enter');
     assert.equal(await transcode.evaluate((el) => el.open), true);
     assert.equal(
-      await transcode.getByText(/not on GitHub Pages/).isVisible(),
+      await transcode.getByText(/not\s+on\s+GitHub\s+Pages/).isVisible(),
       true
     );
     await page.keyboard.press('Enter');
     assert.equal(await transcode.evaluate((el) => el.open), false);
+    await page.click('#favorite');
+    await page.click('#saved');
+    const visible = page.locator('[data-film]:visible');
+    assert.equal(await visible.count(), 1);
+    await page.click('#find');
+    await page.fill('#query', 'tide');
+    assert.equal(await visible.getAttribute('data-film'), 'tide');
+    await page.keyboard.press('Escape');
+    assert.equal(await visible.count(), 3);
+    await page.click('#transport');
+    await page.waitForFunction(
+      () => document.querySelector('video').currentTime > 0.2
+    );
+    await page.click('#transport');
+    await page.locator('video').evaluate((v) => {
+      v.currentTime = 3;
+    });
+    await page.waitForFunction(() => !document.querySelector('video').seeking);
+    await page.click('#versions');
+    await page.click('[data-quality=lite]');
+    await page.waitForFunction(() => {
+      const v = document.querySelector('video');
+      return v.videoWidth === 416 && v.currentTime >= 2.9 && v.paused;
+    });
+    await page.click('#back');
+    await page.click('#history');
+    assert.equal(await visible.count(), 1);
+    await page.click('#who');
+    await page.click('[data-profile=Sam]');
+    for (const id of ['saved', 'history']) {
+      await page.click('#' + id);
+      assert.equal(await visible.count(), 0);
+    }
+    await page.click('#who');
+    await page.click('[data-profile=Alex]');
+    await page.click('#saved');
+    assert.equal(await visible.count(), 1);
+    await page.click('#who');
+    await page.click('#reset');
+    await page.click('#saved');
+    assert.equal(await visible.count(), 0);
     assert.deepEqual(bad, []);
     await page.close();
     console.log(
