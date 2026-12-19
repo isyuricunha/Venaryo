@@ -5,6 +5,7 @@ import { join } from 'node:path';
 const state = vi.hoisted(() => ({ folder: '', round: 1, enabled: true }));
 vi.mock('@aiostreams/core', () => ({
   config: {
+    bootstrap: { baseUrl: 'https://example.com' },
     mail: { inheritFromUuid: 'fixture' },
     jellyfin: {
       catalogHook: 'encrypted',
@@ -14,6 +15,7 @@ vi.mock('@aiostreams/core', () => ({
       maintenance: false,
     },
   },
+  encodeItemId: () => 'a1' + '1'.repeat(30),
   decryptString: () => ({
     success: true,
     data:
@@ -103,7 +105,10 @@ it('baselines, retries a failed delivery, then persists only delivered updates',
     expect(body).toContain('Movie 2');
     expect(body).toContain('Mixed film 2');
     expect(body).toContain('Series 2');
-    expect(body).toContain('🌸 Anime · Anime 2');
+    expect(body).toContain('Animes');
+    expect(body).toContain('Anime 2');
+    expect(body).toContain('/jellyfin/web/#/item/');
+    expect(body).toContain('embeds');
     expect(body).not.toContain('Movie 1');
     expect(body).toContain('Show · S1E2');
     expect(body).not.toContain('S1E3');
@@ -115,4 +120,26 @@ it('baselines, retries a failed delivery, then persists only delivered updates',
     vi.unstubAllGlobals();
     await rm(state.folder, { recursive: true, force: true });
   }
+});
+
+import { recentReleases } from './catalog-alerts.js';
+it('excludes unknown dates, future releases and old entries from the rolling recap', () => {
+  const now = Date.now();
+  const rows = [
+    now - 86400000,
+    now - 86399999,
+    now,
+    now + 1,
+    undefined,
+    NaN,
+  ].map((released, i) => ({ released, id: String(i), line: 'Title' }));
+  expect(
+    recentReleases(
+      new Map([
+        ['one', rows],
+        ['duplicate', rows],
+      ]),
+      now
+    ).map((e) => e.id)
+  ).toEqual(['1', '2']);
 });

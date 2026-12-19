@@ -98,3 +98,9 @@ account details, access changes, reset emails and individual account removal.
 It shows 50 accounts per page and filters visible names and account UUIDs.
 Batch deletion stays in Dashboard → Users. A configuration password or a
 player PIN alone does not grant administrative access.
+
+## Discord catalog notifications
+
+Delivery uses the configured Discord webhook with mentions disabled. Keep the webhook private. The player links open item details in the web client and require a signed-in account. No playback URL or session credential is included. Artwork is restricted to public HTTPS image paths on supported metadata hosts.
+
+The optional operator recap (`checkCatalogs(true)` in the initialized server runtime) is a one-time delivery. It checks recent-release shelves and eligible episodes with a release timestamp in the preceding 24 hours. It skips undated, future and explicitly unavailable episodes, fails closed on incomplete scans, and leaves the incremental notification snapshot untouched. It does not verify playback availability. Do not repeat a delivery without checking the channel first. Normal five-minute checks continue independently.

@@ -62,3 +62,64 @@ it('a newly added shelf cannot mask an update on a known shelf', () => {
   );
   expect(result.lines).toEqual(['Film']);
 });
+
+import { buildEmbeds } from './catalog-embeds.js';
+it('links the episode, drops private artwork and preserves native embeds', async () => {
+  const link = 'https://example.org/jellyfin/web/#/item/a1' + '0'.repeat(30);
+  const send = vi.fn(
+    async (_url: Parameters<typeof fetch>[0], _options?: RequestInit) =>
+      Response.json({ id: '1', embeds: [{}] })
+  );
+  const result = await sendDigest(
+    url,
+    [
+      {
+        id: 'one',
+        line: 'One',
+        card: () => ({
+          title: 'Example · S1E4',
+          category: 'Episódios',
+          subtitle: 'Episode 4',
+          link,
+          poster: 'https://image.tmdb.org/t/p/w500/test.jpg',
+          backdrop: 'https://image.tmdb.org/private.jpg?key=secret',
+        }),
+      },
+    ],
+    send,
+    true
+  );
+  const payload = JSON.parse(String(send.mock.calls[0][1]?.body));
+  expect(payload.flags).toBeUndefined();
+  expect(payload.embeds[0].url).toBe(link);
+  expect(payload.embeds[0].thumbnail.url).toContain('image.tmdb.org');
+  expect(payload.embeds[0].image).toBeUndefined();
+  expect(payload.embeds[0].author.name).toContain('24 HORAS');
+  expect(result).toEqual({ confirmed: true, embeds: 1 });
+});
+it('keeps a busy day under Discord limits and ignores untrusted links', () => {
+  const cards = buildEmbeds(
+    Array.from({ length: 300 }, (_, i) => ({
+      category: 'Séries',
+      link: 'https://example.org/secret',
+      title: 'X'.repeat(110) + i,
+      poster: 'https://localhost/private.png',
+    })),
+    true
+  );
+  expect(cards.length).toBeLessThanOrEqual(10);
+  expect(JSON.stringify(cards)).not.toContain('secret');
+  expect(JSON.stringify(cards)).not.toContain('localhost');
+  expect(
+    cards.reduce(
+      (n, e) =>
+        n +
+        e.title.length +
+        (e.description?.length ?? 0) +
+        (e.author?.name.length ?? 0) +
+        (e.footer?.text.length ?? 0),
+      0
+    )
+  ).toBeLessThanOrEqual(6000);
+  expect(cards.at(-1)?.footer?.text).toContain('Mais');
+});

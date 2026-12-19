@@ -13,6 +13,9 @@ import {
   config,
   ConfigProfileRepository,
   decryptString,
+  encodeItemId,
+  flushPendingIds,
+  type ContentDescriptor,
   exposedCatalogs,
   getCatalogPage,
   getDataFolder,
@@ -27,7 +30,30 @@ export const notificationStatus = () => status;
 let busy = false;
 
 let shelfCursor = 0;
-export async function checkCatalogs() {
+function playerLink(d: ContentDescriptor) {
+  try {
+    const origin = new URL(config.bootstrap.baseUrl!);
+    if (origin.protocol !== 'https:' || origin.username || origin.password)
+      return;
+    return origin.origin + '/jellyfin/web/#/item/' + encodeItemId(d);
+  } catch {
+    return;
+  }
+}
+export function recentReleases(groups: Map<string, Entry[]>, now: number) {
+  const found = new Map<string, Entry>();
+  for (const entries of groups.values())
+    for (const e of entries) {
+      if (
+        e.released !== undefined &&
+        e.released > now - 86400000 &&
+        e.released <= now
+      )
+        found.set(e.id, e);
+    }
+  return [...found.values()];
+}
+export async function checkCatalogs(recap = false) {
   const uuid = config.mail.inheritFromUuid;
   const hook = config.jellyfin.catalogHook;
   const active = () =>
@@ -85,8 +111,9 @@ export async function checkCatalogs() {
         )
     );
     const groups = new Map<string, Entry[]>();
+    const animeIds = new Set<string>();
     const shows = new Map<string, MetaPreview>();
-    const signal = AbortSignal.timeout(90000);
+    const signal = AbortSignal.timeout(recap ? 300000 : 90000);
     const clean = (name: string) =>
       name
         .replace(/(?:https?:\/\/|www\.)\S+/gi, '')
@@ -95,7 +122,7 @@ export async function checkCatalogs() {
         .trim()
         .slice(0, 100);
     const shelves =
-      all.length <= 12
+      recap || all.length <= 12
         ? all
         : [...all.slice(shelfCursor), ...all.slice(0, shelfCursor)].slice(
             0,
@@ -135,10 +162,33 @@ export async function checkCatalogs() {
           item.id.startsWith('aiostreamserror')
         )
           continue;
+        const released =
+          typeof item.released === 'string'
+            ? Date.parse(item.released)
+            : undefined;
+        const titleCard = () => ({
+          category:
+            item.type === 'movie'
+              ? ('Filmes' as const)
+              : animeIds.has(item.id)
+                ? ('Animes' as const)
+                : ('Séries' as const),
+          title: clean(item.name!),
+          released,
+          poster: item.poster,
+          backdrop: item.background,
+          link: playerLink({
+            k: item.type === 'movie' ? 'movie' : 'series',
+            t: item.type,
+            i: item.id,
+          }),
+        });
         if (item.type === 'movie')
           movies.push({
             id: hash('movie:' + item.id),
             line: '🎬 ' + clean(item.name),
+            released,
+            card: titleCard,
           });
         else if (['series', 'anime'].includes(item.type)) {
           // A sorted episode window differs from the legacy last-100 array.
@@ -151,7 +201,13 @@ export async function checkCatalogs() {
               : c.type === 'mixed'
                 ? '🆕 Novo título'
                 : '📺 Série';
-          titles.push({ id, line: label + ' · ' + clean(item.name) });
+          if (anime || item.type === 'anime') animeIds.add(item.id);
+          titles.push({
+            id,
+            line: label + ' · ' + clean(item.name),
+            released,
+            card: titleCard,
+          });
           if (!shows.has(key) || episodeFeed) shows.set(key, item);
           if (
             (initialized.has(titleGroup) && !seen.has(id)) ||
@@ -187,7 +243,7 @@ export async function checkCatalogs() {
         ...oldest.filter((k) => priority.has(k)).slice(0, 4),
         ...oldest,
       ]),
-    ].slice(0, 12);
+    ].slice(0, recap ? 360 : 12);
     for (const key of queue) {
       if (!active()) return;
       if (signal.aborted) break;
@@ -221,6 +277,26 @@ export async function checkCatalogs() {
           id: hash(show.id + ':' + ep),
           line: '▶️ ' + clean(show.name!) + ' · ' + ep,
           released: v.released ? Date.parse(v.released) : undefined,
+          card: () => ({
+            title: clean(show.name!) + ' · ' + ep,
+            category: animeIds.has(show.id) ? 'Animes' : 'Episódios',
+            subtitle: v.title ?? v.name ?? undefined,
+            released: v.released ? Date.parse(v.released) : undefined,
+            poster: meta?.data?.poster ?? show.poster,
+            backdrop: v.thumbnail ?? meta?.data?.background ?? show.background,
+            link: playerLink(
+              v.id
+                ? {
+                    k: 'episode',
+                    i: show.id,
+                    t: show.type,
+                    s: v.season ?? 1,
+                    e: v.episode!,
+                    v: v.id,
+                  }
+                : { k: 'series', i: show.id, t: show.type }
+            ),
+          }),
         });
       }
       groups.set(
@@ -249,7 +325,22 @@ export async function checkCatalogs() {
       return;
     }
     stage = 'comparison';
-    const { state, lines } = updates(old, groups);
+    // The operator's one-off recap never advances or resets the live cursor.
+    if (recap) {
+      if (
+        signal.aborted ||
+        failures ||
+        scanned !== all.length ||
+        episodes !== shows.size
+      )
+        throw Error('Incomplete recap');
+      const entries = recentReleases(groups, Date.now());
+      if (!entries.length) return { count: 0, summary };
+      const receipt = await sendDigest(url.data, entries, fetch, true);
+      await flushPendingIds();
+      return { count: entries.length, summary, receipt };
+    }
+    const { state, lines, entries } = updates(old, groups);
     state.started = started;
     state.checked = Object.fromEntries(
       Object.entries(checked)
@@ -258,7 +349,7 @@ export async function checkCatalogs() {
     );
     stage = 'Discord delivery';
     if (lines.length) {
-      await sendDigest(url.data, lines);
+      await sendDigest(url.data, entries);
       state.delivered = Date.now();
     }
     stage = 'saving snapshot';
@@ -275,6 +366,7 @@ export async function checkCatalogs() {
         ? new Date(state.delivered).toISOString()
         : 'none recorded');
   } catch (error) {
+    if (recap) throw Error('Recap failed at ' + stage);
     const detail =
       error instanceof Error && /^Discord HTTP [0-9]{3}$/.test(error.message)
         ? ' (' + error.message + ')'
