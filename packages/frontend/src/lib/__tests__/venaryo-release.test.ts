@@ -31,7 +31,7 @@ describe('Venaryo release identity', () => {
       'https://github.com/isyuricunha/Venaryo/blob/Venaryo/packages/docs/content/docs'
     );
     expect(DOCS_CHANGELOG_URL).toBe(
-      'https://github.com/isyuricunha/Venaryo/blob/Venaryo/CHANGELOG.md'
+      'https://github.com/isyuricunha/Venaryo/releases'
     );
     expect(RELEASES_API).toBe(
       'https://api.github.com/repositories/1486835197/releases'

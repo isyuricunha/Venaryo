@@ -29,4 +29,4 @@ node .github/release/test-dry-run.mjs
 
 The first suite checks trigger authorization, exact CI evidence and metadata with synthetic inputs. The second runs the pinned Semantic Release engine in dry-run mode against temporary local repositories, with the real commit analyzer and notes generator but no GitHub publisher. It checks bootstrap, future version bumps, and zero releases from `main` or housekeeping. It does not authenticate to GitHub or touch GHCR.
 
-[Upstream changelog](../CHANGELOG.upstream.md) · [Venaryo releases](https://github.com/isyuricunha/Venaryo/releases)
+[Upstream releases](https://github.com/Viren070/AIOStreams/releases) · [Venaryo releases](https://github.com/isyuricunha/Venaryo/releases)

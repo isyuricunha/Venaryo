@@ -10,7 +10,7 @@ export const RELEASES_API =
   'https://api.github.com/repositories/1486835197/releases';
 export const DOCS_BASE_URL =
   PROJECT_URL + '/blob/Venaryo/packages/docs/content/docs';
-export const DOCS_CHANGELOG_URL = PROJECT_URL + '/blob/Venaryo/CHANGELOG.md';
+export const DOCS_CHANGELOG_URL = PROJECT_URL + '/releases';
 
 function parts(tag: string) {
   if (!tag || tag.trim() !== tag) return null;

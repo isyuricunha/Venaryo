@@ -152,7 +152,7 @@ Generate metadata again when building a different revision. An untagged checkout
 
 </details>
 
-Native Linux amd64 and arm64 checks run before release. GitHub Pages, Semantic Release and GHCR publication have separate workflows. See [runtime packaging](packages/docs/architecture/venaryo-runtime-packaging.md), the [release runbook](docs/releasing.md) and the [changelog](CHANGELOG.md).
+Native Linux amd64 and arm64 checks run before release. GitHub Pages, Semantic Release and GHCR publication have separate workflows. See [runtime packaging](packages/docs/architecture/venaryo-runtime-packaging.md), the [release runbook](docs/releasing.md) and the [release history](https://github.com/isyuricunha/Venaryo/releases).
 
 ## Credits and license
 
