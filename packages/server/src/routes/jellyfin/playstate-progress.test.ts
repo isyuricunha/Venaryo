@@ -23,6 +23,7 @@ const fixture = vi.hoisted(() => ({
 }));
 
 vi.mock('@aiostreams/core', () => ({
+  Permission: { Admin: 'admin' },
   Cache: { getInstance: () => ({}) },
   constants: { EXTERNAL_STREAM_TYPE: 'external', INFO_STREAM_TYPE: 'info' },
   createLogger: () => ({ error: vi.fn() }),

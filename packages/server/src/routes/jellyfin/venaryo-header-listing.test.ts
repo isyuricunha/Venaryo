@@ -76,9 +76,15 @@ vi.mock('@aiostreams/core', async () => {
       .href
   );
   return {
+    Permission: { Admin: 'admin' },
     config: {
       bootstrap: { baseUrl: 'https://player.example.test' },
-      jellyfin: { segments: { enabled: false } },
+      mail: { inheritFromUuid: '' },
+      jellyfin: {
+        deniedViewers: [],
+        maintenance: false,
+        segments: { enabled: false },
+      },
     },
     constants: { HTTP_STREAM_TYPE: 'http' },
     canUseResolvedPublicHttpSource: http.canUseResolvedPublicHttpSource,
