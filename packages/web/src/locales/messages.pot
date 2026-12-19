@@ -1188,6 +1188,10 @@ msgstr ""
 msgid "Compatibility"
 msgstr ""
 
+#: src/app/sign-in/page.tsx
+msgid "Complete the membership screening on Discord and try again."
+msgstr ""
+
 #: src/components/media/people.tsx
 msgid "Composer"
 msgstr ""
@@ -1405,6 +1409,10 @@ msgstr ""
 
 #: src/app/favourites/page.tsx
 msgid "Could not load your favourites"
+msgstr ""
+
+#: src/app/sign-in/page.tsx
+msgid "Could not open your session. Sign in with Discord again."
 msgstr ""
 
 #: src/components/media/random-pick.tsx
@@ -1650,6 +1658,14 @@ msgstr ""
 
 #: src/app/settings/apps.tsx
 msgid "Discord refused the status: {message}"
+msgstr ""
+
+#: src/app/sign-in/page.tsx
+msgid "Discord sign-in is unavailable. Try again shortly."
+msgstr ""
+
+#: src/app/sign-in/page.tsx
+msgid "Discord sign-in was cancelled."
 msgstr ""
 
 #: src/app/discover/page.tsx
@@ -2443,6 +2459,10 @@ msgstr ""
 #: src/features/party/not-in-party.tsx
 #: src/features/party/party-sheet.tsx
 msgid "Join a party"
+msgstr ""
+
+#: src/app/sign-in/page.tsx
+msgid "Join the Discord server before signing in."
 msgstr ""
 
 #: src/features/party/not-in-party.tsx
@@ -5465,6 +5485,10 @@ msgstr ""
 msgid "The device is signed in"
 msgstr ""
 
+#: src/app/sign-in/page.tsx
+msgid "The Discord account limit has been reached. Contact the administrator."
+msgstr ""
+
 #: src/lib/party/party.ts
 msgid "The host removed you from the party."
 msgstr ""
@@ -5733,6 +5757,10 @@ msgstr ""
 
 #: src/lib/party/follow.ts
 msgid "This device couldn't read what the party is playing."
+msgstr ""
+
+#: src/app/sign-in/page.tsx
+msgid "This Discord sign-in link is invalid or expired. Start again."
 msgstr ""
 
 #: src/lib/playback/shaders.ts
@@ -6169,6 +6197,10 @@ msgstr ""
 msgid "venaryo.brand"
 msgstr "Venaryo"
 
+#: src/app/sign-in/page.tsx
+msgid "Verify your email on Discord and try again."
+msgstr ""
+
 #: src/lib/downloads/index.ts
 msgid "Version"
 msgstr ""
@@ -6589,6 +6621,10 @@ msgstr ""
 
 #: src/components/shell/usage-stats.tsx
 msgid "You can change this later in Settings, under About."
+msgstr ""
+
+#: src/app/sign-in/page.tsx
+msgid "You don’t have the required Discord role. Check your supporter status or try another account."
 msgstr ""
 
 #: src/lib/party/party.ts

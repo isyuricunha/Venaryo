@@ -393,6 +393,7 @@ function Session({
         />
       ) : (
         <SignInScreen
+          discordError={phase.discordError}
           client={anonymous}
           defaultUsername={
             info.features.configSignIn && !info.pinSignIn

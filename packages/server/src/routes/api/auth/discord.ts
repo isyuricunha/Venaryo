@@ -21,12 +21,29 @@ import { createResponse } from '../../../utils/responses.js';
 const router: Router = Router();
 const logger = createLogger('server');
 
-/**
- * Browser navigations: every failure redirects with the same generic flag,
- * never a JSON body in the address bar, never a distinguishing detail.
- */
-function failToPlayer(res: Response, playerPath: string): void {
-  res.redirect(302, `${playerPath}#discord-error`);
+// A Discord profile has its own UUID. An alias mount only accepts tokens
+// for its own configuration. Use the unscoped document directly since a
+// gateway may redirect /web/ to the default alias.
+const player = '/jellyfin/web/index.html';
+
+type DiscordFailure =
+  | 'unavailable'
+  | 'expired'
+  | 'cancelled'
+  | 'membership'
+  | 'pending'
+  | 'role'
+  | 'email'
+  | 'capacity'
+  | 'session';
+
+// Only fixed reasons reach the browser, never provider text or identity data.
+function failToPlayer(
+  res: Response,
+  playerPath: string,
+  reason: DiscordFailure = 'unavailable'
+): void {
+  res.redirect(302, `${playerPath}#discord-error=${reason}`);
 }
 
 interface DiscordUser {
@@ -112,14 +129,19 @@ const discordJson = async (
     // 404 means "not a member": consume the attempt, never retry (Discord
     // bans IPs that repeat 401/403/429 and discourages repeating 404s).
     logger.warn({ status: res.status, path }, 'Discord API call failed');
-    return null;
+    if (res.status === 404 && path.endsWith('/member')) return null;
+    throw new Error('Discord API unavailable');
   }
   return (await res.json()) as unknown;
 };
 
 const resolvePlayerPath = (req: Request): string => {
-  const next = sanitiseNextPath(req.query.next);
-  return next.startsWith('/') ? next : '/';
+  const next = sanitiseNextPath(req.query.next, player);
+  return /^\/jellyfin\/(?:u\/[a-zA-Z0-9_-]+\/)?web(?:\/(?:index\.html)?)?$/.test(
+    next
+  )
+    ? next
+    : player;
 };
 
 // GET /auth/discord/start — bind a nonce, redirect to Discord's consent screen.
@@ -152,21 +174,21 @@ router.get('/discord/start', loginRateLimiter, (req, res) => {
 router.get('/discord/callback', loginRateLimiter, async (req, res) => {
   const blob = readDiscordStateCookie(req);
   clearDiscordStateCookie(res);
-  const playerPath = blob?.p ?? '/';
+  const playerPath = blob?.p ?? player;
 
   try {
     // Issuer identification (RFC 9207): only accept Discord's own responses.
     if (req.query.iss !== 'https://discord.com') {
       logger.warn('Discord callback carried a wrong issuer');
-      return failToPlayer(res, playerPath);
+      return failToPlayer(res, playerPath, 'expired');
     }
     if (!blob || blob.n !== String(req.query.state ?? '')) {
       logger.warn('Discord callback failed state validation');
-      return failToPlayer(res, playerPath);
+      return failToPlayer(res, playerPath, 'expired');
     }
     if (typeof req.query.error === 'string') {
       logger.info({ error: req.query.error }, 'user denied Discord consent');
-      return failToPlayer(res, playerPath);
+      return failToPlayer(res, playerPath, 'cancelled');
     }
     if (!isDiscordConfigured()) return failToPlayer(res, playerPath);
 
@@ -192,26 +214,26 @@ router.get('/discord/callback', loginRateLimiter, async (req, res) => {
       return failToPlayer(res, playerPath);
     }
 
-    // Gates, in order. Every refusal is the same generic failure.
+    // Membership, role and email gates apply on every sign-in.
     if (!member) {
       logger.info(
         { discordId: user.id },
         'not a member of the configured guild'
       );
-      return failToPlayer(res, playerPath);
+      return failToPlayer(res, playerPath, 'membership');
     }
     if (member.pending === true) {
       logger.info({ discordId: user.id }, 'guild membership still pending');
-      return failToPlayer(res, playerPath);
+      return failToPlayer(res, playerPath, 'pending');
     }
     const allowed = parseAllowedRoles();
     if (allowed.length > 0 && !member.roles.some((r) => allowed.includes(r))) {
       logger.info({ discordId: user.id }, 'no allowed Discord role');
-      return failToPlayer(res, playerPath);
+      return failToPlayer(res, playerPath, 'role');
     }
     if (!user.email || !user.verified) {
       logger.info({ discordId: user.id }, 'no verified Discord email');
-      return failToPlayer(res, playerPath);
+      return failToPlayer(res, playerPath, 'email');
     }
 
     // Existing account: sign straight in. Unique discord_id → one profile per account.
@@ -232,7 +254,7 @@ router.get('/discord/callback', loginRateLimiter, async (req, res) => {
       const count = await UserRepository.countDiscordLinked();
       if (count >= max) {
         logger.info({ discordId: user.id }, 'Discord profile quota reached');
-        return failToPlayer(res, playerPath);
+        return failToPlayer(res, playerPath, 'capacity');
       }
     }
 
@@ -359,13 +381,13 @@ async function completeSignIn(
   const userData = await resolveConfig(uuid, encryptedPassword);
   if (!userData) {
     logger.error({ uuid }, 'Discord profile config failed to resolve');
-    return failToPlayer(res, playerPath);
+    return failToPlayer(res, playerPath, 'session');
   }
   // Empty name = the owner profile of that config.
   const profile = resolveSignIn(userData, '');
   if (!profile) {
     logger.error({ uuid }, 'Discord profile has no owner profile');
-    return failToPlayer(res, playerPath);
+    return failToPlayer(res, playerPath, 'session');
   }
   const auth = await authenticationResult(
     req,
@@ -377,10 +399,17 @@ async function completeSignIn(
   const token = auth.AccessToken ?? '';
   if (!token) {
     logger.error({ uuid }, 'Discord sign-in produced no access token');
-    return failToPlayer(res, playerPath);
+    return failToPlayer(res, playerPath, 'session');
   }
   // Fragment, not query: the token never reaches any server log.
-  res.redirect(302, `${playerPath}#discord-token=${encodeURIComponent(token)}`);
+  const fragment = new URLSearchParams({ 'discord-token': token });
+  // Remember only a public alias. Personal addresses may contain credentials.
+  const alias =
+    /^\/jellyfin\/u\/([a-zA-Z0-9_-]+)\/web(?:\/(?:index\.html)?)?$/.exec(
+      playerPath
+    )?.[1];
+  if (alias) fragment.set('from', alias);
+  res.redirect(302, `${player}#${fragment}`);
 }
 
 export default router;

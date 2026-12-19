@@ -10,6 +10,7 @@ const SIGNED_OUT_KEY = 'aiostreams-web-signed-out';
 interface StoredServer {
   Id: string;
   ManualAddress: string;
+  DiscordAlias?: string;
   AccessToken?: string;
   UserId?: string;
   DateLastAccessed: number;
@@ -35,7 +36,12 @@ export function readCredentials(
 
 export function saveCredentials(
   base: string,
-  entry: { serverId: string; token: string; userId: string }
+  entry: {
+    serverId: string;
+    token: string;
+    userId: string;
+    discordAlias?: string;
+  }
 ): void {
   const others = read().filter((s) => s.ManualAddress !== base);
   storage.set(KEY, {
@@ -43,6 +49,7 @@ export function saveCredentials(
       {
         Id: entry.serverId,
         ManualAddress: base,
+        DiscordAlias: entry.discordAlias,
         AccessToken: entry.token,
         UserId: entry.userId,
         DateLastAccessed: Date.now(),
@@ -64,4 +71,20 @@ export function clearCredentials(base: string): void {
 
 export function signedOut(base: string): boolean {
   return storage.get<boolean>(`${SIGNED_OUT_KEY}:${base}`) === true;
+}
+
+// Reopening the same public entry point resumes the Discord session on the
+// unscoped API. Never copy a token to an alias or displace an alias login.
+export function resumeDiscordBase(base: string, origin: string): string {
+  const shared = origin + '/jellyfin';
+  const saved = read().find((s) => s.ManualAddress === shared);
+  if (
+    saved?.DiscordAlias &&
+    saved.AccessToken &&
+    saved.UserId &&
+    base === shared + '/u/' + saved.DiscordAlias &&
+    !readCredentials(base)
+  )
+    return shared;
+  return base;
 }

@@ -1189,6 +1189,10 @@ msgstr "Commentary"
 msgid "Compatibility"
 msgstr "Compatibility"
 
+#: src/app/sign-in/page.tsx
+msgid "Complete the membership screening on Discord and try again."
+msgstr "Complete the membership screening on Discord and try again."
+
 #: src/components/media/people.tsx
 msgid "Composer"
 msgstr "Composer"
@@ -1407,6 +1411,10 @@ msgstr "Could not load your catalogs"
 #: src/app/favourites/page.tsx
 msgid "Could not load your favourites"
 msgstr "Could not load your favourites"
+
+#: src/app/sign-in/page.tsx
+msgid "Could not open your session. Sign in with Discord again."
+msgstr "Could not open your session. Sign in with Discord again."
 
 #: src/components/media/random-pick.tsx
 msgid "Could not pick one."
@@ -1652,6 +1660,14 @@ msgstr "Discord is not running on this computer."
 #: src/app/settings/apps.tsx
 msgid "Discord refused the status: {message}"
 msgstr "Discord refused the status: {message}"
+
+#: src/app/sign-in/page.tsx
+msgid "Discord sign-in is unavailable. Try again shortly."
+msgstr "Discord sign-in is unavailable. Try again shortly."
+
+#: src/app/sign-in/page.tsx
+msgid "Discord sign-in was cancelled."
+msgstr "Discord sign-in was cancelled."
 
 #: src/app/discover/page.tsx
 #: src/app/settings/apps.tsx
@@ -2445,6 +2461,10 @@ msgstr "Join"
 #: src/features/party/party-sheet.tsx
 msgid "Join a party"
 msgstr "Join a party"
+
+#: src/app/sign-in/page.tsx
+msgid "Join the Discord server before signing in."
+msgstr "Join the Discord server before signing in."
 
 #: src/features/party/not-in-party.tsx
 msgid "Joining leaves the party you're in."
@@ -5466,6 +5486,10 @@ msgstr "The default for every profile. A profile that changes it keeps its own."
 msgid "The device is signed in"
 msgstr "The device is signed in"
 
+#: src/app/sign-in/page.tsx
+msgid "The Discord account limit has been reached. Contact the administrator."
+msgstr "The Discord account limit has been reached. Contact the administrator."
+
 #: src/lib/party/party.ts
 msgid "The host removed you from the party."
 msgstr "The host removed you from the party."
@@ -5735,6 +5759,10 @@ msgstr "This device can't play YouTube links."
 #: src/lib/party/follow.ts
 msgid "This device couldn't read what the party is playing."
 msgstr "This device couldn't read what the party is playing."
+
+#: src/app/sign-in/page.tsx
+msgid "This Discord sign-in link is invalid or expired. Start again."
+msgstr "This Discord sign-in link is invalid or expired. Start again."
 
 #: src/lib/playback/shaders.ts
 msgid "This is a GLSL shader. Convert it to a .wgsl pass file first."
@@ -6170,6 +6198,10 @@ msgstr "Username, alias or UUID"
 msgid "venaryo.brand"
 msgstr "Venaryo"
 
+#: src/app/sign-in/page.tsx
+msgid "Verify your email on Discord and try again."
+msgstr "Verify your email on Discord and try again."
+
 #: src/lib/downloads/index.ts
 msgid "Version"
 msgstr "Version"
@@ -6591,6 +6623,10 @@ msgstr "You"
 #: src/components/shell/usage-stats.tsx
 msgid "You can change this later in Settings, under About."
 msgstr "You can change this later in Settings, under About."
+
+#: src/app/sign-in/page.tsx
+msgid "You don’t have the required Discord role. Check your supporter status or try another account."
+msgstr "You don’t have the required Discord role. Check your supporter status or try another account."
 
 #: src/lib/party/party.ts
 msgid "You left the party."

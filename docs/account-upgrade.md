@@ -22,3 +22,22 @@ A single legacy SMTP relay can be imported when its authenticated owner is the s
 3. In a clean browser, sign in through Discord. Verify the URL fragment is removed. Reload the player, verify that the same account remains active, then sign out. Repeat with a disallowed role and verify that no account is created.
 4. Check that the player advances with audio before and after seeking. Save a favorite and resume position, restart the isolated app and verify both values and isolation from a second account.
 5. Before external rollout, verify the actual Discord consent flow with the registered origin and test delivery to an approved mailbox. A mock provider and a local inbox only validate the application side.
+
+## Discord player routing
+
+A Discord account has its own configuration UUID. Successful callbacks open
+`/jellyfin/web/index.html` on the shared API because a gateway may redirect
+`/jellyfin/web/` to an owner alias. Keep the explicit document and the shared
+API reachable. The player clears the fragment before the router starts and
+validates the session with `/Users/Me`. A saved session can also resume from
+the originating public alias when that alias has no separate login.
+
+If the player returns to sign-in, check the message before retrying. Membership,
+screening, role and verified email checks run on every Discord sign-in. A
+temporary provider failure should never be interpreted as missing roles.
+Never log authorization codes, fragment contents or access tokens.
+
+For regression testing, start on a public alias in a clean browser, verify the
+role warning with a disallowed account, sign in with an allowed account,
+reload and reopen the alias in a new tab. Confirm the same profile opens and
+that a different alias does not inherit the session.

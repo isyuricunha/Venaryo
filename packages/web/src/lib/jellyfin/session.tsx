@@ -2,6 +2,7 @@ import React from 'react';
 import { t } from '@lingui/core/macro';
 import { toast } from 'sonner';
 import { useQueryClient } from '@tanstack/react-query';
+import { takeDiscordReturn } from './discord-return';
 import { configSessionToken, hasConfigSessionCookie } from './config-session';
 import {
   clearDirectMediaAccess,
@@ -51,7 +52,7 @@ export function useSession(): SessionValue {
 
 export type SessionPhase =
   | { kind: 'loading' }
-  | { kind: 'signed-out' }
+  | { kind: 'signed-out'; discordError?: string }
   /** Temporary server failure; nothing is forgotten. */
   | { kind: 'unreachable'; busy?: true }
   /** Each user says what picking it asks for. */
@@ -198,12 +199,17 @@ export function useSessionPhase(base: string, askAll?: () => void) {
   }, [askAll]);
 
   const adopt = React.useCallback(
-    (proof: JellyfinClient, auth: AuthenticationResult) => {
+    (
+      proof: JellyfinClient,
+      auth: AuthenticationResult,
+      discordAlias?: string
+    ) => {
       const user = auth.User!;
       saveCredentials(base, {
         serverId: auth.ServerId ?? '',
         token: auth.AccessToken!,
         userId: user.Id!,
+        discordAlias,
       });
       storage.set(lastUserKey(base), user.Id);
       storage.remove(leftKey(base));
@@ -286,23 +292,19 @@ export function useSessionPhase(base: string, askAll?: () => void) {
     let cancelled = false;
     const anonymous = new JellyfinClient(base);
     const run = async () => {
-      // A Discord OAuth callback lands on this app with a fresh player token
-      // in the URL fragment; from here it is exactly a stored-token sign-in.
-      const discordMatch = /^#discord-token=(.+)$/.exec(window.location.hash);
-      if (discordMatch) {
-        window.history.replaceState(
-          null,
-          '',
-          window.location.pathname + window.location.search
-        );
+      // Let StrictMode discard the first effect before taking the one-shot result.
+      await Promise.resolve();
+      if (cancelled) return;
+      const discord = takeDiscordReturn();
+      if (discord && 'error' in discord) {
+        setPhase({ kind: 'signed-out', discordError: discord.error });
+        return;
       }
       const stored = readCredentials(base);
-      const bootToken = discordMatch
-        ? decodeURIComponent(discordMatch[1])
-        : (stored?.token ?? null);
+      const bootToken = discord?.token ?? stored?.token;
       if (bootToken) {
         const client = anonymous.withToken(bootToken);
-        if (discordMatch) {
+        if (discord) {
           // The token is validated by the server call below; nothing is
           // trusted from the URL beyond the token itself.
           const [me] = await Promise.all([
@@ -315,15 +317,19 @@ export function useSessionPhase(base: string, askAll?: () => void) {
             // Use the same credential store and account boundary as password login.
             queryClient.removeQueries({ queryKey: ['jf'] });
             storage.remove(pickedKey(base));
-            adopt(client, {
-              User: me.user,
-              AccessToken: bootToken,
-              ServerId: me.user.ServerId ?? '',
-            });
+            adopt(
+              client,
+              {
+                User: me.user,
+                AccessToken: bootToken,
+                ServerId: me.user.ServerId ?? '',
+              },
+              discord.alias
+            );
             return;
           }
           if (!cancelled) {
-            setPhase({ kind: 'signed-out' });
+            setPhase({ kind: 'signed-out', discordError: 'session' });
             return;
           }
           return;

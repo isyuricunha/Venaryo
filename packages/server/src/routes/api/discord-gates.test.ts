@@ -133,13 +133,16 @@ async function request(
 }
 
 /** Runs start then the callback, replaying the state cookie like a browser. */
-async function discordCallback(): Promise<{
+async function discordCallback(next = '/jellyfin/u/stream/web/'): Promise<{
   status: number;
   location: string;
 }> {
-  const start = await fetch(`${origin}/api/v1/auth/discord/start`, {
-    redirect: 'manual',
-  });
+  const start = await fetch(
+    `${origin}/api/v1/auth/discord/start?next=${encodeURIComponent(next)}`,
+    {
+      redirect: 'manual',
+    }
+  );
   const cookies = (start.headers.getSetCookie?.() ?? [])
     .map((c) => c.split(';')[0])
     .join('; ');
@@ -248,35 +251,77 @@ describe('Discord callback gates (mocked Discord API)', () => {
     // Success lands on the player with the token in the fragment.
     expect(result.status).toBe(302);
     expect(result.location).toContain('#discord-token=');
-    expect(result.location).not.toContain('error');
+    const landing = new URL(result.location, origin);
+    expect(landing.pathname).toBe('/jellyfin/web/index.html');
+    expect(landing.search).toBe('');
+    expect(new URLSearchParams(landing.hash.slice(1)).get('from')).toBe(
+      'stream'
+    );
+    const token = new URLSearchParams(landing.hash.slice(1)).get(
+      'discord-token'
+    );
+    expect(token).toBeTruthy();
+    const headers = { 'X-Emby-Token': token! };
+    const base = landing.pathname.replace('/web/index.html', '');
+    const me = await request(base + '/Users/Me', { headers });
+    expect(me.status).toBe(200);
+    expect(me.body.Id).toBeTruthy();
+    const views = await request(base + '/Users/' + me.body.Id + '/Views', {
+      headers,
+    });
+    expect(views.status).toBe(200);
+    expect(
+      (await request('/jellyfin/u/stream/Users/Me', { headers })).status
+    ).toBe(401);
   });
 
   it('refuses a user who is not in the guild (404 member)', async () => {
     gateState.memberStatus = 404;
     const result = await discordCallback();
     expect(result.status).toBe(302);
-    expect(result.location).toContain('#discord-error');
+    expect(result.location).toBe(
+      '/jellyfin/u/stream/web/#discord-error=membership'
+    );
   });
 
   it('refuses a member still pending membership', async () => {
     gateState.member = { ...passingMember(), pending: true };
     const result = await discordCallback();
     expect(result.status).toBe(302);
-    expect(result.location).toContain('#discord-error');
+    expect(result.location).toBe(
+      '/jellyfin/u/stream/web/#discord-error=pending'
+    );
   });
 
   it('refuses a member without any allowed role', async () => {
     gateState.member = { ...passingMember(), roles: ['999999999999999999'] };
     const result = await discordCallback();
     expect(result.status).toBe(302);
-    expect(result.location).toContain('#discord-error');
+    expect(result.location).toBe('/jellyfin/u/stream/web/#discord-error=role');
   });
 
   it('refuses an unverified email', async () => {
     gateState.user = { ...DISCORD_USER, verified: false };
     const result = await discordCallback();
     expect(result.status).toBe(302);
-    expect(result.location).toContain('#discord-error');
+    expect(result.location).toBe('/jellyfin/u/stream/web/#discord-error=email');
+  });
+
+  it('distinguishes service outages from missing membership', async () => {
+    gateState.memberStatus = 503;
+    const result = await discordCallback();
+    expect(result.location).toBe(
+      '/jellyfin/u/stream/web/#discord-error=unavailable'
+    );
+  });
+
+  it('does not send tokens or return hints to arbitrary next paths', async () => {
+    const result = await discordCallback('/dashboard/?next=untrusted');
+    const url = new URL(result.location, origin);
+    expect(url.origin).toBe(origin);
+    expect(url.pathname).toBe('/jellyfin/web/index.html');
+    expect(url.search).toBe('');
+    expect(new URLSearchParams(url.hash.slice(1)).has('from')).toBe(false);
   });
 
   it('is idempotent per Discord account: a second sign-in reuses the profile', async () => {

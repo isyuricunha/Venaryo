@@ -83,6 +83,7 @@ export function ErrorLine({ error }: { error: string | null }) {
     <AnimatePresence initial={false}>
       {error && (
         <motion.p
+          role="alert"
           key={error}
           initial={{ opacity: 0, y: -4 }}
           animate={{ opacity: 1, y: 0 }}
@@ -192,7 +193,33 @@ function signInCopy(
   };
 }
 
+function discordMessage(reason?: string): string | null {
+  switch (reason) {
+    case undefined:
+      return null;
+    case 'role':
+      return t`You don’t have the required Discord role. Check your supporter status or try another account.`;
+    case 'membership':
+      return t`Join the Discord server before signing in.`;
+    case 'pending':
+      return t`Complete the membership screening on Discord and try again.`;
+    case 'email':
+      return t`Verify your email on Discord and try again.`;
+    case 'cancelled':
+      return t`Discord sign-in was cancelled.`;
+    case 'expired':
+      return t`This Discord sign-in link is invalid or expired. Start again.`;
+    case 'capacity':
+      return t`The Discord account limit has been reached. Contact the administrator.`;
+    case 'session':
+      return t`Could not open your session. Sign in with Discord again.`;
+    default:
+      return t`Discord sign-in is unavailable. Try again shortly.`;
+  }
+}
+
 export function SignInPage({
+  discordError,
   onSignIn,
   defaultUsername = '',
   user,
@@ -200,6 +227,7 @@ export function SignInPage({
   links = [],
   onChangeServer,
 }: {
+  discordError?: string;
   onSignIn: (username: string, password: string) => Promise<void>;
   defaultUsername?: string;
   /** Picked from the server's list, so only their secret is asked for. */
@@ -213,7 +241,9 @@ export function SignInPage({
   const copy = signInCopy(configSignIn, info.pinSignIn, !!user, info.personal);
   const [username, setUsername] = React.useState(user?.Name ?? defaultUsername);
   const [password, setPassword] = React.useState('');
-  const [error, setError] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<string | null>(() =>
+    discordMessage(discordError)
+  );
   const [busy, setBusy] = React.useState(false);
   // Set once the server has taken the password and wants a PIN as well.
   const [pin, setPin] = React.useState<string | null>(null);
@@ -542,12 +572,14 @@ function QuickConnectPage({
  * a name or Quick Connect stay a click away. A user's own address opens on them.
  */
 export function SignInScreen({
+  discordError,
   client,
   defaultUsername,
   onSignIn,
   onQuickConnect,
   onChangeServer,
 }: {
+  discordError?: string;
   /** Signed out, on the server being signed in to. */
   client: JellyfinClient;
   defaultUsername: string;
@@ -568,7 +600,7 @@ export function SignInScreen({
     staleTime: 5 * 60_000,
   });
   const [chosen, setChosen] = React.useState<UserDto | null>(null);
-  const [typing, setTyping] = React.useState(false);
+  const [typing, setTyping] = React.useState(!!discordError);
   const [quickConnect, setQuickConnect] = React.useState(false);
   if (listed.isLoading) return <LoadingOverlay />;
   if (quickConnect)
@@ -625,6 +657,7 @@ export function SignInScreen({
       : [];
   return (
     <SignInPage
+      discordError={discordError}
       key={user?.Id ?? 'typed'}
       onSignIn={onSignIn}
       defaultUsername={defaultUsername}

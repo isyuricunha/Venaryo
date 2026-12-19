@@ -1193,6 +1193,10 @@ msgstr "Comentário"
 msgid "Compatibility"
 msgstr "Compatibilidade"
 
+#: src/app/sign-in/page.tsx
+msgid "Complete the membership screening on Discord and try again."
+msgstr "Conclua a verificação de entrada no servidor do Discord e tente novamente."
+
 #: src/components/media/people.tsx
 msgid "Composer"
 msgstr "Compositor"
@@ -1411,6 +1415,10 @@ msgstr "Não foi possível carregar seus catálogos"
 #: src/app/favourites/page.tsx
 msgid "Could not load your favourites"
 msgstr "Não foi possível carregar seus favoritos"
+
+#: src/app/sign-in/page.tsx
+msgid "Could not open your session. Sign in with Discord again."
+msgstr "Não foi possível abrir sua sessão. Entre novamente pelo Discord."
 
 #: src/components/media/random-pick.tsx
 msgid "Could not pick one."
@@ -1656,6 +1664,14 @@ msgstr "O Discord não está em execução neste computador."
 #: src/app/settings/apps.tsx
 msgid "Discord refused the status: {message}"
 msgstr "O Discord recusou o status: {message}"
+
+#: src/app/sign-in/page.tsx
+msgid "Discord sign-in is unavailable. Try again shortly."
+msgstr "O login pelo Discord está indisponível. Tente novamente em instantes."
+
+#: src/app/sign-in/page.tsx
+msgid "Discord sign-in was cancelled."
+msgstr "O login pelo Discord foi cancelado."
 
 #: src/app/discover/page.tsx
 #: src/app/settings/apps.tsx
@@ -2449,6 +2465,10 @@ msgstr "Entrar"
 #: src/features/party/party-sheet.tsx
 msgid "Join a party"
 msgstr "Entrar na sessão"
+
+#: src/app/sign-in/page.tsx
+msgid "Join the Discord server before signing in."
+msgstr "Entre no servidor do Discord antes de fazer login."
 
 #: src/features/party/not-in-party.tsx
 msgid "Joining leaves the party you're in."
@@ -4853,7 +4873,7 @@ msgstr "Falha ao entrar"
 
 #: src/app/sign-in/page.tsx
 msgid "Sign in with Discord"
-msgstr ""
+msgstr "Entrar com Discord"
 
 #: src/app/servers/page.tsx
 #: src/app/settings/account.tsx
@@ -5484,6 +5504,10 @@ msgstr "Padrão para todos os perfis. Cada um mantém suas alterações."
 msgid "The device is signed in"
 msgstr "Dispositivo autorizado"
 
+#: src/app/sign-in/page.tsx
+msgid "The Discord account limit has been reached. Contact the administrator."
+msgstr "O limite de contas do Discord foi atingido. Fale com o administrador."
+
 #: src/lib/party/party.ts
 msgid "The host removed you from the party."
 msgstr "O anfitrião removeu você da sessão."
@@ -5758,6 +5782,10 @@ msgstr "Este trailer não pode ser reproduzido no aplicativo."
 #: src/lib/party/follow.ts
 msgid "This device couldn't read what the party is playing."
 msgstr "Este dispositivo não conseguiu ler o que a sessão está reproduzindo."
+
+#: src/app/sign-in/page.tsx
+msgid "This Discord sign-in link is invalid or expired. Start again."
+msgstr "O link de login do Discord é inválido ou expirou. Tente entrar novamente."
 
 #: src/lib/playback/shaders.ts
 msgid "This is a GLSL shader. Convert it to a .wgsl pass file first."
@@ -6199,6 +6227,10 @@ msgstr ""
 msgid "venaryo.brand"
 msgstr ""
 
+#: src/app/sign-in/page.tsx
+msgid "Verify your email on Discord and try again."
+msgstr "Verifique seu e-mail no Discord e tente novamente."
+
 #: src/lib/downloads/index.ts
 msgid "Version"
 msgstr "Versão"
@@ -6624,6 +6656,10 @@ msgstr "Você"
 #: src/components/shell/usage-stats.tsx
 msgid "You can change this later in Settings, under About."
 msgstr "Você pode mudar isso depois em Configurações → Sobre."
+
+#: src/app/sign-in/page.tsx
+msgid "You don’t have the required Discord role. Check your supporter status or try another account."
+msgstr "Você não tem o cargo necessário no Discord. Confira se o seu apoio está ativo ou tente outra conta."
 
 #: src/lib/party/party.ts
 msgid "You left the party."

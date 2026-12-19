@@ -6,6 +6,7 @@ import {
 import { t } from '@lingui/core/macro';
 import { storage } from '@/lib/storage';
 import { currentHost } from '@/lib/hosts';
+import { resumeDiscordBase } from './credentials';
 import { reached, unreachable } from './connection';
 import { appBridge } from '@/lib/hosts/shell/bridge';
 
@@ -22,7 +23,10 @@ export type Query = Record<string, QueryValue>;
 export function apiBase(): string {
   const { origin, pathname } = window.location;
   const mount = pathname.replace(/\/web(\/(index\.html)?)?$/i, '');
-  return origin + (mount && mount !== pathname ? mount : '/jellyfin');
+  return resumeDiscordBase(
+    origin + (mount && mount !== pathname ? mount : '/jellyfin'),
+    origin
+  );
 }
 
 /* eslint-disable lingui/no-unlocalized-strings -- names the server lists devices by */
