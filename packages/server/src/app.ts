@@ -137,11 +137,9 @@ if (appConfig.bootstrap.nodeEnv === 'development') {
 }
 
 app.get('/api/v1/viewer-status', (req, res) => {
-  res
-    .set('Cache-Control', 'no-store')
-    .json({
-      maintenance: appConfig.jellyfin.maintenance && !adminRequest(req),
-    });
+  res.set('Cache-Control', 'no-store').json({
+    maintenance: appConfig.jellyfin.maintenance && !adminRequest(req),
+  });
 });
 app.use(maintenanceGate);
 // API Routes
