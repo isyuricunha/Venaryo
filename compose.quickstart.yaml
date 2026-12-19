@@ -1,7 +1,7 @@
 services:
   venaryo:
     image: ghcr.io/isyuricunha/venaryo:latest
-    # Pin a published version for reproducible upgrades, e.g. :v1.10.1.
+    # Pin a published version or multi-platform digest for reproducible upgrades.
     restart: unless-stopped
     ports:
       - "127.0.0.1:3000:3000"
@@ -9,6 +9,9 @@ services:
       BASE_URL: "${BASE_URL:-http://localhost:3000}"
       SECRET_KEY: "${SECRET_KEY:?Generate SECRET_KEY in .env first}"
       DATABASE_URI: "sqlite://./data/db.sqlite"
+      # Before allowing remote access, set operator credentials in .env.
+      # AIOSTREAMS_AUTH: "${AIOSTREAMS_AUTH:?Set operator credentials in .env}"
+      # AIOSTREAMS_AUTH_PERMISSIONS: "${AIOSTREAMS_AUTH_PERMISSIONS:?Assign permissions in .env}"
       # Optional: external PostgreSQL instead of SQLite (replace DATABASE_URI).
       # DATABASE_URI: "postgres://user:password@db:5432/venaryo"
       # Optional: authenticated Redis on a reachable private network.

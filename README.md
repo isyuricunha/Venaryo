@@ -1,13 +1,10 @@
 # Venaryo
 
-<p align="center">
-  <img src="branding/venaryo-readme.svg" width="920" alt="Venaryo cover art: four media tracks converge on a play symbol">
-</p>
+**A self-hosted streaming server with a web player, personal watch history and shared catalogs.** Connect the addons you use, choose a version of a movie or episode, and pick up where you left off in your profile.
 
-<p align="center">
-  <strong>A self-hosted media server and web player for your catalogs and stream sources.</strong><br>
-  Connect your addons, explore catalogs, keep track of what you watch, and play in the browser or a compatible client.
-</p>
+[**Try the interactive demo**](https://isyuricunha.github.io/Venaryo/) · [Quick start](#quick-start) · [Viewer access](#viewer-access) · [Playback](#playback) · [Operations](#operations) · [Releases](https://github.com/isyuricunha/Venaryo/releases/latest)
+
+[![Venaryo interactive demo showing Afterglow and a collection of three original shorts](branding/venaryo-preview.webp)](https://isyuricunha.github.io/Venaryo/)
 
 <p align="center">
   <a href="https://github.com/isyuricunha/Venaryo/actions/workflows/venaryo-ci.yml?query=branch%3AVenaryo"><img src="https://github.com/isyuricunha/Venaryo/actions/workflows/venaryo-ci.yml/badge.svg?branch=Venaryo" alt="Venaryo CI"></a>
@@ -15,80 +12,121 @@
   <a href="LICENSE">AGPL-3.0-only</a>
 </p>
 
-<p align="center">
-  <a href="https://isyuricunha.github.io/Venaryo/"><strong>Try the demo</strong></a> ·
-  <a href="#quick-start">Quick start</a> ·
-  <a href="#faster-browsing-and-caching">Caching</a> ·
-  <a href="#playback">Playback</a> ·
-  <a href="#configuration-and-operations">Operations</a> ·
-  <a href="#releases-and-containers">Releases</a> ·
-  <a href="#development">Development</a>
-</p>
+## Take a minute to try it
 
-## From browsing to playback
+1. Open the [screening room](https://isyuricunha.github.io/Venaryo/), play **Afterglow** and pause halfway through.
+2. Choose **Versions → Data saver**. Resume at the same point with a smaller video. Use **Back to details** and the heart to save it.
+3. Search for **Tide Studies**, play it, then return to **History**. Switch from Alex to Sam to see a fresh list and history.
 
-|              | What you control                                                                                                                        |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
-| **Discover** | Connect your own catalogs and metadata sources, then browse from the web player.                                                        |
-| **Choose**   | Combine results from your stream addons, filter them, and decide which sources rank first. Manual selection stays in your hands.        |
-| **Watch**    | Start in Venaryo's browser player. You can also install its addon in Stremio or connect a compatible Jellyfin client.                   |
-| **Host**     | Keep configuration, profiles, and watch state in your own persistent storage. Use SQLite for a single instance or configure PostgreSQL. |
-
-Venaryo does not bundle a media library, a provider subscription, or a public streaming service. Bring sources you have permission to use.
+The demo plays three original nine-second silent films in two resolutions. It runs entirely in your tab and clears both sample profiles on reload. The [Pages project](demo/README.md) has no access to a live server, user accounts or external addons.
 
 ## Quick start
 
-Run Venaryo on Linux **amd64 or arm64** with Docker Compose and OpenSSL. No Git clone, Node.js, or build is needed.
-
-**1. Save this as `compose.yaml`** (also available as [compose.quickstart.yaml](compose.quickstart.yaml)).
-
-```yaml
-services:
-  venaryo:
-    image: ghcr.io/isyuricunha/venaryo:latest
-    # Pin a published version for reproducible upgrades, e.g. :v1.10.1.
-    restart: unless-stopped
-    ports:
-      - "127.0.0.1:3000:3000"
-    environment:
-      BASE_URL: "${BASE_URL:-http://localhost:3000}"
-      SECRET_KEY: "${SECRET_KEY:?Generate SECRET_KEY in .env first}"
-      DATABASE_URI: "sqlite://./data/db.sqlite"
-      # Optional: external PostgreSQL instead of SQLite (replace DATABASE_URI).
-      # DATABASE_URI: "postgres://user:password@db:5432/venaryo"
-      # Optional: authenticated Redis on a reachable private network.
-      # REDIS_URI: "${REDIS_URI:?Set an authenticated Redis URI in .env}"
-      # Optional: longer cache lifetimes (seconds) and entry limits.
-      # CATALOG_CACHE_TTL: "1800"
-      # ADDON_CATALOG_CACHE_TTL: "1800"
-      # META_CACHE_TTL: "86400"
-      # CATALOG_CACHE_MAX_SIZE: "10000"
-      # META_CACHE_MAX_SIZE: "50000"
-      # Optional: pre-warm an existing configuration (set its alias).
-      # VENARYO_CACHE_WARM_ENABLED: "true"
-      # VENARYO_CACHE_WARM_ALIASES: "your-config-alias"
-    volumes:
-      - ./data:/app/data
-```
-
-**2. Generate the encryption key and start**
-
-Run these commands in the directory containing your Compose file:
+Use Docker with Compose v2, curl and OpenSSL on a Linux amd64 or arm64 host. Run this in a new directory. The [starter Compose file](compose.quickstart.yaml) binds to loopback and persists SQLite data under `./data`.
 
 ```sh
-# New installations only. Never replace an existing encryption key.
-if [ ! -e .env ]; then
-  (umask 077; printf 'SECRET_KEY=%s\n' "$(openssl rand -hex 32)" > .env)
-fi
-docker compose up -d --wait
+(
+  set -eu
+  umask 077
+  mkdir venaryo
+  cd venaryo
+  curl -fsSL https://raw.githubusercontent.com/isyuricunha/Venaryo/Venaryo/compose.quickstart.yaml -o compose.yaml
+  key=$(openssl rand -hex 32)
+  printf 'SECRET_KEY=%s\n' "$key" > .env
+  docker compose up -d --wait
+)
 ```
 
-Open [localhost:3000/stremio/configure](http://localhost:3000/stremio/configure). Add your catalogs, a compatible metadata source, and stream addons. Save your configuration with a password, then use **Save & Install** to open the player or retrieve your client connection details.
+Open [the configuration page](http://localhost:3000/stremio/configure) on the host. For later Compose commands, first run `cd venaryo`.
 
-> [!NOTE]
-> The example is local-only by default. For remote access, configure a trusted HTTPS reverse proxy and set `BASE_URL` in `.env` to your exact public HTTPS address. Managed web playback fallback requires HTTPS. Keep configuration links, your encryption key, and backups private. See [deployment and recovery](packages/docs/content/docs/getting-started/deployment.mdx).
+| Step | What to configure | What to check |
+| --- | --- | --- |
+| 1. Browse | Add a catalog and a metadata source that recognizes its IDs. | Open a title and check its details and episodes. |
+| 2. Find streams | Add your stream sources and set language, quality and ordering preferences. | Check that the title has playable versions. |
+| 3. Connect | Save with a password and use **Save & Install**. | Open the web player or use the connection details for a compatible Jellyfin or Stremio client. |
+| 4. Verify | Play a title you have permission to access. | Check motion, audio, seeking and resume on the intended device. |
 
-For upgrades, make a consistent backup of `./data` and `.env` together (stop the service first for a simple SQLite file backup), review the release notes, then run `docker compose pull && docker compose up -d --wait`. Pin a published version or digest when you need a reproducible rollback.
+You supply the catalogs and sources. Keep configuration links, installation URLs, database backups and the original `SECRET_KEY` private. Losing the key can make encrypted settings unrecoverable.
+
+### Before sharing your server
+
+Set `BASE_URL` in `.env` to the exact external HTTPS origin and configure a trusted reverse proxy. Keep port 3000 private. Uncomment both operator authentication entries in `compose.yaml` and set `AIOSTREAMS_AUTH` and `AIOSTREAMS_AUTH_PERMISSIONS` in `.env`. Assign permissions to **each** operator. An omitted operator defaults to admin. Recreate the service with `docker compose up -d --wait` and verify access from a signed-out browser.
+
+Compose passes only the settings referenced in the service configuration. See the [sample environment](.env.sample), [variable reference](packages/docs/content/docs/configuration/environment-variables.mdx) and [deployment guide](packages/docs/content/docs/getting-started/deployment.mdx).
+
+## Viewer access
+
+Operators manage the instance. Viewers use a player account or a profile with its own progress, favorites and history. To share a common setup, select the saved source configuration in **Mail** before enabling invitations or Discord sign-in.
+
+| Task | Where to start |
+| --- | --- |
+| Manage profiles | Open **Profiles** in configuration to edit names, PINs and profile settings. The shared configuration supports up to 50 additional profiles. |
+| Review access | Open **Profiles → Users & access** as an administrator to find accounts and profiles, block access or restore it. |
+| Invite by email | Configure and test the SMTP relay in **Mail**, then use **Invites**. Password-based viewers can request a reset by email. |
+| Sign in with Discord | Register the displayed callback, set the server and allowed role IDs, and choose the account limit. Zero removes the Discord account cap. An empty role list allows all eligible server members. |
+| Pause access | Use maintenance mode during service work. Keep the administrator session and source owner profile available to verify recovery. |
+| Announce releases | Configure an optional Discord webhook for catalog digests. The server checks eligible recent-release catalogs every 15 minutes. Coverage depends on what the addons publish. |
+
+Linked viewers inherit version selection preferences from the source configuration. The owner can configure automatic first-version playback and version discovery when a title opens. Restricting the copy-link control helps avoid accidental sharing. A client receiving a direct stream can still inspect its URL.
+
+See [account migration and acceptance checks](docs/account-upgrade.md) before upgrading an existing viewer installation.
+
+## Playback
+
+Venaryo evaluates the source and client capabilities before choosing how to deliver a stream. You can also pick a version manually. The web player can use the following paths when eligible.
+
+| Mode | What the server does |
+| --- | --- |
+| Direct play | Lets the client play the original source. |
+| Authenticated relay | Forwards the original bytes through the server when the client needs a compatible delivery path. |
+| Remux | Repackages compatible tracks without encoding them again. |
+| Transcode | Converts incompatible audio, video or both within the server's resource limits. |
+
+The published image includes FFmpeg and FFprobe. Managed fallback requires an authenticated viewer on the configured HTTPS web origin. Browser support, source restrictions, expiring links and available CPU affect the result. For client downloads, open **Settings → About** in the web app.
+
+[Playback architecture](packages/docs/architecture/venaryo-playback.md) · [Browser compatibility](docs/browser-compatibility.md) · [Recovery](docs/playback-recovery.md) · [Diagnostics](docs/playback-diagnostics.md)
+
+## Operations
+
+### Keep browsing responsive
+
+Set separate lifetimes for catalog pages and title metadata. Give frequently updated shelves shorter lifetimes. The starter file includes commented examples for authenticated Redis, PostgreSQL and cache sizing. A single instance can use SQLite without Redis.
+
+To refresh a busy catalog before users open it, enable the two warming settings in Compose and replace the sample alias with a saved configuration alias. [Cache warming](docs/cache-warming.md) uses bounded requests for catalog pages and metadata. It never downloads the films. Environment overrides take precedence over dashboard settings.
+
+### Upgrade and roll back
+
+1. Check [release notes](https://github.com/isyuricunha/Venaryo/releases) and [published images](https://github.com/users/isyuricunha/packages/container/package/venaryo). Git tags use `venaryo-vX.Y.Z`. Images use `ghcr.io/isyuricunha/venaryo:vX.Y.Z` and `latest` tracks stable promotions.
+2. Record the current image digest. Stop writes, back up the database, `.env` and Compose file together, then verify a restore in isolation. Stop the container before copying SQLite files.
+3. Pin the desired version or multi-platform digest in Compose. Run `docker compose pull && docker compose up -d --wait`. Verify login, profiles and playback.
+4. If a migration needs to be reversed, restore the previous database, matching key and image together. Never run two versions against one database.
+
+### Troubleshoot
+
+| Symptom | First check |
+| --- | --- |
+| Empty shelf or missing episodes | Confirm that the catalog IDs resolve through the configured metadata addon. |
+| Works in a browser tab but fails in the player | Check redirects, range requests, content type, codecs and the selected playback mode on that device. |
+| Discord returns to login | Match the external origin and callback exactly, then verify membership, screening, roles and the account limit. |
+| A setting is locked | Check for a Compose override or an inherited owner setting. |
+
+When [reporting an issue](https://github.com/isyuricunha/Venaryo/issues), include the image digest or commit, client version, steps and sanitized diagnostics. Remove signed URLs, credentials and viewer identifiers.
+
+## Development
+
+Use Node.js 24 and the pnpm version pinned in [package.json](package.json). Start from the `Venaryo` branch.
+
+```sh
+corepack enable
+pnpm install --frozen-lockfile
+pnpm run build
+pnpm -F core test
+pnpm -F server test
+pnpm -F frontend test
+pnpm -F web test:venaryo
+```
+
+The [developer guide](packages/docs/content/docs/guides/development.mdx) covers local setup. Start with [core](packages/core/src/playback) for planning, [server routes](packages/server/src/routes/jellyfin) for delivery and [the web player](packages/web/src/lib/playback) for client behavior. The [demo](demo/README.md) has a separate browser test suite.
 
 <details>
 <summary>Build from source instead</summary>
@@ -114,69 +152,13 @@ Generate metadata again when building a different revision. An untagged checkout
 
 </details>
 
-## Faster browsing and caching
+Native Linux amd64 and arm64 checks run before release. GitHub Pages, Semantic Release and GHCR publication have separate workflows. See [runtime packaging](packages/docs/architecture/venaryo-runtime-packaging.md), the [release runbook](docs/releasing.md) and the [changelog](CHANGELOG.md).
 
-Venaryo keeps frequently used catalog and title information ready to reuse, so returning to a shelf or title can require fewer requests to addons.
+## Credits and license
 
-- **Catalog and metadata caching:** choose how long browsing data stays fresh and how many entries are retained. The optional example uses 30 minutes for catalogs and 24 hours for title metadata; these are suggested settings, not factory defaults. Give time-sensitive release catalogs shorter lifetimes through the dashboard.
-- **Proactive cache warming:** optionally refresh first catalog pages and selected title metadata before expiry, prioritizing relevant titles such as favorites and shows in progress. It runs with bounded request budgets, for explicitly selected configuration aliases, and does not fetch streams or download media.
-- **Optional Redis:** use an authenticated private Redis instance for shared caching. A single container also works without Redis. Your database and encryption key remain essential even when Redis is enabled.
+Venaryo is an independent fork of [AIOStreams](https://github.com/Viren070/AIOStreams) by Viren070 and contributors. It maintains its own web player, server changes and release process. The pinned [AIOStreams engine](https://github.com/AIOStreams/engine) handles torrent and Usenet operations. FFmpeg handles media conversion. Some technical names remain for [compatibility](docs/project-identity.md).
 
-Enable warming after saving a configuration by uncommenting the two warming options and replacing the example alias with its real alias. Recreate the container with `docker compose up -d --wait` after changing environment settings. Environment overrides take precedence over dashboard settings.
-
-Cache warming helps repeated browsing, but a new search or a slow upstream addon may still take time. [All cache and warming options](packages/docs/content/docs/configuration/environment-variables.mdx).
-
-## Playback
-
-Venaryo tries to play the original stream first. When the browser cannot play an eligible source, it can try a server-assisted fallback instead:
-
-- **Direct Play:** watch the original video without conversion.
-- **Remux:** change the delivery format without re-encoding compatible audio or video.
-- **Software conversion:** convert eligible incompatible audio or video when necessary.
-
-The published Venaryo image includes FFmpeg and FFprobe. Server-assisted playback is available to authenticated users on the configured HTTPS web origin, within the supported formats and resource limits. Other clients may have different capabilities. Automatic preparation considers the leading movie source without changing your ranking or manual selection.
-
-For supported formats, troubleshooting, and exact limitations, see [playback documentation](packages/docs/architecture/venaryo-playback.md).
-
-## Configuration and operations
-
-| Need                                                         | Start here                                                                                                                                                                                                                                |
-| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Set the URL, database, encryption key, and operator auth** | [.env.sample](.env.sample) and the [environment reference](packages/docs/content/docs/configuration/environment-variables.mdx).                                                                                                           |
-| **Change source behavior, filters, or branding**             | Use the dashboard. Environment overrides pin a setting and make it read-only there.                                                                                                                                                       |
-| **Upgrade, move, or roll back**                              | [Deployment and recovery](packages/docs/content/docs/getting-started/deployment.mdx). Preserve both the database and its matching encryption key; test a restore before allowing writes.                                                  |
-| **Check hardware and dependencies**                          | [Runtime packaging](packages/docs/architecture/venaryo-runtime-packaging.md) distinguishes native binaries, FFmpeg, and the upstream engine.                                                                                              |
-| **Investigate a playback failure**                           | [Playback verification](packages/docs/architecture/venaryo-playback.md#measure-playback). Record the client, source behavior, mode, seek/resume result, and first moving frame. A response or playlist alone does not establish playback. |
-
-A catalog without compatible metadata can leave the library empty. A stream that works in one client can still fail in another because of codecs, provider restrictions, or browser mixed-content rules. Check the actual client path before changing security settings. Include the commit or image digest and sanitized reproduction details when you [open an issue](https://github.com/isyuricunha/Venaryo/issues). Do not post source URLs, profile links, or credentials.
-
-## Releases and containers
-
-[Releases](https://github.com/isyuricunha/Venaryo/releases) lists Venaryo's published versions and release notes. See the [changelog](CHANGELOG.md) for changes and the [release runbook](docs/releasing.md) for how they are published. Venaryo uses tags of the form `venaryo-vX.Y.Z`. Published containers use `ghcr.io/isyuricunha/venaryo:vX.Y.Z`; `latest` tracks the most recently promoted stable image. GitHub Releases and image publication are separate outcomes. To pin an image, use a published version tag or the multi-architecture digest from the successful publish job’s [Actions summary](https://github.com/isyuricunha/Venaryo/actions/workflows/release.yml) or [GitHub Packages](https://github.com/users/isyuricunha/packages/container/package/venaryo). Build from source if the image for your version has not been published.
-
-Venaryo checks the application and container builds on native Linux **amd64** and **arm64**. Release automation checks the exact commit and then uses Semantic Release and GHCR. Publishing a release or an image does not start, upgrade, or deploy your installation. Passing CI does not guarantee how every source, device, or codec behaves in actual playback.
-
-## Development
-
-Use Node.js 24 and the pnpm version pinned in [package.json](package.json).
-
-```sh
-corepack enable
-pnpm install --frozen-lockfile
-pnpm run build
-pnpm -F core test
-pnpm -F server test
-pnpm -F frontend test
-pnpm -F web test:venaryo
-```
-
-See the [developer guide](packages/docs/content/docs/guides/development.mdx). [Core](packages/core/src/playback) owns planning and bounded probes, the [server routes](packages/server/src/routes/jellyfin) authenticate and deliver streams, and the [web player](packages/web/src/lib/playback) negotiates with the browser.
-
-## Upstream and license
-
-Venaryo is derived from [AIOStreams](https://github.com/Viren070/AIOStreams) by Viren070 and its contributors. Venaryo maintains its own application, player, and releases, and keeps the upstream [AIOStreams engine](https://github.com/AIOStreams/engine) as a pinned dependency for torrent and Usenet operations. The engine is not the video transcoder. Existing package names and technical identifiers are retained where changing them would break compatibility. See [project identity and compatibility](docs/project-identity.md).
-
-The application is licensed under the [GNU Affero General Public License v3.0 only](LICENSE). Third-party components retain their own licenses and notices.
+Venaryo is licensed under the [GNU Affero General Public License v3.0 only](LICENSE). Third-party components retain their respective licenses and notices.
 
 <details>
 <summary>Additional upstream credits</summary>
