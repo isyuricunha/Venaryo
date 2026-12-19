@@ -1,3 +1,4 @@
+import { viewerDenial } from '../../viewer-policy.js';
 import { createHash } from 'node:crypto';
 import { Router, type Request } from 'express';
 import {
@@ -18,6 +19,7 @@ import {
 import { venaryoFreshContext } from './context.js';
 
 function actorActive(actor: PrivateMediaActor): Promise<boolean> {
+  if (viewerDenial(actor.uuid, actor.profileId)) return Promise.resolve(false);
   return Promise.all([
     DirectMediaSessionRepository.isActive(actor.session),
     UserRepository.isAuthorizationRevisionCurrent(

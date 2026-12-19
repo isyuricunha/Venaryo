@@ -1,3 +1,4 @@
+import { viewerDenial } from '../../viewer-policy.js';
 import { classifyPrepareFailure } from './venaryo-prepare-failure.js';
 import type { Request, RequestHandler } from 'express';
 import {
@@ -634,11 +635,13 @@ export function initializeVenaryoPlayback(): void {
               }
             },
             isCurrent: (authority) =>
-              UserRepository.isAuthorizationRevisionCurrent(
-                owner.uuid,
-                owner.profile.id,
-                authority.revision
-              ),
+              viewerDenial(owner.uuid, owner.profile.id)
+                ? Promise.resolve(false)
+                : UserRepository.isAuthorizationRevisionCurrent(
+                    owner.uuid,
+                    owner.profile.id,
+                    authority.revision
+                  ),
             prepareRanked: preparePlaybackAttempts,
           },
           AUTO_PREPARATION_LIMITS,
@@ -650,7 +653,13 @@ export function initializeVenaryoPlayback(): void {
       },
     }),
     isCurrent: ({ uuid, profileId, revision }) =>
-      UserRepository.isAuthorizationRevisionCurrent(uuid, profileId, revision),
+      viewerDenial(uuid, profileId)
+        ? Promise.resolve(false)
+        : UserRepository.isAuthorizationRevisionCurrent(
+            uuid,
+            profileId,
+            revision
+          ),
   });
   mounted = { origin: origin.origin, automatic, hls, runtime };
 }

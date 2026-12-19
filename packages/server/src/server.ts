@@ -1,3 +1,4 @@
+import { startCatalogAlerts } from './utils/catalog-alerts.js';
 import {
   registerCacheWarmTask,
   startCacheWarmTask,
@@ -571,6 +572,7 @@ async function start() {
       );
       settleMetricsHistory();
       startCacheWarmTask();
+      startCatalogAlerts();
     });
     attachJellyfinWebSocket(server);
     attachPartyRelay(server);

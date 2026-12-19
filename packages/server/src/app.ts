@@ -1,3 +1,4 @@
+import { maintenanceGate, adminRequest } from './viewer-access.js';
 import express, { Express } from 'express';
 import {
   userApi,
@@ -135,6 +136,14 @@ if (appConfig.bootstrap.nodeEnv === 'development') {
   app.use(corsMiddleware);
 }
 
+app.get('/api/v1/viewer-status', (req, res) => {
+  res
+    .set('Cache-Control', 'no-store')
+    .json({
+      maintenance: appConfig.jellyfin.maintenance && !adminRequest(req),
+    });
+});
+app.use(maintenanceGate);
 // API Routes
 const apiRouter = express.Router();
 apiRouter.use('/user', userApi);
@@ -361,6 +370,7 @@ app.get('/configure', (req, res) => {
 const SPA_STATIC_ROUTES = [
   '/',
   '/login',
+  '/forgot-password',
   '/oauth/callback/gdrive',
   '/splashscreen',
   '/stremio/configure',

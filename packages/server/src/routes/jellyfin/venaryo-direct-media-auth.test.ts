@@ -35,7 +35,11 @@ vi.mock('@aiostreams/core', () => ({
     revoke: async (id: string) => auth.active.delete(id),
     renew: auth.renew,
   },
-  config: { bootstrap: auth.bootstrap },
+  config: {
+    bootstrap: auth.bootstrap,
+    mail: { inheritFromUuid: null },
+    jellyfin: { deniedViewers: [], maintenance: false },
+  },
   encodeSignedPayload: (payload: object) => {
     const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
     return body + '.' + mac(body);

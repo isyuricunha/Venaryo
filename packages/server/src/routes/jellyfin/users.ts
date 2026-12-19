@@ -1,3 +1,8 @@
+import {
+  sourceOwner,
+  viewerDenial,
+  ViewerDenied,
+} from '../../viewer-access.js';
 import { Router, type Request, type Response } from 'express';
 import {
   config as appConfig,
@@ -241,11 +246,19 @@ function clientOf(req: Request): ClientInfo {
 async function signedInUser(uuid: string, userData: Faced, profile: Profile) {
   const user = userDto(uuid, userData, profile, { self: true });
   const viewer = await viewerSettings(uuid);
-  if (!viewer) return user;
+  const canCopyStream = sourceOwner(uuid, profile.id);
+  if (!viewer)
+    return { ...user, aiostreams: { ...user.aiostreams, canCopyStream } };
   return {
     ...user,
     Name: isOwner(profile) && viewer.name ? viewer.name : user.Name,
-    aiostreams: { ...user.aiostreams, managedVersions: viewer.managedVersions },
+    aiostreams: {
+      ...user.aiostreams,
+      canCopyStream,
+      canRecoverPassword:
+        isOwner(profile) && viewer.emailRecovery && appConfig.mail.enabled,
+      managedVersions: viewer.managedVersions,
+    },
   };
 }
 
@@ -258,6 +271,8 @@ export async function authenticationResult(
   opts: { provedPassword?: boolean; inheritMediaSessionFrom?: string } = {}
 ) {
   const client = clientOf(req);
+  const reason = viewerDenial(uuid, profile.id);
+  if (reason) throw new ViewerDenied(reason);
   const identity = await signedInUser(uuid, userData, profile);
   // Switching a profile is not a fresh sign-in and must not revive logged-out media access.
   const session =

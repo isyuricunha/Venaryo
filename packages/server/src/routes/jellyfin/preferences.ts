@@ -182,8 +182,12 @@ const WEB_PREFS = 'aiostreams-web';
 // Only the server-provisioned relation authorizes reading a source account.
 // Never accept a parent UUID, display name or policy from the client.
 export async function viewerIdentity(uuid: string) {
-  return getDb().maybeOne<{ source: string; name: string | null }>(
-    sql`SELECT u.parent_uuid AS source,
+  return getDb().maybeOne<{
+    source: string;
+    name: string | null;
+    recovery: number;
+  }>(
+    sql`SELECT u.parent_uuid AS source, CASE WHEN u.email IS NOT NULL AND u.discord_id IS NULL THEN 1 ELSE 0 END AS recovery,
       COALESCE(NULLIF(u.discord_username, ''), (
         SELECT p.alias FROM config_profiles p
         WHERE p.uuid = u.uuid AND p.alias = p.owner
@@ -212,6 +216,7 @@ export async function viewerSettings(uuid: string) {
   const flag = (key: string) => (own?.[key] ?? everyone?.[key]) === '1';
   return {
     name: viewer.name,
+    emailRecovery: viewer.recovery === 1,
     managedVersions: {
       autoPlayFirst: flag('autoPlayFirst'),
       preloadVersions: flag('preloadVersions'),

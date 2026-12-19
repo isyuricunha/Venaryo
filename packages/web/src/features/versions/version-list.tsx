@@ -556,7 +556,9 @@ export function Versions({
         {rows.map((source) => {
           if (isNotice(source))
             return <Notice key={source.Id} notice={source} />;
-          const link = directUrl(client, item.Id!, source);
+          const canCopy =
+            (user as import('@/lib/jellyfin/types').AiostreamsUser).aiostreams
+              ?.canCopyStream === true;
           const actions = [
             ...(!download && mayDownload && downloadable(source)
               ? [
@@ -572,7 +574,7 @@ export function Versions({
                 ]
               : []),
             // A TV has nowhere to paste it.
-            ...(currentHost().tv || source.VenaryoRequiresMediation
+            ...(!canCopy || currentHost().tv || source.VenaryoRequiresMediation
               ? []
               : [
                   {
@@ -580,7 +582,7 @@ export function Versions({
                     label: t`Copy stream link`,
                     icon: <BiCopy />,
                     run: () =>
-                      copyToClipboard(link, {
+                      copyToClipboard(directUrl(client, item.Id!, source), {
                         onSuccess: () => toast.success(t`Stream link copied`),
                         onError: () => toast.error(t`Could not copy the link`),
                       }),

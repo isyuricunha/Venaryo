@@ -1,3 +1,4 @@
+import { viewerDenial } from '../../viewer-policy.js';
 import { Router, type Request, type Response } from 'express';
 import {
   config as appConfig,
@@ -67,6 +68,7 @@ venaryoDirectMediaAuth.get('/Venaryo/DirectMediaAccess', async (req, res) => {
     typeof grant.profileId !== 'string' ||
     typeof grant.revision !== 'string' ||
     typeof grant.session !== 'string' ||
+    viewerDenial(grant.uuid, grant.profileId) ||
     !(await UserRepository.isAuthorizationRevisionCurrent(
       grant.uuid,
       grant.profileId,

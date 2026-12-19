@@ -36,7 +36,7 @@ type VariantOptionList = React.ComponentProps<typeof VariantPills>['variants'];
 const UUID_SHAPE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Fallback until the status call lands; the instance cap is the real bound. */
-const DEFAULT_MAX_PROFILES = 20;
+const DEFAULT_MAX_PROFILES = 50;
 const NO_TRACKER_OPTIONS: WatchStateTrackerOption[] = [];
 
 const ADDRESS_CHARS = 'abcdefghijklmnopqrstuvwxyz0123456789';

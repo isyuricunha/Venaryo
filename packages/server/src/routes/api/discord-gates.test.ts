@@ -280,6 +280,97 @@ describe('Discord callback gates (mocked Discord API)', () => {
     expect(me.status).toBe(200);
     expect(me.body.Id).toBeTruthy();
     expect(me.body.Name).toBe(DISCORD_USER.username);
+    expect(me.body.aiostreams.canCopyStream).toBe(false);
+    const controls = '/api/v1/dashboard/viewer-controls';
+    const admin = { Cookie: adminCookie, Accept: 'application/json' };
+    expect(
+      (
+        await request(controls, {
+          headers: { ...headers, Accept: 'application/json' },
+        })
+      ).status
+    ).not.toBe(200);
+    const settings = await request(controls, { headers: admin });
+    expect(settings.status).toBe(200);
+    const owner = { 'X-Emby-Token': sourceKey };
+    expect(
+      (await request('/jellyfin/Users/Me', { headers: owner })).body.aiostreams
+        .canCopyStream
+    ).toBe(true);
+    const set = (body: unknown) =>
+      request(controls, {
+        method: 'PUT',
+        headers: admin,
+        body: JSON.stringify(body),
+      });
+    expect(
+      (
+        await set({
+          action: 'block',
+          uuid: settings.body.data.source,
+          value: true,
+        })
+      ).status
+    ).toBe(400);
+    expect(settings.body.data.limit).toBe(50);
+    expect(settings.body.data.profiles.map((p: any) => p.id)).toContain(
+      'viewer'
+    );
+    const profile = {
+      action: 'block',
+      uuid: settings.body.data.source,
+      profile: 'viewer',
+    };
+    expect((await set({ ...profile, value: true })).status).toBe(204);
+    expect(
+      (await request(controls, { headers: admin })).body.data.blocked
+    ).toContain(profile.uuid + ':viewer');
+    expect((await set({ ...profile, value: false })).status).toBe(204);
+    const accounts = await request('/api/v1/dashboard/users', {
+      headers: admin,
+    });
+    const target = accounts.body.data.items.find(
+      (i: any) => i.displayName === DISCORD_USER.username
+    );
+    expect(target).toBeTruthy();
+    const block = { action: 'block', uuid: target.uuid };
+    expect((await set({ ...block, value: true })).status).toBe(204);
+    expect((await request(base + '/Users/Me', { headers })).status).toBe(403);
+    expect(
+      (await request(base + '/Venaryo/Access', { headers })).body.reason
+    ).toBe('blocked');
+    expect((await discordCallback()).location).toContain(
+      '#discord-error=blocked'
+    );
+    expect((await set({ ...block, value: false })).status).toBe(204);
+    expect((await request(base + '/Users/Me', { headers })).status).toBe(200);
+    expect((await set({ action: 'maintenance', value: true })).status).toBe(
+      204
+    );
+    try {
+      expect((await request(base + '/Users/Me', { headers })).status).toBe(403);
+      expect(
+        (await request(base + '/Users/Me', { headers: owner })).status
+      ).toBe(200);
+      expect((await request('/forgot-password')).status).toBe(503);
+      expect(
+        (await request('/api/v1/viewer-status', { headers: admin })).body
+          .maintenance
+      ).toBe(false);
+    } finally {
+      expect((await set({ action: 'maintenance', value: false })).status).toBe(
+        204
+      );
+    }
+    expect(
+      (
+        await set({
+          action: 'alerts',
+          value: true,
+          url: 'https://example.com/test',
+        })
+      ).status
+    ).toBe(400);
     for (const path of ['/Users', '/AIOStreams/Users']) {
       const list = await request(base + path, { headers });
       expect(list.status).toBe(200);

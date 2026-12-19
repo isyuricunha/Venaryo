@@ -1747,6 +1747,10 @@ msgstr "Para baixo"
 msgid "Download"
 msgstr "Baixar"
 
+#: src/app/settings/about.tsx
+msgid "Download AIOStreams"
+msgstr "Baixar AIOStreams"
+
 #: src/features/versions/unaired-question.tsx
 msgid "Download anyway"
 msgstr "Baixar mesmo assim"
@@ -2715,6 +2719,11 @@ msgstr "Magenta"
 #: src/app/settings/audio.tsx
 msgid "Main"
 msgstr "Principal"
+
+#: src/app.tsx
+#: src/app/sign-in/page.tsx
+msgid "Maintenance in progress. Try again later."
+msgstr "Estamos em manutenção. Tente novamente em alguns minutos."
 
 #: src/app.tsx
 msgid "Manage servers"
@@ -4327,6 +4336,10 @@ msgstr "Relatar um problema"
 msgid "Report copied"
 msgstr "Relatório copiado"
 
+#: src/app/settings/account.tsx
+msgid "Request a reset link using your registered email address."
+msgstr "Solicite um link de redefinição pelo e-mail cadastrado."
+
 #: src/lib/jellyfin/client.ts
 msgid "Request failed ({status})"
 msgstr "Falha na solicitação ({status})"
@@ -4360,6 +4373,10 @@ msgstr "Redefinir atraso"
 #: src/app/history/page.tsx
 msgid "Reset history"
 msgstr "Redefinir histórico"
+
+#: src/app/settings/account.tsx
+msgid "Reset password"
+msgstr "Redefinir senha"
 
 #: src/app/settings/theme.tsx
 msgid "Reset theme"
@@ -4875,6 +4892,7 @@ msgstr "Falha ao entrar"
 msgid "Sign in with Discord"
 msgstr "Entrar com Discord"
 
+#: src/app.tsx
 #: src/app/servers/page.tsx
 #: src/app/settings/account.tsx
 msgid "Sign out"
@@ -5896,10 +5914,6 @@ msgstr "Esta versão não está mais disponível."
 msgid "This video didn't load."
 msgstr "Este vídeo não carregou."
 
-#: src/app/settings/about.tsx
-msgid "This web app with a player of its own, which plays what a browser can't, on Windows, Mac and Linux."
-msgstr "Este aplicativo Web com player próprio, que reproduz o que um navegador não consegue, no Windows, Mac e Linux."
-
 #: src/features/player/subtitle-sync.tsx
 msgid "Those were too far apart to be one line. Try another line."
 msgstr "Elas estavam separadas demais para formar uma única linha. Tente outra linha."
@@ -6672,6 +6686,11 @@ msgstr "Lembrete marcado para as {time}"
 #: src/app/settings/player.tsx
 msgid "Your {name}"
 msgstr "Seu {name}"
+
+#: src/app.tsx
+#: src/app/sign-in/page.tsx
+msgid "Your access is blocked. Contact the administrator."
+msgstr "Seu acesso foi bloqueado. Entre em contato com o administrador."
 
 #: src/app/settings/playback.tsx
 msgid "Your administrator controls automatic playback and version lookup."

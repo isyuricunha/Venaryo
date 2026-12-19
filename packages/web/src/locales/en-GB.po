@@ -1743,6 +1743,10 @@ msgstr "Down"
 msgid "Download"
 msgstr "Download"
 
+#: src/app/settings/about.tsx
+msgid "Download AIOStreams"
+msgstr "Download AIOStreams"
+
 #: src/features/versions/unaired-question.tsx
 msgid "Download anyway"
 msgstr "Download anyway"
@@ -2711,6 +2715,11 @@ msgstr "Magenta"
 #: src/app/settings/audio.tsx
 msgid "Main"
 msgstr "Main"
+
+#: src/app.tsx
+#: src/app/sign-in/page.tsx
+msgid "Maintenance in progress. Try again later."
+msgstr "Maintenance in progress. Try again later."
 
 #: src/app.tsx
 msgid "Manage servers"
@@ -4317,6 +4326,10 @@ msgstr "Report a problem"
 msgid "Report copied"
 msgstr "Report copied"
 
+#: src/app/settings/account.tsx
+msgid "Request a reset link using your registered email address."
+msgstr "Request a reset link using your registered email address."
+
 #: src/lib/jellyfin/client.ts
 msgid "Request failed ({status})"
 msgstr "Request failed ({status})"
@@ -4350,6 +4363,10 @@ msgstr "Reset delay"
 #: src/app/history/page.tsx
 msgid "Reset history"
 msgstr "Reset history"
+
+#: src/app/settings/account.tsx
+msgid "Reset password"
+msgstr "Reset password"
 
 #: src/app/settings/theme.tsx
 msgid "Reset theme"
@@ -4864,6 +4881,7 @@ msgstr "Sign in failed"
 msgid "Sign in with Discord"
 msgstr "Sign in with Discord"
 
+#: src/app.tsx
 #: src/app/servers/page.tsx
 #: src/app/settings/account.tsx
 msgid "Sign out"
@@ -5870,10 +5888,6 @@ msgstr "This version is no longer available."
 msgid "This video didn't load."
 msgstr "This video didn't load."
 
-#: src/app/settings/about.tsx
-msgid "This web app with a player of its own, which plays what a browser can't, on Windows, Mac and Linux."
-msgstr "This web app with a player of its own, which plays what a browser can't, on Windows, Mac and Linux."
-
 #: src/features/player/subtitle-sync.tsx
 msgid "Those were too far apart to be one line. Try another line."
 msgstr "Those were too far apart to be one line. Try another line."
@@ -6639,6 +6653,11 @@ msgstr "You'll be reminded at {time}"
 #: src/app/settings/player.tsx
 msgid "Your {name}"
 msgstr "Your {name}"
+
+#: src/app.tsx
+#: src/app/sign-in/page.tsx
+msgid "Your access is blocked. Contact the administrator."
+msgstr "Your access is blocked. Contact the administrator."
 
 #: src/app/settings/playback.tsx
 msgid "Your administrator controls automatic playback and version lookup."

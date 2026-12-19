@@ -45,7 +45,8 @@ const harness = vi.hoisted(() => ({
     }
   },
   config: {
-    jellyfin: { enabled: true },
+    mail: { inheritFromUuid: null },
+    jellyfin: { enabled: true, deniedViewers: [], maintenance: false },
     bootstrap: {
       baseUrl: playerOrigin,
       venaryoPrivateMediaHeaders: false,

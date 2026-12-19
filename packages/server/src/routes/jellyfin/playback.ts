@@ -1,3 +1,4 @@
+import { viewerDenial } from '../../viewer-access.js';
 import { Router, type Request, type Response } from 'express';
 import {
   allSourcesOf,
@@ -119,6 +120,7 @@ async function locate(
     if (!ctx) return null;
   }
 
+  if (viewerDenial(ctx.uuid, ctx.profile.id)) return null;
   let decoded = await decodeForRequest(ctx, rawItemId);
   let requestedMsid: string | undefined;
   if (decoded?.kind === 'source') {

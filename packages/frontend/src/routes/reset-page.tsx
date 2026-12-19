@@ -22,7 +22,7 @@ export function ResetPage() {
       setDone(true);
       toast.success('Password updated. You can sign in now.');
       setTimeout(() => {
-        window.location.href = '/login';
+        window.location.replace('/jellyfin/web/index.html');
       }, 1500);
     },
     onError: (err) => {

@@ -1,3 +1,4 @@
+import { viewerDenial } from '../viewer-policy.js';
 import type { Request, Response } from 'express';
 import {
   APIError,
@@ -110,7 +111,7 @@ export function parseBasicAuthHeader(
  * deleting the configuration must pass `allowSession: false` so a stolen cookie
  * cannot do either without the password itself.
  */
-export async function resolveConfigCredentials(
+async function resolveUnrestrictedCredentials(
   req: Request,
   res?: Response,
   opts?: { allowEncrypted?: boolean; allowSession?: boolean }
@@ -140,4 +141,13 @@ export async function resolveConfigCredentials(
     setConfigSessionCookie(req, res, token, true, renewedUntil);
   }
   return { uuid, password };
+}
+
+export async function resolveConfigCredentials(
+  ...args: Parameters<typeof resolveUnrestrictedCredentials>
+) {
+  const result = await resolveUnrestrictedCredentials(...args);
+  if (result && viewerDenial(result.uuid, '') === 'blocked')
+    throw new APIError(constants.ErrorCode.FORBIDDEN);
+  return result;
 }

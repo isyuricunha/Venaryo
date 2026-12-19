@@ -8,6 +8,47 @@ import type { RuntimeConfigSection } from '../types.js';
  * server under /jellyfin. Direct play only, nothing is transcoded.
  */
 export const jellyfinSchema = {
+  maintenance: {
+    schema: z.boolean(),
+    default: false,
+    label: 'Viewer maintenance',
+    description:
+      'Temporarily restrict access to the source owner and administrators.',
+    env: null,
+    requiresRestart: false,
+    secret: false,
+    ui: { hidden: true },
+  },
+  deniedViewers: {
+    schema: z.array(z.string().max(200)).max(10000),
+    default: [] as string[],
+    label: 'Blocked viewers',
+    description: 'Blocked accounts and individual profiles.',
+    env: null,
+    requiresRestart: false,
+    secret: false,
+    ui: { hidden: true },
+  },
+  catalogHook: {
+    schema: z.string(),
+    default: '',
+    label: 'Catalog notifications',
+    description: 'Encrypted Discord webhook for catalog updates.',
+    env: null,
+    requiresRestart: false,
+    secret: true,
+    ui: { hidden: true },
+  },
+  notifyCatalogs: {
+    schema: z.boolean(),
+    default: false,
+    label: 'Enable catalog notifications',
+    description: 'Notify Discord of new titles and episodes.',
+    env: null,
+    requiresRestart: false,
+    secret: false,
+    ui: { hidden: true },
+  },
   enabled: {
     schema: z.boolean(),
     default: true,
@@ -152,7 +193,7 @@ export const jellyfinSchema = {
   },
   maxProfiles: {
     schema: z.number().int().min(0).max(100),
-    default: 20,
+    default: 50,
     label: 'Max profiles per configuration',
     description:
       'How many profiles a configuration may have on top of its owner. Each one is someone who signs in to the apps, with its own watch history and variants, and all of them share the configuration password, so they separate households rather than secure them. 0 leaves only the owner.',

@@ -1,0 +1,91 @@
+import { it, vi, expect } from 'vitest';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+const state = vi.hoisted(() => ({ folder: '', round: 1, enabled: true }));
+vi.mock('@aiostreams/core', () => ({
+  config: {
+    mail: { inheritFromUuid: 'fixture' },
+    jellyfin: {
+      catalogHook: 'encrypted',
+      get notifyCatalogs() {
+        return state.enabled;
+      },
+      maintenance: false,
+    },
+  },
+  decryptString: () => ({
+    success: true,
+    data:
+      'https://discord.com/api/webhooks/123456789012345678/' + 'x'.repeat(60),
+  }),
+  ConfigProfileRepository: {
+    secretForUuid: async () => ({ encryptedPassword: 'opaque' }),
+  },
+  UserRepository: { getUser: async () => ({}) },
+  assertConfigAccessKey: () => {},
+  getDataFolder: () => state.folder,
+  AIOStreams: class {
+    async initialise() {
+      return this;
+    }
+    async getMeta() {
+      return {
+        data: {
+          videos: [
+            { season: 1, episode: state.round, released: '2025-01-01' },
+            { season: 1, episode: 3, released: '2099-01-01' },
+          ],
+        },
+      };
+    }
+  },
+  exposedCatalogs: () => [
+    { id: 'film', name: 'Filmes recentes', type: 'movie' },
+    { id: 'anime', name: 'Novos episódios', type: 'anime' },
+  ],
+  limitedCatalog: (_uuid: string, fn: () => unknown) => fn(),
+  getCatalogPage: async (_: unknown, c: { type: string }) => ({
+    items:
+      c.type === 'movie'
+        ? [
+            {
+              id: 'movie' + state.round,
+              type: 'movie',
+              name: 'Movie ' + state.round,
+            },
+          ]
+        : [{ id: 'show', type: 'anime', name: 'Show' }],
+  }),
+}));
+import { checkCatalogs } from './catalog-alerts.js';
+it('baselines, retries a failed delivery, then persists only delivered updates', async () => {
+  state.folder = await mkdtemp(join(tmpdir(), 'venaryo-alerts-'));
+  const send = vi
+    .fn(
+      async (_url: string, _init: RequestInit) =>
+        new Response(null, { status: 204 })
+    )
+    .mockResolvedValueOnce(new Response(null, { status: 429 }));
+  vi.stubGlobal('fetch', send);
+  try {
+    await checkCatalogs();
+    expect(send).not.toHaveBeenCalled();
+    state.round = 2;
+    await checkCatalogs();
+    await checkCatalogs();
+    await checkCatalogs();
+    expect(send).toHaveBeenCalledTimes(2);
+    const body = String(send.mock.calls[1][1].body);
+    expect(body).toContain('Movie 2');
+    expect(body).toContain('Show · S1E2');
+    expect(body).not.toContain('S1E3');
+    state.enabled = false;
+    state.round = 3;
+    await checkCatalogs();
+    expect(send).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.unstubAllGlobals();
+    await rm(state.folder, { recursive: true, force: true });
+  }
+});

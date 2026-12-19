@@ -257,6 +257,8 @@ it('accepts the invite with a username and password and inherits the sources', a
     headers: { 'X-Emby-Token': auth.body.AccessToken },
   });
   expect(me.body.Name).toBe(inviteUsername);
+  expect(me.body.aiostreams.canRecoverPassword).toBe(true);
+  expect(me.body.aiostreams.canCopyStream).toBe(false);
   expect(me.body.aiostreams.managedVersions).toEqual({
     autoPlayFirst: false,
     preloadVersions: false,

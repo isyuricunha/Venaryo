@@ -1,3 +1,4 @@
+import { viewerDenial, notice, ViewerDenied } from '../../viewer-access.js';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import {
   AIOStreams,
@@ -284,7 +285,7 @@ export async function userForToken(token: string): Promise<TokenUser | null> {
   if (!resolved) return null;
   const { uuid, userData } = resolved;
   const profile = profileById(userData, payload.k ?? '');
-  if (!profile) return null;
+  if (!profile || viewerDenial(uuid, profile.id)) return null;
   if ((payload.l ?? '') !== lockTag(profile)) return null;
   return {
     uuid,
@@ -545,6 +546,7 @@ async function buildContext(
     if (lockClaim !== undefined && lockClaim !== lockTag(found)) return null;
     profile = found;
   }
+  if (viewerDenial(uuid, profile.id)) return null;
   const ownerVariants = ownerOf(userData).variants ?? [];
   const request = buildVariantRequestContext(req, 'jellyfin');
   const variantContext = {
@@ -708,6 +710,7 @@ export async function venaryoFreshContext(
   const profile = profileById(config.userData, payload.k ?? '');
   if (
     !profile ||
+    viewerDenial(payload.u, profile.id) ||
     (picked?.[1] === 'p' && (!profile.hidden || profile.address !== picked[2]))
   )
     return undefined;
@@ -793,6 +796,11 @@ export const jellyfinContext: RequestHandler = async (req, res, next) => {
       return;
     }
 
+    const denied = viewerDenial(uuid, payload?.k ?? '');
+    if (denied && !isAnonymousOk(req.path)) {
+      res.status(403).json({ Message: notice[denied], Reason: denied });
+      return;
+    }
     const ctx = await buildContext(
       req,
       uuid,
@@ -862,6 +870,10 @@ export function jf(
     try {
       await handler(req, res, ctx);
     } catch (error) {
+      if (error instanceof ViewerDenied && !res.headersSent) {
+        res.status(403).json({ Message: error.message, Reason: error.reason });
+        return;
+      }
       if (error instanceof JellyfinConfigBusyError && !res.headersSent) {
         sendConfigBusy(res, error);
         return;
@@ -889,6 +901,10 @@ export function jfOptional(
     try {
       await handler(req, res, req.jf);
     } catch (error) {
+      if (error instanceof ViewerDenied && !res.headersSent) {
+        res.status(403).json({ Message: error.message, Reason: error.reason });
+        return;
+      }
       if (error instanceof JellyfinConfigBusyError && !res.headersSent) {
         sendConfigBusy(res, error);
         return;

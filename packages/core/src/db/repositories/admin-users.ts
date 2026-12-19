@@ -8,6 +8,7 @@ import { sql, raw, join } from '../sql.js';
 import { hmac } from '../../analytics/index.js';
 
 export interface AdminUserListItem {
+  displayName?: string | null;
   uuid: string;
   createdAt: string;
   updatedAt: string;
@@ -52,11 +53,12 @@ export const AdminUsersRepository = {
     );
     const rows = await db.query<{
       uuid: string;
+      display_name: string | null;
       created_at: string | Date;
       updated_at: string | Date;
       accessed_at: string | Date;
     }>(
-      sql`SELECT uuid, created_at, updated_at, accessed_at FROM users
+      sql`SELECT uuid, created_at, updated_at, accessed_at, COALESCE(NULLIF(discord_username,''),(SELECT p.alias FROM config_profiles p WHERE p.uuid=users.uuid AND p.alias=p.owner ORDER BY p.created_at LIMIT 1)) AS display_name FROM users
           ${where}
           ORDER BY ${raw(sortCol)} ${raw(dir)}
           LIMIT ${limit} OFFSET ${offset}`
@@ -71,6 +73,7 @@ export const AdminUsersRepository = {
       );
       items.push({
         uuid: r.uuid,
+        displayName: r.display_name,
         createdAt: toUtcString(r.created_at),
         updatedAt: toUtcString(r.updated_at),
         accessedAt: toUtcString(r.accessed_at),

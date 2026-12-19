@@ -1,3 +1,4 @@
+import { viewerDenial, notice } from '../../viewer-access.js';
 import { Router, type Request } from 'express';
 import {
   APIError,
@@ -126,6 +127,7 @@ router.get('/', async (req, res, next) => {
     return;
   }
   const uuid = req.uuid || creds.uuid;
+
   const password = creds.password;
   const raw = req.query.raw;
   let userData = null;
@@ -296,6 +298,7 @@ router.put('/', async (req, res, next) => {
     return;
   }
   const uuid = req.uuid || creds.uuid;
+
   const password = creds.password;
   const { config, restoreBackup } = req.body ?? {};
   if (!config) {
@@ -369,6 +372,10 @@ router.delete('/', async (req, res, next) => {
     return;
   }
   const uuid = req.uuid || creds.uuid;
+  if (viewerDenial(uuid, '') === 'blocked') {
+    res.status(403).json({ Message: notice.blocked });
+    return;
+  }
   const password = creds.password;
   try {
     await UserRepository.deleteUser(uuid, password);
@@ -420,6 +427,10 @@ router.post('/session', loginRateLimiter, async (req, res, next) => {
   }
 
   const uuid = req.uuid || creds.uuid;
+  if (viewerDenial(uuid, '') === 'blocked') {
+    res.status(403).json({ Message: notice.blocked });
+    return;
+  }
   const remember = req.body?.remember === true;
 
   try {
@@ -496,6 +507,7 @@ router.delete('/sessions', async (req, res, next) => {
   }
 
   const uuid = req.uuid || creds.uuid;
+
   try {
     await UserRepository.verifyUser(uuid, creds.password);
     const count = await ConfigSessionRepository.deleteAllForUuid(uuid);
@@ -537,6 +549,10 @@ router.post('/password', async (req, res, next) => {
     return;
   }
   const uuid = req.uuid || creds.uuid;
+  if (viewerDenial(uuid, '') === 'blocked') {
+    res.status(403).json({ Message: notice.blocked });
+    return;
+  }
   const currentPassword = creds.password;
   const { newPassword } = req.body;
 
@@ -627,6 +643,10 @@ router.post('/verify', async (req, res, next) => {
     return;
   }
   const uuid = req.uuid || creds.uuid;
+  if (viewerDenial(uuid, '') === 'blocked') {
+    res.status(403).json({ Message: notice.blocked });
+    return;
+  }
   const password = creds.password;
 
   try {
@@ -672,6 +692,7 @@ router.get('/analytics', async (req, res, next) => {
     return;
   }
   const uuid = req.uuid || creds.uuid;
+
   const password = creds.password;
 
   if (

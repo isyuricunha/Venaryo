@@ -52,3 +52,39 @@ when unset. Reload the player after a parent change. Linked accounts cannot
 override these switches. Quick filters, badges and next-episode settings
 remain personal. The Donate action opens LivePix and Source code opens the
 Venaryo fork.
+
+### Viewer controls
+
+Dashboard → Users lists accounts and the additional profiles of the source
+selected in Mail. The source owner cannot be blocked. Blocking preserves
+history and denies subsequent authenticated requests. Unblocking restores
+access. Existing direct connections to an external host cannot be recalled.
+Maintenance keeps administration and the source owner available. The web
+player checks every 20 seconds and the configuration UI every 30 seconds.
+The sign-in form remains available for administrative recovery.
+
+The source owner's web profile alone receives the copy-link action. This is
+a UI permission, not DRM. Direct playback can expose a URL in network tools.
+Invited email accounts can request a reset link under Settings → Account.
+Settings → About offers upstream stable packages for desktop, Android,
+webOS and Tizen. The default of 50 additional profiles per configuration
+does not override explicit limits or the independent Discord signup quota.
+
+### Catalog notifications
+
+In Dashboard → Users, enter a Discord incoming webhook and choose Save
+and enable. Delivery is off by default. The encrypted webhook is never
+returned by the controls API. Use a dedicated channel. Disable or remove
+the hook here and revoke it in Discord if exposed.
+
+The single-instance poller checks recent and release shelves of the source
+account every 15 minutes. Each run inspects up to 12 first pages (30 items
+each) and 12 series or anime metadata records, rotating candidates. Shelf
+names must indicate recent additions or releases in English or Portuguese.
+Episodes require an elapsed release date or explicit availability. The first
+observation of each shelf or show is silent. Changes are relative to observed
+catalog metadata, not guaranteed broadcast times or playable availability.
+Gaps in upstream data, caching or items leaving the first page can delay or
+omit updates. Digests list up to ten changes and count the rest. Delivery
+failures retry on the next scan. Bounded hashes persist beside the database
+in venaryo-catalog-alerts.json. No viewing history or stream links are sent.

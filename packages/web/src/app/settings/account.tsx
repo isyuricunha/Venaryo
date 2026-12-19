@@ -73,6 +73,26 @@ export function AccountSection() {
             <Trans>Sign out</Trans>
           </Button>
         </SettingsRow>
+        {(user as AiostreamsUser).aiostreams?.canRecoverPassword && (
+          <SettingsRow
+            label={t`Reset password`}
+            help={t`Request a reset link using your registered email address.`}
+          >
+            <Button
+              intent="gray-outline"
+              className={button}
+              onClick={() =>
+                window.open(
+                  new URL('/forgot-password', client.base).href,
+                  '_blank',
+                  'noopener,noreferrer'
+                )
+              }
+            >
+              <Trans>Reset password</Trans>
+            </Button>
+          </SettingsRow>
+        )}
         {minimum && (
           <SettingsRow
             label={t`Profile PIN`}

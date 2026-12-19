@@ -7,7 +7,7 @@ import { useSession } from '@/lib/jellyfin/session';
 import { settings, useSetting } from '@/lib/settings';
 import { chooseUsageStats, usageStatsOffered } from '@/lib/usage-stats';
 import { usageStatsText } from '@/components/shell/usage-stats';
-import { currentHost } from '@/lib/hosts';
+
 import { useShellInfo, type ShellInfo } from '@/lib/hosts/shell';
 import { serverAddress } from '@/lib/jellyfin/servers';
 import { useServerInfo } from '@/lib/jellyfin/server-info';
@@ -17,9 +17,22 @@ import { DOCS_URL } from './_components/common';
 
 const REPO_URL = 'https://github.com/isyuricunha/Venaryo';
 
-/** The desktop app's stable release, whose notes link each download. */
-const DESKTOP_DOWNLOAD_URL =
-  'https://github.com/Viren070/AIOStreams/releases/tag/desktop';
+const release = 'https://github.com/Viren070/AIOStreams/releases/download';
+/* eslint-disable lingui/no-unlocalized-strings -- platform names, architectures and package formats */
+const downloads = [
+  ['Windows x64', 'desktop/aiostreams-desktop-win-x64.exe'],
+  ['Windows ARM64', 'desktop/aiostreams-desktop-win-arm64.exe'],
+  ['macOS Apple Silicon', 'desktop/aiostreams-desktop-osx-arm64.pkg'],
+  ['macOS Intel', 'desktop/aiostreams-desktop-osx-x64.pkg'],
+  ['Linux x64 · AppImage', 'desktop/aiostreams-desktop-linux-x64.AppImage'],
+  ['Linux ARM64 · AppImage', 'desktop/aiostreams-desktop-linux-arm64.AppImage'],
+  ['Android / TV · ARM64', 'android/aiostreams-android-arm64-v8a.apk'],
+  ['Android / TV · ARMv7', 'android/aiostreams-android-armeabi-v7a.apk'],
+  ['Android · x86_64', 'android/aiostreams-android-x86_64.apk'],
+  ['LG webOS · IPK', 'smart-tv/aiostreams-webos.ipk'],
+  ['Samsung Tizen · WGT', 'smart-tv/aiostreams-tizen.wgt'],
+] as const;
+/* eslint-enable lingui/no-unlocalized-strings */
 
 const links = () => [
   {
@@ -83,22 +96,28 @@ export function AboutSection() {
             </span>
           </SettingsRow>
         ))}
-        {currentHost().name === 'browser' && (
-          <SettingsRow
-            label={t`Desktop app`}
-            help={t`This web app with a player of its own, which plays what a browser can't, on Windows, Mac and Linux.`}
-          >
-            <Button
-              intent="gray-outline"
-              className="w-full rounded-full sm:w-auto"
-              onClick={() =>
-                window.open(DESKTOP_DOWNLOAD_URL, '_blank', 'noopener')
-              }
-            >
-              <Trans>Download</Trans>
-            </Button>
-          </SettingsRow>
-        )}
+        <details className="px-4 py-3">
+          <summary className="cursor-pointer text-sm font-medium">
+            <Trans>Download AIOStreams</Trans>
+          </summary>
+          {downloads.map(([label, asset]) => (
+            <SettingsRow key={asset} label={label}>
+              <Button
+                intent="gray-outline"
+                className="w-full rounded-full sm:w-auto"
+                onClick={() =>
+                  window.open(
+                    release + '/' + asset,
+                    '_blank',
+                    'noopener,noreferrer'
+                  )
+                }
+              >
+                <Trans>Download</Trans>
+              </Button>
+            </SettingsRow>
+          ))}
+        </details>
         {links().map((link) => (
           <SettingsRow key={link.name} label={link.name} help={link.help}>
             <Button

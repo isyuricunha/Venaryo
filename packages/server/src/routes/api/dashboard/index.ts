@@ -1,3 +1,4 @@
+import viewerControls from './viewer-controls.js';
 import { Router } from 'express';
 import {
   createLogger,
@@ -45,6 +46,7 @@ const logger = createLogger('dashboard');
 
 // Every /dashboard/* route is admin-only.
 router.use(requireAdmin);
+router.use('/viewer-controls', viewerControls);
 
 // Native usenet engine: stats, providers, library.
 router.use('/usenet', usenetDashboard);

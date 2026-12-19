@@ -197,6 +197,10 @@ function discordMessage(reason?: string): string | null {
   switch (reason) {
     case undefined:
       return null;
+    case 'blocked':
+      return t`Your access is blocked. Contact the administrator.`;
+    case 'maintenance':
+      return t`Maintenance in progress. Try again later.`;
     case 'role':
       return t`You don’t have the required Discord role. Check your supporter status or try another account.`;
     case 'membership':

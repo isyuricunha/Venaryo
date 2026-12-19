@@ -1,3 +1,4 @@
+import { viewerStatus } from '../../viewer-access.js';
 import fs from 'fs';
 import path from 'path';
 import express, { type Router } from 'express';
@@ -208,6 +209,7 @@ export function createJellyfinRouter(): Router {
     }
   );
 
+  router.get('/Venaryo/Access', viewerStatus);
   router.use(privateMediaHeaders);
   router.use(venaryoDirectMediaAuth);
   router.use(venaryoPlaybackRouter);

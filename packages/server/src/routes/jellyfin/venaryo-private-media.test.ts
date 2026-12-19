@@ -24,6 +24,8 @@ function sign(value: object) {
 }
 vi.mock('@aiostreams/core', () => ({
   config: {
+    mail: { inheritFromUuid: null },
+    jellyfin: { deniedViewers: [], maintenance: false },
     bootstrap: {
       get baseUrl() {
         return state.origin;

@@ -20,7 +20,18 @@ import { api } from '@/lib/api';
 import { formatDateTime } from '@aiostreams/ui/core/format';
 import { copyToClipboard } from '@aiostreams/ui/utils/clipboard';
 
+interface ViewerControls {
+  source: string | null;
+  profiles: { id: string; name: string }[];
+  blocked: string[];
+  maintenance: boolean;
+  enabled: boolean;
+  configured: boolean;
+  status: string;
+  limit: number;
+}
 interface UserItem {
+  displayName?: string | null;
   uuid: string;
   createdAt: string;
   updatedAt: string;
@@ -65,8 +76,51 @@ export function UsersPage() {
         `/dashboard/users?page=${page}&limit=${limit}&q=${encodeURIComponent(dq)}&sort=${sort}&dir=${dir}`
       ),
     staleTime: 10_000,
+    refetchInterval: 30_000,
   });
 
+  const controls = useQuery({
+    queryKey: ['dashboard', 'viewer-controls'],
+    queryFn: () => api<ViewerControls>('/dashboard/viewer-controls'),
+    refetchInterval: 30000,
+  });
+  const access = controls.data;
+  const [url, setUrl] = React.useState('');
+  const update = useMutation({
+    mutationFn: (body: Record<string, unknown>) =>
+      api('PUT /dashboard/viewer-controls', { body }),
+    onSuccess: async () => {
+      setUrl('');
+      await controls.refetch();
+      toast.success('Access settings saved.');
+    },
+    onError: () =>
+      toast.error('Could not save. Check the source account and webhook URL.'),
+  });
+  const blockButton = (uuid: string, profile?: string) => {
+    if (!access || (!profile && uuid === access.source)) return null;
+    const blocked = access.blocked.includes(
+      profile ? uuid + ':' + profile : uuid
+    );
+    return (
+      <Button
+        size="sm"
+        intent="gray-outline"
+        disabled={update.isPending}
+        onClick={() => {
+          if (
+            blocked ||
+            window.confirm(
+              'Block access for this viewer? Their history will be preserved.'
+            )
+          )
+            update.mutate({ action: 'block', uuid, profile, value: !blocked });
+        }}
+      >
+        {blocked ? 'Unblock' : 'Block'}
+      </Button>
+    );
+  };
   const del = useMutation({
     mutationFn: (uuid: string) => api(`DELETE /dashboard/users/${uuid}`),
     onSuccess: () => {
@@ -168,6 +222,128 @@ export function UsersPage() {
       className="space-y-4"
       description={d && `${d.total} configurations`}
     >
+      {controls.isError && <p role="alert">Unable to load viewer controls.</p>}
+      {access && (
+        <Card className="p-4 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-semibold">Viewer access</h2>
+              <p className="text-sm text-[--muted]">
+                Maintenance {access.maintenance ? 'on' : 'off'} · Administrators
+                and the source owner retain access.
+              </p>
+            </div>
+            <Button
+              intent="gray-outline"
+              disabled={
+                update.isPending || (!access.source && !access.maintenance)
+              }
+              onClick={() => {
+                if (
+                  access.maintenance ||
+                  window.confirm(
+                    'Enable maintenance? Viewers will lose access until it is turned off.'
+                  )
+                )
+                  update.mutate({
+                    action: 'maintenance',
+                    value: !access.maintenance,
+                  });
+              }}
+            >
+              {access.maintenance ? 'End maintenance' : 'Start maintenance'}
+            </Button>
+          </div>
+          {!access.source && (
+            <p>Select a source configuration in Mail first.</p>
+          )}
+          <details>
+            <summary className="cursor-pointer">
+              Source profiles · {access.profiles.length} / {access.limit}
+            </summary>
+            {access.profiles.map((p) => (
+              <div
+                className="flex justify-between items-center py-2"
+                key={p.id}
+              >
+                <span>{p.name}</span>
+                {blockButton(access.source!, p.id)}
+              </div>
+            ))}
+          </details>
+          <details>
+            <summary className="cursor-pointer">
+              Discord catalog notifications ·{' '}
+              {access.enabled ? 'Enabled' : 'Off'}
+            </summary>
+            <p className="text-sm text-[--muted] my-2">
+              Checks recent movies and episodes every 15 minutes. The first
+              check establishes a baseline. Only titles and episode numbers are
+              sent. {access.status}
+            </p>
+            <input
+              className="w-full rounded-lg bg-black/30 px-3 py-2"
+              type="password"
+              autoComplete="off"
+              aria-label="Discord webhook URL"
+              placeholder={
+                access.configured
+                  ? 'Webhook saved · paste to replace'
+                  : 'https://discord.com/api/webhooks/…'
+              }
+              value={url}
+              onChange={(e) => setUrl(e.target.value.trim())}
+            />
+            <div className="flex gap-2 flex-wrap mt-3">
+              <Button
+                intent="gray-outline"
+                disabled={
+                  update.isPending ||
+                  !access.source ||
+                  (!url && !access.configured)
+                }
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      'Send catalog updates to this Discord channel?'
+                    )
+                  )
+                    update.mutate({ action: 'alerts', value: true, url });
+                }}
+              >
+                Save and enable
+              </Button>
+              {access.enabled && (
+                <Button
+                  intent="gray-outline"
+                  disabled={update.isPending}
+                  onClick={() =>
+                    update.mutate({ action: 'alerts', value: false })
+                  }
+                >
+                  Disable
+                </Button>
+              )}
+              {access.configured && (
+                <Button
+                  intent="gray-outline"
+                  disabled={update.isPending}
+                  onClick={() => {
+                    if (window.confirm('Remove the saved webhook?'))
+                      update.mutate({
+                        action: 'alerts',
+                        value: false,
+                        remove: true,
+                      });
+                  }}
+                >
+                  Remove
+                </Button>
+              )}
+            </div>
+          </details>
+        </Card>
+      )}
       <div className="flex flex-col page-sm:flex-row gap-3 page-sm:items-center">
         <TextInput
           leftIcon={<BiSearch />}
@@ -290,6 +466,9 @@ export function UsersPage() {
                           })
                         }
                       >
+                        {u.displayName && (
+                          <strong className="block">{u.displayName}</strong>
+                        )}
                         {u.uuid.slice(0, 8)}…{u.uuid.slice(-4)}
                       </td>
                       <td className="p-3">{formatDateTime(u.createdAt)}</td>
@@ -299,6 +478,7 @@ export function UsersPage() {
                       </td>
                       <td className="p-3">
                         <div className="flex justify-end gap-1">
+                          {blockButton(u.uuid)}
                           <IconButton
                             size="sm"
                             intent="gray-subtle"

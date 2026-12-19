@@ -1,3 +1,4 @@
+import { viewerDenial, notice } from '../viewer-access.js';
 import { Request, Response, NextFunction } from 'express';
 import {
   createLogger,
@@ -111,6 +112,11 @@ export const userDataMiddleware = async (
     }
 
     // Get and validate user data
+    const denial = viewerDenial(uuid, '');
+    if (denial) {
+      res.status(403).json({ Message: notice[denial] });
+      return;
+    }
     let userData = await UserRepository.getUser(uuid, decryptedPassword);
 
     if (!userData) {

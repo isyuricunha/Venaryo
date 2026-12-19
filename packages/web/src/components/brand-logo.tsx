@@ -15,6 +15,7 @@ export function BrandLogo({ className }: { className?: string }) {
     <CachedImage
       data-ui="brand-logo"
       src={builtIn ? source + '?v=venaryo-b' : source}
+      // eslint-disable-next-line lingui/no-unlocalized-strings -- product name
       alt={name ?? 'Venaryo'}
       onError={() => setFailed(true)}
       className={className}

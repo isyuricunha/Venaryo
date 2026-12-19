@@ -1,3 +1,4 @@
+import { readCredentials as accessCredentials } from './lib/jellyfin/credentials';
 import React from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { RouterProvider } from '@tanstack/react-router';
@@ -301,6 +302,32 @@ function Session({
   React.useEffect(() => currentHost().start?.({ base }), [base]);
 
   const ready = phase.kind === 'ready' ? phase : null;
+  const accessToken = ready?.client.token ?? accessCredentials(base)?.token;
+  const [restriction, setRestriction] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    let active = true;
+    const check = async () => {
+      try {
+        const r = await fetch(base + '/Venaryo/Access', {
+          headers: accessToken ? { 'X-Emby-Token': accessToken } : {},
+          cache: 'no-store',
+          redirect: 'error',
+        });
+        if (!r.ok) return;
+        const { reason } = await r.json();
+        if (active)
+          setRestriction(
+            reason === 'blocked' || reason === 'maintenance' ? reason : null
+          );
+      } catch {}
+    };
+    void check();
+    const timer = setInterval(check, 20000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [base, accessToken]);
   // Keep the public title through a sign-in or profile/PIN picker that resets
   // the hash. Consume it only after the normal authenticated session is ready.
   const [sharedTitle, setSharedTitle] = React.useState(() =>
@@ -436,6 +463,33 @@ function Session({
       break;
   }
 
+  if (restriction) {
+    const blocked = restriction === 'blocked';
+    const msg = (
+      <div role="alert" className="bg-zinc-900 p-5 text-center text-white">
+        {blocked
+          ? t`Your access is blocked. Contact the administrator.`
+          : t`Maintenance in progress. Try again later.`}
+      </div>
+    );
+    if (ready || accessToken)
+      screen = (
+        <main className="grid min-h-screen place-content-center bg-black text-white">
+          {msg}
+          <button
+            className="p-4"
+            onClick={() => void signOut()}
+          >{t`Sign out`}</button>
+        </main>
+      );
+    else
+      screen = (
+        <>
+          {screen}
+          <div className="fixed inset-x-0 top-0 z-50">{msg}</div>
+        </>
+      );
+  }
   return (
     <ServerInfoProvider value={info}>
       <ServerStyles />

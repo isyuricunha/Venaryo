@@ -1,3 +1,4 @@
+import { viewerDenial } from '../../../viewer-access.js';
 import { Router, type Request, type Response } from 'express';
 import {
   config as appConfig,
@@ -32,6 +33,8 @@ type DiscordFailure =
   | 'cancelled'
   | 'membership'
   | 'pending'
+  | 'blocked'
+  | 'maintenance'
   | 'role'
   | 'email'
   | 'capacity'
@@ -378,6 +381,8 @@ async function completeSignIn(
   uuid: string,
   encryptedPassword: string
 ): Promise<void> {
+  const reason = viewerDenial(uuid, '');
+  if (reason) return failToPlayer(res, playerPath, reason);
   const userData = await resolveConfig(uuid, encryptedPassword);
   if (!userData) {
     logger.error({ uuid }, 'Discord profile config failed to resolve');
