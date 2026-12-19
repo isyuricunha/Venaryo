@@ -50,7 +50,7 @@ router.put('/', async (req, res, next) => {
     .object({
       enabled: z.boolean().optional(),
       clientId: z.string().max(64).optional(),
-      clientSecret: z.string().max(128).optional(),
+      clientSecret: z.string().trim().max(128).optional(),
       guildId: z.string().max(32).optional(),
       allowedRoleIds: z.string().max(512).optional(),
       maxAccounts: z.number().int().min(0).max(10000).optional(),
@@ -58,6 +58,25 @@ router.put('/', async (req, res, next) => {
     .safeParse(req.body ?? {});
 
   if (!body.success) {
+    next(new APIError(constants.ErrorCode.BAD_REQUEST));
+    return;
+  }
+
+  const input = body.data;
+  const current = readDiscordSettings();
+  const clientId = (input.clientId ?? current.clientId).trim();
+  const guildId = (input.guildId ?? current.guildId).trim();
+  const roles = (input.allowedRoleIds ?? current.allowedRoleIds).trim();
+  const validId = (value: string) => /^\d{17,20}$/.test(value);
+  const changedClient = current.clientId !== clientId && !!current.clientSecret;
+  if (
+    (changedClient && !input.clientSecret?.trim()) ||
+    (roles && !roles.split(',').every((id) => validId(id.trim()))) ||
+    ((input.enabled ?? current.enabled) &&
+      (!validId(clientId) ||
+        !validId(guildId) ||
+        !(input.clientSecret?.trim() || current.clientSecret)))
+  ) {
     next(new APIError(constants.ErrorCode.BAD_REQUEST));
     return;
   }
@@ -72,9 +91,7 @@ router.put('/', async (req, res, next) => {
       changes.push(key);
     };
 
-    const input = body.data;
-    if (input.enabled !== undefined)
-      await store('discord.enabled', input.enabled);
+    if (input.enabled === false) await store('discord.enabled', false);
     if (input.clientId !== undefined)
       await store('discord.clientId', input.clientId.trim());
     if (input.clientSecret !== undefined && input.clientSecret !== '') {
@@ -92,6 +109,7 @@ router.put('/', async (req, res, next) => {
     if (input.maxAccounts !== undefined)
       await store('discord.maxAccounts', input.maxAccounts);
 
+    if (input.enabled === true) await store('discord.enabled', true);
     logger.info({ updated: changes, username }, 'Discord settings updated');
     res
       .status(200)

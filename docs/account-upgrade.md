@@ -1,0 +1,24 @@
+# Player accounts and the schema 67 upgrade
+
+## Before upgrading
+
+Take a consistent database backup with the SQLite online backup API (or a PostgreSQL snapshot) and retain the matching instance key, configuration and previous image digest. Verify that the backup restores into a separate volume. Run the candidate against that copy with its own cache and no outbound delivery. Never start two versions against the same database.
+
+Migration 67 recognizes the earlier viewer branch by the recorded migration IDs and names. It keeps the legacy tables, marks disabled viewer configurations as blocked and revokes their direct media grants. It does not reissue accepted invitations or turn old viewer passwords into configuration passwords.
+
+A single legacy SMTP relay can be imported when its authenticated owner is the sole password administrator. The instance key must match. Existing relay settings take precedence. The importer does not guess when ownership is ambiguous or decrypting the relay fails. A conversion error rolls back migration 67. Earlier migrations may already have committed. Restore the pre-upgrade database before starting the old image.
+
+## Administration
+
+- In **Mail**, verify the relay and set the source UUID of a saved configuration. Discord and invited accounts inherit that configuration live. Authenticated SMTP requires TLS. Enter the password again when changing the destination or login.
+- Use **Invites** to send and track profile invitations. Test with a local inbox before any external delivery.
+- In **Discord**, copy the callback URL shown on the intended public origin into the Discord application. Set the client ID, secret, server ID and allowed role IDs. An empty role list permits all verified members who have completed server screening. Zero means no account limit. A blank secret keeps the previous value for the same application.
+- Only enable sign-in after the source profile and callback are ready. Never point the Discord API override at an untrusted service. Test instances must use disposable OAuth credentials and a local provider.
+
+## Acceptance checks
+
+1. Compare original user, profile, session, watch and preference fields before the first test login. Check integrity and foreign keys. Check that a disabled viewer cannot reuse a password or session.
+2. Confirm the dashboard masks secrets. Verify a changed SMTP destination cannot use the old authenticated login. Exercise invite acceptance, single use, password reset, and rejection of the previous password.
+3. In a clean browser, sign in through Discord. Verify the URL fragment is removed. Reload the player, verify that the same account remains active, then sign out. Repeat with a disallowed role and verify that no account is created.
+4. Check that the player advances with audio before and after seeking. Save a favorite and resume position, restart the isolated app and verify both values and isolation from a second account.
+5. Before external rollout, verify the actual Discord consent flow with the registered origin and test delivery to an approved mailbox. A mock provider and a local inbox only validate the application side.

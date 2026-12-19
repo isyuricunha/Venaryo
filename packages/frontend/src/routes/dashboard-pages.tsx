@@ -3,6 +3,7 @@ export { SettingsPage } from '@/app/dashboard/settings/settings-page';
 export { AnalyticsPage } from '@/app/dashboard/analytics/analytics-page';
 export { SystemPage } from '@/app/dashboard/system/system-page';
 export { UsersPage } from '@/app/dashboard/users/users-page';
+export { DiscordSettingsPage } from '@/app/dashboard/mail/discord-page';
 export { MailSettingsPage } from '@/app/dashboard/mail/mail-page';
 export { InvitesPage } from '@/app/dashboard/mail/invites-page';
 export { TasksPage } from '@/app/dashboard/tasks/tasks-page';

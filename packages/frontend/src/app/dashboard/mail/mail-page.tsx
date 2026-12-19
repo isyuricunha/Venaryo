@@ -32,7 +32,7 @@ const empty: MailSettings = {
   hasPassword: false,
   fromAddress: '',
   inviteTtlHours: 48,
-  resetTtlHours: 24,
+  resetTtlHours: 6,
   inheritFromUuid: null,
 };
 
@@ -176,14 +176,14 @@ export function MailSettingsPage() {
               value={form.inviteTtlHours}
               onValueChange={(v) => set('inviteTtlHours', v)}
               min={1}
-              max={720}
+              max={168}
             />
             <NumberInput
               label="Reset link expiry (hours)"
               value={form.resetTtlHours}
               onValueChange={(v) => set('resetTtlHours', v)}
               min={1}
-              max={24}
+              max={12}
             />
           </div>
           <div className="flex items-center gap-2">
@@ -220,9 +220,8 @@ export function MailSettingsPage() {
           <div>
             <h2 className="text-base font-semibold">Profile inheritance</h2>
             <p className="text-sm text-[--muted] mt-1">
-              Invited profiles receive a copy of this configuration's sources.
-              Invited profiles follow this configuration live, so update it
-              whenever the sources change.
+              Invited and Discord profiles follow this configuration live.
+              Changes to its sources apply to those profiles automatically.
             </p>
           </div>
           <div className="text-sm text-[--muted]">

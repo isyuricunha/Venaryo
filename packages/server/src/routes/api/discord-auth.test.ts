@@ -201,3 +201,22 @@ it('callback refuses when the user denies consent', async () => {
   expect(result.location).toContain('#discord-error');
   expect(result.location).not.toContain('denied');
 });
+
+it('rejects incomplete role IDs and refuses to move a saved secret to another application', async () => {
+  for (const body of [
+    { allowedRoleIds: 'invalid' },
+    { clientId: '777777777777777777' },
+  ]) {
+    const saved = await request('/api/v1/dashboard/discord', {
+      method: 'PUT',
+      headers: { Cookie: adminCookie },
+      body: JSON.stringify(body),
+    });
+    expect(saved.status).toBe(400);
+  }
+  const current = await request('/api/v1/dashboard/discord', {
+    headers: { Cookie: adminCookie },
+  });
+  expect(current.body.data.clientId).toBe('1234567890123456789');
+  expect(current.body.data.allowedRoleIds).toBe('111222333444555666');
+});

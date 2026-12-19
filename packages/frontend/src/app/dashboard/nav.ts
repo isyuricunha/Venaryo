@@ -13,6 +13,7 @@ import {
   BiHistory,
   BiLibrary,
   BiMailSend,
+  BiLogoDiscord,
   BiEnvelope,
   BiListUl,
   BiPlayCircle,
@@ -92,6 +93,12 @@ export const DASHBOARD_PAGES = {
     title: 'Mail',
     description: 'SMTP relay, profile invites and password resets.',
     icon: BiMailSend,
+  },
+  discord: {
+    href: '/dashboard/discord',
+    title: 'Discord',
+    description: 'Player sign-in and Discord server roles.',
+    icon: BiLogoDiscord,
   },
   invites: {
     href: '/dashboard/invites',
@@ -177,7 +184,10 @@ export const DASHBOARD_GROUPS: {
 }[] = [
   { pages: ['overview'] },
   { label: 'Activity', pages: ['streams', 'analytics', 'logs', 'reports'] },
-  { label: 'Users', pages: ['users', 'community'] },
+  {
+    label: 'Users',
+    pages: ['users', 'mail', 'invites', 'discord', 'community'],
+  },
   { label: 'Media', pages: ['engine', 'media-info', 'blocklist'] },
   { label: 'Server', pages: ['system', 'tasks', 'cache', 'settings'] },
 ];

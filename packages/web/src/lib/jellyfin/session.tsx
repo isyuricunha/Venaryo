@@ -311,9 +311,15 @@ export function useSessionPhase(base: string, askAll?: () => void) {
               (error: unknown) => ({ error })
             ),
           ]);
-          if ('user' in me && !cancelled) {
-            saveUser(base, me.user);
-            setPhase({ kind: 'ready', client, user: me.user });
+          if ('user' in me && me.user.Id && !cancelled) {
+            // Use the same credential store and account boundary as password login.
+            queryClient.removeQueries({ queryKey: ['jf'] });
+            storage.remove(pickedKey(base));
+            adopt(client, {
+              User: me.user,
+              AccessToken: bootToken,
+              ServerId: me.user.ServerId ?? '',
+            });
             return;
           }
           if (!cancelled) {
@@ -409,7 +415,7 @@ export function useSessionPhase(base: string, askAll?: () => void) {
     return () => {
       cancelled = true;
     };
-  }, [base, enter, pick, askWho, attempt]);
+  }, [base, enter, pick, askWho, attempt, adopt, queryClient]);
 
   const signIn = React.useCallback(
     async (username: string, password: string) => {
