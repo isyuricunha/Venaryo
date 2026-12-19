@@ -88,3 +88,13 @@ Gaps in upstream data, caching or items leaving the first page can delay or
 omit updates. Digests list up to ten changes and count the rest. Delivery
 failures retry on the next scan. Bounded hashes persist beside the database
 in venaryo-catalog-alerts.json. No viewing history or stream links are sent.
+
+### Managing users from Profiles
+
+Administrators can open **Profiles → Users & access** without leaving the
+configuration editor. The original Profiles tab keeps its form mounted.
+The access tab uses the dashboard's protected endpoints for source profiles,
+account details, access changes, reset emails and individual account removal.
+It shows 50 accounts per page and filters visible names and account UUIDs.
+Batch deletion stays in Dashboard → Users. A configuration password or a
+player PIN alone does not grant administrative access.

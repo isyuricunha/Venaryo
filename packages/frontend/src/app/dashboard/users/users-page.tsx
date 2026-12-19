@@ -52,13 +52,19 @@ interface UserDetail extends UserItem {
 const PAGE_SIZES = ['10', '25', '50', '100'];
 
 export function UsersPage() {
+  return <UserManagement />;
+}
+
+export function UserManagement({ embedded = false }: { embedded?: boolean }) {
   const qc = useQueryClient();
   const [page, setPage] = React.useState(1);
-  const [limit, setLimit] = React.useState(25);
+  const [limit, setLimit] = React.useState(embedded ? 50 : 25);
   const [q, setQ] = React.useState('');
   const [sort, setSort] = React.useState('created_at');
   const [dir, setDir] = React.useState<'asc' | 'desc'>('desc');
-  const dq = useDebounce(q, 300);
+  const dq = useDebounce(embedded ? '' : q, 300);
+  const needle = embedded ? q.trim().toLowerCase() : '';
+  const matches = (name: string) => name.toLowerCase().includes(needle);
   const [detail, setDetail] = React.useState<UserDetail | null>(null);
   // Row selection — keyed by uuid so it survives page changes.
   const [selected, setSelected] = React.useState<Set<string>>(new Set());
@@ -193,7 +199,11 @@ export function UsersPage() {
   };
 
   const d = list.data;
-  const pageItems = d?.items ?? [];
+  const pageItems = (d?.items ?? []).filter(
+    (u) => !needle || matches(u.displayName ?? '') || matches(u.uuid)
+  );
+  const profiles =
+    access?.profiles.filter((p) => !needle || matches(p.name)) ?? [];
   const allOnPageSelected =
     pageItems.length > 0 && pageItems.every((u) => selected.has(u.uuid));
   const someOnPageSelected =
@@ -217,11 +227,82 @@ export function UsersPage() {
     });
   };
 
-  return (
-    <DashboardPage
-      className="space-y-4"
-      description={d && `${d.total} configurations`}
-    >
+  const rowActions = (u: UserItem) => (
+    <div className="flex items-center justify-end gap-1">
+      {blockButton(u.uuid)}
+      <IconButton
+        size="sm"
+        intent="gray-subtle"
+        icon={<BiInfoCircle />}
+        aria-label="Details"
+        onClick={() => openDetail(u.uuid)}
+      />
+      <IconButton
+        size="sm"
+        intent="gray-subtle"
+        icon={<BiMailSend />}
+        aria-label="Send password reset link"
+        disabled={sendReset.isPending}
+        onClick={() => {
+          if (
+            window.confirm(
+              'Send a password reset link to ' + (u.displayName || u.uuid) + '?'
+            )
+          )
+            sendReset.mutate(u.uuid);
+        }}
+      />
+      {(!embedded || (access && u.uuid !== access.source)) && (
+        <IconButton
+          size="sm"
+          intent="alert-subtle"
+          icon={<BiTrash />}
+          aria-label="Delete"
+          onClick={() => {
+            setPendingDelete(u.uuid);
+            confirm.open();
+          }}
+        />
+      )}
+    </div>
+  );
+  const search = (
+    <div className="flex flex-col page-sm:flex-row gap-3 page-sm:items-center">
+      <TextInput
+        leftIcon={<BiSearch />}
+        placeholder={
+          embedded
+            ? d && d.pages > 1
+              ? 'Filter this page by name or UUID…'
+              : 'Filter by name or UUID…'
+            : 'Search by UUID…'
+        }
+        value={q}
+        onValueChange={(v) => {
+          setQ(v);
+          if (!embedded) setPage(1);
+        }}
+        className="flex-1"
+      />
+      {(!embedded || (d?.total ?? 0) > 50 || limit !== 50) && (
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-[--muted]">Per page</span>
+          <Select
+            value={String(limit)}
+            options={PAGE_SIZES.map((s) => ({ label: s, value: s }))}
+            onValueChange={(v) => {
+              setLimit(Number(v) || 25);
+              setPage(1);
+            }}
+            className="w-24"
+          />
+        </div>
+      )}
+    </div>
+  );
+  const content = (
+    <>
+      {embedded && search}
       {controls.isError && <p role="alert">Unable to load viewer controls.</p>}
       {access && (
         <Card className="p-4 space-y-4">
@@ -257,16 +338,21 @@ export function UsersPage() {
           {!access.source && (
             <p>Select a source configuration in Mail first.</p>
           )}
-          <details>
+          <details open={embedded || undefined}>
             <summary className="cursor-pointer">
               Source profiles · {access.profiles.length} / {access.limit}
             </summary>
-            {access.profiles.map((p) => (
+            {profiles.length === 0 && needle && (
+              <p className="py-2 text-sm text-[--muted]">
+                No matching profiles.
+              </p>
+            )}
+            {profiles.map((p) => (
               <div
                 className="flex justify-between items-center py-2"
                 key={p.id}
               >
-                <span>{p.name}</span>
+                <span className="min-w-0 truncate">{p.name}</span>
                 {blockButton(access.source!, p.id)}
               </div>
             ))}
@@ -344,31 +430,7 @@ export function UsersPage() {
           </details>
         </Card>
       )}
-      <div className="flex flex-col page-sm:flex-row gap-3 page-sm:items-center">
-        <TextInput
-          leftIcon={<BiSearch />}
-          placeholder="Search by UUID…"
-          value={q}
-          onValueChange={(v) => {
-            setQ(v);
-            setPage(1);
-          }}
-          className="flex-1"
-        />
-        <div className="flex items-center gap-2">
-          <span className="text-xs text-[--muted]">Per page</span>
-          <Select
-            value={String(limit)}
-            options={PAGE_SIZES.map((s) => ({ label: s, value: s }))}
-            onValueChange={(v) => {
-              setLimit(Number(v) || 25);
-              setPage(1);
-            }}
-            className="w-24"
-          />
-        </div>
-      </div>
-
+      {!embedded && search}
       {selected.size > 0 && (
         <Card className="p-3 flex flex-wrap items-center gap-3 border-brand/30 bg-brand/5">
           <span className="text-sm">{selected.size} selected</span>
@@ -404,133 +466,146 @@ export function UsersPage() {
       )}
 
       <DashboardQueryBoundary query={list} errorTitle="Failed to load users">
-        {() => (
-          <Card className="p-0 overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead className="text-[--muted] text-xs uppercase bg-white/[0.024]">
-                  <tr className="text-left">
-                    <th className="p-3 w-10">
-                      <Checkbox
-                        value={
-                          allOnPageSelected
-                            ? true
-                            : someOnPageSelected
-                              ? 'indeterminate'
-                              : false
-                        }
-                        onValueChange={toggleAllOnPage}
-                        aria-label="Select all on page"
-                      />
-                    </th>
-                    <th className="p-3">UUID</th>
-                    {(
-                      [
-                        ['created_at', 'Created'],
-                        ['accessed_at', 'Last accessed'],
-                      ] as const
-                    ).map(([c, l]) => (
-                      <th
-                        key={c}
-                        className="p-3 cursor-pointer select-none"
-                        onClick={() => toggleSort(c)}
-                      >
-                        {l}
-                        {sort === c ? (dir === 'asc' ? ' ▲' : ' ▼') : ''}
-                      </th>
-                    ))}
-                    <th className="p-3 text-right">Req 24h</th>
-                    <th className="p-3 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {pageItems.map((u) => (
-                    <tr
-                      key={u.uuid}
-                      className="border-t border-white/5 hover:bg-white/[0.018]"
-                    >
-                      <td className="p-3">
+        {() =>
+          embedded ? (
+            <Card className="min-w-0 divide-y divide-white/5 p-0">
+              <h3 className="px-4 py-3 text-sm font-semibold">
+                Accounts ·{' '}
+                {needle
+                  ? pageItems.length + ' of ' + (d?.items.length ?? 0)
+                  : d?.total}
+              </h3>
+              {pageItems.map((u) => (
+                <div
+                  key={u.uuid}
+                  className="flex flex-wrap items-center justify-between gap-2 px-4 py-3"
+                >
+                  <div className="min-w-0 flex-1 basis-44">
+                    <div className="flex items-center gap-2">
+                      <strong className="truncate text-sm">
+                        {u.displayName ||
+                          u.uuid.slice(0, 8) + '…' + u.uuid.slice(-4)}
+                      </strong>
+                      {u.uuid === access?.source && (
+                        <span className="text-xs text-[--brand]">
+                          Source owner
+                        </span>
+                      )}
+                      {access?.blocked.includes(u.uuid) && (
+                        <span className="text-xs text-red-400">Blocked</span>
+                      )}
+                    </div>
+                    <div className="text-xs text-[--muted]">
+                      Last accessed · {formatDateTime(u.accessedAt)}
+                    </div>
+                  </div>
+                  {rowActions(u)}
+                </div>
+              ))}
+              {!pageItems.length && (
+                <p className="p-4 text-sm text-[--muted]">No users found.</p>
+              )}
+            </Card>
+          ) : (
+            <Card className="p-0 overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="text-[--muted] text-xs uppercase bg-white/[0.024]">
+                    <tr className="text-left">
+                      <th className="p-3 w-10">
                         <Checkbox
-                          value={selected.has(u.uuid)}
-                          onValueChange={(v) => toggleRow(u.uuid, v)}
-                          aria-label={`Select ${u.uuid}`}
+                          value={
+                            allOnPageSelected
+                              ? true
+                              : someOnPageSelected
+                                ? 'indeterminate'
+                                : false
+                          }
+                          onValueChange={toggleAllOnPage}
+                          aria-label="Select all on page"
                         />
-                      </td>
-                      <td
-                        className="p-3 font-mono text-xs cursor-pointer"
-                        title={u.uuid}
-                        onClick={() =>
-                          void copyToClipboard(u.uuid, {
-                            onSuccess: () => toast.success('UUID copied'),
-                            onError: () => toast.error('Copy failed'),
-                          })
-                        }
-                      >
-                        {u.displayName && (
-                          <strong className="block">{u.displayName}</strong>
-                        )}
-                        {u.uuid.slice(0, 8)}…{u.uuid.slice(-4)}
-                      </td>
-                      <td className="p-3">{formatDateTime(u.createdAt)}</td>
-                      <td className="p-3">{formatDateTime(u.accessedAt)}</td>
-                      <td className="p-3 text-right tabular-nums">
-                        {u.requests24h}
-                      </td>
-                      <td className="p-3">
-                        <div className="flex justify-end gap-1">
-                          {blockButton(u.uuid)}
-                          <IconButton
-                            size="sm"
-                            intent="gray-subtle"
-                            icon={<BiInfoCircle />}
-                            aria-label="Details"
-                            onClick={() => openDetail(u.uuid)}
-                          />
-                          <IconButton
-                            size="sm"
-                            intent="gray-subtle"
-                            icon={<BiMailSend />}
-                            aria-label="Send password reset link"
-                            onClick={() => sendReset.mutate(u.uuid)}
-                          />
-                          <IconButton
-                            size="sm"
-                            intent="alert-subtle"
-                            icon={<BiTrash />}
-                            aria-label="Delete"
-                            onClick={() => {
-                              setPendingDelete(u.uuid);
-                              confirm.open();
-                            }}
-                          />
-                        </div>
-                      </td>
+                      </th>
+                      <th className="p-3">UUID</th>
+                      {(
+                        [
+                          ['created_at', 'Created'],
+                          ['accessed_at', 'Last accessed'],
+                        ] as const
+                      ).map(([c, l]) => (
+                        <th
+                          key={c}
+                          className="p-3 cursor-pointer select-none"
+                          onClick={() => toggleSort(c)}
+                        >
+                          {l}
+                          {sort === c ? (dir === 'asc' ? ' ▲' : ' ▼') : ''}
+                        </th>
+                      ))}
+                      <th className="p-3 text-right">Req 24h</th>
+                      <th className="p-3 text-right">Actions</th>
                     </tr>
-                  ))}
-                  {d && pageItems.length === 0 && (
-                    <tr>
-                      <td
-                        colSpan={6}
-                        className="p-8 text-center text-[--muted]"
+                  </thead>
+                  <tbody>
+                    {pageItems.map((u) => (
+                      <tr
+                        key={u.uuid}
+                        className="border-t border-white/5 hover:bg-white/[0.018]"
                       >
-                        No users found.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </Card>
-        )}
+                        <td className="p-3">
+                          <Checkbox
+                            value={selected.has(u.uuid)}
+                            onValueChange={(v) => toggleRow(u.uuid, v)}
+                            aria-label={`Select ${u.uuid}`}
+                          />
+                        </td>
+                        <td
+                          className="p-3 font-mono text-xs cursor-pointer"
+                          title={u.uuid}
+                          onClick={() =>
+                            void copyToClipboard(u.uuid, {
+                              onSuccess: () => toast.success('UUID copied'),
+                              onError: () => toast.error('Copy failed'),
+                            })
+                          }
+                        >
+                          {u.displayName && (
+                            <strong className="block">{u.displayName}</strong>
+                          )}
+                          {u.uuid.slice(0, 8)}…{u.uuid.slice(-4)}
+                        </td>
+                        <td className="p-3">{formatDateTime(u.createdAt)}</td>
+                        <td className="p-3">{formatDateTime(u.accessedAt)}</td>
+                        <td className="p-3 text-right tabular-nums">
+                          {u.requests24h}
+                        </td>
+                        <td className="p-3">{rowActions(u)}</td>
+                      </tr>
+                    ))}
+                    {d && pageItems.length === 0 && (
+                      <tr>
+                        <td
+                          colSpan={6}
+                          className="p-8 text-center text-[--muted]"
+                        >
+                          No users found.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          )
+        }
       </DashboardQueryBoundary>
 
-      {d && (
+      {d && (!embedded || d.pages > 1) && (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs text-[--muted]">
             Showing {(d.page - 1) * d.limit + (pageItems.length > 0 ? 1 : 0)}–
             {Math.min(d.page * d.limit, d.total)} of {d.total}
           </span>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               size="sm"
               intent="gray-outline"
@@ -692,6 +767,18 @@ export function UsersPage() {
           />
         </div>
       </Modal>
+    </>
+  );
+  return embedded ? (
+    <section aria-label="User management" className="min-w-0 space-y-4">
+      {content}
+    </section>
+  ) : (
+    <DashboardPage
+      className="space-y-4"
+      description={d && `${d.total} configurations`}
+    >
+      {content}
     </DashboardPage>
   );
 }

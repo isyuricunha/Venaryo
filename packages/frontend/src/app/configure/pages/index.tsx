@@ -1,3 +1,6 @@
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@aiostreams/ui/tabs';
+import { useSession } from '@/context/session';
+import { UserManagement } from '@/app/dashboard/users/users-page';
 import React from 'react';
 import { LuExternalLink } from 'react-icons/lu';
 import { Button } from '@aiostreams/ui/button';
@@ -276,6 +279,34 @@ function settingsLink(webAppUrl: string, who: string) {
 }
 
 function ProfilesPage() {
+  const { user } = useSession();
+  const [tab, setTab] = React.useState('profiles');
+  if (!user?.isAdmin) return <LocalProfiles />;
+  return (
+    <Tabs value={tab} onValueChange={setTab} className="min-w-0 space-y-4">
+      <TabsList
+        aria-label="Profile management"
+        className="justify-start border-b border-white/10"
+      >
+        <TabsTrigger value="profiles">Profiles</TabsTrigger>
+        <TabsTrigger value="users">Users &amp; access</TabsTrigger>
+      </TabsList>
+      <TabsContent
+        value="profiles"
+        forceMount
+        hidden={tab !== 'profiles'}
+        className="space-y-5 data-[state=inactive]:hidden"
+      >
+        <LocalProfiles />
+      </TabsContent>
+      <TabsContent value="users" className="min-w-0">
+        <UserManagement embedded />
+      </TabsContent>
+    </Tabs>
+  );
+}
+
+function LocalProfiles() {
   const apps = useAppsEnabled();
   const { uuid } = useUserData();
   const { installProps, modals } = useSaveInstall({ offerStremio: false });
