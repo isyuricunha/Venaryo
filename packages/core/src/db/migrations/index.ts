@@ -59,6 +59,7 @@ import { directMediaSessions } from './0060_direct_media_sessions.js';
 import { jellyfinQuickConnect } from './0059_jellyfin_quick_connect.js';
 import { mailAccounts } from './0064_mail_accounts.js';
 import { inheritedProfiles } from './0065_inherited_profiles.js';
+import { legacyViewers } from './0067_legacy_viewers.js';
 import { discordOAuth } from './0066_discord_oauth.js';
 import type { Migration } from './types.js';
 
@@ -125,6 +126,7 @@ export const MIGRATIONS: readonly Migration[] = [
   mailAccounts,
   inheritedProfiles,
   discordOAuth,
+  legacyViewers,
 ];
 
 export type { Migration } from './types.js';

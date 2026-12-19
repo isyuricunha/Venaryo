@@ -110,6 +110,7 @@ async function applyMigration(
     for (const stmt of statements) {
       await tx.exec(stmt);
     }
+    await migration.convert?.(tx);
     await tx.exec(`INSERT INTO _migrations (id, name) VALUES (?, ?)`, [
       migration.id,
       migration.name,

@@ -79,7 +79,28 @@ router.put('/', async (req, res, next) => {
     };
 
     const input = body.data;
-    if (input.enabled !== undefined) await store('mail.enabled', input.enabled);
+    const current = getMailSettings();
+    const destinationChanged =
+      (input.host?.trim() ?? current.host) !== current.host ||
+      (input.port ?? current.port) !== current.port ||
+      (input.secure ?? current.secure) !== current.secure ||
+      (input.username?.trim() ?? current.username) !== current.username;
+    if (
+      current.password &&
+      destinationChanged &&
+      !input.password &&
+      (input.username?.trim() ?? current.username)
+    ) {
+      throw new APIError(
+        constants.ErrorCode.BAD_REQUEST,
+        undefined,
+        'Enter the password again when changing SMTP connection settings'
+      );
+    }
+    // Do not reuse a saved secret for a different destination, even if a later write fails.
+    if (current.password && destinationChanged)
+      await store('mail.password', '');
+    if (input.enabled === false) await store('mail.enabled', false);
     if (input.host !== undefined) await store('mail.host', input.host.trim());
     if (input.port !== undefined) await store('mail.port', input.port);
     if (input.secure !== undefined) await store('mail.secure', input.secure);
@@ -97,6 +118,7 @@ router.put('/', async (req, res, next) => {
     if (input.resetTtlHours !== undefined)
       await store('mail.resetTtlHours', input.resetTtlHours);
 
+    if (input.enabled === true) await store('mail.enabled', true);
     logger.info({ updated: changes, username }, 'mail settings updated');
     res.status(200).json(
       createResponse({

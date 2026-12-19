@@ -66,7 +66,7 @@ export class ConfigSessionRepository {
   ): Promise<IssuedConfigSession> {
     const db = getDb();
     const row = await db.maybeOne<{ password_hash: string }>(
-      sql`SELECT password_hash FROM users WHERE uuid = ${uuid}`
+      sql`SELECT password_hash FROM users WHERE uuid = ${uuid} AND legacy_disabled = 0`
     );
     if (!row) {
       throw new APIError(constants.ErrorCode.USER_INVALID_DETAILS);
@@ -106,7 +106,7 @@ export class ConfigSessionRepository {
                  u.password_hash AS current_hash
             FROM config_sessions s
             JOIN users u ON u.uuid = s.uuid
-           WHERE s.id = ${id}`
+           WHERE s.id = ${id} AND u.legacy_disabled = 0`
     );
     if (!row) return null;
 

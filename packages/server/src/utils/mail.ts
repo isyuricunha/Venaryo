@@ -82,6 +82,10 @@ function buildTransport(settings: MailSettings) {
     host: settings.host,
     port: settings.port,
     secure: settings.secure,
+    requireTLS: !settings.secure && !!settings.username,
+    disableFileAccess: true,
+    disableUrlAccess: true,
+    tls: { minVersion: 'TLSv1.2', rejectUnauthorized: true },
     auth:
       settings.username && settings.password
         ? { user: settings.username, pass: settings.password }

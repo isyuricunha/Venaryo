@@ -448,7 +448,7 @@ export class UserRepository {
   /** A committed revision for caches. An empty value denotes a pre-migration row. */
   static async getConfigRevision(uuid: string): Promise<string | null> {
     const row = await getDb().maybeOne<{ config_revision: string }>(
-      sql`SELECT config_revision FROM users WHERE uuid = ${uuid}`
+      sql`SELECT config_revision FROM users WHERE uuid = ${uuid} AND legacy_disabled = 0`
     );
     return row?.config_revision ?? null;
   }
@@ -497,7 +497,7 @@ export class UserRepository {
   ): Promise<AuthorizationRow | null> {
     return getDb().maybeOne<AuthorizationRow>(
       sql`SELECT config, config_salt, password_hash, config_revision, media_pin_revisions
-          FROM users WHERE uuid = ${uuid}`
+          FROM users WHERE uuid = ${uuid} AND legacy_disabled = 0`
     );
   }
 
@@ -532,7 +532,7 @@ export class UserRepository {
   ): Promise<UserData> {
     const db = getDb();
     const row = await db.maybeOne<UserRow>(
-      sql`SELECT config, config_salt, password_hash FROM users WHERE uuid = ${uuid}`
+      sql`SELECT config, config_salt, password_hash FROM users WHERE uuid = ${uuid} AND legacy_disabled = 0`
     );
 
     if (!row || !row.config) {
@@ -661,7 +661,7 @@ export class UserRepository {
   ): Promise<{ createdAt: string }> {
     try {
       const row = await getDb().maybeOne<UserRow>(
-        sql`SELECT password_hash, created_at FROM users WHERE uuid = ${uuid}`
+        sql`SELECT password_hash, created_at FROM users WHERE uuid = ${uuid} AND legacy_disabled = 0`
       );
 
       if (!row) {
@@ -824,7 +824,7 @@ export class UserRepository {
     try {
       await db.tx(async (tx) => {
         const row = await tx.maybeOne<UserRow>(
-          sql`SELECT password_hash FROM users WHERE uuid = ${uuid}`
+          sql`SELECT password_hash FROM users WHERE uuid = ${uuid} AND legacy_disabled = 0`
         );
         if (!row) {
           throw new APIError(constants.ErrorCode.USER_INVALID_DETAILS);
@@ -1039,7 +1039,7 @@ export class UserRepository {
       uuid: string;
       encryptedPassword: string;
     }>(
-      sql`SELECT uuid, encrypted_password AS "encryptedPassword" FROM users WHERE discord_id = ${discordId}`
+      sql`SELECT uuid, encrypted_password AS "encryptedPassword" FROM users WHERE discord_id = ${discordId} AND legacy_disabled = 0`
     );
   }
 
@@ -1065,7 +1065,7 @@ export class UserRepository {
 
   static async hasEmailConfigured(uuid: string): Promise<boolean> {
     const row = await getDb().maybeOne<{ email: string | null }>(
-      sql`SELECT email FROM users WHERE uuid = ${uuid}`
+      sql`SELECT email FROM users WHERE uuid = ${uuid} AND legacy_disabled = 0`
     );
     return Boolean(row?.email);
   }
@@ -1073,7 +1073,7 @@ export class UserRepository {
   /** The email on file for a profile, when it has one. */
   static async getEmail(uuid: string): Promise<string | null> {
     const row = await getDb().maybeOne<{ email: string | null }>(
-      sql`SELECT email FROM users WHERE uuid = ${uuid}`
+      sql`SELECT email FROM users WHERE uuid = ${uuid} AND legacy_disabled = 0`
     );
     return row?.email ?? null;
   }
@@ -1094,7 +1094,9 @@ export class UserRepository {
     }
     const stored = await getDb().maybeOne<{
       encrypted_password: string | null;
-    }>(sql`SELECT encrypted_password FROM users WHERE uuid = ${uuid}`);
+    }>(
+      sql`SELECT encrypted_password FROM users WHERE uuid = ${uuid} AND legacy_disabled = 0`
+    );
     // A missing or undecryptable blob answers exactly like an invalid token,
     // so the endpoint never distinguishes legacy accounts from broken state.
     if (!stored?.encrypted_password) {
@@ -1120,7 +1122,7 @@ export class UserRepository {
   ): Promise<string | null> {
     const db = getDb();
     const user = await db.maybeOne<{ encrypted_password: string | null }>(
-      sql`SELECT encrypted_password FROM users WHERE uuid = ${parentUuid}`
+      sql`SELECT encrypted_password FROM users WHERE uuid = ${parentUuid} AND legacy_disabled = 0`
     );
     if (user?.encrypted_password) {
       const { success, data } = decryptString(user.encrypted_password);
