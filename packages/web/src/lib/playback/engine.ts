@@ -43,6 +43,7 @@ export interface EngineFile {
   progressiveVodHls?: true;
   /** Opt-in browser VOD clock observation. */
   monitorProgress?: boolean;
+  recoverOpening?: boolean;
   startMs: number;
   /** Opens without playing. */
   paused?: boolean;
@@ -110,6 +111,7 @@ export type EngineEvent =
   /** The file's tracks are listed, so the user's picks can apply. */
   | { type: 'loaded' }
   | { type: 'ended' }
+  | { type: 'opening-stalled'; valid: () => boolean }
   | { type: 'playback-stalled'; positionMs: number }
   | { type: 'playback-resumed' }
   | { type: 'audio-decode-unobserved'; positionMs: number }

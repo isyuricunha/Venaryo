@@ -371,14 +371,25 @@ export function PlayerPage({
   };
   const [instead, setInstead] = React.useState<string>();
   const [autoPlay] = useVersionFlag('autoPlayFirst');
-  const selectedByUser =
+  const activePlayback = playbackNow();
+  const rescue =
+    activePlayback &&
+    'itemId' in activePlayback &&
+    activePlayback.itemId === itemId &&
+    activePlayback.sourceId === sourceId &&
+    activePlayback.rescue?.viewer === client &&
+    !instead &&
+    !local
+      ? activePlayback.rescue
+      : undefined;
+  const automaticSelection =
     venaryoAutomatic?.viewer === client &&
     venaryoAutomatic?.itemId === itemId &&
     matchesAutomaticStartup(venaryoAutomatic, sourceId, startMs) &&
     !playlist &&
     !instead &&
-    !restart &&
     !local;
+  const selectedByUser = automaticSelection && !restart;
   const preparingMediated = selectedByUser && venaryoAutomatic?.prepareMediated;
   const negotiatingEntry = preparingMediated && !item.data && !item.error;
   const automatic = useAutomaticVenaryoPlayback(
@@ -700,10 +711,15 @@ export function PlayerPage({
             }
             onNamedStartupRetry={canRetryNamed ? retryNamed : undefined}
             allowPersistentStallFailover={
-              !sourceId && !instead && !playlist && !mini && !restart
+              (!sourceId || automaticSelection || !!rescue?.automatic) &&
+              !instead &&
+              !playlist &&
+              !mini &&
+              (!restart || !!restart.recovery) &&
+              settings.player.quality.read() === 0
             }
-            retryPaused={restart?.paused}
-            retryRecovery={restart?.recovery}
+            retryPaused={restart?.paused ?? rescue?.paused}
+            retryRecovery={restart?.recovery ?? rescue?.preferences}
             onReload={reload}
           />
         </VersionPickerProvider>
@@ -804,6 +820,7 @@ function useNextLiveVersion(
 function useNextVersion(
   item: BaseItemDto,
   source: SourceInfo,
+  played: React.RefObject<boolean>,
   playlist?: string
 ) {
   const queryClient = useQueryClient();
@@ -819,7 +836,11 @@ function useNextVersion(
   }, []);
   const move = async (
     startMs: number,
-    stalled?: { durationMs: number; signal: AbortSignal; guard: () => boolean }
+    preferences: RecoveryPreferences,
+    paused: boolean,
+    durationMs: number,
+    guard: () => boolean,
+    stalled?: AbortSignal
   ): Promise<boolean> => {
     const owner = playbackNow();
     if (
@@ -831,20 +852,45 @@ function useNextVersion(
       startMs < 0
     )
       return false;
+    const prior = owner.rescue?.viewer === client ? owner.rescue : undefined;
+    const intent =
+      owner.venaryoAutomatic?.viewer === client
+        ? owner.venaryoAutomatic
+        : undefined;
+    const startupUntil = played.current
+      ? undefined
+      : (prior?.startupUntil ?? intent?.startupUntil);
+    const attempted = [
+      ...new Set([
+        ...(prior?.attempted ?? intent?.alternate?.attempted ?? []),
+        source.Id!,
+      ]),
+    ];
+    const limit = prior?.limit ?? intent?.sourceLimit ?? 6;
+    if (!source.Id || attempted.length >= limit) return false;
+    const runtime =
+      durationMs || prior?.durationMs || (source.RunTimeTicks ?? 0) / 10000;
     const owns = () =>
       mounted.current &&
       playbackNow() === owner &&
+      (startupUntil === undefined || performance.now() < startupUntil) &&
       latest.current.item.Id === item.Id &&
       latest.current.source.Id === source.Id &&
       latest.current.client === client &&
-      (!stalled || stalled.guard());
+      settings.failover.enabled.read() &&
+      guard() &&
+      (!stalled || settings.player.quality.read() === 0);
     if (!stalled) noteFailed(item.Id!, source);
     return scopedVersionLookup(
       owns,
       async () => {
-        const info = await queryClient.fetchQuery(infoOptions(item.Id!));
+        const info = await queryClient.fetchQuery(
+          infoOptions(item.Id!, undefined, { full: !!stalled })
+        );
         const ordered = playableSources(info);
-        const remaining = nextVersions(item.Id!, ordered, source);
+        const remaining = nextVersions(item.Id!, ordered, source).filter(
+          (entry) => entry.Id && !attempted.includes(entry.Id)
+        );
         return stalled
           ? persistentStallCandidate(
               ordered.filter(
@@ -852,7 +898,7 @@ function useNextVersion(
               ),
               source,
               startMs,
-              stalled.durationMs
+              runtime
             )
           : remaining[0];
       },
@@ -862,11 +908,22 @@ function useNextVersion(
         appLog('info', 'failover: moving to next version');
         playOn(
           { itemId: item.Id!, sourceId: next.Id, startMs, playlist },
-          stalled ? 'automatic-stall' : 'automatic-failover'
+          stalled ? 'automatic-stall' : 'automatic-failover',
+          {
+            viewer: client,
+            preferences: { ...preferences, crossSource: true },
+            paused,
+            attempted,
+            limit,
+            durationMs: runtime,
+            startupUntil,
+            automatic:
+              !!stalled || !!prior?.automatic || !!intent || !owner.sourceId,
+          }
         );
         return true;
       },
-      stalled?.signal
+      stalled
     );
   };
   return move;
@@ -1358,7 +1415,8 @@ function Player({
     );
   }, [playlistItemId, ended]);
   const nextLiveVersion = useNextLiveVersion(item, source, playlist);
-  const nextVersion = useNextVersion(item, source, playlist);
+  const played = React.useRef(false);
+  const nextVersion = useNextVersion(item, source, played, playlist);
   const zap = useZap(item.Id!, item.Type === 'TvChannel');
   const [subtitleStyle] = useSetting(settings.subtitle.style);
   const localSubtitle = React.useCallback(
@@ -1467,6 +1525,9 @@ function Player({
     onFailover: playlistItemId ? undefined : nextVersion,
     onPersistentStall:
       allowPersistentStallFailover &&
+      (item.Type === 'Movie' || item.Type === 'Episode') &&
+      source.IsRemote === true &&
+      source.SupportsDirectPlay === true &&
       !playlistItemId &&
       !hostPlayer &&
       !launched &&
@@ -1477,8 +1538,8 @@ function Player({
       !source.IsInfiniteStream &&
       !source.VenaryoRequiresMediation &&
       !source.SupportsTranscoding
-        ? (at, durationMs, signal, guard) =>
-            nextVersion(at, { durationMs, signal, guard })
+        ? (at, durationMs, signal, guard, preferences) =>
+            nextVersion(at, preferences, false, durationMs, guard, signal)
         : undefined,
     onAutomaticTerminalUnplayable,
     onNamedStartupRetry:
@@ -1512,7 +1573,10 @@ function Player({
   );
   const { started } = player.state;
   React.useEffect(() => {
-    if (started) noteStarted(item.Id!);
+    if (started) {
+      played.current = true;
+      noteStarted(item.Id!);
+    }
   }, [started, item.Id]);
   const segments = useShownSegments(
     item,

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   createProgressWatchdog,
+  createOpeningWatchdog,
   PROGRESS_STALL_MS,
   shouldReopenStalledSource,
 } from './progress-watchdog.js';
@@ -76,4 +77,18 @@ test('a recovery that waited for authorization cannot override a new pause, seek
   assert.equal(shouldReopenStalledSource(4000, 6000, 4000, false), false);
   assert.equal(shouldReopenStalledSource(4000, 4000, 4000, true), false);
   assert.equal(shouldReopenStalledSource(4000, 4000, NaN, false), false);
+});
+test('a stuck opening requires contiguous active time and resets on interruption', () => {
+  const timer = createOpeningWatchdog();
+  for (let n = 0; n < 20; n++)
+    assert.equal(timer.sample(n * 1000, true), false);
+  assert.equal(timer.sample(20000, false), false);
+  for (let n = 21; n < 38; n++)
+    assert.equal(timer.sample(n * 1000, true), false);
+  for (let n = 60; n < 80; n++)
+    assert.equal(timer.sample(n * 1000, true), false);
+  assert.equal(timer.sample(80000, true), true);
+  assert.equal(timer.sample(81000, true), false);
+  timer.reset();
+  assert.equal(timer.sample(NaN, true), false);
 });

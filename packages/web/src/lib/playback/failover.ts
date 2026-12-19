@@ -48,14 +48,18 @@ interface Actions {
   /** Takes back a failure a stall showed, as the stream moves again. */
   cleared(): void;
   next(positionMs: number): Promise<boolean>;
-  stalledNext?(positionMs: number, signal: AbortSignal): Promise<boolean>;
+  stalledNext?(
+    positionMs: number,
+    signal: AbortSignal,
+    opening?: () => boolean
+  ): Promise<boolean>;
   stillStalled?(positionMs: number): boolean;
 }
 
 export interface Failover {
   /** The version failed to play, offering `retry` when failover can't help. */
   failed(error: string, retry?: Retry): void;
-  observedStall(positionMs: number): void;
+  observedStall(positionMs: number, opening?: () => boolean): void;
   observedRecovery(): void;
   cancelObserved(): void;
 }
@@ -74,7 +78,16 @@ export function useFailover(
   observesProgress = false
 ): Failover {
   const latest = useLatest({ enabled, state, actions });
-  const [persistent] = React.useState(createAutomaticTerminalFailover);
+  const [persistent] = React.useState(() => {
+    let pending = createAutomaticTerminalFailover();
+    return {
+      offer: (args: Parameters<typeof pending.offer>[0]) => pending.offer(args),
+      cancel: () => {
+        pending.cancel();
+        pending = createAutomaticTerminalFailover();
+      },
+    };
+  });
   React.useEffect(() => () => persistent.cancel(), [persistent]);
   const [failover] = React.useState(() => {
     let reopened = false;
@@ -102,13 +115,12 @@ export function useFailover(
     };
     return {
       failed,
-      observedStall(positionMs: number) {
+      observedStall(positionMs: number, opening?: () => boolean) {
         const { enabled, state, actions } = latest.current;
         if (
           !enabled ||
           !settings.failover.enabled.read() ||
-          !state.started ||
-          state.paused ||
+          (!opening && (!state.started || state.paused)) ||
           state.error ||
           !Number.isFinite(positionMs) ||
           positionMs < 0
@@ -125,9 +137,13 @@ export function useFailover(
         };
         // A second independently observed stall may advance an automatic
         // selection once. A named/manual choice never enters this lane.
-        if (reopened) {
+        if (reopened || opening) {
           const decline = () => {
-            if (actions.stillStalled && !actions.stillStalled(positionMs))
+            if (
+              opening
+                ? !opening()
+                : actions.stillStalled && !actions.stillStalled(positionMs)
+            )
               return;
             observedError = true;
             actions.failed(error, {
@@ -139,7 +155,7 @@ export function useFailover(
             !persistent.offer({
               allowed: !!actions.stalledNext,
               positionMs,
-              next: actions.stalledNext,
+              next: (at, signal) => actions.stalledNext!(at, signal, opening),
               onDecline: decline,
             })
           )

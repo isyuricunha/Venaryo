@@ -3,6 +3,31 @@ const MAX_SAMPLE_GAP_MS = 3_500;
 const MIN_ADVANCE_MS = 100;
 const END_GUARD_MS = 1_000;
 
+// Only count contiguous foreground time with active playback intent.
+export function createOpeningWatchdog() {
+  let last: number | undefined;
+  let elapsed = 0;
+  const reset = () => {
+    last = undefined;
+    elapsed = 0;
+  };
+  return {
+    reset,
+    sample(now: number, eligible: boolean) {
+      if (!eligible || !Number.isFinite(now)) {
+        reset();
+        return false;
+      }
+      if (last === undefined || now <= last || now - last > MAX_SAMPLE_GAP_MS)
+        elapsed = 0;
+      else elapsed += now - last;
+      last = now;
+      if (elapsed < PROGRESS_STALL_MS) return false;
+      reset();
+      return true;
+    },
+  };
+}
 interface Sample {
   nowMs: number;
   positionMs: number;

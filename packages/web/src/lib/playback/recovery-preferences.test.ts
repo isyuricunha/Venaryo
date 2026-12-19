@@ -105,3 +105,54 @@ test('explicit subtitle off, missing local files and invalid rate remain distinc
   assert.equal(saved.subtitle, undefined);
   assert.equal(saved.rate, 1);
 });
+test('cross-source recovery follows unique roles and never reuses an ordinal', () => {
+  const saved = captureRecovery(
+    1.25,
+    audio.id,
+    subtitle.id,
+    [audio, subtitle],
+    []
+  );
+  const moved = { ...audio, id: '4', codec: 'opus' };
+  const wrong = { ...audio, lang: 'eng' };
+  assert.equal(
+    recoveredTrack(saved.audio, 'audio', [wrong, moved], [], true),
+    '4'
+  );
+  assert.equal(
+    recoveredTrack(saved.audio, 'audio', [audio, moved], [], true),
+    undefined
+  );
+  assert.equal(
+    recoveredTrack(
+      saved.audio,
+      'audio',
+      [{ ...moved, title: 'Commentary' }],
+      [],
+      true
+    ),
+    undefined
+  );
+  assert.equal(
+    recoveredTrack(
+      saved.subtitle ?? undefined,
+      'subtitle',
+      [{ ...subtitle, forced: false }],
+      [],
+      true
+    ),
+    undefined
+  );
+  const unknown = { ...audio, lang: undefined };
+  assert.equal(
+    recoveredTrack(
+      captureRecovery(1, audio.id, null, [unknown], []).audio,
+      'audio',
+      [unknown],
+      [],
+      true
+    ),
+    undefined
+  );
+  assert.equal(captureRecovery(1, audio.id, null, [audio], []).subtitle, null);
+});

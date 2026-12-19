@@ -146,11 +146,6 @@ export function usePlayer(
     if (inPip.current) made.setPictureInPicture?.(true);
     return made;
   };
-  // The picks a version keeps when it moves to the next engine mid-play.
-  const carried = React.useRef<{
-    audio: string | null;
-    subtitle: string | null;
-  } | null>(null);
   const recovering = React.useRef<RecoveryPreferences | undefined>(
     opts.recovery
   );
@@ -177,7 +172,7 @@ export function usePlayer(
   );
   const pausedIntent = React.useRef(!!opts.startPaused);
   const requestedPosition = React.useRef(startMs);
-  const manuallyPickedTracks = React.useRef(false);
+  const interaction = React.useRef(0);
   const manualSubtitle = React.useRef(opts.recovery?.subtitle === null);
   React.useEffect(
     () => () => {
@@ -219,6 +214,8 @@ export function usePlayer(
     headers: opts.headers,
     startMs: from,
     monitorProgress: opts.monitorProgress,
+    recoverOpening:
+      !!opts.onPersistentStall && settings.failover.enabled.read(),
     paused: opts.startPaused,
     recovery: opts.recovery,
     item: opts.item,
@@ -408,7 +405,8 @@ export function usePlayer(
         saved.audio,
         'audio',
         tracks,
-        latestServers.current
+        latestServers.current,
+        saved.crossSource
       );
       if (audio !== undefined) setAudio(audio);
     }
@@ -419,7 +417,8 @@ export function usePlayer(
             saved.subtitle,
             'subtitle',
             tracks,
-            latestServers.current
+            latestServers.current,
+            saved.crossSource
           );
     if (subtitle !== undefined) setSubtitle(subtitle);
   };
@@ -499,26 +498,50 @@ export function usePlayer(
         patch({ error: null });
         setRetry(undefined);
       },
-      next: (at) => latest.current.onFailover?.(at) ?? Promise.resolve(false),
+      next: (at) => {
+        const generation = openGeneration.current;
+        const action = interaction.current;
+        const guard = () =>
+          !mediaAccessBlocked.current &&
+          openGeneration.current === generation &&
+          interaction.current === action;
+        return (
+          latest.current.onFailover?.(
+            at,
+            live.current.started
+              ? snapshotRecovery()
+              : (recovering.current ?? snapshotRecovery()),
+            pausedIntent.current,
+            live.current.durationMs,
+            guard
+          ) ?? Promise.resolve(false)
+        );
+      },
       stillStalled,
       stalledNext: opts.onPersistentStall
-        ? (at, signal) => {
+        ? (at, signal, opening) => {
             const requested = requestedPosition.current;
             const generation = openGeneration.current;
             const guard = () =>
-              stillStalled(at) &&
+              (opening
+                ? opening() &&
+                  !pausedIntent.current &&
+                  !mediaAccessBlocked.current
+                : stillStalled(at)) &&
+              !!latest.current.onPersistentStall &&
               !signal.aborted &&
               requestedPosition.current === requested &&
               openGeneration.current === generation &&
-              !manuallyPickedTracks.current &&
-              live.current.rate === 1 &&
               settings.failover.enabled.read();
             return guard()
               ? (latest.current.onPersistentStall?.(
                   at,
                   live.current.durationMs,
                   signal,
-                  guard
+                  guard,
+                  opening
+                    ? (recovering.current ?? snapshotRecovery())
+                    : snapshotRecovery()
                 ) ?? Promise.resolve(false))
               : Promise.resolve(false);
           }
@@ -573,6 +596,7 @@ export function usePlayer(
         return;
       case 'state':
         if (event.state.started) {
+          failover.observedRecovery();
           hasStarted.current = true;
           startupReport.current?.started();
           startupReport.current = undefined;
@@ -590,16 +614,18 @@ export function usePlayer(
         return setChapters(event.chapters);
       case 'loaded': {
         patch({ loaded: true });
-        const kept = carried.current;
-        carried.current = null;
-        if (kept) {
-          if (kept.audio) setAudio(kept.audio);
-          return setSubtitle(kept.subtitle);
-        }
         pickTracks();
         restoreRecovery();
         return;
       }
+      case 'opening-stalled':
+        if (
+          latest.current.onPersistentStall &&
+          event.valid() &&
+          !pausedIntent.current
+        )
+          failover.observedStall(requestedPosition.current, event.valid);
+        return;
       case 'playback-stalled':
         if (
           latest.current.monitorProgress &&
@@ -655,7 +681,11 @@ export function usePlayer(
         if (!chain[engineAt.current + 1]) {
           if (event.diagnostic) startupReport.current?.failed(event.diagnostic);
           const onDecline = () => {
-            if (hasStarted.current && canRenewRunningSource(event.diagnostic))
+            if (
+              (hasStarted.current && canRenewRunningSource(event.diagnostic)) ||
+              (latest.current.onPersistentStall &&
+                (hasStarted.current || latest.current.recovery))
+            )
               failover.failed(event.reason);
             else patch({ error: event.reason });
           };
@@ -699,20 +729,23 @@ export function usePlayer(
             'info',
             `player: the next engine plays this version: ${event.reason}`
           );
-          const { positionMs } = event;
           const now = live.current;
-          carried.current =
-            positionMs !== undefined && now.loaded
-              ? { audio: now.audio, subtitle: now.subtitle }
-              : null;
+          // A renderer rejected before startup may report its initial zero
+          // clock. Only a renderer that played can supersede the requested seek.
+          const at = now.started
+            ? (event.positionMs ?? playhead.positionMs)
+            : requestedPosition.current;
+          requestedPosition.current = at;
+          if (now.started) recovering.current = snapshotRecovery();
           active.current.close();
           const next = use(engineAt.current + 1);
-          const file = latestFile.current(positionMs ?? startMs);
+          const file = latestFile.current(at);
+          const saved = recovering.current ?? file.recovery;
           openSource(
             next,
-            positionMs === undefined ? file : { ...file, paused: now.paused },
+            { ...file, paused: pausedIntent.current, recovery: saved },
             () => {
-              if (now.rate !== 1) next.setRate?.(now.rate);
+              if (saved && saved.rate !== 1) next.setRate?.(saved.rate);
             }
           );
         };
@@ -816,7 +849,6 @@ export function usePlayer(
     pausedIntent.current = !!latest.current.startPaused;
     const file = latestFile.current(startMs);
     if (file.volume) patch(file.volume);
-    carried.current = null;
     recovering.current = latest.current.recovery;
     manualSubtitle.current = latest.current.recovery?.subtitle === null;
     openSource(engineAt.current ? use(0) : active.current, file);
@@ -941,16 +973,19 @@ export function usePlayer(
     subtitleLift: shownLift,
     thumbnails,
     togglePlay: () => {
+      ++interaction.current;
       failover.cancelObserved();
       pausedIntent.current = !live.current.paused;
       engine.setPaused(pausedIntent.current);
     },
     setPaused: (paused) => {
+      ++interaction.current;
       failover.cancelObserved();
       pausedIntent.current = paused;
       engine.setPaused(paused);
     },
     seek: (ms, snapMs) => {
+      ++interaction.current;
       failover.cancelObserved();
       requestedPosition.current = ms;
       engine.seek(ms, snapMs);
@@ -961,11 +996,19 @@ export function usePlayer(
       const { volume, muted } = live.current;
       setVolume(muted && volume === 0 ? 0.5 : volume, !muted);
     },
-    setRate: engine.setRate && ((rate) => engine.setRate!(rate)),
+    setRate:
+      engine.setRate &&
+      ((rate) => {
+        ++interaction.current;
+        failover.cancelObserved();
+        if (recovering.current)
+          recovering.current = { ...recovering.current, rate };
+        engine.setRate!(rate);
+      }),
     setAudio: (id) => {
       if (recovering.current)
         recovering.current = { ...recovering.current, audio: undefined };
-      manuallyPickedTracks.current = true;
+      ++interaction.current;
       failover.cancelObserved();
       setAudio(id);
     },
@@ -973,7 +1016,7 @@ export function usePlayer(
       manualSubtitle.current = true;
       if (recovering.current)
         recovering.current = { ...recovering.current, subtitle: undefined };
-      manuallyPickedTracks.current = true;
+      ++interaction.current;
       failover.cancelObserved();
       setSubtitle(id);
     },

@@ -212,12 +212,19 @@ export interface PlayerOptions {
   /** Moves on from a live source that kept failing; false when there is nothing else to play. */
   onLiveFailed?: () => Promise<boolean>;
   /** Plays the next version from `positionMs`; false when there is nothing else to play. */
-  onFailover?: (positionMs: number) => Promise<boolean>;
+  onFailover?: (
+    positionMs: number,
+    preferences: import('./recovery-preferences.js').RecoveryPreferences,
+    paused: boolean,
+    durationMs: number,
+    guard: () => boolean
+  ) => Promise<boolean>;
   onPersistentStall?: (
     positionMs: number,
     durationMs: number,
     signal: AbortSignal,
-    stillStalled: () => boolean
+    stillStalled: () => boolean,
+    preferences: import('./recovery-preferences.js').RecoveryPreferences
   ) => Promise<boolean>;
   /** One fresh exact named descriptor for startup or running transport failure. */
   onNamedStartupRetry?: (

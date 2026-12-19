@@ -1,16 +1,43 @@
 import type { EngineTrack, ServerSubtitle } from './engine.js';
 
-type Identity = Readonly<{ id: string; facts: string }>;
+type Identity = Readonly<{ id: string; facts: string; meaning?: string }>;
 
 export interface RecoveryPreferences {
   rate: number;
+  crossSource?: boolean;
   audio?: Identity;
   subtitle?: Identity | null;
 }
 
+// A track ordinal belongs to a single file. A different file needs a
+// unique language and role match, including accessibility and commentary.
+function meaning(
+  language?: string | null,
+  title?: string | null,
+  forced?: boolean | null,
+  hearing?: boolean | null,
+  visual?: boolean | null
+) {
+  const lang = language?.trim().toLowerCase().replaceAll('_', '-');
+  if (!lang || lang === 'und') return;
+  return JSON.stringify([
+    lang,
+    title?.trim().toLowerCase() || '',
+    !!forced,
+    !!hearing,
+    !!visual,
+  ]);
+}
 function identity(track: EngineTrack): Identity {
   return {
     id: track.id,
+    meaning: meaning(
+      track.lang,
+      track.title,
+      track.forced,
+      track.hearingImpaired,
+      track.visualImpaired
+    ),
     facts: JSON.stringify([
       track.type,
       track.lang,
@@ -30,6 +57,7 @@ function identity(track: EngineTrack): Identity {
 function serverIdentity(track: ServerSubtitle): Identity {
   const s = track.stream;
   return {
+    meaning: meaning(s.Language, s.Title, s.IsForced, s.IsHearingImpaired),
     id: track.id,
     facts: JSON.stringify([
       s.Type,
@@ -46,7 +74,7 @@ function serverIdentity(track: ServerSubtitle): Identity {
   };
 }
 
-/** Same-source handoffs only. Never select an ordinal from a different layout. */
+/** Capture exact layout facts and role. Never select an ordinal from a different layout. */
 export function captureRecovery(
   rate: number,
   audio: string | null,
@@ -77,12 +105,17 @@ export function recoveredTrack(
   previous: Identity | undefined,
   kind: 'audio' | 'subtitle',
   tracks: readonly EngineTrack[],
-  servers: readonly ServerSubtitle[]
+  servers: readonly ServerSubtitle[],
+  crossSource = false
 ): string | undefined {
   if (!previous) return;
   const candidates = [
     ...tracks.filter((t) => t.type === kind && !t.unplayable).map(identity),
     ...(kind === 'subtitle' ? servers.map(serverIdentity) : []),
-  ].filter((t) => t.id === previous.id && t.facts === previous.facts);
+  ].filter((t) =>
+    crossSource
+      ? !!previous.meaning && t.meaning === previous.meaning
+      : t.id === previous.id && t.facts === previous.facts
+  );
   return candidates.length === 1 ? candidates[0].id : undefined;
 }

@@ -45,6 +45,8 @@ export function persistentStallCandidate(
           track.IsHearingImpaired,
           track.Title,
         ])
+        .map((track) => JSON.stringify(track))
+        .sort()
     );
   if (!direct(prior)) return;
   return ordered

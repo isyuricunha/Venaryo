@@ -19,16 +19,40 @@ export interface Playback {
 
 type SwitchKind =
   'manual' | 'automatic-failover' | 'automatic-stall' | 'automatic-race';
-// Diagnostic context only. Never grants an automatic transition or enters a URL.
+// A one-use handoff for the exact destination. Keep preferences out of URLs.
+interface Rescue {
+  viewer: object;
+  preferences: import('./recovery-preferences').RecoveryPreferences;
+  paused: boolean;
+  automatic: boolean;
+  attempted: string[];
+  limit: number;
+  startupUntil?: number;
+  durationMs: number;
+}
+type Handoff = { rescue: Rescue; startMs: number; playlist?: string };
 let selection:
-  | { kind: SwitchKind; itemId: string; sourceId: string; expires: number }
+  | {
+      kind: SwitchKind;
+      itemId: string;
+      sourceId: string;
+      expires: number;
+      handoff?: Handoff;
+    }
   | undefined;
 export function markSelection(
   kind: SwitchKind,
   itemId: string,
-  sourceId: string
+  sourceId: string,
+  handoff?: Handoff
 ) {
-  selection = { kind, itemId, sourceId, expires: performance.now() + 2000 };
+  selection = {
+    kind,
+    handoff,
+    itemId,
+    sourceId,
+    expires: performance.now() + 2000,
+  };
 }
 
 /** A link from search, played outside any title. */
@@ -47,6 +71,7 @@ export type Playing = (Playback | LinkPlayback) & {
   docked?: boolean;
   venaryoAutomatic?: VenaryoAutomaticIntent;
   selectionKind?: SwitchKind;
+  rescue?: Rescue;
 };
 
 let current: Playing | null = null;
@@ -118,6 +143,14 @@ export function openPlayback(next: Playback | LinkPlayback): void {
   set({
     ...next,
     selectionKind,
+    rescue:
+      selectionKind &&
+      pending?.handoff &&
+      'itemId' in next &&
+      pending.handoff.startMs === next.startMs &&
+      pending.handoff.playlist === next.playlist
+        ? pending.handoff.rescue
+        : undefined,
     mini: false,
     docked: zapping || undefined,
     venaryoAutomatic,
@@ -202,12 +235,30 @@ export function zapTo(next: Playback): void {
 }
 
 /** A title the player moves on to: its page shows it, or the mini player plays it on. */
-export function playOn(next: Playback, selectionKind?: SwitchKind): void {
+export function playOn(
+  next: Playback,
+  selectionKind?: SwitchKind,
+  rescue?: Rescue
+): void {
   if (selectionKind && onPlayerPage())
-    markSelection(selectionKind, next.itemId, next.sourceId);
+    markSelection(
+      selectionKind,
+      next.itemId,
+      next.sourceId,
+      rescue
+        ? { rescue, startMs: Math.round(next.startMs), playlist: next.playlist }
+        : undefined
+    );
   if (onPlayerPage())
     navigate(to.play(next.itemId, next.sourceId, next.startMs, next.playlist), {
       replace: true,
     });
-  else set({ ...next, selectionKind, mini: true, docked: current?.docked });
+  else
+    set({
+      ...next,
+      selectionKind,
+      rescue,
+      mini: true,
+      docked: current?.docked,
+    });
 }

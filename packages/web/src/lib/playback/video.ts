@@ -1,4 +1,7 @@
-import { createProgressWatchdog } from './progress-watchdog.js';
+import {
+  createProgressWatchdog,
+  createOpeningWatchdog,
+} from './progress-watchdog.js';
 import {
   canObserveMissingAudio,
   createAudioDecodeWatchdog,
@@ -476,16 +479,37 @@ export function videoEngine(
         const deadline = startupDeadline(() => {
           if (file === next) emit({ type: 'startup-delay' });
         });
-        const watchdog = createProgressWatchdog();
+        let watchdog = createProgressWatchdog();
         const audioWatchdog = createAudioDecodeWatchdog();
         let played = false;
         let terminal = false;
+        const openingWatch = createOpeningWatchdog();
+        let openingPaused = !!next.paused;
+        let observationId = 0;
+        const openingEligible = () =>
+          !!next.recoverOpening &&
+          !played &&
+          !terminal &&
+          file === next &&
+          !openingPaused &&
+          !el.ended &&
+          !el.error &&
+          document.visibilityState === 'visible';
         const resetProgress = () => {
+          ++observationId;
+          openingWatch.reset();
           watchdog.reset();
           audioWatchdog.reset();
         };
         const observeProgress = () => {
           const positionMs = el.currentTime * 1000;
+          if (openingWatch.sample(performance.now(), openingEligible())) {
+            const id = observationId;
+            emit({
+              type: 'opening-stalled',
+              valid: () => id === observationId && openingEligible(),
+            });
+          }
           const observation = watchdog.sample({
             nowMs: performance.now(),
             positionMs,
@@ -503,8 +527,10 @@ export function videoEngine(
           });
           if (observation === 'stalled')
             emit({ type: 'playback-stalled', positionMs });
-          else if (observation === 'resumed')
+          else if (observation === 'resumed') {
+            watchdog = createProgressWatchdog();
             emit({ type: 'playback-resumed' });
+          }
           if (
             audioWatchdog.sample({
               nowMs: performance.now(),
@@ -542,12 +568,15 @@ export function videoEngine(
               error instanceof DOMException &&
               error.name === 'NotAllowedError'
             ) {
+              openingPaused = true;
               deadline.pause();
               set({ paused: true, waiting: false });
             }
           });
         };
         setIntent = (paused) => {
+          openingPaused = paused;
+          resetProgress();
           ++playGeneration;
           if (paused) {
             deadline.pause();
@@ -588,10 +617,12 @@ export function videoEngine(
             set({ started: true, paused: false, waiting: false });
           },
           pause: () => {
+            openingPaused = true;
             resetProgress();
             set({ paused: true });
           },
           play: () => {
+            openingPaused = false;
             resetProgress();
             set({ paused: false });
           },
@@ -723,13 +754,18 @@ export function videoEngine(
           ).then((opened) => {
             if (file === next) {
               hls = opened;
-              if (opened && monitored && !next.paused && playGeneration === 0)
+              if (
+                opened &&
+                (monitored || next.recoverOpening) &&
+                !next.paused &&
+                playGeneration === 0
+              )
                 play();
             } else opened?.destroy();
           });
         } else {
           el.src = next.url;
-          if (monitored && !next.paused) play();
+          if ((monitored || next.recoverOpening) && !next.paused) play();
         }
       },
       // Browsers keep a closed player in their media controls until its video drops the stream.

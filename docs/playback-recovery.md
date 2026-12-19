@@ -269,3 +269,65 @@ descriptor, unchanged source ID, and a playing report at the original resume
 position. Expiry is simulated between actual browser sessions, not by waiting
 hours. Persistent failures remain bounded. Real provider renewal still depends
 on the provider supplying enough evidence to identify the same representation.
+
+## Stalled browser playback
+
+With failover and automatic quality enabled, an automatically selected remote
+film or episode can switch versions after a stalled browser opening. The HTML
+video renderer counts 20 seconds of contiguous foreground observation. Pausing,
+seeking and hiding the page interrupt observation. A browser autoplay refusal
+leaves playback paused. The startup clock covers the initial seek when a
+replacement opens at a saved position.
+
+During playback the first observed clock stall reopens the same version at the
+playhead. A stalled reopen or another independently observed stall can request
+full playback descriptors. The normal picker still requests the compact list.
+A compatible alternate must follow the current source in rank order, have a
+unique identifier and different path, support direct playback, match the audio
+and subtitle layout regardless of track order, and be within two seconds of
+the observed duration. Live media, local files, parties, manual versions,
+required headers and mediated-only streams do not qualify for this automatic
+stall switch. Other existing transport and terminal error policies still apply.
+
+The player checks session ownership and playback intent again after lookup.
+A one-use in-memory handoff carries attempted identifiers, the source budget,
+playback speed and track preferences. The original automatic startup deadline
+applies until playback starts. A renderer that fails before starting cannot
+replace the requested resume position with its initial clock. A new source
+must uniquely match the selected language, title and accessibility flags.
+Ambiguous or unavailable tracks use the normal selection policy. Disabled
+subtitles stay disabled. Locally supplied subtitle files and timing adjustments
+are not transferred across versions.
+
+### Reproduce the browser checks
+
+Run from the repository root with workspace dependencies, the core build,
+generated metadata, FFmpeg with libvpx and libopus, and Chromium dependencies.
+The test serves the built web client on loopback with synthetic Jellyfin
+responses. Only media requests from the video element are stalled. Metadata
+reads can finish. No account or external media provider is needed.
+
+```sh
+set -eu
+pnpm -F web test:venaryo
+pnpm -F web build
+npm ci --prefix demo --ignore-scripts
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+export PLAYWRIGHT_BROWSERS_PATH="$tmp/browser"
+node demo/node_modules/playwright-core/cli.js install chromium --only-shell
+export MEDIA="$tmp/video.webm"
+ffmpeg -loglevel error -f lavfi -i testsrc2=size=320x180:rate=24 \
+  -f lavfi -i sine=frequency=440 -t 65 -c:v libvpx-vp9 -deadline realtime \
+  -cpu-used 8 -b:v 500k -g 24 -c:a libopus "$MEDIA"
+for mode in recover opening pause manual disabled late; do
+  node packages/web/scripts/playback-recovery.mjs "$mode"
+done
+```
+
+The recovery case selects Portuguese subtitles, changes speed to 1.25x,
+stalls the clock, blocks the reopen and the second version, and lets the
+third play. The opening case starts at seven seconds with two unavailable
+versions. Both check the first playing position, advancing frames, increasing
+decoded audio bytes and a seek to 18 seconds. The other cases check user
+intent, including a pause while the full descriptor response is pending.

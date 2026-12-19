@@ -93,3 +93,28 @@ test('late shared lookup cannot replace a changed or cancelled playback action',
     assert.equal(accepted, mode === 'valid' ? 1 : 0);
   }
 });
+test('track order can change but the available roles must match', () => {
+  const a = { Type: 'Audio' as const, Language: 'por', Codec: 'aac', Index: 1 };
+  const b = {
+    Type: 'Subtitle' as const,
+    Language: 'por',
+    IsForced: true,
+    Index: 2,
+  };
+  const first = source('a', { MediaStreams: [a, b] });
+  const second = source('b', {
+    MediaStreams: [
+      { ...b, Index: 1 },
+      { ...a, Index: 2 },
+    ],
+  });
+  assert.equal(
+    persistentStallCandidate([first, second], first, 1000, 40000),
+    second
+  );
+  const other = { ...second, MediaStreams: [{ ...b, IsForced: false }, a] };
+  assert.equal(
+    persistentStallCandidate([first, other], first, 1000, 40000),
+    undefined
+  );
+});
