@@ -16,14 +16,18 @@
     <meta name="color-scheme" content="dark" />
     <meta name="darkreader-lock" />
     <% if (icons) { %>
-    <link rel="icon" href="<%= root %>favicon.ico" sizes="any" />
-    <link rel="icon" href="<%= root %>icon0.svg" type="image/svg+xml" />
+    <link rel="icon" href="<%= root %>favicon.ico?v=venaryo-b" sizes="any" />
+    <link
+      rel="icon"
+      href="<%= root %>icon0.svg?v=venaryo-b"
+      type="image/svg+xml"
+    />
     <link rel="manifest" href="<%= root %>manifest.json" />
     <% } else { %>
     <!-- The apps' web views fetch an icon again on every navigation, and no tab shows it. -->
     <link rel="icon" href="data:," />
     <% } %>
-    <link rel="apple-touch-icon" href="<%= root %>apple-icon.png" />
+    <link rel="apple-touch-icon" href="<%= root %>apple-icon.png?v=venaryo-b" />
     <script>
       // Players drawn beneath the page show through it, which the apps' web
       // views only render for a page transparent from the start.
@@ -109,14 +113,10 @@
     <div id="splash" aria-hidden="true">
       <div class="splash-logo">
         <div class="splash-breath">
-          <svg viewBox="0 0 1080 1080">
+          <svg viewBox="-240 -240 900 900" aria-hidden="true">
             <path
               fill="#fff"
-              d="M508.34,338.5h3.14c65.24,0,106.01,70.62,73.39,127.12l-160.44,277.88h0c-66.63,0-108.27,-72.13 -74.96,-129.83l158.87,-275.17Z"
-            />
-            <path
-              fill="#fff"
-              d="M547.53,644.5a97.36,99 0,1 0,194.72 0a97.36,99 0,1 0,-194.72 0Z"
+              d="M13 59 H114 Q133 59 143 79 L289 342 Q280 361 253 361 H171 Q150 361 138 339 L2 76 Q-4 59 13 59 Z M220 198 L277 82 Q288 59 310 59 H405 Q424 59 417 76 L297 326 Z"
             />
           </svg>
         </div>

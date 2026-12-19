@@ -402,7 +402,7 @@ function ConfigurationPage() {
         >
           <div className="flex items-center gap-3">
             <img
-              src={userData.addonLogo || '/logo.png'}
+              src={userData.addonLogo || '/logo.png?v=venaryo-b'}
               alt=""
               className="h-10 w-10 shrink-0 rounded-lg object-contain"
             />

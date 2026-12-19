@@ -108,7 +108,7 @@ export function DashboardBrand() {
   const { status } = useStatus();
   return (
     <Brand
-      logo="/logo.png"
+      logo="/logo.png?v=venaryo-b"
       title={status?.settings?.addonName || 'Venaryo'}
       subtitle="Dashboard"
     />

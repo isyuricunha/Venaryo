@@ -24,7 +24,7 @@ export const SERVICE_LOGO_MAP: Record<ServiceId, string> = {
     'https://raw.githubusercontent.com/nzbdav-dev/nzbdav/refs/heads/main/frontend/public/logo.svg',
   altmount:
     'https://raw.githubusercontent.com/javi11/altmount/refs/heads/main/docs/static/img/logo.png',
-  aiostreams: '/logo.png',
+  aiostreams: '/logo.png?v=venaryo-b',
   torrin: 'https://torrin.app/favicon.png',
   qbittorrent: 'https://cdn.jsdelivr.net/gh/selfhst/icons/png/qbittorrent.png',
 };

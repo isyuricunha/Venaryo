@@ -671,7 +671,7 @@ export function AppBlock({
           <div className="flex items-center gap-4">
             <div className="flex-shrink-0 h-12 w-12 rounded-lg bg-gray-900 flex items-center justify-center p-2 shadow-sm">
               <img
-                src="/logo.png"
+                src="/logo.png?v=venaryo-b"
                 alt="AIOStreams"
                 className="h-full w-full object-contain"
               />

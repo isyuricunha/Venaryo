@@ -22,7 +22,7 @@ export function LoadingOverlayWithLogo({ title }: { title?: string }) {
         )}
       >
         {/* <img
-          src="/logo.png"
+          src="/logo.png?v=venaryo-b"
           alt="AIOStreams"
           className="h-16 w-16 object-contain select-none"
           draggable={false}

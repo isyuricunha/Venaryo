@@ -73,7 +73,7 @@ export function ResetPage() {
       <Card className="w-full max-w-sm p-6">
         <div className="flex flex-col items-center gap-2 mb-6">
           <img
-            src="/logo.png"
+            src="/logo.png?v=venaryo-b"
             alt="Venaryo"
             className="max-h-[60px] object-contain"
           />

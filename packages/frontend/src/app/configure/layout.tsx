@@ -181,7 +181,7 @@ function ConfigureBrand() {
   }).data?.profiles.find((p) => p.uuid === uuid);
   return (
     <Brand
-      logo={userData.addonLogo || '/logo.png'}
+      logo={userData.addonLogo || '/logo.png?v=venaryo-b'}
       title={userData.addonName || status?.settings?.addonName || 'Venaryo'}
       subtitle={
         !uuid

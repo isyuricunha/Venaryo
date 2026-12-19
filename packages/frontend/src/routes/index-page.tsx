@@ -8,8 +8,8 @@ export function IndexPage() {
     <main className="min-h-screen flex flex-col items-center justify-center gap-8 px-6 text-center">
       <div className="flex flex-col items-center gap-4">
         <img
-          src="/logo.png"
-          alt="AIOStreams"
+          src="/logo.png?v=venaryo-b"
+          alt="Venaryo"
           className="max-h-[90px] object-contain"
         />
         <h1 className="text-3xl font-semibold tracking-tight">AIOStreams</h1>

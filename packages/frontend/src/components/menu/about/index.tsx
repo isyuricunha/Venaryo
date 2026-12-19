@@ -182,7 +182,7 @@ export function AboutContent() {
         <AboutHero
           addonName={addonName}
           addonDescription={addonDescription}
-          logo={userData.addonLogo || '/logo.png'}
+          logo={userData.addonLogo || '/logo.png?v=venaryo-b'}
           version={version}
           channel={channel}
           commit={status?.commit}

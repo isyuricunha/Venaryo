@@ -7,11 +7,15 @@ export function BrandLogo({ className }: { className?: string }) {
   const { name, logo } = useServerInfo();
   const [failed, setFailed] = React.useState(false);
   React.useEffect(() => setFailed(false), [logo]);
+  const source =
+    logo && !failed ? logo : __STANDALONE__ ? './logo.png' : '/logo.png';
+  const builtIn =
+    source === '/logo.png' || source === window.location.origin + '/logo.png';
   return (
     <CachedImage
       data-ui="brand-logo"
-      src={logo && !failed ? logo : __STANDALONE__ ? './logo.png' : '/logo.png'}
-      alt={name ?? 'AIOStreams'}
+      src={builtIn ? source + '?v=venaryo-b' : source}
+      alt={name ?? 'Venaryo'}
       onError={() => setFailed(true)}
       className={className}
     />

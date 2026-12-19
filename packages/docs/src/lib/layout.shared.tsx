@@ -44,7 +44,7 @@ export function baseOptions(): BaseLayoutProps {
           <span className="relative inline-flex h-6 w-6 shrink-0">
             <Image
               src="/logo-light.png"
-              alt="AIOStreams"
+              alt="Venaryo"
               fill
               className="object-contain transition-opacity duration-300 dark:opacity-0"
             />
