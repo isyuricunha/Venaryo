@@ -77,6 +77,8 @@ export interface WebUser {
   avatar: string | null;
   hidden: boolean;
   locked: boolean;
+  /** A live-inherited account the owner reads but cannot edit here. */
+  linked?: boolean;
   /** The user whose history this one reads and writes. */
   historyOf: string;
   /** Null when the history belongs to another user. */

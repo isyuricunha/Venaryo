@@ -139,7 +139,13 @@ export function userDto(
   uuid: string,
   userData: Faced,
   profile: Profile,
-  opts: { forKey?: boolean; self?: boolean; ownerName?: string | null } = {}
+  opts: {
+    forKey?: boolean;
+    self?: boolean;
+    ownerName?: string | null;
+    /** A linked account's own owner profile is not this instance's owner. */
+    linked?: boolean;
+  } = {}
 ) {
   const now = new Date().toISOString();
   const tag = avatarTag(profile.avatar);
@@ -159,7 +165,7 @@ export function userDto(
     Configuration: userConfiguration(),
     aiostreams: {
       profile: profile.id,
-      owner: isOwner(profile),
+      owner: isOwner(profile) && !opts.linked,
       everyone: everyoneUserId(uuid),
       ...(opts.self && profile.lock && isProfileLockHash(profile.lock)
         ? { selfPinMinimum: selfPinMinimum(profile) }
@@ -718,7 +724,7 @@ export async function sessionFromRow(
   row: WatchSessionRow,
   user: Profile,
   own: { remoteIp: string | undefined } | null,
-  opts: { streams?: boolean } = {}
+  opts: { streams?: boolean; uuid?: string } = {}
 ) {
   const client: ClientInfo = own
     ? ctx.client
@@ -729,7 +735,9 @@ export async function sessionFromRow(
         version: row.appVersion ?? '',
       };
   const session = sessionInfo(
-    ctx.uuid,
+    // A linked account's session ids and user id key off its own uuid; the
+    // profile's own name wins over the caller's addon name.
+    opts.uuid ?? ctx.uuid,
     ctx.userData,
     user,
     client,

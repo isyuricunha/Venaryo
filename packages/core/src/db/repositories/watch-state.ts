@@ -190,6 +190,12 @@ export interface WatchHistoryCursor {
   sortAt: number;
   profile: string;
   itemKey: string;
+  /**
+   * The account the cursor row came from, when a page spans linked accounts.
+   * Rows compare as (sortAt desc, uuid asc, profile asc, itemKey desc) across
+   * accounts, and a cursor without it still pages one account.
+   */
+  uuid?: string;
 }
 
 export interface WatchHistoryCounts {
@@ -712,9 +718,19 @@ export class WatchStateRepository {
   ): Promise<WatchStateRow[]> {
     if (!profiles.length) return [];
     const c = opts.after;
-    const after = c
-      ? sql`AND (w.sort_at < ${c.sortAt} OR (w.sort_at = ${c.sortAt} AND (w.persona > ${c.profile} OR (w.persona = ${c.profile} AND w.item_key < ${c.itemKey}))))`
-      : raw('');
+    // A page spanning linked accounts carries a cursor uuid. Rows compare as
+    // (sortAt desc, uuid asc, profile asc, itemKey desc): when the caller's
+    // uuid sorts after the cursor's (c.uuid < uuid), same-sortAt rows are kept
+    // (they come after the cursor); when it sorts before (c.uuid > uuid), they
+    // are dropped (they came before it). The cursor's own account keeps the
+    // per-account (profile, itemKey) rule.
+    const after = !c
+      ? raw('')
+      : c.uuid === undefined || c.uuid === uuid
+        ? sql`AND (w.sort_at < ${c.sortAt} OR (w.sort_at = ${c.sortAt} AND (w.persona > ${c.profile} OR (w.persona = ${c.profile} AND w.item_key < ${c.itemKey}))))`
+        : c.uuid < uuid
+          ? sql`AND w.sort_at <= ${c.sortAt}`
+          : sql`AND w.sort_at < ${c.sortAt}`;
     const listed = (t: string) =>
       raw(
         `(${t}.played = 1 OR ${t}.position_ms > 0)${opts.localOnly ? ` AND ${t}.origin = 'local'` : ''}`
@@ -801,6 +817,61 @@ export class WatchStateRepository {
       favorites: Number(r.favorites ?? 0),
       lastAt: optionalNumber(r.last_at),
     }));
+  }
+
+  private static countsRow(r: {
+    persona: string;
+    played: number | string | null;
+    movies: number | string | null;
+    episodes: number | string | null;
+    in_progress: number | string | null;
+    favorites: number | string | null;
+    last_at: number | string | null;
+  }): WatchHistoryCounts {
+    return {
+      profile: r.persona,
+      played: Number(r.played ?? 0),
+      movies: Number(r.movies ?? 0),
+      episodes: Number(r.episodes ?? 0),
+      inProgress: Number(r.in_progress ?? 0),
+      favorites: Number(r.favorites ?? 0),
+      lastAt: optionalNumber(r.last_at),
+    };
+  }
+
+  /** `historyCounts` for several accounts at once, one query. */
+  static async historyCountsMany(
+    uuids: string[]
+  ): Promise<Map<string, WatchHistoryCounts[]>> {
+    const counts = new Map<string, WatchHistoryCounts[]>();
+    if (!uuids.length) return counts;
+    const rows = await getDb().query<{
+      uuid: string;
+      persona: string;
+      played: number | string | null;
+      movies: number | string | null;
+      episodes: number | string | null;
+      in_progress: number | string | null;
+      favorites: number | string | null;
+      last_at: number | string | null;
+    }>(
+      sql`SELECT uuid, persona,
+                 COUNT(DISTINCT CASE WHEN played = 1 THEN ${ITEM} END) AS played,
+                 COUNT(DISTINCT CASE WHEN played = 1 AND kind = 'movie' THEN ${ITEM} END) AS movies,
+                 COUNT(DISTINCT CASE WHEN played = 1 AND kind = 'episode' THEN ${ITEM} END) AS episodes,
+                 COUNT(DISTINCT CASE WHEN position_ms > 0 THEN ${ITEM} END) AS in_progress,
+                 COUNT(DISTINCT CASE WHEN favorite = 1 THEN ${ITEM} END) AS favorites,
+                 MAX(CASE WHEN ${WATCHED} THEN sort_at END) AS last_at
+            FROM watch_state
+           WHERE uuid IN (${join(uuids.map((u) => sql`${u}`))})
+           GROUP BY uuid, persona`
+    );
+    for (const r of rows) {
+      const list = counts.get(r.uuid) ?? [];
+      list.push(this.countsRow(r));
+      counts.set(r.uuid, list);
+    }
+    return counts;
   }
 
   /** `itemKeys` and the keys of every other spelling of the same items. */

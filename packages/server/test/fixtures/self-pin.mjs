@@ -223,6 +223,146 @@ try {
       }
     });
     process.on('message', async (command) => {
+      if (command?.type === 'create-linked-viewer') {
+        try {
+          const childPassword = randomBytes(20).toString('hex');
+          const { uuid: childUuid } = await UserRepository.createUser(
+            {
+              presets: [],
+              checkOwned: true,
+              formatter: { id: 'gdrive' },
+              sortCriteria: { global: [] },
+            },
+            childPassword,
+            command.email ?? null,
+            {
+              skipAddonReachability: true,
+              parentUuid: uuid,
+              bypassAccessKey: true,
+            }
+          );
+          await ConfigProfileRepository.save(command.name, {
+            uuid: childUuid,
+            encryptedPassword: encryptString(childPassword).data,
+            label: command.name,
+          });
+          // The linked account's display name, as the Discord and invite
+          // flows register it: an alias equal to the profile's owner column.
+          const saved = await ConfigProfileRepository.list(command.name);
+          const profile = saved.find((p) => p.uuid === childUuid);
+          if (profile) {
+            await ConfigProfileRepository.update(
+              command.name,
+              profile.id,
+              command.discord
+                ? { alias: command.discord.username }
+                : { alias: command.name }
+            );
+          }
+          if (command.discord) {
+            await UserRepository.setDiscordIdentity(
+              childUuid,
+              command.discord.id,
+              command.discord.username
+            );
+          }
+          const { WatchStateRepository, WatchSessionRepository, getDb, sql } =
+            await import('@aiostreams/core');
+          const scope = { uuid: childUuid, profile: '' };
+          for (let i = 0; i < (command.history ?? 0); i++) {
+            const baseId = `tt${String(9_000_000 + i).padStart(7, '0')}`;
+            await WatchStateRepository.upsert(
+              scope,
+              {
+                itemKey: 'm|' + baseId,
+                kind: 'movie',
+                mediaType: 'movie',
+                baseId,
+              },
+              {
+                played: true,
+                incrementPlayCount: true,
+                lastPlayedAt:
+                  command.exactSortAt ??
+                  Date.now() +
+                    (command.ascending ? i : -i) * 60_000 +
+                    (command.sortOffset ?? 0),
+                snapshot: { name: `Linked Movie ${i}` },
+              }
+            );
+          }
+          if (command.session) {
+            await WatchSessionRepository.open(scope, 'fixture-session', {
+              itemKey: 'm|tt9000999',
+              kind: 'movie',
+              mediaType: 'movie',
+              baseId: 'tt9000999',
+              positionMs: 60_000,
+              durationMs: 1_800_000,
+              paused: false,
+              userProfile: null,
+              client: 'AIOStreams Web',
+              deviceName: 'Fixture TV',
+              deviceId: 'fixture-tv',
+              appVersion: '1.0.0',
+            });
+          }
+          if (command.disabled) {
+            await getDb().exec(
+              sql`UPDATE users SET legacy_disabled = 1 WHERE uuid = ${childUuid}`
+            );
+          }
+          process.send?.({
+            type: 'linked-created',
+            uuid: childUuid,
+            password: childPassword,
+          });
+        } catch (error) {
+          process.send?.({
+            type: 'linked-create-failed',
+            err: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+      if (command?.type === 'seed-watch-history') {
+        try {
+          const { WatchStateRepository } = await import('@aiostreams/core');
+          const scope = {
+            uuid: command.uuid ?? uuid,
+            profile: command.profile ?? '',
+          };
+          for (let i = 0; i < command.count; i++) {
+            const baseId = `tt${String(
+              9_100_000 + (command.baseOffset ?? 0) + i
+            ).padStart(7, '0')}`;
+            await WatchStateRepository.upsert(
+              scope,
+              {
+                itemKey: 'm|' + baseId,
+                kind: 'movie',
+                mediaType: 'movie',
+                baseId,
+              },
+              {
+                played: true,
+                incrementPlayCount: true,
+                lastPlayedAt:
+                  command.exactSortAt ??
+                  Date.now() +
+                    (command.ascending ? i : -i) * 60_000 +
+                    (command.sortOffset ?? 0),
+                snapshot: { name: `Owner Movie ${i}` },
+              }
+            );
+          }
+          process.send?.({ type: 'history-seeded' });
+        } catch (error) {
+          process.send?.({
+            type: 'history-seed-failed',
+            err: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
       if (command === 'stop') process.disconnect();
       if (
         command?.type === 'hold-config-reads' ||

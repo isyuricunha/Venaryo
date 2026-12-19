@@ -1,4 +1,4 @@
-import { viewerIdentity } from './preferences.js';
+import { linkedViewers, viewerIdentity } from './preferences.js';
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import {
@@ -79,6 +79,11 @@ interface WebUser {
   id: string;
   /** The history this user reads and writes. */
   scope: WatchScope;
+  /**
+   * True for a live-inherited account: its history lives under its own uuid,
+   * and the owner reads it here without editing it.
+   */
+  linked?: boolean;
 }
 
 function usersOf(ctx: JellyfinRequestContext): WebUser[] {
@@ -93,11 +98,39 @@ function ownsScope(user: WebUser): boolean {
   return user.scope.profile === user.profile.id;
 }
 
+/**
+ * A live-inherited account as an Activity entry. Its own owner profile carries
+ * the account's display name, and its history is its own uuid's. Locked so the
+ * history actions the UI offers stay read-only for them.
+ */
+async function linkedUsers(
+  ctx: JellyfinRequestContext
+): Promise<WebUser[] | null> {
+  if (!isOwner(ctx.profile)) return null;
+  const accounts = await linkedViewers(ctx.uuid);
+  return accounts.map((account) => ({
+    profile: {
+      id: '',
+      name: account.name ?? 'Linked viewer',
+    },
+    id: profileUserId(account.uuid, ''),
+    scope: { uuid: account.uuid, profile: '' },
+    linked: true,
+  }));
+}
+
 /** Who the caller may read here: a profile only itself, the owner everyone. */
 function visibleUsers(ctx: JellyfinRequestContext): WebUser[] {
   const users = usersOf(ctx);
   if (isOwner(ctx.profile)) return users;
   return users.filter((u) => u.profile.id === ctx.profile.id);
+}
+
+/** Like `visibleUsers`, but the owner also reads linked accounts' history. */
+async function readableUsers(ctx: JellyfinRequestContext): Promise<WebUser[]> {
+  const users = visibleUsers(ctx);
+  if (!isOwner(ctx.profile)) return users;
+  return [...users, ...((await linkedUsers(ctx)) ?? [])];
 }
 
 /** A session that began with the configuration password, or is the owner's. */
@@ -146,56 +179,94 @@ async function secretOpens(
 }
 
 function encodeCursor(row: WatchStateRow): string {
+  // The account joins the cursor so one page can span linked accounts.
   return Buffer.from(
-    JSON.stringify([row.sortAt, row.profile, row.itemKey])
+    JSON.stringify([row.sortAt, row.uuid, row.profile, row.itemKey])
   ).toString('base64url');
 }
 
 function decodeCursor(raw: string | undefined): WatchHistoryCursor | undefined {
   if (!raw) return undefined;
   try {
-    const [sortAt, profile, itemKey] = JSON.parse(
+    const parsed: unknown = JSON.parse(
       Buffer.from(raw, 'base64url').toString('utf8')
     );
+    if (!Array.isArray(parsed)) return undefined;
+    const [sortAt, second, third, fourth] = parsed as unknown[];
+    // Legacy cursors page one account as [sortAt, profile, itemKey]; newer
+    // ones carry the account as [sortAt, uuid, profile, itemKey].
+    const [uuid, profile, itemKey] =
+      fourth === undefined
+        ? [undefined, second, third]
+        : [second, third, fourth];
     if (
       typeof sortAt === 'number' &&
+      (uuid === undefined || typeof uuid === 'string') &&
       typeof profile === 'string' &&
       typeof itemKey === 'string'
     ) {
-      return { sortAt, profile, itemKey };
+      return { sortAt, profile, itemKey, ...(uuid ? { uuid } : {}) };
     }
   } catch {}
   return undefined;
 }
 
+/** The order a page spanning linked accounts lists rows in. */
+function byRecency(a: WatchStateRow, b: WatchStateRow): number {
+  return (
+    b.sortAt - a.sortAt ||
+    (a.uuid < b.uuid ? -1 : a.uuid > b.uuid ? 1 : 0) ||
+    (a.profile > b.profile ? 1 : a.profile < b.profile ? -1 : 0) ||
+    (a.itemKey < b.itemKey ? 1 : a.itemKey > b.itemKey ? -1 : 0)
+  );
+}
+
 router.get(
   '/AIOStreams/Activity',
   web(async (_req, res, ctx) => {
-    const users = visibleUsers(ctx);
-    const [counts, rows] = await Promise.all([
-      WatchStateRepository.historyCounts(ctx.uuid),
+    const users = await readableUsers(ctx);
+    const linked = users.filter((u) => u.linked);
+    // One query covers the instance's and every linked account's histories.
+    const scopes = [ctx.uuid, ...linked.map((u) => u.scope.uuid)];
+    const [countsByUuid, rows] = await Promise.all([
+      WatchStateRepository.historyCountsMany(scopes),
       isOwner(ctx.profile)
-        ? WatchSessionRepository.listForUuid(ctx.uuid, SESSIONS_LIMIT)
+        ? // A cap per account keeps one account's recent check-ins from
+          // crowding another's active session out of the shared limit.
+          WatchSessionRepository.listForUuids(
+            scopes,
+            SESSIONS_LIMIT * scopes.length
+          )
         : [],
     ]);
     const idleSince =
       Date.now() - appConfig.watchState.sessionIdleTimeout * 1000;
+    const accounts = new Map(linked.map((u) => [u.scope.uuid, u]));
     const sessions = await Promise.all(
       rows
         .filter((row) => row.endedAt == null && row.lastCheckinAt >= idleSince)
         .map((row) => {
-          const user = profileById(
-            ctx.userData,
-            row.userProfile ?? row.profile
-          );
-          return user ? sessionFromRow(ctx, row, user, null) : null;
+          if (row.uuid === ctx.uuid) {
+            const user = profileById(
+              ctx.userData,
+              row.userProfile ?? row.profile
+            );
+            return user ? sessionFromRow(ctx, row, user, null) : null;
+          }
+          const account = accounts.get(row.uuid);
+          // A linked account's session keys off its own uuid; the pseudo
+          // profile carries the account's display name.
+          return account
+            ? sessionFromRow(ctx, row, account.profile, null, {
+                uuid: account.scope.uuid,
+              })
+            : null;
         })
     );
     const playing = sessions.filter((s) => s !== null);
     const live = playing.length
       ? withControls(playing, await controllableDevices(ctx))
       : playing;
-    const byScope = new Map(counts.map((c) => [c.profile, c]));
     const none = {
       played: 0,
       movies: 0,
@@ -207,12 +278,24 @@ router.get(
     const ownerName = (await viewerIdentity(ctx.uuid))?.name;
     res.json({
       users: users.map((u) => ({
-        user: userDto(ctx.uuid, ctx.userData, u.profile, { ownerName }),
+        user: u.linked
+          ? userDto(
+              u.scope.uuid,
+              { addonName: u.profile.name ?? '' },
+              u.profile,
+              { linked: true }
+            )
+          : userDto(ctx.uuid, ctx.userData, u.profile, { ownerName }),
         avatar: u.profile.avatar ?? null,
         hidden: isSeparate(u.profile),
-        locked: !!u.profile.lock,
-        historyOf: profileUserId(ctx.uuid, u.scope.profile),
-        counts: ownsScope(u) ? (byScope.get(u.scope.profile) ?? none) : null,
+        locked: u.linked || !!u.profile.lock,
+        linked: !!u.linked,
+        historyOf: profileUserId(u.scope.uuid, u.scope.profile),
+        counts: ownsScope(u)
+          ? (countsByUuid
+              .get(u.scope.uuid)
+              ?.find((c) => c.profile === u.scope.profile) ?? none)
+          : null,
       })),
       sessions: live,
     });
@@ -242,27 +325,48 @@ router.get(
 router.get(
   '/AIOStreams/History',
   web(async (req, res, ctx) => {
-    const users = visibleUsers(ctx);
+    const users = await readableUsers(ctx);
     const wanted = qs(req, 'userId')?.toLowerCase();
     const scoped = wanted ? users.find((u) => u.id === wanted) : undefined;
     if (wanted && !scoped) {
       res.status(404).json({ Message: 'User not found' });
       return;
     }
-    const profiles = scoped
-      ? [scoped.scope.profile]
-      : [...new Set(users.filter(ownsScope).map((u) => u.scope.profile))];
+    const after = decodeCursor(qs(req, 'cursor'));
     const limit = Math.min(
       Math.max(1, qi(req, 'limit', HISTORY_PAGE)),
       HISTORY_PAGE_MAX
     );
-    const rows = await WatchStateRepository.listHistory(ctx.uuid, profiles, {
-      limit: limit + 1,
-      after: decodeCursor(qs(req, 'cursor')),
-      localOnly: qs(req, 'source') === 'local',
-    });
-    const page = rows.slice(0, limit);
-    const trackers = page.some((r) => r.origin === 'import')
+    const localOnly = qs(req, 'source') === 'local';
+    const page = (uuid: string, profiles: string[]) =>
+      WatchStateRepository.listHistory(uuid, profiles, {
+        limit: limit + 1,
+        after,
+        localOnly,
+      });
+    // A linked account's history lives under its own uuid; without a picked
+    // user the instance's profiles and each linked account's own history merge.
+    const groups = scoped
+      ? [{ uuid: scoped.scope.uuid, profiles: [scoped.scope.profile] }]
+      : [...new Set(users.filter(ownsScope).map((u) => u.scope.uuid))].map(
+          (uuid) => ({
+            uuid,
+            profiles: [
+              ...new Set(
+                users
+                  .filter((u) => ownsScope(u) && u.scope.uuid === uuid)
+                  .map((u) => u.scope.profile)
+              ),
+            ],
+          })
+        );
+    const rows = (
+      await Promise.all(groups.map((g) => page(g.uuid, g.profiles)))
+    )
+      .flat()
+      .sort(byRecency);
+    const picked = rows.slice(0, limit);
+    const trackers = picked.some((r) => r.origin === 'import')
       ? new Map(
           (await PlaybackHandoffRepository.listAllSinks(ctx.uuid)).map((s) => [
             s.id,
@@ -270,12 +374,12 @@ router.get(
           ])
         )
       : new Map<string, string>();
-    const items = await mapLimited(page, ROW_CONCURRENCY, (row) =>
+    const items = await mapLimited(picked, ROW_CONCURRENCY, (row) =>
       summaryItem(ctx, row)
     );
     res.json({
-      items: page.map((row, i) => ({
-        userId: profileUserId(ctx.uuid, row.profile),
+      items: picked.map((row, i) => ({
+        userId: profileUserId(row.uuid, row.profile),
         itemKey: row.itemKey,
         kind: row.kind,
         played: row.played,
@@ -296,7 +400,8 @@ router.get(
           Type: row.kind === 'episode' ? 'Episode' : 'Movie',
         },
       })),
-      cursor: rows.length > limit ? encodeCursor(page[page.length - 1]) : null,
+      cursor:
+        rows.length > limit ? encodeCursor(picked[picked.length - 1]) : null,
     });
   })
 );

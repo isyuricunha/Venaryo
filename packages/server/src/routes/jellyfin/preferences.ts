@@ -197,6 +197,28 @@ export async function viewerIdentity(uuid: string) {
   );
 }
 
+/** The source account's live-inherited viewers, oldest first, by creation time. */
+export async function linkedViewers(parentUuid: string) {
+  return getDb().query<{
+    uuid: string;
+    name: string | null;
+    email: string | null;
+    discord: number;
+  }>(
+    sql`SELECT u.uuid,
+      COALESCE(NULLIF(u.discord_username, ''), (
+        SELECT p.alias FROM config_profiles p
+        WHERE p.uuid = u.uuid AND p.alias = p.owner
+        ORDER BY p.created_at LIMIT 1
+      )) AS name,
+      u.email,
+      CASE WHEN u.discord_id IS NOT NULL THEN 1 ELSE 0 END AS discord
+      FROM users u
+      WHERE u.parent_uuid = ${parentUuid} AND u.legacy_disabled = 0
+      ORDER BY u.created_at ASC`
+  );
+}
+
 export async function viewerSettings(uuid: string) {
   const viewer = await viewerIdentity(uuid);
   if (!viewer) return null;

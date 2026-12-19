@@ -286,6 +286,21 @@ export class WatchSessionRepository {
     return rows.map(toRow);
   }
 
+  /** `listForUuid` across several accounts, newest first, one query. */
+  static async listForUuids(
+    uuids: string[],
+    limit: number
+  ): Promise<WatchSessionRow[]> {
+    if (!uuids.length) return [];
+    const rows = await getDb().query<DbRow>(
+      sql`SELECT * FROM watch_sessions
+           WHERE uuid IN (${join(uuids.map((u) => sql`${u}`))})
+           ORDER BY last_checkin_at DESC
+           LIMIT ${limit}`
+    );
+    return rows.map(toRow);
+  }
+
   /** Open sessions that have not checked in since `before`. */
   static async listIdle(
     before: number,

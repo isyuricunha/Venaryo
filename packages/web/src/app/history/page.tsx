@@ -81,6 +81,11 @@ export function HistoryPage() {
     () => new Map(users.map((u) => [u.user.Id!, u.user.Name ?? ''])),
     [users]
   );
+  // Linked accounts appear here, but only non-linked known ids are editable.
+  const editable = React.useMemo(
+    () => new Set(users.filter((u) => !u.linked).map((u) => u.user.Id!)),
+    [users]
+  );
 
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = history;
   const sentinel = useInView<HTMLDivElement>(
@@ -121,7 +126,10 @@ export function HistoryPage() {
               />
             </div>
             {full && <ExportButton />}
-            {full && selected && <ResetButton owner={selected} />}
+            {/* A linked account's history is read-only here, so no reset. */}
+            {full && selected && !selected.linked && (
+              <ResetButton owner={selected} />
+            )}
           </>
         }
       />
@@ -169,7 +177,11 @@ export function HistoryPage() {
       ) : view === 'days' ? (
         <Days entries={entries} names={userId ? null : names} />
       ) : (
-        <HistoryTable entries={entries} names={userId ? null : names} />
+        <HistoryTable
+          entries={entries}
+          names={userId ? null : names}
+          editable={editable}
+        />
       )}
       {isFetchingNextPage && <Skeleton className="h-24 w-full rounded-xl" />}
       {!unlisted && <div ref={sentinel} />}
@@ -541,11 +553,13 @@ function EntryMenu({ entries }: { entries: HistoryEntry[] }) {
   const setPlayed = useSetPlayed();
   const clear = useClearHistory();
   const owner = entries[0].userId;
+  const entryUser = activity.data?.users.find((u) => u.user.Id === owner);
+  // Only a known, non-linked user's entries are editable from this account;
+  // unknown ids (another account's sub-profile) stay read-only as well.
+  const editable = !!entryUser && !entryUser.linked;
   // Marking plays as that user, which its PIN guards.
-  const locked =
-    owner !== user.Id &&
-    !!activity.data?.users.find((u) => u.user.Id === owner)?.locked;
-  const watched = locked ? [] : entries.filter((e) => e.played);
+  const locked = !editable || (owner !== user.Id && !!entryUser?.locked);
+  const watched = editable ? entries.filter((e) => e.played) : [];
 
   const unmark = async () => {
     for (const e of watched) {
@@ -590,7 +604,7 @@ function EntryMenu({ entries }: { entries: HistoryEntry[] }) {
           <Trans>Mark unwatched</Trans>
         </DropdownMenuItem>
       )}
-      {full && (
+      {full && editable && (
         <DropdownMenuItem onClick={remove} className="text-red-300">
           <Trans>Remove from history</Trans>
         </DropdownMenuItem>
@@ -680,24 +694,31 @@ function ExportButton() {
 function HistoryTable({
   entries,
   names,
+  editable,
 }: {
   entries: HistoryEntry[];
   names: Map<string, string> | null;
+  /** User ids whose history the caller may edit; only these are selectable. */
+  editable: Set<string>;
 }) {
   const { client } = useSession();
   // Removing, and so selecting, needs the server's history.
   const full = useFeature('history');
   const clear = useClearHistory();
   const [picked, setPicked] = React.useState<Set<string>>(new Set());
+  const pickable = (e: HistoryEntry) => editable.has(e.userId);
+  const selectable = entries.filter(pickable);
   const selected = picked.size;
   const keyOf = (e: HistoryEntry) => `${e.userId}|${e.itemKey}`;
   const toggle = (e: HistoryEntry) =>
     setPicked((prev) => {
+      if (!pickable(e)) return prev;
       const next = new Set(prev);
       if (!next.delete(keyOf(e))) next.add(keyOf(e));
       return next;
     });
-  const allPicked = entries.length > 0 && picked.size === entries.length;
+  const allPicked =
+    selectable.length > 0 && selectable.every((e) => picked.has(keyOf(e)));
 
   const removePicked = async () => {
     const byUser = new Map<string, string[]>();
@@ -762,7 +783,7 @@ function HistoryTable({
                     value={allPicked}
                     onValueChange={() =>
                       setPicked(
-                        allPicked ? new Set() : new Set(entries.map(keyOf))
+                        allPicked ? new Set() : new Set(selectable.map(keyOf))
                       )
                     }
                     aria-label={t`Select all`}
@@ -804,11 +825,13 @@ function HistoryTable({
                 >
                   {full && (
                     <td className="p-3">
-                      <Checkbox
-                        value={picked.has(keyOf(entry))}
-                        onValueChange={() => toggle(entry)}
-                        aria-label={t`Select`}
-                      />
+                      {pickable(entry) && (
+                        <Checkbox
+                          value={picked.has(keyOf(entry))}
+                          onValueChange={() => toggle(entry)}
+                          aria-label={t`Select`}
+                        />
+                      )}
                     </td>
                   )}
                   <td className="p-3">
