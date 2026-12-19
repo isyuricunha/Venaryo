@@ -368,6 +368,7 @@ const SPA_STATIC_ROUTES = [
 ];
 
 const SPA_DYNAMIC_PATTERNS: RegExp[] = [
+  /^\/(invite|reset)\/[^/]+$/,
   /^\/stremio\/[^/]+\/[^/]+\/configure$/,
   /^\/dashboard(\/.*)?$/,
 ];

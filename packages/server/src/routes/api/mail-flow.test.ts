@@ -187,6 +187,21 @@ it('configures the SMTP relay and the inheritance source', async () => {
   expect(snapshot.body.data.inheritFromUuid).toBe(fixtureUuid);
 });
 
+it('serves email entry pages only for single-segment token routes', async () => {
+  for (const prefix of ['/invite', '/reset']) {
+    for (const [suffix, status] of [
+      ['/sample-token', 200],
+      ['', 404],
+      ['/a/b', 404],
+    ] as const) {
+      const page = await request(prefix + suffix, {
+        headers: { Accept: 'text/html' },
+      });
+      expect(page.status).toBe(status);
+    }
+  }
+});
+
 it('sends an invite by email and the link carries the invited address', async () => {
   const sent = await request('/api/v1/dashboard/invites', {
     method: 'POST',
