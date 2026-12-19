@@ -1,3 +1,4 @@
+import { useVersionFlag } from '@/lib/jellyfin/version-settings';
 import { t } from '@lingui/core/macro';
 import React from 'react';
 import { toast } from 'sonner';
@@ -102,7 +103,7 @@ export function useStraightPlay(): (
   item: BaseItemDto,
   startMs: number
 ) => boolean {
-  const [autoPlay] = useSetting(settings.playback.autoPlayFirst);
+  const [autoPlay] = useVersionFlag('autoPlayFirst');
   return React.useCallback(
     (item, startMs) =>
       autoPlay || isLive(item) || !!rememberedVersion(item, startMs),
@@ -135,7 +136,7 @@ export function PickOnArrival({
 
 /** With the setting on, asks for the item's versions before Play does. */
 export function usePreloadVersions(item: BaseItemDto | undefined) {
-  const [preload] = useSetting(settings.playback.preloadVersions);
+  const [preload] = useVersionFlag('preloadVersions');
   const queryClient = useQueryClient();
   const infoOptions = usePlaybackInfoOptions();
   const downloaded = useFindDownloaded();
@@ -172,7 +173,7 @@ export function VersionPickerProvider({
   const playVersion = usePlay();
   const addDownloads = useAddDownloads();
   const downloaded = useFindDownloaded();
-  const [autoPick] = useSetting(settings.playback.autoPlayFirst);
+  const [autoPick] = useVersionFlag('autoPlayFirst');
   const { client } = useSession();
   const { startupSources } = useServerInfo();
   const { base } = client;

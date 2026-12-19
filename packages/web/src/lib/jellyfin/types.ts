@@ -55,6 +55,7 @@ export type AiostreamsUser = UserDto & {
     /** Manages the other profiles' settings and everyone's. */
     owner?: boolean;
     everyone?: string;
+    managedVersions?: { autoPlayFirst: boolean; preloadVersions: boolean };
     /** Sent only to a signed-in profile that can change its existing PIN. */
     selfPinMinimum?: 4 | 6;
   };

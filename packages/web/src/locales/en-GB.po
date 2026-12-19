@@ -6640,6 +6640,10 @@ msgstr "You'll be reminded at {time}"
 msgid "Your {name}"
 msgstr "Your {name}"
 
+#: src/app/settings/playback.tsx
+msgid "Your administrator controls automatic playback and version lookup."
+msgstr "Your administrator controls automatic playback and version lookup."
+
 #: src/app/settings/_components/version-settings.tsx
 msgid "Your badges"
 msgstr "Your badges"

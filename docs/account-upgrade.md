@@ -41,3 +41,14 @@ For regression testing, start on a public alias in a clean browser, verify the
 role warning with a disallowed account, sign in with an allowed account,
 reload and reopen the alias in a new tab. Confirm the same profile opens and
 that a different alias does not inherit the session.
+
+### Linked viewer accounts
+
+Discord and email invite accounts with a parent use the Discord username or
+the registered profile alias as their primary name. The server label stays
+separate. The web player inherits **Auto-play the first version** and **Find
+versions when a title opens** from the parent owner, falling back to Everyone
+when unset. Reload the player after a parent change. Linked accounts cannot
+override these switches. Quick filters, badges and next-episode settings
+remain personal. The Donate action opens LivePix and Source code opens the
+Venaryo fork.

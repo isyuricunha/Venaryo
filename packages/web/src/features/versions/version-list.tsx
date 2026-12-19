@@ -1,3 +1,4 @@
+import { useVersionFlag } from '@/lib/jellyfin/version-settings';
 import { plural, t } from '@lingui/core/macro';
 import { Trans } from '@lingui/react/macro';
 import React from 'react';
@@ -115,7 +116,7 @@ export function Versions({
   );
   const { completed, total } = progress ?? { completed: 0, total: 0 };
   const observeDiscovery = discovery.observe;
-  const [preloaded] = useSetting(settings.playback.preloadVersions);
+  const [preloaded] = useVersionFlag('preloadVersions');
   const info = usePlaybackInfo(
     item.Id!,
     request.playing

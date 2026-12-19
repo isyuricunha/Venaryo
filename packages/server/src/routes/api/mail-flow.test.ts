@@ -236,6 +236,16 @@ it('accepts the invite with a username and password and inherits the sources', a
     body: JSON.stringify({ Username: inviteUsername, Pw: invitePassword }),
   });
   expect(auth.status).toBe(200);
+  expect(auth.body.User.Name).toBe(inviteUsername);
+  expect(auth.body.SessionInfo.UserName).toBe(inviteUsername);
+  const me = await request('/jellyfin/Users/Me', {
+    headers: { 'X-Emby-Token': auth.body.AccessToken },
+  });
+  expect(me.body.Name).toBe(inviteUsername);
+  expect(me.body.aiostreams.managedVersions).toEqual({
+    autoPlayFirst: false,
+    preloadVersions: false,
+  });
   expect(String(auth.body.User?.Id).replace(/-/g, '')).toBe(
     inviteUuid.replace(/-/g, '')
   );

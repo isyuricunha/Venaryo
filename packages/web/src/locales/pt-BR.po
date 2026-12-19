@@ -6673,6 +6673,10 @@ msgstr "Lembrete marcado para as {time}"
 msgid "Your {name}"
 msgstr "Seu {name}"
 
+#: src/app/settings/playback.tsx
+msgid "Your administrator controls automatic playback and version lookup."
+msgstr "O administrador define a reprodução automática e a busca de versões."
+
 #: src/app/settings/_components/version-settings.tsx
 msgid "Your badges"
 msgstr "Seus selos"

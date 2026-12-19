@@ -1,7 +1,6 @@
 import { Button } from '@aiostreams/ui/button';
 import { Modal } from '@aiostreams/ui/modal';
-import { SiGithubsponsors } from 'react-icons/si';
-import { SiKofi } from 'react-icons/si';
+import { openDonation } from '../core/donation';
 import { uiText } from '../core/text';
 
 export function DonationModal({
@@ -11,8 +10,6 @@ export function DonationModal({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const githubSponsorsUrl = 'https://github.com/sponsors/Viren070';
-  const kofiUrl = 'https://ko-fi.com/Viren070';
   return (
     <Modal open={open} onOpenChange={onOpenChange} title={uiText.donateTitle}>
       <div className="flex flex-col gap-5 items-center text-center p-2">
@@ -24,19 +21,10 @@ export function DonationModal({
         <div className="flex flex-col gap-3 w-full mt-2">
           <Button
             intent="alert-subtle"
-            onClick={() => window.open(githubSponsorsUrl, '_blank')}
-            leftIcon={<SiGithubsponsors />}
+            onClick={openDonation}
             className="w-full"
           >
-            GitHub Sponsors
-          </Button>
-          <Button
-            intent="alert-subtle"
-            onClick={() => window.open(kofiUrl, '_blank')}
-            leftIcon={<SiKofi />}
-            className="w-full"
-          >
-            Ko-fi
+            LivePix
           </Button>
         </div>
       </div>

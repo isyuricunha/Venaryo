@@ -51,6 +51,8 @@ import { resolveQuickConnectApproval } from './quickconnect.js';
 import { subtitleUrlFor, summaryItem } from './items.js';
 import {
   everyoneUserId,
+  viewerSettings,
+  viewerIdentity,
   prefsScope,
   saveUserConfiguration,
   storedUserConfiguration,
@@ -132,12 +134,13 @@ export function userDto(
   uuid: string,
   userData: Faced,
   profile: Profile,
-  opts: { forKey?: boolean; self?: boolean } = {}
+  opts: { forKey?: boolean; self?: boolean; ownerName?: string | null } = {}
 ) {
   const now = new Date().toISOString();
   const tag = avatarTag(profile.avatar);
   return {
-    Name: profileName(userData, profile),
+    Name:
+      (isOwner(profile) && opts.ownerName) || profileName(userData, profile),
     ServerId: instanceServerId(),
     ServerName: serverName(),
     Id: profileUserId(uuid, profile.id),
@@ -235,6 +238,17 @@ function clientOf(req: Request): ClientInfo {
   );
 }
 
+async function signedInUser(uuid: string, userData: Faced, profile: Profile) {
+  const user = userDto(uuid, userData, profile, { self: true });
+  const viewer = await viewerSettings(uuid);
+  if (!viewer) return user;
+  return {
+    ...user,
+    Name: isOwner(profile) && viewer.name ? viewer.name : user.Name,
+    aiostreams: { ...user.aiostreams, managedVersions: viewer.managedVersions },
+  };
+}
+
 export async function authenticationResult(
   req: Request,
   uuid: string,
@@ -244,6 +258,7 @@ export async function authenticationResult(
   opts: { provedPassword?: boolean; inheritMediaSessionFrom?: string } = {}
 ) {
   const client = clientOf(req);
+  const identity = await signedInUser(uuid, userData, profile);
   // Switching a profile is not a fresh sign-in and must not revive logged-out media access.
   const session =
     opts.inheritMediaSessionFrom === undefined
@@ -251,10 +266,13 @@ export async function authenticationResult(
       : readToken(opts.inheritMediaSessionFrom)?.s;
   return {
     User: {
-      ...userDto(uuid, userData, profile, { self: true }),
+      ...identity,
       Configuration: await storedUserConfiguration(watchScopeOf(uuid, profile)),
     },
-    SessionInfo: sessionInfo(uuid, userData, profile, client, req.userIp),
+    SessionInfo: {
+      ...sessionInfo(uuid, userData, profile, client, req.userIp),
+      UserName: identity.Name,
+    },
     AccessToken: mintToken({
       s: session,
       u: uuid,
@@ -279,7 +297,7 @@ function allUsers(
   uuid: string,
   userData: UserData,
   caller: Profile,
-  opts: { forKey?: boolean } = {}
+  opts: { forKey?: boolean; ownerName?: string | null } = {}
 ) {
   return profilesOf(userData)
     .filter((p) => (opts.forKey ? isOwner(p) || !p.lock : listedFor(caller, p)))
@@ -579,7 +597,7 @@ router.get(
     res.json({
       ...(await withLiveTv(
         ctx,
-        userDto(ctx.uuid, ctx.userData, ctx.profile, { self: true })
+        await signedInUser(ctx.uuid, ctx.userData, ctx.profile)
       )),
       Configuration: await storedUserConfiguration(ctx.watch),
     });
@@ -589,7 +607,12 @@ router.get(
   '/Users',
   jf(async (_req, res, ctx) => {
     res.json(
-      allUsers(ctx.uuid, ctx.userData, ctx.profile, { forKey: !!ctx.apiKey })
+      allUsers(ctx.uuid, ctx.userData, ctx.profile, {
+        forKey: !!ctx.apiKey,
+        ownerName: ctx.apiKey
+          ? undefined
+          : (await viewerIdentity(ctx.uuid))?.name,
+      })
     );
   })
 );
@@ -606,7 +629,9 @@ router.get(
     res.json({
       ...(await withLiveTv(
         ctx,
-        userDto(ctx.uuid, ctx.userData, profile, { forKey: !!ctx.apiKey })
+        !ctx.apiKey && profile.id === ctx.profile.id
+          ? await signedInUser(ctx.uuid, ctx.userData, profile)
+          : userDto(ctx.uuid, ctx.userData, profile, { forKey: !!ctx.apiKey })
       )),
       Configuration: await storedUserConfiguration(
         watchScopeOf(ctx.uuid, profile)

@@ -1,3 +1,4 @@
+import { useVersionFlag } from '@/lib/jellyfin/version-settings';
 import { plural, t } from '@lingui/core/macro';
 import { Select } from '@aiostreams/ui/select';
 import { Switch } from '@aiostreams/ui/switch';
@@ -72,8 +73,8 @@ function SegmentActionSelect({ type }: { type: SegmentType }) {
 
 export function PlaybackSection() {
   const { prefs, update, locked } = usePlaybackPrefs();
-  const [autoPlay, setAutoPlay] = useSetting(settings.playback.autoPlayFirst);
-  const [preload, setPreload] = useSetting(settings.playback.preloadVersions);
+  const [autoPlay, setAutoPlay, managed] = useVersionFlag('autoPlayFirst');
+  const [preload, setPreload] = useVersionFlag('preloadVersions');
   const [nextPrompt, setNextPrompt] = useSetting(settings.next.prompt);
   const [nextLead, setNextLead] = useSetting(settings.next.lead);
   const [nextCountdown, setNextCountdown] = useSetting(settings.next.countdown);
@@ -102,7 +103,17 @@ export function PlaybackSection() {
 
   return (
     <>
-      <SettingsCard name="versions" title={t`Versions`} holds="profile">
+      <SettingsCard
+        name="versions"
+        title={t`Versions`}
+        holds="profile"
+        plain={managed}
+        description={
+          managed
+            ? t`Your administrator controls automatic playback and version lookup.`
+            : undefined
+        }
+      >
         <Switch
           side="right"
           label={t`Auto-play the first version`}
@@ -111,6 +122,7 @@ export function PlaybackSection() {
               ? t`Play starts the first version, and resuming goes back to the version you were watching. Hold Play to choose instead.`
               : t`Play lists the versions to choose from, but resuming goes back to the version you were watching. Hold Play to do the other: start the first version, or list them when resuming.`
           }
+          disabled={managed}
           value={autoPlay}
           onValueChange={setAutoPlay}
         />
@@ -118,6 +130,7 @@ export function PlaybackSection() {
           side="right"
           label={t`Find versions when a title opens`}
           help={t`Looks for versions as soon as a title's page opens, so Play and the version list don't wait. Each title you open is looked up, even if you don't play it.`}
+          disabled={managed}
           value={preload}
           onValueChange={setPreload}
         />

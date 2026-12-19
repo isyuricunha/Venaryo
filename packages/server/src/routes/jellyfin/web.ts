@@ -1,3 +1,4 @@
+import { viewerIdentity } from './preferences.js';
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import {
@@ -203,9 +204,10 @@ router.get(
       favorites: 0,
       lastAt: null,
     };
+    const ownerName = (await viewerIdentity(ctx.uuid))?.name;
     res.json({
       users: users.map((u) => ({
-        user: userDto(ctx.uuid, ctx.userData, u.profile),
+        user: userDto(ctx.uuid, ctx.userData, u.profile, { ownerName }),
         avatar: u.profile.avatar ?? null,
         hidden: isSeparate(u.profile),
         locked: !!u.profile.lock,
@@ -225,9 +227,10 @@ function switchable(ctx: JellyfinRequestContext): WebUser[] {
 router.get(
   '/AIOStreams/Users',
   web(async (_req, res, ctx) => {
+    const ownerName = (await viewerIdentity(ctx.uuid))?.name;
     res.json(
       switchable(ctx).map((u) => ({
-        user: userDto(ctx.uuid, ctx.userData, u.profile),
+        user: userDto(ctx.uuid, ctx.userData, u.profile, { ownerName }),
         avatar: u.profile.avatar ?? null,
         hidden: isSeparate(u.profile),
         needs: secretFor(ctx, u),
@@ -383,12 +386,13 @@ router.get(
   web(async (_req, res, ctx) => {
     const owners = visibleUsers(ctx).filter(ownsScope);
     const profiles = [...new Set(owners.map((u) => u.scope.profile))];
+    const ownerName = (await viewerIdentity(ctx.uuid))?.name;
     const head = JSON.stringify({
       exportedAt: new Date().toISOString(),
       users: owners.map((u) => ({
         id: u.id,
         profile: u.scope.profile,
-        name: userDto(ctx.uuid, ctx.userData, u.profile).Name,
+        name: userDto(ctx.uuid, ctx.userData, u.profile, { ownerName }).Name,
       })),
     });
     res.setHeader(

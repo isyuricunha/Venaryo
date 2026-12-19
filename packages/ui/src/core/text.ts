@@ -26,10 +26,9 @@ export const uiText = {
   dialog: 'Dialog',
   drawer: 'Drawer',
   openMenu: 'Open main menu',
-  donateTitle: 'Support AIOStreams',
-  donateHeading: 'Donate to Me',
-  donateBody:
-    'AIOStreams is a solo project built and maintained by me in my free time. If you find it useful, please consider supporting my work. Your donation helps me keep the project alive and improve it for everyone!',
+  donateTitle: 'Support Venaryo',
+  donateHeading: 'Support the project',
+  donateBody: 'You can support Venaryo through LivePix.',
 };
 
 export function setUiText(text: typeof uiText): void {

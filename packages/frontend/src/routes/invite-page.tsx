@@ -40,7 +40,7 @@ export function InvitePage() {
       ),
     onSuccess: () => {
       toast.success('Profile created. You can sign in now.');
-      window.location.href = '/login';
+      window.location.replace('/jellyfin/web/index.html');
     },
     onError: (err) => {
       if (err instanceof APIError && err.is('USERNAME_TAKEN')) {

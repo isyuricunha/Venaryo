@@ -1,5 +1,8 @@
 import {
   AUDIO_TYPES,
+  getDb,
+  sql,
+  ownerScope,
   isOwner,
   JellyfinRepository,
   profileUserId,
@@ -172,4 +175,80 @@ export async function saveUserConfiguration(
       )
     )
   );
+}
+
+const WEB_PREFS = 'aiostreams-web';
+
+// Only the server-provisioned relation authorizes reading a source account.
+// Never accept a parent UUID, display name or policy from the client.
+export async function viewerIdentity(uuid: string) {
+  return getDb().maybeOne<{ source: string; name: string | null }>(
+    sql`SELECT u.parent_uuid AS source,
+      COALESCE(NULLIF(u.discord_username, ''), (
+        SELECT p.alias FROM config_profiles p
+        WHERE p.uuid = u.uuid AND p.alias = p.owner
+        ORDER BY p.created_at LIMIT 1
+      )) AS name
+      FROM users u WHERE u.uuid = ${uuid} AND u.parent_uuid IS NOT NULL`
+  );
+}
+
+export async function viewerSettings(uuid: string) {
+  const viewer = await viewerIdentity(uuid);
+  if (!viewer) return null;
+  const [own, everyone] = await Promise.all(
+    [ownerScope(viewer.source), everyoneScope(viewer.source)].map(
+      async (scope) => {
+        const row = await JellyfinRepository.getDisplayPrefs(
+          scope,
+          WEB_PREFS,
+          WEB_PREFS
+        );
+        return row?.CustomPrefs as Record<string, unknown> | undefined;
+      }
+    )
+  );
+  // The web store encodes true as '1' and an explicit built-in default as '~'.
+  const flag = (key: string) => (own?.[key] ?? everyone?.[key]) === '1';
+  return {
+    name: viewer.name,
+    managedVersions: {
+      autoPlayFirst: flag('autoPlayFirst'),
+      preloadVersions: flag('preloadVersions'),
+    },
+  };
+}
+
+export async function versionOverrides(
+  uuid: string,
+  id: string,
+  client: string
+) {
+  if (id !== WEB_PREFS || client !== WEB_PREFS) return {};
+  const viewer = await viewerSettings(uuid);
+  if (!viewer) return {};
+  return {
+    autoPlayFirst: viewer.managedVersions.autoPlayFirst ? '1' : '0',
+    preloadVersions: viewer.managedVersions.preloadVersions ? '1' : '0',
+  };
+}
+
+export async function writableDisplayPrefs(
+  uuid: string,
+  id: string,
+  client: string,
+  body: Record<string, unknown>
+) {
+  if (
+    id !== WEB_PREFS ||
+    client !== WEB_PREFS ||
+    !body.CustomPrefs ||
+    typeof body.CustomPrefs !== 'object' ||
+    !(await viewerIdentity(uuid))
+  )
+    return body;
+  const prefs = { ...body.CustomPrefs } as Record<string, unknown>;
+  delete prefs.autoPlayFirst;
+  delete prefs.preloadVersions;
+  return { ...body, CustomPrefs: prefs };
 }

@@ -32,8 +32,7 @@ import { TextInput } from '@aiostreams/ui/text-input';
 import { Select } from '@aiostreams/ui/select';
 import { LoadingSpinner } from '@aiostreams/ui/loading-spinner';
 import { cn } from '@aiostreams/ui/core/styling';
-import { DonationModal } from '@aiostreams/ui/shared/donation-modal';
-import { useDisclosure } from '@aiostreams/ui/hooks/disclosure';
+import { openDonation } from '@aiostreams/ui/core/donation';
 import { useMediaQuery } from '@aiostreams/ui/hooks/media-query';
 import { currentHost } from '@/lib/hosts';
 import { shellHost } from '@/lib/hosts/shell';
@@ -706,7 +705,6 @@ export function SettingsPage({ tab, who }: { tab: string; who: string }) {
         : all,
     [all, whose.target, layer]
   );
-  const donation = useDisclosure(false);
   const wide = useMediaQuery('(min-width: 1024px)');
   const [query, setQuery] = React.useState('');
   const typed = React.useMemo(() => searchWords(query), [query]);
@@ -720,7 +718,7 @@ export function SettingsPage({ tab, who }: { tab: string; who: string }) {
     words,
     who: target,
     onQuery: setQuery,
-    onDonate: donation.open,
+    onDonate: openDonation,
     whoseField: (
       <WhoseField
         whose={whose}
@@ -745,7 +743,6 @@ export function SettingsPage({ tab, who }: { tab: string; who: string }) {
       ) : (
         <NarrowSettings {...shared} picked={picked} />
       )}
-      <DonationModal open={donation.isOpen} onOpenChange={donation.toggle} />
     </SettingsLayer>
   );
 }

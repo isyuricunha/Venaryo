@@ -1,3 +1,4 @@
+import { useVersionFlag } from '@/lib/jellyfin/version-settings';
 import { t } from '@lingui/core/macro';
 import { Trans } from '@lingui/react/macro';
 import React from 'react';
@@ -369,7 +370,7 @@ export function PlayerPage({
     });
   };
   const [instead, setInstead] = React.useState<string>();
-  const [autoPlay] = useSetting(settings.playback.autoPlayFirst);
+  const [autoPlay] = useVersionFlag('autoPlayFirst');
   const selectedByUser =
     venaryoAutomatic?.viewer === client &&
     venaryoAutomatic?.itemId === itemId &&

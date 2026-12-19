@@ -17,6 +17,7 @@ type Fixture = {
   uuid: string;
   password: string;
   apiKey: string;
+  ownerPin: string;
 };
 
 const DISCORD_USER = {
@@ -114,6 +115,7 @@ function startFixture(discordUrl: string) {
 
 let fixture: ReturnType<typeof startFixture>;
 let origin: string;
+let sourceKey = '';
 let adminCookie = '';
 
 async function request(
@@ -170,6 +172,17 @@ beforeAll(async () => {
   fixture = startFixture(discordOrigin);
   const message = await fixture.ready;
   origin = message.origin;
+  const ownerLogin = await request('/jellyfin/Users/AuthenticateByName', {
+    method: 'POST',
+    body: JSON.stringify({
+      Username: message.uuid,
+      Pw: message.password + '/' + message.ownerPin,
+    }),
+  });
+  expect(ownerLogin.status).toBe(200);
+  expect(ownerLogin.body.User.Name).toBe('Fixture owner');
+  expect(ownerLogin.body.User.aiostreams.managedVersions).toBeUndefined();
+  sourceKey = ownerLogin.body.AccessToken;
   const login = await request('/api/v1/auth/login', {
     method: 'POST',
     body: JSON.stringify({
@@ -266,6 +279,13 @@ describe('Discord callback gates (mocked Discord API)', () => {
     const me = await request(base + '/Users/Me', { headers });
     expect(me.status).toBe(200);
     expect(me.body.Id).toBeTruthy();
+    expect(me.body.Name).toBe(DISCORD_USER.username);
+    for (const path of ['/Users', '/AIOStreams/Users']) {
+      const list = await request(base + path, { headers });
+      expect(list.status).toBe(200);
+      const entry = list.body[0];
+      expect((entry.user ?? entry).Name).toBe(DISCORD_USER.username);
+    }
     const views = await request(base + '/Users/' + me.body.Id + '/Views', {
       headers,
     });
@@ -273,6 +293,68 @@ describe('Discord callback gates (mocked Discord API)', () => {
     expect(
       (await request('/jellyfin/u/stream/Users/Me', { headers })).status
     ).toBe(401);
+  });
+
+  it('inherits only the two version flags and ignores guest overrides', async () => {
+    const path =
+      '/jellyfin/DisplayPreferences/aiostreams-web?client=aiostreams-web';
+    const owner = { 'X-Emby-Token': sourceKey };
+    const save = async (
+      headers: typeof owner,
+      CustomPrefs: Record<string, string>,
+      url = path
+    ) => {
+      const response = await request(url, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ CustomPrefs: { saved: '1', ...CustomPrefs } }),
+      });
+      expect(response.status).toBe(204);
+    };
+    const defaults = (await request('/jellyfin/Users', { headers: owner }))
+      .body[0].aiostreams.everyone;
+    await save(
+      owner,
+      { autoPlayFirst: '1', preloadVersions: '1' },
+      path + '&userId=' + defaults
+    );
+    await save(owner, { preloadVersions: '~', privateKey: 'owner' });
+    const result = await discordCallback();
+    const token = new URLSearchParams(
+      new URL(result.location, origin).hash.slice(1)
+    ).get('discord-token')!;
+    const headers = { 'X-Emby-Token': token };
+    const me = async () =>
+      (await request('/jellyfin/Users/Me', { headers })).body;
+    expect((await me()).aiostreams.managedVersions).toEqual({
+      autoPlayFirst: true,
+      preloadVersions: false,
+    });
+    await save(headers, {
+      autoPlayFirst: '0',
+      preloadVersions: '1',
+      chapterSkips: '0',
+    });
+    const prefs = (await request(path, { headers })).body.CustomPrefs;
+    expect(prefs).toMatchObject({
+      autoPlayFirst: '1',
+      preloadVersions: '0',
+      chapterSkips: '0',
+    });
+    expect(prefs.privateKey).toBeUndefined();
+    await save(owner, { autoPlayFirst: '~', preloadVersions: '1' });
+    expect((await me()).aiostreams.managedVersions).toEqual({
+      autoPlayFirst: false,
+      preloadVersions: true,
+    });
+    expect((await request(path, { headers })).body.CustomPrefs).toMatchObject({
+      autoPlayFirst: '0',
+      preloadVersions: '1',
+      chapterSkips: '0',
+    });
+    expect(
+      (await request(path, { headers: owner })).body.CustomPrefs.autoPlayFirst
+    ).toBe('~');
   });
 
   it('refuses a user who is not in the guild (404 member)', async () => {

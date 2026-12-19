@@ -16,7 +16,11 @@ import {
   resolveConfig,
 } from './context.js';
 import { relayMode } from '../../party/mode.js';
-import { prefsScope } from './preferences.js';
+import {
+  prefsScope,
+  versionOverrides,
+  writableDisplayPrefs,
+} from './preferences.js';
 import {
   advertisesVenaryoAutomaticMediated,
   advertisesVenaryoPlayback,
@@ -281,6 +285,7 @@ router.get(
       CustomPrefs: {
         ...defaults.CustomPrefs,
         ...((stored?.CustomPrefs as object) ?? {}),
+        ...(await versionOverrides(ctx.uuid, id, client)),
       },
     });
   })
@@ -302,7 +307,7 @@ router.post(
       scope,
       param(req, 'id'),
       client,
-      body
+      await writableDisplayPrefs(ctx.uuid, param(req, 'id'), client, body)
     );
     res.status(204).end();
   })
