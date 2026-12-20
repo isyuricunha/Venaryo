@@ -123,17 +123,28 @@ function namedRow(
 }
 
 /** The file a stream plays, or a pack's files that may share one layout. */
-type Pick = { file: StoredFile } | { siblings: StoredFile[] };
+type PickedFiles =
+  { file: StoredFile; exact?: true } | { siblings: StoredFile[] };
 
 async function pickFile(
   identity: MediaInfoIdentity,
   rows: StoredFile[],
   metadata: () => Promise<TitleMetadata | undefined>
-): Promise<Pick | undefined> {
+): Promise<PickedFiles | undefined> {
   const named = namedRow(identity, rows);
-  if (named) return { file: named };
+  if (named) {
+    const exact =
+      (named.file === identity.file || named.file === identity.filename) &&
+      // A bare filename shared by different pack members is not a file address.
+      (named.file.includes('/') ||
+        !rows.some(
+          (row) => row.file !== named.file && baseName(row.file) === named.file
+        ));
+    return { file: named, ...(exact && { exact: true }) };
+  }
   const single = rows.find((r) => r.releaseFiles === 1);
-  if (single) return { file: single };
+  if (single)
+    return { file: single, ...(rows.length === 1 && { exact: true }) };
 
   const episode = await metadata();
   if (!episode?.season || !episode.episode) return undefined;
@@ -174,6 +185,7 @@ const fileId = (row: StoredFile) =>
 interface Found {
   record: MediaInfoRecord;
   origin: string;
+  exactLocalFile?: true;
 }
 
 /**
@@ -205,7 +217,7 @@ async function findRecords(
   const unknown = keys.filter((k) => !k.some((key) => rowsByKey.has(key)));
   for (const row of await remoteRows(unknown.flat())) add(row);
 
-  const picks: (Pick | undefined)[] = [];
+  const picks: (PickedFiles | undefined)[] = [];
   for (const [index, identity] of identities.entries()) {
     const rows = byFile(keys[index].flatMap((k) => rowsByKey.get(k) ?? []));
     picks.push(
@@ -223,7 +235,19 @@ async function findRecords(
     if (!pick) return undefined;
     if ('file' in pick) {
       const record = infoOf(pick.file);
-      return record && { record, origin: pick.file.origin };
+      const { origin, releaseKey } = pick.file;
+      return (
+        record && {
+          record,
+          origin,
+          ...(pick.exact === true &&
+            origin === LOCAL_ORIGIN &&
+            (releaseKey.startsWith('btih:') ||
+              releaseKey.startsWith('nh1:')) && {
+              exactLocalFile: true,
+            }),
+        }
+      );
     }
     const siblings = pick.siblings.map(infoOf);
     const first = siblings[0];
@@ -283,12 +307,14 @@ export function storedFileInfo(
   );
 }
 
+type PickStoredMediaInfo = Pick<Found, 'record' | 'exactLocalFile'>;
+
 export async function storedMediaInfoFor(
   identity: MediaInfoIdentity,
   metadata: TitleMetadata | undefined
-): Promise<MediaInfoRecord | undefined> {
+): Promise<PickStoredMediaInfo | undefined> {
   const [found] = await findRecords([identity], async () => metadata);
-  return found?.record;
+  return found;
 }
 
 export async function resolveStoredMediaInfo(
@@ -312,7 +338,12 @@ export async function resolveStoredMediaInfo(
     for (const [index, [stream]] of eligible.entries()) {
       const hit = found[index];
       if (!hit) continue;
-      applyMediaInfo(stream, hit.record, sourceOfOrigin(hit.origin));
+      applyMediaInfo(
+        stream,
+        hit.record,
+        sourceOfOrigin(hit.origin),
+        hit.exactLocalFile === true
+      );
       filledFrom.push(hit.origin);
     }
     noteLookup(eligible.length, filledFrom);

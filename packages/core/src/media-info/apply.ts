@@ -35,9 +35,13 @@ export function layerMediaInfo(
 }
 
 export function applyMediaInfo(
-  stream: Pick<ParsedStream, 'parsedFile' | 'duration' | 'bitrate'>,
+  stream: Pick<
+    ParsedStream,
+    'parsedFile' | 'duration' | 'bitrate' | 'verifiedDurationMs'
+  >,
   record: MediaInfoRecord,
-  source?: MediaInfoSource
+  source?: MediaInfoSource,
+  exactLocalFile = false
 ): void {
   stream.parsedFile = layerMediaInfo(
     stream.parsedFile,
@@ -45,6 +49,11 @@ export function applyMediaInfo(
   );
   if (record.duration && !stream.duration) {
     stream.duration = Math.round(record.duration * 1000);
+  }
+  if (exactLocalFile && record.duration !== undefined) {
+    const measuredMs = Math.round(record.duration * 1000);
+    if (Number.isSafeInteger(measuredMs) && measuredMs > 0)
+      stream.verifiedDurationMs = measuredMs;
   }
   if (record.bitrate && !stream.bitrate) {
     stream.bitrate = record.bitrate;

@@ -69,6 +69,7 @@ export interface VenaryoAutomaticMediaSource {
   readonly Type: 'Default';
   readonly Container: 'ts';
   readonly RunTimeTicks: number;
+  readonly VenaryoSourceRuntimeVerified?: true;
   readonly MediaStreams: readonly (
     | {
         readonly Type: 'Video';

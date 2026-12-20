@@ -102,6 +102,7 @@ export interface MediaSourceRecord {
   size?: number;
   bitrate?: number;
   durationMs?: number;
+  verifiedDurationMs?: number;
   label: string;
   parsedFile?: ParsedFile;
   subtitles: SubtitleTrack[];
@@ -203,6 +204,8 @@ export interface JellyfinMediaSource {
   Path: string;
   Protocol: string;
   MediaStreams: JellyfinMediaStream[];
+  /** RunTimeTicks came from this file, not the item's estimated runtime. */
+  VenaryoSourceRuntimeVerified?: true;
   [key: string]: unknown;
 }
 

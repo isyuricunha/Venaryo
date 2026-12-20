@@ -995,7 +995,14 @@ async function checkAutomaticGrant(descriptor: { k: string }) {
     publicGrant.origin + '/fixture.mp4?signature=fixture'
   );
   const publicPrepared = await armed.prepareAutomatic(proof, input, signal);
-  expect(publicPrepared).toMatchObject({ target, container: 'mpegts' });
+  expect(publicPrepared).toMatchObject({
+    target,
+    container: 'mpegts',
+    automaticMediaSource: {
+      RunTimeTicks: 500 * 10_000_000,
+      VenaryoSourceRuntimeVerified: true,
+    },
+  });
   expect(inspectSource).toHaveBeenCalledExactlyOnceWith(
     {
       principalScope: proof.snapshot.userId,

@@ -975,6 +975,7 @@ export function mediaSourcesFrom(
     support?: PlaySupport;
     profile?: DeviceProfile;
     hasSegments?: boolean;
+    includeVerifiedRuntime?: boolean;
   }
 ): JellyfinMediaSource[] {
   const format = (sourceExtension: string) =>
@@ -1008,6 +1009,7 @@ export function mediaSourcesFrom(
       protocol: ctx.client.name === ANDROID_PLAYER_CLIENT ? 'File' : 'Http',
       runtimeMs: memo.runtimeMs,
       includeExtension: true,
+      includeVerifiedRuntime: opts.includeVerifiedRuntime,
       hasSegments: opts.hasSegments,
       noticePath: nothingToPlayPath(req, ctx),
       tracks: opts.tracks,

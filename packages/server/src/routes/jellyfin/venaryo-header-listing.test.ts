@@ -133,7 +133,10 @@ vi.mock('./items.js', () => ({
     _req: unknown,
     _ctx: unknown,
     _memo: unknown,
-    opts: { offered: typeof fixture.records }
+    opts: {
+      offered: typeof fixture.records;
+      includeVerifiedRuntime?: boolean;
+    }
   ) =>
     opts.offered.map((record) => ({
       Id: record.msid,
@@ -141,6 +144,11 @@ vi.mock('./items.js', () => ({
       Name: record.label,
       Protocol: 'Http',
       Path: record.url,
+      RunTimeTicks: 300 * 10_000_000,
+      ...(record.msid === fixture.protectedId &&
+        opts.includeVerifiedRuntime && {
+          VenaryoSourceRuntimeVerified: true,
+        }),
       RequiredHttpHeaders:
         'requestHeaders' in record ? (record.requestHeaders ?? {}) : {},
       aiostreams: { ...record.extension, id: record.msid },
@@ -279,6 +287,8 @@ describe('mediated-only browser listing and legacy delivery boundary', () => {
         Id: alias,
         ETag: alias,
         Path: '',
+        RunTimeTicks: 300 * 10_000_000,
+        VenaryoSourceRuntimeVerified: true,
         RequiredHttpHeaders: {},
         VenaryoRequiresMediation: true,
         aiostreams: { id: alias },
@@ -355,11 +365,18 @@ describe('mediated-only browser listing and legacy delivery boundary', () => {
       expect(fixture.renew).toHaveBeenCalledTimes(1);
       const declined = await post(renewBody);
       expect(declined).not.toHaveProperty('VenaryoSourceRenewed');
-      const legacy = await post({ ...body, EnableRequiredHttpHeaders: true });
+      const legacy = await post(
+        { ...body, EnableRequiredHttpHeaders: true },
+        { ...viewer, 'X-Fixture-Mediated': 'false' }
+      );
       expect(legacy.MediaSources[0]).toMatchObject({
         Id: fixture.protectedId,
+        RunTimeTicks: 300 * 10_000_000,
         RequiredHttpHeaders: { Authorization: 'Bearer fixture-private' },
       });
+      expect(legacy.MediaSources[0]).not.toHaveProperty(
+        'VenaryoSourceRuntimeVerified'
+      );
     } finally {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));

@@ -6,10 +6,14 @@ import { test } from 'node:test';
 // Initialise the same dependency graph as the server entry point.
 import '../index.js';
 import { initialiseConfig } from '../config/index.js';
+import { applyMediaInfo } from '../media-info/apply.js';
+import { MediaInfoRepository } from '../db/repositories/media-info.js';
+import { MEDIA_INFO_VERSION } from '../media-info/record.js';
 import { closeDb, initDb } from '../db/db.js';
 import type { ParsedStream } from '../db/schemas.js';
 import { isChannel } from './livetv.js';
 import {
+  applyStoredMediaInfo,
   buildMediaSource,
   sourceRecordFrom,
   withLivePlaybackMode,
@@ -57,6 +61,98 @@ test('HLS with a query retains VOD duration without changing its legacy category
   assert.equal(result.IsInfiniteStream, false);
   assert.equal(result.RunTimeTicks, duration * 10_000);
   assert.equal(result.aiostreams?.type, 'live');
+});
+
+test('legacy title estimates and unverified source hints do not prove a seekable file timeline', () => {
+  const record = sourceRecordFrom(
+    'fixture-profile',
+    'fixture-clip',
+    { ...stream, url: 'https://media.example.test/clip.mp4' },
+    formatted,
+    formatted.name,
+    [],
+    false
+  );
+  const options = {
+    id: 'fixture-source',
+    runtimeMs: 45 * 60_000,
+    includeExtension: true,
+    includeVerifiedRuntime: true,
+    subtitleFormat: () => 'srt' as const,
+    subtitleUrl: () => '',
+  };
+  // The underlying clip is only five minutes, but the item says 45.
+  const fallback = buildMediaSource(record, options);
+  assert.equal(fallback.RunTimeTicks, 45 * 60_000 * 10_000);
+  assert.equal(Object.hasOwn(fallback, 'VenaryoSourceRuntimeVerified'), false);
+
+  const providerHint = buildMediaSource(
+    { ...record, durationMs: 45 * 60_000 },
+    options
+  );
+  assert.equal(providerHint.RunTimeTicks, fallback.RunTimeTicks);
+  assert.equal(
+    Object.hasOwn(providerHint, 'VenaryoSourceRuntimeVerified'),
+    false
+  );
+
+  const measured: Pick<ParsedStream, 'duration' | 'verifiedDurationMs'> = {};
+  applyMediaInfo(
+    measured,
+    { duration: 300, chapters: false, tracks: [] },
+    undefined,
+    true
+  );
+  const actual = sourceRecordFrom(
+    'fixture-profile',
+    'fixture-clip',
+    { ...stream, ...measured, url: record.url },
+    formatted,
+    formatted.name,
+    [],
+    false
+  );
+  const verified = buildMediaSource(actual, options);
+  assert.equal(verified.RunTimeTicks, 5 * 60_000 * 10_000);
+  assert.equal(verified.VenaryoSourceRuntimeVerified, true);
+  assert.equal(
+    Object.hasOwn(
+      buildMediaSource(actual, {
+        ...options,
+        fields: new Set(['venaryosourceruntimeverified']),
+      }),
+      'VenaryoSourceRuntimeVerified'
+    ),
+    false
+  );
+  assert.equal(
+    Object.hasOwn(
+      buildMediaSource({ ...actual, durationMs: 45 * 60_000 }, options),
+      'VenaryoSourceRuntimeVerified'
+    ),
+    false
+  );
+  assert.equal(
+    Object.hasOwn(
+      buildMediaSource(actual, { ...options, includeVerifiedRuntime: false }),
+      'VenaryoSourceRuntimeVerified'
+    ),
+    false
+  );
+  assert.equal(
+    Object.hasOwn(
+      buildMediaSource({ ...actual, live: true }, options),
+      'VenaryoSourceRuntimeVerified'
+    ),
+    false
+  );
+  assert.equal(
+    Object.hasOwn(
+      buildMediaSource({ ...actual, notice: true }, options),
+      'VenaryoSourceRuntimeVerified'
+    ),
+    false
+  );
 });
 
 test('live channel evidence does not depend on a playlist suffix', () => {
@@ -129,6 +225,56 @@ test('extra cached versions receive the memo playback mode without changing thei
   });
   await initDb(`sqlite://${join(temp, 'fixture.sqlite')}`);
   await initialiseConfig();
+
+  await t.test(
+    'only locally measured source files carry runtime provenance forward',
+    async () => {
+      const localKey = 'btih:' + 'a'.repeat(40);
+      const remoteKey = 'btih:' + 'b'.repeat(40);
+      const fingerprint = 'wd1:' + 'c'.repeat(32);
+      const ambiguousKey = 'btih:' + 'd'.repeat(40);
+      const clip = {
+        file: 'season/clip.mp4',
+        releaseFiles: 2,
+        size: 1024,
+        info: { duration: 300, chapters: false, tracks: [] },
+        version: MEDIA_INFO_VERSION,
+      };
+      await MediaInfoRepository.upsert([
+        { ...clip, releaseKey: localKey, origin: 'local' },
+        { ...clip, releaseKey: remoteKey, origin: 'stremthru' },
+        { ...clip, releaseKey: fingerprint, origin: 'local' },
+        { ...clip, releaseKey: ambiguousKey, origin: 'local' },
+        {
+          ...clip,
+          file: 'clip.mp4',
+          releaseKey: ambiguousKey,
+          origin: 'local',
+        },
+      ]);
+      for (const [key, file, verified] of [
+        [localKey, clip.file, 300_000],
+        [localKey, 'elsewhere/clip.mp4', undefined],
+        [remoteKey, clip.file, undefined],
+        [fingerprint, clip.file, undefined],
+        [ambiguousKey, 'clip.mp4', undefined],
+      ] as const) {
+        const record = sourceRecordFrom(
+          'fixture-profile',
+          'fixture-clip',
+          { ...stream, url: 'https://media.example.test/clip.mp4' },
+          formatted,
+          formatted.name,
+          [],
+          false
+        );
+        record.mediaInfo = { releaseKeys: [key], file };
+        assert.equal(await applyStoredMediaInfo(record, undefined), true);
+        assert.equal(record.durationMs, 300_000);
+        assert.equal(record.verifiedDurationMs, verified);
+      }
+    }
+  );
 
   const format = (identity: string, index: number) =>
     sourceRecordFrom(

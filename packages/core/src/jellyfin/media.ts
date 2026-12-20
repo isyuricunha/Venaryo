@@ -239,26 +239,30 @@ export async function applyStoredMediaInfo(
   let info = await stored();
   // The prober can't send headers or open a YouTube video.
   if (!info && opts.waitMs && !record.needs) {
-    info =
-      (await probeBeforePlay(
-        {
-          url: record.url,
-          mediaInfo: record.mediaInfo,
-          service: record.extension.service,
-          proxied: record.extension.proxied,
-        },
-        { timeoutMs: opts.waitMs, clientIp: opts.clientIp, ids: opts.ids }
-      )) ?? (await stored());
+    const measured = await probeBeforePlay(
+      {
+        url: record.url,
+        mediaInfo: record.mediaInfo,
+        service: record.extension.service,
+        proxied: record.extension.proxied,
+      },
+      { timeoutMs: opts.waitMs, clientIp: opts.clientIp, ids: opts.ids }
+    );
+    info = measured
+      ? { record: measured, exactLocalFile: true }
+      : await stored();
   }
   if (!info) return false;
   const target = {
     parsedFile: record.parsedFile,
     duration: record.durationMs,
+    verifiedDurationMs: record.verifiedDurationMs,
     bitrate: record.bitrate,
   };
-  applyMediaInfo(target, info);
+  applyMediaInfo(target, info.record, undefined, info.exactLocalFile === true);
   record.parsedFile = target.parsedFile;
   record.durationMs = target.duration;
+  record.verifiedDurationMs = target.verifiedDurationMs;
   record.bitrate = target.bitrate;
   record.extension = {
     ...record.extension,
@@ -404,6 +408,9 @@ export function sourceRecordFrom(
     size: stream.size,
     bitrate: stream.bitrate,
     durationMs: stream.duration,
+    ...(stream.verifiedDurationMs !== undefined && {
+      verifiedDurationMs: stream.verifiedDurationMs,
+    }),
     label,
     parsedFile: stream.parsedFile,
     subtitles: mergeSubtitleTracks(stream, addonSubtitles),
@@ -731,6 +738,8 @@ export interface MediaSourceBuildOptions {
   protocol?: 'Http' | 'File';
   runtimeMs?: number;
   includeExtension: boolean;
+  /** Extension for first-party PlaybackInfo only, not external clients. */
+  includeVerifiedRuntime?: boolean;
   hasSegments?: boolean;
   /** Where a notice source points, having nothing of its own. */
   noticePath?: string;
@@ -862,6 +871,7 @@ export function buildMediaSource(
   const durationMs = record.live
     ? undefined
     : record.durationMs || opts.runtimeMs;
+  const runtimeTicks = durationMs ? msToTicks(durationMs) : undefined;
   const source: JellyfinMediaSource = {
     Protocol: opts.protocol ?? 'Http',
     Id: opts.id,
@@ -872,7 +882,16 @@ export function buildMediaSource(
     Name: record.label,
     IsRemote: true,
     ETag: record.msid,
-    RunTimeTicks: durationMs ? msToTicks(durationMs) : undefined,
+    RunTimeTicks: runtimeTicks,
+    ...(opts.includeVerifiedRuntime &&
+      wants('runtimeticks') &&
+      durationMs !== undefined &&
+      record.durationMs === durationMs &&
+      record.verifiedDurationMs === durationMs &&
+      Number.isSafeInteger(runtimeTicks) &&
+      (runtimeTicks ?? 0) > 0 && {
+        VenaryoSourceRuntimeVerified: true,
+      }),
     IsInfiniteStream: record.live,
     ...SOURCE_FLAGS,
     RequiredHttpHeaders: record.requestHeaders ?? {},

@@ -1523,6 +1523,8 @@ export const ParsedStreamSchema = z.object({
     .optional(),
   /**Duration in milliseconds */
   duration: z.number().optional(),
+  /** Measured for the exact file; duration above also accepts provider hints. */
+  verifiedDurationMs: z.number().int().positive().optional(),
   /**Bitrate in bps */
   bitrate: z.number().optional(),
   library: z.boolean().optional(),

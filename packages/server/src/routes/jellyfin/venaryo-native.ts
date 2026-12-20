@@ -586,6 +586,7 @@ export function initializeVenaryoPlayback(): void {
                   Type: 'Default',
                   Container: 'ts',
                   RunTimeTicks: runtimeTicks,
+                  VenaryoSourceRuntimeVerified: true,
                   MediaStreams: [
                     {
                       Type: 'Video',

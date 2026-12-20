@@ -477,6 +477,9 @@ async function playbackInfo(req: Request, res: Response) {
     profile,
     hasSegments: hasSegments(loc.ctx, memo),
     fields: fieldsOf(req),
+    includeVerifiedRuntime:
+      req.get('X-AIOStreams-Purpose') !== 'download' &&
+      advertisesVenaryoPlayback(req),
   }).map((source, i) => {
     const id = mediated.get(records[i]);
     return id ? projectHeaderMediatedSource(source, id) : source;
