@@ -90,7 +90,10 @@ already-played preparation reopening natively does not inherit that startup
 cutoff. It preserves position and pause intent, waits for the new renderer's
 own playback evidence, and does not authorize a different named version. An exact refresh before the
 replacement’s own first frame retains that earlier playback proof and the
-replacement’s existing hard cutoff. An explicit retry remains separate.
+replacement’s existing hard cutoff. An explicit retry remains separate. A
+quality change is a fresh, bounded manual request for that same source at
+the chosen bitrate; it does not go back through automatic rankings and
+preserves the current bookmark, pause, rate and compatible track choices.
 
 ## MP4 relay after a direct playback failure
 

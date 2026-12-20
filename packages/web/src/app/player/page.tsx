@@ -66,6 +66,7 @@ import type { RecoveryPreferences } from '@/lib/playback/recovery-preferences';
 import {
   canDispatchOpening,
   openingTimeLeft,
+  OPENING_HARD_LIMIT_MS,
 } from '@/lib/playback/progress-watchdog';
 import { usePlayer } from '@/lib/playback/use-player';
 import type { EngineFactory, StatsRow } from '@/lib/playback/engine';
@@ -183,6 +184,13 @@ import { useLatest } from '@/hooks/use-latest';
 import { openPartySheet } from '@/features/party/sheet-state';
 import { usePlaylistEdits, usePlaylistName } from '@/lib/playlists';
 
+interface QualityPlaybackIntent {
+  positionMs: number;
+  paused: boolean;
+  previouslyPlayed: boolean;
+  recovery?: RecoveryPreferences;
+}
+
 interface PlayerProps {
   mini: boolean;
   item: BaseItemDto;
@@ -223,7 +231,7 @@ interface PlayerProps {
   onCovered(covered: boolean): void;
   /** The playlist it was started from. */
   playlist?: string;
-  onQuality?(bitrate: number, positionMs: number): void;
+  onQuality?(bitrate: number, intent: QualityPlaybackIntent): void;
   /** Loads the version again from there. */
   onReload?(positionMs: number): void;
 }
@@ -314,6 +322,14 @@ function PlayerSession({
     paused?: boolean;
     recovery?: RecoveryPreferences;
     manualPreparedRetry?: true;
+    qualityChange?: {
+      owner: NonNullable<ReturnType<typeof playbackNow>>;
+      viewer: typeof client;
+      itemId: string;
+      sourceId: string;
+      until: number;
+      previouslyPlayed: boolean;
+    };
     continuation?: {
       owner: NonNullable<ReturnType<typeof playbackNow>>;
       viewer: typeof client;
@@ -417,6 +433,7 @@ function PlayerSession({
           n: (r?.n ?? 0) + 1,
           paused,
           recovery,
+          qualityChange: r?.qualityChange,
           continuation:
             previouslyPlayed || opening
               ? {
@@ -452,8 +469,20 @@ function PlayerSession({
       ? previous
       : undefined;
   const continuedOpening = continuation?.opening;
-  const previouslyPlayed = continuation?.previouslyPlayed === true;
+  const qualityChange = restart?.qualityChange;
+  const manualQuality =
+    qualityChange &&
+    qualityChange.owner === activePlayback &&
+    qualityChange.viewer === client &&
+    qualityChange.itemId === itemId &&
+    qualityChange.sourceId === (playing?.source.Id ?? instead)
+      ? qualityChange
+      : undefined;
+  const previouslyPlayed =
+    continuation?.previouslyPlayed === true ||
+    manualQuality?.previouslyPlayed === true;
   const preparedRetry = manualPreparedRetry ?? continuation?.preparedLookup;
+  const namedOverride = manualQuality ?? preparedRetry;
   const rescue =
     activePlayback &&
     'itemId' in activePlayback &&
@@ -466,6 +495,7 @@ function PlayerSession({
       : undefined;
   const automaticSelection =
     !manualPreparedRetry &&
+    !qualityChange &&
     venaryoAutomatic?.viewer === client &&
     venaryoAutomatic?.itemId === itemId &&
     matchesAutomaticStartup(venaryoAutomatic, sourceId, startMs) &&
@@ -476,7 +506,9 @@ function PlayerSession({
     ? undefined
     : (rescue?.startupUntil ??
       (automaticSelection ? venaryoAutomatic?.startupUntil : undefined));
-  const pendingUntil = !playing ? automaticStartupUntilMs : undefined;
+  const pendingUntil = !playing
+    ? (manualQuality?.until ?? automaticStartupUntilMs)
+    : undefined;
   const [, checkOpeningDeadline] = React.useReducer(
     (count: number) => count + 1,
     0
@@ -605,7 +637,7 @@ function PlayerSession({
   const startupOwner =
     selectedByUser && startMs === 0 ? venaryoAutomatic : undefined;
   const strictNamed =
-    !!sourceId || !!rescue || !!startupOwner || !!preparedRetry;
+    !!sourceId || !!rescue || !!startupOwner || !!namedOverride;
   const native =
     !openingExpired && !negotiatingEntry && !automatic.pending && !prepared;
   const { explicit, useRankedList } = nativePlaybackLookup(sourceId, instead);
@@ -616,7 +648,7 @@ function PlayerSession({
   const info = usePlaybackInfo(itemId, {
     sourceId: named,
     recovery:
-      preparedRetry ??
+      namedOverride ??
       rescue ??
       startupOwner ??
       (sourceId &&
@@ -642,11 +674,40 @@ function PlayerSession({
     prepared.lost.addEventListener('abort', decline, { once: true });
     return () => prepared.lost.removeEventListener('abort', decline);
   }, [prepared, playing, decline]);
-  const changeQuality = React.useCallback((bitrate: number, at: number) => {
+  const changeQuality = (bitrate: number, intent: QualityPlaybackIntent) => {
+    const owner = playbackNow();
+    const id = playing?.source.Id;
+    if (
+      !owner ||
+      !('itemId' in owner) ||
+      owner.itemId !== itemId ||
+      !id ||
+      !Number.isFinite(bitrate) ||
+      bitrate < 0 ||
+      !Number.isFinite(intent.positionMs) ||
+      intent.positionMs < 0
+    )
+      return;
+    const until = performance.now() + OPENING_HARD_LIMIT_MS;
     settings.player.quality.write(bitrate);
-    setRestart((r) => ({ at, n: (r?.n ?? 0) + 1 }));
+    if (playing?.venaryoPrepared) discard();
+    setInstead(id);
+    setRestart((r) => ({
+      at: intent.positionMs,
+      n: (r?.n ?? 0) + 1,
+      paused: intent.paused,
+      recovery: intent.recovery,
+      qualityChange: {
+        owner,
+        viewer: client,
+        itemId,
+        sourceId: id,
+        until,
+        previouslyPlayed: intent.previouslyPlayed,
+      },
+    }));
     setPlaying(null);
-  }, []);
+  };
   const reload = React.useCallback(
     (at: number) => setRestart((r) => ({ at, n: (r?.n ?? 0) + 1 })),
     []
@@ -780,7 +841,7 @@ function PlayerSession({
   const won = opened && opened.source.Id !== source?.Id ? opened : null;
   const fromLink =
     playing &&
-    !preparedRetry &&
+    !namedOverride &&
     !playing.engine &&
     !playing.launched &&
     !playing.local &&
@@ -792,13 +853,13 @@ function PlayerSession({
   const winner = won ?? standby;
   // A later version that won plays under its own id, which switching versions goes by.
   React.useEffect(() => {
-    if (!winner || preparedRetry) return;
+    if (!winner || namedOverride) return;
     winner.stream?.close();
     playOn(
       { itemId, sourceId: winner.source.Id!, startMs, playlist },
       'automatic-race'
     );
-  }, [winner, itemId, startMs, playlist, preparedRetry]);
+  }, [winner, itemId, startMs, playlist, namedOverride]);
   const miniNow = React.useRef(mini);
   miniNow.current = mini;
   React.useEffect(() => {
@@ -906,13 +967,13 @@ function PlayerSession({
     !loading &&
     !!item.data &&
     (openingExpired ||
-      (!!(sourceId || preparedRetry) && !source && !rescue && !startupOwner));
+      (!!(sourceId || namedOverride) && !source && !rescue && !startupOwner));
   const failure = needsChoices ? (
     <NamedChoiceFailure
       item={item.data!}
-      sourceId={preparedRetry ? (instead ?? sourceId) : sourceId}
+      sourceId={namedOverride ? (instead ?? sourceId) : sourceId}
       message={failed}
-      startMs={preparedRetry ? (restart?.at ?? startMs) : startMs}
+      startMs={namedOverride ? (restart?.at ?? startMs) : startMs}
       playlist={playlist}
       mini={mini}
       zap={zap}
@@ -944,24 +1005,25 @@ function PlayerSession({
           key={`${playing.venaryoPrepared ? 'prepared' : 'native'}:${restart?.n ?? 0}`}
           {...playing}
           selectionReport={{
-            Kind: manualPreparedRetry
-              ? 'manual'
-              : restart && explicitSelection
-                ? explicitSelection
-                : restart || instead
-                  ? 'retry'
-                  : selectedByUser
-                    ? venaryoAutomatic?.alternate
-                      ? 'automatic-alternate'
-                      : 'automatic-first'
-                    : (playbackNow()?.selectionKind ??
-                      (playlist
-                        ? 'playlist'
-                        : startMs > 0
-                          ? 'resume'
-                          : sourceId
-                            ? 'named'
-                            : 'unscoped')),
+            Kind:
+              manualPreparedRetry || manualQuality
+                ? 'manual'
+                : restart && explicitSelection
+                  ? explicitSelection
+                  : restart || instead
+                    ? 'retry'
+                    : selectedByUser
+                      ? venaryoAutomatic?.alternate
+                        ? 'automatic-alternate'
+                        : 'automatic-first'
+                      : (playbackNow()?.selectionKind ??
+                        (playlist
+                          ? 'playlist'
+                          : startMs > 0
+                            ? 'resume'
+                            : sourceId
+                              ? 'named'
+                              : 'unscoped')),
             ...(ownsRankedOpening && {
               Ordinal: (venaryoAutomatic?.alternate?.attempted.length ?? 0) + 1,
               Limit: venaryoAutomatic?.sourceLimit,
@@ -982,6 +1044,7 @@ function PlayerSession({
           onNamedStartupRetry={canRetryNamed ? retryNamed : undefined}
           allowPersistentStallFailover={
             !manualPreparedRetry &&
+            !manualQuality &&
             (!sourceId || automaticSelection || !!rescue?.automatic) &&
             (!instead || nativeContinuation.current === instead) &&
             !playlist &&
@@ -993,7 +1056,9 @@ function PlayerSession({
             settings.player.quality.read() === 0
           }
           automaticStartupUntilMs={automaticStartupUntilMs}
-          continuedOpeningUntilMs={continuedOpening?.until}
+          continuedOpeningUntilMs={
+            manualQuality?.until ?? continuedOpening?.until
+          }
           previouslyPlayed={previouslyPlayed}
           retryPaused={restart?.paused ?? rescue?.paused}
           retryRecovery={restart?.recovery ?? rescue?.preferences}
@@ -2123,7 +2188,12 @@ function Player({
                       ? {
                           value: quality,
                           select: (bitrate) =>
-                            onQuality(bitrate, player.playhead.positionMs),
+                            onQuality(bitrate, {
+                              positionMs: player.playhead.positionMs,
+                              paused: player.state.paused,
+                              previouslyPlayed: played.current,
+                              recovery: player.recoveryPreferences?.(),
+                            }),
                         }
                       : undefined
                   }

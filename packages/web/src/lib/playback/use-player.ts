@@ -1153,6 +1153,10 @@ export function usePlayer(
   return {
     state: { ...state, subtitle: shown },
     playhead,
+    recoveryPreferences: () =>
+      hasStarted.current
+        ? snapshotRecovery()
+        : (recovering.current ?? snapshotRecovery()),
     audioTracks: tracks.filter((t) => t.type === 'audio').map(asTrack),
     // The file's own, the server's, then any the user added.
     subtitleTracks: [

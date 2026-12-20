@@ -105,6 +105,7 @@ export type SyncStatus = 'hand' | 'synced' | 'retimed' | 'unmatched' | 'speed';
 export interface PlayerController {
   state: PlayerState;
   playhead: Playhead;
+  recoveryPreferences?: () => import('./recovery-preferences.js').RecoveryPreferences;
   audioTracks: Track[];
   subtitleTracks: Track[];
   togglePlay(): void;
