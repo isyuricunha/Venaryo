@@ -726,8 +726,8 @@ describe('bounded recovery observations', () => {
     const { log, records } = recorder();
     const offer = log.plan(scope, source)!;
     const attempt = log.begin(scope, offer)!;
-    const observe = (phase: unknown, action: unknown) =>
-      log.observed(scope, attempt, 'recovery', action, secret, phase);
+    const observe = (phase: unknown, action: unknown, index = 1) =>
+      log.observed(scope, attempt, 'recovery', action, secret, phase, index);
     observe('playing', 'stalled');
     observe('opening', 'next');
     observe('opening', 'stalled');
@@ -737,14 +737,14 @@ describe('bounded recovery observations', () => {
     observe('opening', 'reopen');
     observe('opening', 'progress');
     log.observed(scope, attempt, 'started', undefined, undefined);
-    observe('opening', 'stalled');
-    observe('playing', 'stalled');
-    observe('playing', 'progress');
-    observe('playing', 'progress');
-    observe('playing', 'stalled');
-    observe('playing', 'next');
-    observe('playing', 'stalled');
-    observe('playing', 'exhausted');
+    observe('opening', 'stalled', 2);
+    observe('playing', 'stalled', 2);
+    observe('playing', 'progress', 2);
+    observe('playing', 'progress', 2);
+    observe('playing', 'stalled', 3);
+    observe('playing', 'next', 3);
+    observe('playing', 'stalled', 4);
+    observe('playing', 'exhausted', 4);
     const observations = records.filter(
       (r) => r.result === 'client-recovery-observation'
     );
@@ -779,6 +779,52 @@ describe('bounded recovery observations', () => {
     expect(JSON.stringify(observations)).not.toContain(scope.sourceId);
   });
 
+  it('rejects duplicate, out-of-order and malformed same-phase incident claims without consuming future budget', () => {
+    const { log, records } = recorder();
+    const grant = log.plan(scope, source)!;
+    const receipt = log.begin(scope, grant)!;
+    log.observed(scope, receipt, 'started', undefined, undefined);
+    const report = (id: unknown, action: string) =>
+      log.observed(
+        scope,
+        receipt,
+        'recovery',
+        action,
+        undefined,
+        'playing',
+        id
+      );
+    for (const bad of [undefined, null, 0, 4, -1, 1.5, '1', NaN, 2])
+      report(bad, 'stalled');
+    report(1, 'stalled');
+    report(1, 'progress');
+    report(1, 'stalled');
+    report(1, 'next');
+    report(2, 'stalled');
+    report(1, 'progress');
+    report(1, 'next');
+    report(3, 'stalled');
+    report(3, 'cancelled');
+    report(2, 'next');
+    report(2, 'stalled');
+    report(2, 'progress');
+    report(3, 'stalled');
+    report(3, 'cancelled');
+    report(4, 'stalled');
+    expect(
+      records
+        .filter((r) => r.result === 'client-recovery-observation')
+        .map((r) => [r.recoveryIncident, r.recoveryAction])
+    ).toEqual([
+      [1, 'stalled'],
+      [1, 'progress'],
+      [2, 'stalled'],
+      [2, 'next'],
+      [3, 'stalled'],
+      [3, 'cancelled'],
+    ]);
+  });
+
   it('bounds late authenticated diagnostics separately without renewing offers or accepting stale claims', () => {
     let at = 0;
     const { log, records } = recorder({
@@ -798,7 +844,7 @@ describe('bounded recovery observations', () => {
       phase: unknown,
       action: unknown,
       target = scope
-    ) => log.observed(target, receipt, 'recovery', action, secret, phase);
+    ) => log.observed(target, receipt, 'recovery', action, secret, phase, 1);
     watch(notStarted, 'opening', 'stalled');
     log.observed(scope, notStarted, 'started', undefined, undefined);
     log.observed(scope, running, 'switch', 'advance', undefined);
@@ -832,7 +878,7 @@ describe('bounded recovery observations', () => {
     const offer = log.plan(scope, source)!;
     const receipt = log.begin(scope, offer)!;
     const report = (action: string) =>
-      log.observed(scope, receipt, 'recovery', action, undefined, 'opening');
+      log.observed(scope, receipt, 'recovery', action, undefined, 'opening', 1);
     report('stalled');
     log.observed(scope, receipt, 'failed', 'native-network', undefined);
     report('progress');

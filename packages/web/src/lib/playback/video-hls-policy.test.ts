@@ -216,19 +216,24 @@ test('recovery reports are ordered, bounded, private, and tied to the renderer t
     { ItemId: 'item', MediaSourceId: 'source', PlaySessionId: 'session' },
     'offer'
   );
-  r.recovery('playing', 'stalled');
-  r.recovery('opening', 'progress');
-  r.recovery('opening', 'stalled');
-  r.recovery('opening', 'stalled');
-  r.recovery('opening', 'https://fixture.invalid/private' as never);
-  r.recovery('opening', 'reopen');
-  r.recovery('opening', 'next');
+  assert.equal(r.recovery('playing', 'stalled'), undefined);
+  assert.equal(r.recovery('opening', 'progress', 1), undefined);
+  const first = r.recovery('opening', 'stalled');
+  assert.equal(first, 1);
+  assert.equal(r.recovery('opening', 'stalled'), undefined);
+  r.recovery('opening', 'https://fixture.invalid/private' as never, first);
+  r.recovery('opening', 'reopen', first);
+  r.recovery('opening', 'next', first);
   r.started();
-  r.recovery('playing', 'stalled');
-  r.recovery('playing', 'cancelled');
-  r.recovery('playing', 'stalled');
-  r.recovery('opening', 'next');
-  r.recovery('playing', 'progress');
+  const second = r.recovery('playing', 'stalled');
+  assert.equal(second, 2);
+  r.recovery('playing', 'cancelled', second);
+  const third = r.recovery('playing', 'stalled');
+  assert.equal(third, 3);
+  r.recovery('opening', 'next', third);
+  r.recovery('playing', 'progress', second);
+  r.recovery('playing', 'exhausted');
+  r.recovery('playing', 'progress', third);
   r.recovery('playing', 'stalled');
   r.recovery('playing', 'exhausted');
   r.closed();
@@ -248,6 +253,10 @@ test('recovery reports are ordered, bounded, private, and tied to the renderer t
       ['recovery', 'playing', 'progress'],
       ['closed', undefined, undefined],
     ]
+  );
+  assert.deepEqual(
+    records.filter((r) => r.Event === 'recovery').map((r) => r.Incident),
+    [1, 1, 2, 2, 3, 3]
   );
   assert.ok(records.every((r) => r.AttemptId === 'granted'));
   assert.ok(!JSON.stringify(records).includes('fixture.invalid'));

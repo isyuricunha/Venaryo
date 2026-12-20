@@ -242,6 +242,7 @@ it('requires an authenticated viewer to report playback diagnostics without writ
     'failed',
     'native-network',
     undefined,
+    undefined,
     undefined
   );
   const incident = {
@@ -249,6 +250,7 @@ it('requires an authenticated viewer to report playback diagnostics without writ
     Event: 'recovery',
     Phase: 'opening',
     Reason: 'stalled',
+    Incident: 1,
   };
   expect((await post('Observation', 'unverified', incident)).status).toBe(401);
   expect((await post('Observation', 'api-key', incident)).status).toBe(204);
@@ -261,7 +263,8 @@ it('requires an authenticated viewer to report playback diagnostics without writ
     'recovery',
     'stalled',
     undefined,
-    'opening'
+    'opening',
+    1
   );
   expect(fixture.resolve).not.toHaveBeenCalled();
   expect(fixture.checkIn).not.toHaveBeenCalled();

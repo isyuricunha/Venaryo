@@ -185,11 +185,16 @@ export function beginStartupReport(
   };
   let decided = false;
   return {
-    recovery(phase: RecoveryPhase, action: 'stalled' | RecoveryOutcome) {
+    recovery(
+      phase: RecoveryPhase,
+      action: 'stalled' | RecoveryOutcome,
+      expectedIncident?: number
+    ): number | undefined {
       if (closed || (phase !== 'opening' && phase !== 'playing')) return;
       if (action === 'stalled') {
         if (
           incident ||
+          expectedIncident !== undefined ||
           incidents >= 3 ||
           (done && !started) ||
           phase !== (started ? 'playing' : 'opening')
@@ -200,13 +205,21 @@ export function beginStartupReport(
       } else {
         if (
           incident !== phase ||
+          incidents !== expectedIncident ||
           !recoveryOutcomes.includes(action) ||
           (action === 'progress' && done && !started)
         )
           return;
         incident = undefined;
       }
-      enqueue({ Event: 'recovery', Phase: phase, Reason: action });
+      // Capture now: asynchronous observation delivery may outlive this incident.
+      enqueue({
+        Event: 'recovery',
+        Phase: phase,
+        Reason: action,
+        Incident: incidents,
+      });
+      return incidents;
     },
     decision(reason: SwitchReason) {
       if (decided) return;

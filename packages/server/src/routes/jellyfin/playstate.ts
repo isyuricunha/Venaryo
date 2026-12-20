@@ -418,9 +418,18 @@ router.post(
   '/Sessions/Playing/Observation',
   jf(async (req, res, ctx) => {
     const scope = playbackObservationScope(req, ctx);
-    const { AttemptId, Event, Reason, HttpStatus, Phase } = bodyOf(req);
+    const { AttemptId, Event, Reason, HttpStatus, Phase, Incident } =
+      bodyOf(req);
     if (scope)
-      playbackLogs.observed(scope, AttemptId, Event, Reason, HttpStatus, Phase);
+      playbackLogs.observed(
+        scope,
+        AttemptId,
+        Event,
+        Reason,
+        HttpStatus,
+        Phase,
+        Incident
+      );
     res.status(204).end();
   })
 );

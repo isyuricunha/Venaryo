@@ -377,6 +377,7 @@ export interface PlaybackLog {
   switchReason?: SwitchReason;
   recoveryPhase?: RecoveryPhase;
   recoveryAction?: RecoveryAction;
+  recoveryIncident?: number;
   event: 'playback_attempt';
   attemptId: string;
   source: string | null;
@@ -528,12 +529,17 @@ export function createPlaybackLogs(
       decision(switchReason: SwitchReason) {
         emit({ ...base, result: 'client-switch-decision', switchReason });
       },
-      recovery(recoveryPhase: RecoveryPhase, recoveryAction: RecoveryAction) {
+      recovery(
+        recoveryPhase: RecoveryPhase,
+        recoveryAction: RecoveryAction,
+        recoveryIncident: number
+      ) {
         emit({
           ...base,
           result: 'client-recovery-observation',
           recoveryPhase,
           recoveryAction,
+          recoveryIncident,
         });
       },
       reportFailure(
@@ -768,7 +774,8 @@ export function createPlaybackLogs(
     event: unknown,
     reason: unknown,
     status: unknown,
-    phase?: unknown
+    phase?: unknown,
+    incident?: unknown
   ) {
     if (typeof id !== 'string' || id.length > 64) return;
     const receipt = receipts.get(id);
@@ -789,7 +796,9 @@ export function createPlaybackLogs(
       return;
     }
     if (event === 'recovery') {
+      const ordinal = integer(incident, 1, 3);
       if (
+        ordinal === undefined ||
         (phase !== 'opening' && phase !== 'playing') ||
         receipt.phase === 'closed'
       )
@@ -800,19 +809,19 @@ export function createPlaybackLogs(
         if (
           receipt.phase !== phase ||
           receipt.incident ||
-          receipt.incidents >= 3
+          ordinal !== receipt.incidents + 1
         )
           return;
-        receipt.incidents++;
+        receipt.incidents = ordinal;
         receipt.incident = phase;
-        receipt.attempt.recovery(phase, 'stalled');
+        receipt.attempt.recovery(phase, 'stalled', ordinal);
       } else {
-        if (receipt.incident !== phase) return;
+        if (receipt.incident !== phase || ordinal !== receipt.incidents) return;
         const action = recoveryOutcomes.find((value) => value === reason);
         if (!action || (action === 'progress' && receipt.phase === 'ended'))
           return;
         receipt.incident = undefined;
-        receipt.attempt.recovery(phase, action);
+        receipt.attempt.recovery(phase, action, ordinal);
       }
       return;
     }

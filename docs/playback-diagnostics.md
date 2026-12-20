@@ -97,8 +97,9 @@ range, or upstream error message is recorded.
 ### Stall recovery receipts
 
 The first-party web player reports a stall as `client-recovery-observation`.
-Two optional fields describe it: `recoveryPhase` (`opening` or `playing`)
-and `recoveryAction`. A `stalled` observation can
+Three fields describe it: `recoveryPhase` (`opening` or `playing`),
+`recoveryAction`, and a per-receipt `recoveryIncident` ordinal from 1 to 3.
+Delayed or duplicate events cannot close a later stall in the same phase. A `stalled` observation can
 have one disposition:
 
 | Action      | What the browser observed                       |
