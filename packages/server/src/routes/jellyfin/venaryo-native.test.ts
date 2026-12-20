@@ -873,7 +873,8 @@ it('declines an ineligible automatic episode without opening media, leaving name
   initializeVenaryoPlayback();
   expect(advertisesVenaryoAutomaticMediated(request())).toBe(true);
   const armed = harness.createHls.mock.calls[0][0];
-  const signal = new AbortController().signal;
+  const controller = new AbortController();
+  const { signal } = controller;
   const proof = {
     owner: { uuid: 'fixture-config', profile: { id: 'viewer' } },
     snapshot: { userId: 'fixture-profile' },
@@ -890,8 +891,11 @@ it('declines an ineligible automatic episode without opening media, leaving name
     proof.snapshot,
     descriptor,
     target.itemId,
-    signal
+    expect.any(AbortSignal)
   );
+  const discoverySignal = harness.resolveLeading.mock
+    .calls[0][3] as AbortSignal;
+  expect(discoverySignal.aborted).toBe(false);
   expect(harness.prepareRanked).not.toHaveBeenCalled();
   expect(inspectSource).not.toHaveBeenCalled();
   expect(openSource).not.toHaveBeenCalled();
@@ -908,6 +912,8 @@ it('declines an ineligible automatic episode without opening media, leaving name
   expect(inspectSource).not.toHaveBeenCalled();
   expect(openSource).toHaveBeenCalledOnce();
   expect(lease.start).not.toHaveBeenCalled();
+  controller.abort();
+  expect(discoverySignal.aborted).toBe(true);
 });
 
 async function checkAutomaticGrant(descriptor: { k: string }) {

@@ -259,6 +259,130 @@ describe('Venaryo automatic mediated preparation', () => {
     expect(misrouted.lease.release).toHaveBeenCalledOnce();
   });
 
+  it('charges resolution to the same media probe budget and never opens a late discovery', async () => {
+    let now = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+    try {
+      const winner = prepared(playable);
+      const deps = fixture([playable], async () => winner);
+      const rank = vi.spyOn(deps, 'prepareRanked');
+      deps.resolve.mockImplementationOnce(async () => {
+        now = 251;
+        return [playable];
+      });
+      expect(
+        await prepareAutomaticVenaryo(
+          automatic,
+          authority,
+          deps,
+          limits,
+          signal()
+        )
+      ).toBeUndefined();
+      expect(rank).not.toHaveBeenCalled();
+      expect(deps.open).not.toHaveBeenCalled();
+
+      deps.resolve.mockImplementationOnce(async () => {
+        now += 100;
+        return [playable];
+      });
+      const chosen = await prepareAutomaticVenaryo(
+        automatic,
+        authority,
+        deps,
+        limits,
+        signal()
+      );
+      expect(chosen?.sourceId).toBe(playable.id);
+      expect(rank).toHaveBeenCalledExactlyOnceWith(
+        [playable],
+        expect.objectContaining({ budgetMs: 150 })
+      );
+      await chosen?.release();
+      expect(winner.lease.release).toHaveBeenCalledOnce();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('notifies a slow resolver of the deadline, then declines without probing', async () => {
+    const deps = fixture([playable], async () => prepared(playable));
+    let aborted = false;
+    deps.resolve.mockImplementationOnce(
+      async (_authority, _itemId, discovery) => {
+        // The fallback keeps a broken implementation from hanging the suite.
+        await new Promise<void>((done) => {
+          const fallback = setTimeout(done, 200);
+          discovery.addEventListener(
+            'abort',
+            () => {
+              aborted = true;
+              clearTimeout(fallback);
+              done();
+            },
+            { once: true }
+          );
+        });
+        return [playable];
+      }
+    );
+    expect(
+      await prepareAutomaticVenaryo(
+        automatic,
+        authority,
+        deps,
+        { ...limits, budgetMs: 15 },
+        signal()
+      )
+    ).toBeUndefined();
+    expect(aborted).toBe(true);
+    expect(deps.open).not.toHaveBeenCalled();
+  });
+
+  it('retires a prepared source if authorization revalidation crosses the handoff deadline', async () => {
+    let now = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+    try {
+      const winner = prepared(playable);
+      const deps = fixture([playable], async () => winner);
+      deps.isCurrent.mockImplementationOnce(async () => {
+        now = limits.budgetMs;
+        return true;
+      });
+      expect(
+        await prepareAutomaticVenaryo(
+          automatic,
+          authority,
+          deps,
+          limits,
+          signal()
+        )
+      ).toBeUndefined();
+      expect(winner.lease.release).toHaveBeenCalledOnce();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('does not retire a transferred media lease when its discovery budget expires', async () => {
+    const winner = prepared(playable);
+    const deps = fixture([playable], async () => winner);
+    const result = await prepareAutomaticVenaryo(
+      automatic,
+      authority,
+      deps,
+      { ...limits, budgetMs: 60 },
+      signal()
+    );
+    expect(result?.sourceId).toBe(playable.id);
+    await new Promise<void>((done) => setTimeout(done, 80));
+    expect(deps.resolve.mock.calls[0][2].aborted).toBe(true);
+    expect(deps.open.mock.calls[0][2].aborted).toBe(false);
+    expect(winner.lease.release).not.toHaveBeenCalled();
+    await result?.release();
+    expect(winner.lease.release).toHaveBeenCalledOnce();
+  });
+
   it('rechecks authority and refuses an authorization revision changed during selection', async () => {
     const winner = prepared(playable);
     const deps = fixture([playable], async () => winner);

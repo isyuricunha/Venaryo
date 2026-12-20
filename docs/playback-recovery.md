@@ -12,8 +12,11 @@ advertises `VenaryoAutomaticMediatedEpisodes`. For an episode the resolver
 requires a matching video ID in its non-live parent metadata. A channel, guide,
 missing metadata, or active subtitle provider leaves the ordinary route in
 place. No unseen source is promoted and no software encoder is started during
-discovery. If negotiation or preparation is declined, native startup recovery
-remains available. Explicitly selected sources, resumed sessions,
+discovery. Discovery, media inspection and the last authorization check share
+one ten-second preparation budget. A shared addon lookup can finish later,
+but cannot start a media probe or hand off a lease after the budget expires.
+An accepted lease keeps its ordinary playback lifetime. If preparation is
+declined, native startup recovery remains available. Explicitly selected sources, resumed sessions,
 playlists, live channels, external players and manually chosen quality do not
 acquire the new automatic startup intent. The existing playback and recovery
 paths remain in place. A replacement is named, and only an exact, single-use

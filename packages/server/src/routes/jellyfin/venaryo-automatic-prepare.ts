@@ -158,6 +158,7 @@ export async function prepareAutomaticVenaryo<Snapshot, Source, Prepared>(
   }
 
   const { itemId } = intent;
+  const deadline = performance.now() + limits.budgetMs;
   const proof = authority;
   const ready = new Map<
     Mediated<Source>,
@@ -247,8 +248,15 @@ export async function prepareAutomaticVenaryo<Snapshot, Source, Prepared>(
 
   let first: Mediated<Source> | undefined;
   try {
-    const ranked = await deps.resolve(proof, itemId, signal);
-    if (signal.aborted || !ranked.length) return undefined;
+    // The resolver may share addon or metadata work with another request.
+    // Signal expiry, but keep the router slot until even a slow actor settles.
+    // Only discovery observes this timer; it must not abort a transferred lease.
+    const discovery = AbortSignal.any([
+      signal,
+      AbortSignal.timeout(limits.budgetMs),
+    ]);
+    const ranked = await deps.resolve(proof, itemId, discovery);
+    if (discovery.aborted || !ranked.length) return undefined;
 
     // A native/unknown delivery is itself a preferred candidate, not a cue
     // to open lower-ranked managed sources. Never probe across that boundary.
@@ -265,12 +273,13 @@ export async function prepareAutomaticVenaryo<Snapshot, Source, Prepared>(
       boundedPrefix.push(candidate);
       if (boundedPrefix.length === limits.maxAttempts) break;
     }
-    if (!boundedPrefix.length) return undefined;
+    const remainingMs = Math.ceil(deadline - performance.now());
+    if (!boundedPrefix.length || remainingMs < 1) return undefined;
 
     const plan = await deps.prepareRanked(boundedPrefix, {
       maxAttempts: limits.maxAttempts,
       parallel: limits.parallel,
-      budgetMs: limits.budgetMs,
+      budgetMs: remainingMs,
       signal,
       probe,
     });
@@ -296,8 +305,10 @@ export async function prepareAutomaticVenaryo<Snapshot, Source, Prepared>(
       (await boundedCleanup(cleanup, limits.cleanupMs)) &&
       !incompleteCleanup &&
       !signal.aborted &&
+      performance.now() < deadline &&
       (await deps.isCurrent(proof, signal)) &&
       !signal.aborted &&
+      performance.now() < deadline &&
       boundedPrefix
         .slice(0, boundedPrefix.indexOf(first))
         .every(
