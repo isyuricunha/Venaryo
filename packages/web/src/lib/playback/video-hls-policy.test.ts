@@ -155,6 +155,7 @@ test('delayed offer acknowledgement preserves exactly one delay and one truthful
     [
       ['receipt', 'delayed'],
       ['receipt', 'started'],
+      ['receipt', 'closed'],
     ]
   );
 });
@@ -202,4 +203,69 @@ test('published position polling aborts without another request', async () => {
   );
   assert.equal(ready, false);
   assert.equal(calls, 1);
+});
+
+test('recovery reports are ordered, bounded, private, and tied to the renderer that stalled', async () => {
+  const records: Record<string, unknown>[] = [];
+  const deferred = Promise.withResolvers<{ AttemptId: string }>();
+  const r = beginStartupReport(
+    async (path, body) => {
+      if (path.endsWith('/Attempt')) return deferred.promise;
+      records.push(body as Record<string, unknown>);
+    },
+    { ItemId: 'item', MediaSourceId: 'source', PlaySessionId: 'session' },
+    'offer'
+  );
+  r.recovery('playing', 'stalled');
+  r.recovery('opening', 'progress');
+  r.recovery('opening', 'stalled');
+  r.recovery('opening', 'stalled');
+  r.recovery('opening', 'https://fixture.invalid/private' as never);
+  r.recovery('opening', 'reopen');
+  r.recovery('opening', 'next');
+  r.started();
+  r.recovery('playing', 'stalled');
+  r.recovery('playing', 'cancelled');
+  r.recovery('playing', 'stalled');
+  r.recovery('opening', 'next');
+  r.recovery('playing', 'progress');
+  r.recovery('playing', 'stalled');
+  r.recovery('playing', 'exhausted');
+  r.closed();
+  r.closed();
+  r.recovery('playing', 'stalled');
+  deferred.resolve({ AttemptId: 'granted' });
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.deepEqual(
+    records.map(({ Event, Phase, Reason }) => [Event, Phase, Reason]),
+    [
+      ['recovery', 'opening', 'stalled'],
+      ['recovery', 'opening', 'reopen'],
+      ['started', undefined, undefined],
+      ['recovery', 'playing', 'stalled'],
+      ['recovery', 'playing', 'cancelled'],
+      ['recovery', 'playing', 'stalled'],
+      ['recovery', 'playing', 'progress'],
+      ['closed', undefined, undefined],
+    ]
+  );
+  assert.ok(records.every((r) => r.AttemptId === 'granted'));
+  assert.ok(!JSON.stringify(records).includes('fixture.invalid'));
+});
+test('recovery without an issued receipt generates no observation traffic', async () => {
+  const paths: string[] = [];
+  const r = beginStartupReport(
+    async (path) => {
+      paths.push(path);
+      return undefined;
+    },
+    { ItemId: 'i', MediaSourceId: 's', PlaySessionId: 'p' },
+    'stale-offer'
+  );
+  r.started();
+  r.recovery('playing', 'stalled');
+  r.recovery('playing', 'next');
+  r.closed();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.deepEqual(paths, ['/Sessions/Playing/Attempt']);
 });

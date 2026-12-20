@@ -73,6 +73,7 @@ export type PlaybackResult =
   | 'client-reported-start'
   | 'client-opened'
   | 'client-switch-decision'
+  | 'client-recovery-observation'
   | 'client-startup-delayed'
   | 'client-reported-failure'
   | 'client-renderer-fallback';
@@ -333,6 +334,15 @@ const switchReasons = [
   'normal-failover',
 ] as const;
 type SwitchReason = (typeof switchReasons)[number];
+type RecoveryPhase = 'opening' | 'playing';
+const recoveryOutcomes = [
+  'reopen',
+  'next',
+  'progress',
+  'exhausted',
+  'cancelled',
+] as const;
+type RecoveryAction = 'stalled' | (typeof recoveryOutcomes)[number];
 
 function selectionFields(input: unknown) {
   if (!input || typeof input !== 'object') return {};
@@ -363,6 +373,8 @@ export interface PlaybackLog {
   availableSources?: number;
   failoverEnabled?: boolean;
   switchReason?: SwitchReason;
+  recoveryPhase?: RecoveryPhase;
+  recoveryAction?: RecoveryAction;
   event: 'playback_attempt';
   attemptId: string;
   source: string | null;
@@ -513,6 +525,14 @@ export function createPlaybackLogs(
       id: base.attemptId,
       decision(switchReason: SwitchReason) {
         emit({ ...base, result: 'client-switch-decision', switchReason });
+      },
+      recovery(recoveryPhase: RecoveryPhase, recoveryAction: RecoveryAction) {
+        emit({
+          ...base,
+          result: 'client-recovery-observation',
+          recoveryPhase,
+          recoveryAction,
+        });
       },
       reportFailure(
         reason: ClientReason,
@@ -668,6 +688,10 @@ export function createPlaybackLogs(
     delayed: boolean;
     decided?: boolean;
     done: boolean;
+    phase: RecoveryPhase | 'ended' | 'closed';
+    incident?: RecoveryPhase;
+    incidents: number;
+    recoveryUntil?: number;
   };
   const offers = new Map<string, Offer>();
   const receipts = new Map<string, Receipt>();
@@ -730,6 +754,8 @@ export function createPlaybackLogs(
       attempt,
       delayed: false,
       done: false,
+      phase: 'opening',
+      incidents: 0,
     });
     attempt.log('client-opened');
     return attempt.id;
@@ -739,12 +765,55 @@ export function createPlaybackLogs(
     id: unknown,
     event: unknown,
     reason: unknown,
-    status: unknown
+    status: unknown,
+    phase?: unknown
   ) {
     if (typeof id !== 'string' || id.length > 64) return;
     const receipt = receipts.get(id);
-    if (!receipt || receipt.until <= now() || receipt.key !== planKey(scope))
+    const at = now();
+    const isLifecycle = event === 'recovery' || event === 'closed';
+    if (
+      !receipt ||
+      (isLifecycle
+        ? (receipt.recoveryUntil ?? receipt.until)
+        : receipt.until) <= at ||
+      receipt.key !== planKey(scope)
+    )
       return;
+    if (event === 'closed') {
+      receipt.phase = 'closed';
+      receipt.incident = undefined;
+      receipt.done = true;
+      return;
+    }
+    if (event === 'recovery') {
+      if (
+        (phase !== 'opening' && phase !== 'playing') ||
+        receipt.phase === 'closed'
+      )
+        return;
+      // At most three stalls and one disposition each, per authenticated open.
+      // An open/selection or a dispatched source change is not a recovery.
+      if (reason === 'stalled') {
+        if (
+          receipt.phase !== phase ||
+          receipt.incident ||
+          receipt.incidents >= 3
+        )
+          return;
+        receipt.incidents++;
+        receipt.incident = phase;
+        receipt.attempt.recovery(phase, 'stalled');
+      } else {
+        if (receipt.incident !== phase) return;
+        const action = recoveryOutcomes.find((value) => value === reason);
+        if (!action || (action === 'progress' && receipt.phase === 'ended'))
+          return;
+        receipt.incident = undefined;
+        receipt.attempt.recovery(phase, action);
+      }
+      return;
+    }
     // A decision may follow the terminal report, once per verified receipt.
     if (event === 'switch') {
       const code = switchReasons.find((value) => value === reason);
@@ -760,9 +829,12 @@ export function createPlaybackLogs(
       receipt.delayed = true;
     } else if (event === 'started') {
       receipt.done = true;
+      receipt.phase = 'playing';
+      // Starting once extends only the diagnostics window for an existing
+      // receipt. It does not renew an offer, session, or media authorization.
+      receipt.recoveryUntil = at + Math.min(memoTtlMs, 4 * 60 * 60_000);
       receipt.attempt.reportStart();
-    } else if (event === 'closed') receipt.done = true;
-    else {
+    } else {
       const fallback = event === 'fallback' && receipt.prepared;
       if (
         (!fallback && event !== 'failed') ||
@@ -781,6 +853,7 @@ export function createPlaybackLogs(
           ? status
           : undefined;
       receipt.done = true;
+      receipt.phase = 'ended';
       receipt.attempt.reportFailure(
         reason as ClientReason,
         httpStatus,

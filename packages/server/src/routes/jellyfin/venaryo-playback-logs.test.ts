@@ -696,3 +696,130 @@ it('keeps only bounded selection details and one scoped decision after failure',
   expect(records.at(-1)?.selectionKind).toBeUndefined();
   expect(JSON.stringify(records)).not.toContain(secret);
 });
+
+describe('bounded recovery observations', () => {
+  const lifetime = 4 * 60 * MINUTE;
+  it('distinguishes selection, recovery decisions and actual client reports', () => {
+    const { log, records } = recorder();
+    const offer = log.plan(scope, source)!;
+    const attempt = log.begin(scope, offer)!;
+    const observe = (phase: unknown, action: unknown) =>
+      log.observed(scope, attempt, 'recovery', action, secret, phase);
+    observe('playing', 'stalled');
+    observe('opening', 'next');
+    observe('opening', 'stalled');
+    observe('playing', 'next');
+    observe('opening', 'stalled');
+    observe('opening', secret);
+    observe('opening', 'reopen');
+    observe('opening', 'progress');
+    log.observed(scope, attempt, 'started', undefined, undefined);
+    observe('opening', 'stalled');
+    observe('playing', 'stalled');
+    observe('playing', 'progress');
+    observe('playing', 'progress');
+    observe('playing', 'stalled');
+    observe('playing', 'next');
+    observe('playing', 'stalled');
+    observe('playing', 'exhausted');
+    const observations = records.filter(
+      (r) => r.result === 'client-recovery-observation'
+    );
+    expect(
+      observations.map((r) => [r.recoveryPhase, r.recoveryAction])
+    ).toEqual([
+      ['opening', 'stalled'],
+      ['opening', 'reopen'],
+      ['playing', 'stalled'],
+      ['playing', 'progress'],
+      ['playing', 'stalled'],
+      ['playing', 'next'],
+    ]);
+    expect(
+      observations.every(
+        (r) => r.mode === 'unknown' && r.reason === 'client-report-unverified'
+      )
+    ).toBe(true);
+    expect(
+      observations.every(
+        (r) =>
+          r.attemptId === attempt &&
+          r.selectionId === offer &&
+          r.httpStatus === undefined
+      )
+    ).toBe(true);
+    expect(
+      records.filter((r) => r.result === 'client-reported-start')
+    ).toHaveLength(1);
+    expect(JSON.stringify(records)).not.toContain(secret);
+    expect(JSON.stringify(observations)).not.toContain(scope.viewer);
+    expect(JSON.stringify(observations)).not.toContain(scope.sourceId);
+  });
+
+  it('bounds late authenticated diagnostics separately without renewing offers or accepting stale claims', () => {
+    let at = 0;
+    const { log, records } = recorder({
+      now: () => at,
+      memoTtlMs: lifetime * 2,
+    });
+    const offer = log.plan(scope, source)!;
+    const notStarted = log.begin(scope, offer)!;
+    const running = log.begin(scope, offer)!;
+    const ended = log.begin(scope, offer)!;
+    log.observed(scope, running, 'started', undefined, undefined);
+    log.observed(scope, ended, 'started', undefined, undefined);
+    at = 16 * MINUTE;
+    expect(log.begin(scope, offer)).toBeUndefined();
+    const watch = (
+      receipt: string,
+      phase: unknown,
+      action: unknown,
+      target = scope
+    ) => log.observed(target, receipt, 'recovery', action, secret, phase);
+    watch(notStarted, 'opening', 'stalled');
+    log.observed(scope, notStarted, 'started', undefined, undefined);
+    log.observed(scope, running, 'switch', 'advance', undefined);
+    for (const field of Object.keys(scope)) {
+      watch(running, 'playing', 'stalled', { ...scope, [field]: 'different' });
+    }
+    watch(running, secret, 'stalled');
+    watch(running, 'playing', 'stalled');
+    watch(running, 'playing', 'cancelled');
+    watch(ended, 'playing', 'stalled');
+    log.observed(scope, ended, 'closed', undefined, undefined);
+    watch(ended, 'playing', 'progress');
+    watch(ended, 'playing', 'stalled');
+    at = lifetime;
+    watch(running, 'playing', 'stalled');
+    const observations = records.filter(
+      (r) => r.result === 'client-recovery-observation'
+    );
+    expect(observations.map((r) => [r.attemptId, r.recoveryAction])).toEqual([
+      [running, 'stalled'],
+      [running, 'cancelled'],
+      [ended, 'stalled'],
+    ]);
+    expect(records.some((r) => r.result === 'client-switch-decision')).toBe(
+      false
+    );
+  });
+
+  it('permits only the pending decision after startup failure, not new or successful incidents', () => {
+    const { log, records } = recorder();
+    const offer = log.plan(scope, source)!;
+    const receipt = log.begin(scope, offer)!;
+    const report = (action: string) =>
+      log.observed(scope, receipt, 'recovery', action, undefined, 'opening');
+    report('stalled');
+    log.observed(scope, receipt, 'failed', 'native-network', undefined);
+    report('progress');
+    report('exhausted');
+    report('cancelled');
+    report('stalled');
+    expect(
+      records
+        .filter((r) => r.result === 'client-recovery-observation')
+        .map((r) => r.recoveryAction)
+    ).toEqual(['stalled', 'exhausted']);
+  });
+});

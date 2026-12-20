@@ -236,7 +236,33 @@ it('requires an authenticated viewer to report playback diagnostics without writ
       })
     ).status
   ).toBe(204);
-  expect(fixture.observed).toHaveBeenCalledOnce();
+  expect(fixture.observed).toHaveBeenCalledExactlyOnceWith(
+    scope,
+    'issued-receipt',
+    'failed',
+    'native-network',
+    undefined,
+    undefined
+  );
+  const incident = {
+    AttemptId: 'issued-receipt',
+    Event: 'recovery',
+    Phase: 'opening',
+    Reason: 'stalled',
+  };
+  expect((await post('Observation', 'unverified', incident)).status).toBe(401);
+  expect((await post('Observation', 'api-key', incident)).status).toBe(204);
+  expect(fixture.observed).toHaveBeenCalledTimes(1);
+  expect((await post('Observation', 'user', incident)).status).toBe(204);
+  expect(fixture.observed).toHaveBeenCalledTimes(2);
+  expect(fixture.observed).toHaveBeenLastCalledWith(
+    scope,
+    'issued-receipt',
+    'recovery',
+    'stalled',
+    undefined,
+    'opening'
+  );
   expect(fixture.resolve).not.toHaveBeenCalled();
   expect(fixture.checkIn).not.toHaveBeenCalled();
 });

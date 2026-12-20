@@ -79,6 +79,35 @@ does not exist. The user may explicitly retry; automatic version recovery
 continues under the existing policy. Unknown codes and older servers retain
 legacy behavior. No upstream messages, hostnames or URLs are returned.
 
+### Stall recovery receipts
+
+The first-party web player reports a stall as `client-recovery-observation`.
+Two optional fields describe it: `recoveryPhase` (`opening` or `playing`)
+and `recoveryAction`. A `stalled` observation can
+have one disposition:
+
+| Action      | What the browser observed                       |
+| ----------- | ----------------------------------------------- |
+| `reopen`    | It dispatched a fresh open for the same source. |
+| `next`      | It dispatched a handoff to another source.      |
+| `progress`  | The same stalled renderer advanced again.       |
+| `exhausted` | Recovery ended without a usable alternative.    |
+| `cancelled` | Recovery was interrupted.                       |
+
+A handoff is **not** proof that a replacement rendered a frame. A replacement
+gets its own receipt when offered and opened; look for a separate reported
+start. An offer, server redirect, packaged segment, or client observation is
+not proof of delivery to the screen. Native Jellyfin and Stremio clients do
+not send this web-specific extension.
+
+For each authenticated renderer open the server accepts at most three stalls
+and one disposition per stall. After a timely start the diagnostics-only
+window is bounded by the playback memo lifetime or four hours, whichever is
+shorter; it never renews on activity. Closing the renderer retires its
+recovery reporting. Invalid, expired, evicted, or wrong-scope receipts are
+ignored. Diagnostics do not authorize playback or update watch history. An
+absence of observations is not proof that playback was healthy.
+
 ## Probe budgets
 
 Manual preparation uses a single shared prober with an adaptive 8–16 second

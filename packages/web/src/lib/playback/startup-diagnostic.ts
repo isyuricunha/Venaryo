@@ -117,6 +117,17 @@ type Send = (
   signal: AbortSignal
 ) => Promise<{ AttemptId?: string } | undefined>;
 
+type RecoveryPhase = 'opening' | 'playing';
+type RecoveryOutcome =
+  'reopen' | 'next' | 'progress' | 'exhausted' | 'cancelled';
+const recoveryOutcomes: readonly RecoveryOutcome[] = [
+  'reopen',
+  'next',
+  'progress',
+  'exhausted',
+  'cancelled',
+];
+
 export function beginStartupReport(
   send: Send,
   scope: ReportScope,
@@ -140,41 +151,67 @@ export function beginStartupReport(
   }).then((result) => result?.AttemptId);
   let tail = receipt.then(() => {});
   let warned = false,
-    done = false;
+    done = false,
+    started = false,
+    closed = false,
+    incidents = 0;
+  let incident: RecoveryPhase | undefined;
+  const enqueue = (fields: object) => {
+    tail = tail.then(async () => {
+      const AttemptId = await receipt;
+      if (AttemptId)
+        await post('/Sessions/Playing/Observation', { AttemptId, ...fields });
+    });
+  };
   const observe = (
     event: 'delayed' | 'started' | 'closed' | 'failed' | 'fallback',
     diagnosis?: StartupDiagnostic
   ) => {
-    if (done || (event === 'delayed' && warned)) return;
+    if (closed) return;
+    if (event === 'closed') {
+      closed = true;
+      incident = undefined;
+    } else if (done || (event === 'delayed' && warned)) return;
     if (event === 'delayed') warned = true;
     else done = true;
-    tail = tail.then(async () => {
-      const AttemptId = await receipt;
-      if (!AttemptId) return;
-      await post('/Sessions/Playing/Observation', {
-        AttemptId,
-        Event: event,
-        ...(diagnosis && { Reason: diagnosis.reason }),
-        ...(diagnosis?.httpStatus !== undefined && {
-          HttpStatus: diagnosis.httpStatus,
-        }),
-      });
+    if (event === 'started') started = true;
+    enqueue({
+      Event: event,
+      ...(diagnosis && { Reason: diagnosis.reason }),
+      ...(diagnosis?.httpStatus !== undefined && {
+        HttpStatus: diagnosis.httpStatus,
+      }),
     });
   };
   let decided = false;
   return {
+    recovery(phase: RecoveryPhase, action: 'stalled' | RecoveryOutcome) {
+      if (closed || (phase !== 'opening' && phase !== 'playing')) return;
+      if (action === 'stalled') {
+        if (
+          incident ||
+          incidents >= 3 ||
+          (done && !started) ||
+          phase !== (started ? 'playing' : 'opening')
+        )
+          return;
+        incidents++;
+        incident = phase;
+      } else {
+        if (
+          incident !== phase ||
+          !recoveryOutcomes.includes(action) ||
+          (action === 'progress' && done && !started)
+        )
+          return;
+        incident = undefined;
+      }
+      enqueue({ Event: 'recovery', Phase: phase, Reason: action });
+    },
     decision(reason: SwitchReason) {
       if (decided) return;
       decided = true;
-      tail = tail.then(async () => {
-        const AttemptId = await receipt;
-        if (AttemptId)
-          await post('/Sessions/Playing/Observation', {
-            AttemptId,
-            Event: 'switch',
-            Reason: reason,
-          });
-      });
+      enqueue({ Event: 'switch', Reason: reason });
     },
     delayed: () => observe('delayed'),
     started: () => observe('started'),
