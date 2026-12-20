@@ -173,6 +173,10 @@ export function usePlayer(
   const hasStarted = React.useRef(false);
   const firstOpeningUntil = React.useRef<number | undefined>(undefined);
   const manualOpening = React.useRef(false);
+  const startManualOpening = () => {
+    firstOpeningUntil.current = undefined;
+    manualOpening.current = true;
+  };
   const [automaticTerminal] = React.useState(createAutomaticTerminalFailover);
   const [namedStartup] = React.useState(() =>
     createAutomaticTerminalFailover(8_000)
@@ -396,6 +400,7 @@ export function usePlayer(
                 label: t`Try again`,
                 run: () => {
                   if (!current()) return;
+                  startManualOpening();
                   restart();
                   openSource(renderer, file, afterLoad);
                 },
@@ -562,10 +567,7 @@ export function usePlayer(
       },
       observed: startIncident,
       load: (at, stall) => {
-        if (stall === 'manual') {
-          firstOpeningUntil.current = undefined;
-          manualOpening.current = true;
-        }
+        if (stall === 'manual') startManualOpening();
         if (!stall) {
           requestedPosition.current = at;
           restart();
@@ -621,6 +623,7 @@ export function usePlayer(
         setRetry({
           label: retry.label,
           run: () => {
+            startManualOpening();
             restart();
             retry.run();
           },
@@ -632,6 +635,7 @@ export function usePlayer(
         setRetry(undefined);
       },
       next: (at) => {
+        if (manualOpening.current) return Promise.resolve(false);
         const generation = openGeneration.current;
         const action = interaction.current;
         const guard = () =>
@@ -694,6 +698,7 @@ export function usePlayer(
     const running = hasStarted.current;
     if (
       !latest.current.onNamedStartupRetry ||
+      manualOpening.current ||
       liveSource ||
       mediaAccessBlocked.current ||
       !settings.failover.enabled.read() ||
@@ -748,6 +753,7 @@ export function usePlayer(
           clearOpeningDeadline();
           failover.observedRecovery();
           hasStarted.current = true;
+          manualOpening.current = false;
           startupReport.current?.started();
           patch({ startupSlow: false });
           automaticTerminal.cancel();
@@ -863,7 +869,9 @@ export function usePlayer(
           const report = startupReport.current;
           const continueFailover = () => {
             clearOpeningDeadline();
-            const next = latest.current.onAutomaticTerminalUnplayable;
+            const next = manualOpening.current
+              ? undefined
+              : latest.current.onAutomaticTerminalUnplayable;
             if (!settings.failover.enabled.read()) report?.decision('disabled');
             else if (hasStarted.current) report?.decision('already-started');
             else if (liveSource || !next) report?.decision('not-eligible');
