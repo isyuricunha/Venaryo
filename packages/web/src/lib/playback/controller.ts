@@ -199,6 +199,8 @@ export interface PlayerOptions {
   monitorProgress?: boolean;
   /** Absolute budget for unattended, not-yet-started playback. */
   automaticStartupUntilMs?: number;
+  /** Absolute startup cutoff inherited from an exact automatic named refresh. */
+  continuedOpeningUntilMs?: number;
   startDiagnostics?: () => BrowserStartupReport;
   prefs: PlaybackPrefs;
   subtitleStyle?: SubtitleStyle;
@@ -240,6 +242,7 @@ export interface PlayerOptions {
       positionMs: number;
       paused: boolean;
       running: boolean;
+      opening?: { until: number; recoverOpening: boolean };
       recovery?: import('./recovery-preferences.js').RecoveryPreferences;
     }
   ) => Promise<boolean>;

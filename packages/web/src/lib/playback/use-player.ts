@@ -306,11 +306,15 @@ export function usePlayer(
     openingRetired.current = false;
     mediaAccessBlocked.current = false;
     patch({ startupSlow: false });
+    const limit = hasStarted.current
+      ? undefined
+      : Math.min(
+          latest.current.automaticStartupUntilMs ?? Infinity,
+          latest.current.continuedOpeningUntilMs ?? Infinity
+        );
     const monitorOpening =
       !manualOpening.current &&
-      (!!file.recoverOpening ||
-        (!hasStarted.current &&
-          latest.current.automaticStartupUntilMs !== undefined));
+      (!!file.recoverOpening || Number.isFinite(limit));
     if (monitorOpening) {
       const now = performance.now();
       const localUntil = file.recoverOpening
@@ -320,7 +324,7 @@ export function usePlayer(
         ? localUntil
         : (firstOpeningUntil.current ??= Math.min(
             localUntil,
-            latest.current.automaticStartupUntilMs ?? Infinity
+            limit ?? Infinity
           ));
       const expire = () => {
         if (!current() || openingDeadline.current?.expire !== expire) return;
@@ -712,6 +716,14 @@ export function usePlayer(
     )
       return false;
     if (running) requestedPosition.current = playhead.positionMs;
+    const openingUntil = running ? undefined : openingDeadline.current?.until;
+    const opening =
+      openingUntil !== undefined && Number.isFinite(openingUntil)
+        ? {
+            until: openingUntil,
+            recoverOpening: !!latest.current.onPersistentStall,
+          }
+        : undefined;
     return namedStartup.offer({
       allowed: true,
       positionMs: requestedPosition.current,
@@ -721,6 +733,7 @@ export function usePlayer(
               positionMs: requestedPosition.current,
               paused: pausedIntent.current,
               running,
+              opening,
               recovery: running ? snapshotRecovery() : latest.current.recovery,
             }))
         : undefined,

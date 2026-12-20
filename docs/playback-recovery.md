@@ -81,7 +81,11 @@ parts that do not emit a new fragment-loading event. Manifest requests,
 non-media data and HTTP error response bodies do not extend the window. The
 browser never infers byte
 progress from an opaque response or makes a duplicate probe.
-Only actual frames/time advancement counts as recovered playback.
+Only actual frames/time advancement counts as recovered playback. An automatic
+refresh before the first frame revalidates the same source, not a new attempt:
+the reopened renderer retains the original hard cutoff and ranked failover.
+The idle timer observes the newly opened response rather than treating refresh
+itself as media progress. An explicit retry and post-start renewal are separate.
 
 ## MP4 relay after a direct playback failure
 

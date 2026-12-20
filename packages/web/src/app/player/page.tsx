@@ -212,6 +212,7 @@ interface PlayerProps {
   retryRecovery?: RecoveryPreferences;
   allowPersistentStallFailover?: boolean;
   automaticStartupUntilMs?: number;
+  continuedOpeningUntilMs?: number;
   /** A YouTube version's stream. */
   youTube?: string;
   /** A version the app's engine streams, where it serves it. */
@@ -311,6 +312,14 @@ function PlayerSession({
     paused?: boolean;
     recovery?: RecoveryPreferences;
     manualPreparedRetry?: true;
+    opening?: {
+      owner: NonNullable<ReturnType<typeof playbackNow>>;
+      viewer: typeof client;
+      itemId: string;
+      sourceId: string;
+      until: number;
+      recoverOpening: boolean;
+    };
   }>();
   const manualPreparedRetry = restart?.manualPreparedRetry
     ? restart
@@ -371,8 +380,9 @@ function PlayerSession({
           transcodes(source)
         )
           return false;
-        const { positionMs, paused, running, recovery } = intent();
+        const { positionMs, paused, running, opening, recovery } = intent();
         if (
+          !canDispatchOpening(opening?.until) ||
           !Number.isFinite(positionMs) ||
           positionMs < 0 ||
           (running &&
@@ -388,6 +398,13 @@ function PlayerSession({
           n: (r?.n ?? 0) + 1,
           paused,
           recovery,
+          opening: opening && {
+            ...opening,
+            owner,
+            viewer: here.client,
+            itemId: here.itemId,
+            sourceId: prior.source.Id!,
+          },
         }));
         return true;
       },
@@ -397,6 +414,15 @@ function PlayerSession({
   const nativeContinuation = React.useRef<string | undefined>(undefined);
   const [autoPlay] = useVersionFlag('autoPlayFirst');
   const activePlayback = playbackNow();
+  const previousOpening = restart?.opening;
+  const continuedOpening =
+    previousOpening &&
+    previousOpening.owner === activePlayback &&
+    previousOpening.viewer === client &&
+    previousOpening.itemId === itemId &&
+    previousOpening.sourceId === playing?.source.Id
+      ? previousOpening
+      : undefined;
   const rescue =
     activePlayback &&
     'itemId' in activePlayback &&
@@ -433,6 +459,17 @@ function PlayerSession({
   }, [pendingUntil]);
   const openingExpired = !canDispatchOpening(pendingUntil);
   const selectedByUser = automaticSelection && !restart;
+  const ownsRankedOpening =
+    selectedByUser || (automaticSelection && !!continuedOpening);
+  const routeChoice = activePlayback?.selectionKind;
+  const explicitSelection =
+    automaticSelection || rescue?.automatic
+      ? undefined
+      : routeChoice === 'manual'
+        ? routeChoice
+        : !!sourceId && !startMs && !playlist
+          ? 'named'
+          : undefined;
   const preparingMediated =
     !openingExpired && selectedByUser && venaryoAutomatic?.prepareMediated;
   const negotiatingEntry = preparingMediated && !item.data && !item.error;
@@ -457,7 +494,7 @@ function PlayerSession({
     itemId,
     mini,
     playing,
-    selectedByUser,
+    ownsRankedOpening,
     venaryoAutomatic,
     infoOptions,
   });
@@ -467,7 +504,7 @@ function PlayerSession({
         const here = latestAutomatic.current;
         const current = playbackNow();
         return !!(
-          here.selectedByUser &&
+          here.ownsRankedOpening &&
           !here.mini &&
           (here.playing?.item.Type === 'Movie' ||
             here.playing?.item.Type === 'Episode') &&
@@ -849,21 +886,23 @@ function PlayerSession({
           selectionReport={{
             Kind: manualPreparedRetry
               ? 'manual'
-              : restart || instead
-                ? 'retry'
-                : selectedByUser
-                  ? venaryoAutomatic?.alternate
-                    ? 'automatic-alternate'
-                    : 'automatic-first'
-                  : (playbackNow()?.selectionKind ??
-                    (playlist
-                      ? 'playlist'
-                      : startMs > 0
-                        ? 'resume'
-                        : sourceId
-                          ? 'named'
-                          : 'unscoped')),
-            ...(selectedByUser && {
+              : restart && explicitSelection
+                ? explicitSelection
+                : restart || instead
+                  ? 'retry'
+                  : selectedByUser
+                    ? venaryoAutomatic?.alternate
+                      ? 'automatic-alternate'
+                      : 'automatic-first'
+                    : (playbackNow()?.selectionKind ??
+                      (playlist
+                        ? 'playlist'
+                        : startMs > 0
+                          ? 'resume'
+                          : sourceId
+                            ? 'named'
+                            : 'unscoped')),
+            ...(ownsRankedOpening && {
               Ordinal: (venaryoAutomatic?.alternate?.attempted.length ?? 0) + 1,
               Limit: venaryoAutomatic?.sourceLimit,
             }),
@@ -876,7 +915,7 @@ function PlayerSession({
           onQuality={changeQuality}
           attemptedMediatedSourceId={attemptedMediatedSourceId}
           onAutomaticTerminalUnplayable={
-            selectedByUser && startMs === 0
+            ownsRankedOpening && startMs === 0
               ? onAutomaticTerminalUnplayable
               : undefined
           }
@@ -887,10 +926,13 @@ function PlayerSession({
             (!instead || nativeContinuation.current === instead) &&
             !playlist &&
             !mini &&
-            (!restart || !!restart.recovery) &&
+            (!restart ||
+              !!restart.recovery ||
+              !!continuedOpening?.recoverOpening) &&
             settings.player.quality.read() === 0
           }
           automaticStartupUntilMs={automaticStartupUntilMs}
+          continuedOpeningUntilMs={continuedOpening?.until}
           retryPaused={restart?.paused ?? rescue?.paused}
           retryRecovery={restart?.recovery ?? rescue?.preferences}
           onReload={reload}
@@ -1575,6 +1617,7 @@ function Player({
   retryRecovery,
   allowPersistentStallFailover,
   automaticStartupUntilMs,
+  continuedOpeningUntilMs,
   onCovered,
   playlist,
   mini,
@@ -1776,6 +1819,7 @@ function Player({
     startMs,
     onEnded,
     automaticStartupUntilMs,
+    continuedOpeningUntilMs,
     monitorProgress:
       !playlistItemId &&
       !hostPlayer &&
