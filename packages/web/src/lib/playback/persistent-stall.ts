@@ -68,6 +68,17 @@ export function persistentStallCandidate(
   // Use only the same ID from the scoped, freshly enumerated source set.
   const from = ordered[at];
   if (!browserRecoveryDescriptor(from)) return;
+  const provenRuntime = (entry: SourceInfo) => {
+    const value = (entry.RunTimeTicks ?? NaN) / 10_000;
+    return (
+      entry.VenaryoSourceRuntimeVerified === true &&
+      Number.isFinite(value) &&
+      value > 0 &&
+      Math.abs(value - durationMs) <= 2000 &&
+      value - positionMs > 1000
+    );
+  };
+  if (resume && !provenRuntime(from)) return;
   const roles = (source: SourceInfo) =>
     (source.MediaStreams ?? [])
       .filter((track) => track.Type === 'Audio' || track.Type === 'Subtitle')
@@ -90,13 +101,7 @@ export function persistentStallCandidate(
     )
       return false;
     if (!resume) return true;
-    const duration = (source.RunTimeTicks ?? NaN) / 10_000;
-    if (
-      !Number.isFinite(duration) ||
-      Math.abs(duration - durationMs) > 2000 ||
-      duration - positionMs <= 1000
-    )
-      return false;
+    if (!provenRuntime(source)) return false;
     // Do not confuse codec/container changes, track reordering, or extra
     // tracks with a different language or accessibility role.
     const available = roles(source);

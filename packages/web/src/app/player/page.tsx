@@ -327,7 +327,7 @@ export function PlayerPage({
       prior.engine ||
       prior.source.IsInfiniteStream ||
       prior.source.VenaryoRequiresMediation ||
-      prior.source.SupportsTranscoding
+      transcodes(prior.source)
     )
       return false;
     return namedRetry({
@@ -346,7 +346,7 @@ export function PlayerPage({
           source.IsInfiniteStream ||
           source.Type === 'Placeholder' ||
           source.VenaryoRequiresMediation ||
-          source.SupportsTranscoding
+          transcodes(source)
         )
           return false;
         const { positionMs, paused, running, recovery } = intent();
@@ -1617,7 +1617,7 @@ function Player({
       !local &&
       !youTube &&
       !source.VenaryoRequiresMediation &&
-      !source.SupportsTranscoding
+      !transcodes(source)
         ? onNamedStartupRetry
         : undefined,
     stream: engine?.stream,

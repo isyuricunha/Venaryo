@@ -559,9 +559,12 @@ export const settings = {
     artGlass: device<boolean>('aiostreams-web-theme-art-glass', false),
   },
   playback: {
-    autoPlayFirst: syncedFlag('autoPlayFirst', false, [
-      'aiostreams-web-skip-versions',
-    ]),
+    autoPlayFirst: syncedFlag(
+      'autoPlayFirst',
+      true,
+      ['aiostreams-web-skip-versions'],
+      false
+    ),
     preloadVersions: syncedFlag('preloadVersions'),
     chapterSkips: syncedFlag('chapterSkips', true, [
       'aiostreams-desktop-chapter-skips',

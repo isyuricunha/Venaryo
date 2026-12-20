@@ -324,7 +324,8 @@ export function synced<T>(
   key: string,
   parse: (raw: string | undefined) => T,
   format: (value: T) => string | undefined,
-  was: Was<T>[] = []
+  was: Was<T>[] = [],
+  storedBuiltIn?: string
 ): Setting<T> {
   SYNCED_KEYS.add(key);
   if (was.length) moved.set(key, { was, format });
@@ -334,7 +335,7 @@ export function synced<T>(
     read(layer = live) {
       const own = layer.own()[key];
       const raw =
-        own === BUILT_IN ? undefined : (own ?? layer.inherited()[key]);
+        own === BUILT_IN ? storedBuiltIn : (own ?? layer.inherited()[key]);
       let last = seen.get(layer);
       if (!last || last.raw !== raw) {
         last = { raw, value: parse(raw) };
@@ -358,13 +359,22 @@ export function synced<T>(
 export const syncedFlag = (
   key: string,
   fallback = false,
-  was: Was<boolean>[] = []
+  was: Was<boolean>[] = [],
+  previousDefault?: boolean
 ) =>
   synced<boolean>(
     key,
     (raw) => (raw === undefined ? fallback : raw === '1'),
-    (value) => (value === fallback ? undefined : value ? '1' : '0'),
-    was
+    // A default-value override may already be stored as "~". Once a
+    // default changes, keep that choice and store new decisions explicitly.
+    (value) =>
+      previousDefault === undefined && value === fallback
+        ? undefined
+        : value
+          ? '1'
+          : '0',
+    was,
+    previousDefault === undefined ? undefined : previousDefault ? '1' : '0'
   );
 
 export function syncedChoice<T extends string | number>(

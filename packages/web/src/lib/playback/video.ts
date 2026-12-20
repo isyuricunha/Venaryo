@@ -1,6 +1,7 @@
 import {
   createProgressWatchdog,
   createOpeningWatchdog,
+  createOpeningProgress,
 } from './progress-watchdog.js';
 import {
   canObserveMissingAudio,
@@ -248,6 +249,7 @@ export function videoEngine(
     let stopOwnText = () => {};
     let detach = () => {};
     let setIntent: ((paused: boolean) => void) | undefined;
+    let userSeek: (() => void) | undefined;
     let hls: HlsRenderer | null = null;
     let hlsAudio: HlsRenderer | null = null;
     // Rendition IDs are scoped to the advertised group. An ordinal alone
@@ -484,6 +486,7 @@ export function videoEngine(
         let played = false;
         let terminal = false;
         const openingWatch = createOpeningWatchdog();
+        const openingProgress = createOpeningProgress();
         let openingPaused = !!next.paused;
         let observationId = 0;
         const openingEligible = () =>
@@ -498,18 +501,42 @@ export function videoEngine(
         const resetProgress = () => {
           ++observationId;
           openingWatch.reset();
+          openingProgress.reset();
           watchdog.reset();
           audioWatchdog.reset();
         };
+        const renewObservation = () => {
+          resetProgress();
+          watchdog.rearm();
+          openingProgress.cancel();
+        };
+        userSeek = renewObservation;
         const observeProgress = () => {
           const positionMs = el.currentTime * 1000;
           if (openingWatch.sample(performance.now(), openingEligible())) {
             const id = observationId;
+            openingProgress.arm();
             emit({
               type: 'opening-stalled',
               valid: () => id === observationId && openingEligible(),
             });
           }
+          if (
+            openingProgress.sample(
+              performance.now(),
+              positionMs,
+              el.playbackRate,
+              played &&
+                file === next &&
+                !terminal &&
+                !el.paused &&
+                !el.seeking &&
+                !el.ended &&
+                !el.error &&
+                document.visibilityState === 'visible'
+            )
+          )
+            emit({ type: 'opening-progress' });
           const observation = watchdog.sample({
             nowMs: performance.now(),
             positionMs,
@@ -576,7 +603,7 @@ export function videoEngine(
         };
         setIntent = (paused) => {
           openingPaused = paused;
-          resetProgress();
+          renewObservation();
           ++playGeneration;
           if (paused) {
             deadline.pause();
@@ -703,6 +730,7 @@ export function videoEngine(
           opening.abort();
           deadline.close();
           setIntent = undefined;
+          userSeek = undefined;
           for (const [event, handler] of Object.entries(handlers))
             el.removeEventListener(event, handler);
           for (const event of audioEvents)
@@ -793,6 +821,7 @@ export function videoEngine(
         else void el.play().catch(() => {});
       },
       seek(ms) {
+        userSeek?.();
         if (video.current) video.current.currentTime = ms / 1000;
       },
       setVolume(volume, muted) {

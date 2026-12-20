@@ -28,6 +28,54 @@ export function createOpeningWatchdog() {
     },
   };
 }
+/** An opening that resumes must prove actual advancement, not just playing
+ * or one timestamp jump from initial seeking. Discontinuities require a
+ * fresh pair of foreground samples from the same renderer. */
+export function createOpeningProgress() {
+  let armed = false;
+  let previous: { at: number; position: number } | undefined;
+  return {
+    arm() {
+      armed = true;
+      previous = undefined;
+    },
+    cancel() {
+      armed = false;
+      previous = undefined;
+    },
+    reset() {
+      previous = undefined;
+    },
+    sample(at: number, position: number, rate: number, eligible: boolean) {
+      if (!armed) return false;
+      if (
+        !eligible ||
+        !Number.isFinite(at) ||
+        !Number.isFinite(position) ||
+        position < 0 ||
+        !Number.isFinite(rate) ||
+        rate <= 0
+      ) {
+        previous = undefined;
+        return false;
+      }
+      const prior = previous;
+      previous = { at, position };
+      if (!prior) return false;
+      const dt = at - prior.at,
+        diff = position - prior.position;
+      if (
+        dt <= 0 ||
+        dt > MAX_SAMPLE_GAP_MS ||
+        diff < MIN_ADVANCE_MS ||
+        diff > dt * rate * 1.5 + 250
+      )
+        return false;
+      armed = false;
+      return true;
+    },
+  };
+}
 interface Sample {
   nowMs: number;
   positionMs: number;
@@ -48,6 +96,12 @@ export function createProgressWatchdog() {
   };
   return {
     reset,
+    rearm() {
+      // A user action cancels the outstanding decision. Observe a new stall
+      // from scratch, without treating the discontinuity as lost progress.
+      reset();
+      reported = false;
+    },
     sample({
       nowMs,
       positionMs,

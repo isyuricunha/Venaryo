@@ -247,20 +247,25 @@ export function usePlayer(
   type Phase = 'opening' | 'playing';
   type Outcome = 'reopen' | 'next' | 'progress' | 'exhausted' | 'cancelled';
   const incident = React.useRef<
-    { receipt: BrowserStartupReport; phase: Phase } | undefined
+    { receipt: BrowserStartupReport; phase: Phase; id: number } | undefined
   >(undefined);
-  const endIncident = (outcome: Outcome) => {
-    const active = incident.current;
+  const endIncident = (outcome: Outcome, expected = incident.current) => {
+    if (!expected || expected !== incident.current) return;
     incident.current = undefined;
-    active?.receipt.recovery(active.phase, outcome);
+    expected.receipt.recovery(expected.phase, outcome, expected.id);
   };
   const startIncident = (opening: boolean) => {
     const receipt = startupReport.current;
-    if (!receipt || incident.current || !latest.current.onPersistentStall)
-      return;
+    if (!receipt || !latest.current.onPersistentStall) return;
     const phase = opening ? 'opening' : 'playing';
-    incident.current = { receipt, phase };
-    receipt.recovery(phase, 'stalled');
+    if (incident.current?.phase !== phase) endIncident('cancelled');
+    if (!incident.current) {
+      const id = receipt.recovery(phase, 'stalled');
+      if (id === undefined) return;
+      incident.current = { receipt, phase, id };
+    }
+    const accepted = incident.current;
+    return () => incident.current === accepted;
   };
   const openGeneration = React.useRef(0);
   const mediaAccessBlocked = React.useRef(false);
@@ -490,6 +495,7 @@ export function usePlayer(
           });
         }
         requestedPosition.current = at;
+        const observed = incident.current;
         const renderer = active.current;
         let rate = 1;
         openSource(
@@ -511,7 +517,8 @@ export function usePlayer(
               )
             )
               return;
-            if (stall === 'automatic') endIncident('reopen');
+            if (stall === 'automatic' && observed)
+              endIncident('reopen', observed);
             recovering.current = snapshotRecovery();
             rate = now.rate;
             restart();
@@ -562,6 +569,7 @@ export function usePlayer(
       stillStalled,
       stalledNext: opts.onPersistentStall
         ? (at, signal, opening) => {
+            const observed = incident.current;
             const requested = requestedPosition.current;
             const generation = openGeneration.current;
             const guard = () =>
@@ -584,7 +592,9 @@ export function usePlayer(
                   opening
                     ? (recovering.current ?? snapshotRecovery())
                     : snapshotRecovery(),
-                  () => endIncident('next')
+                  () => {
+                    if (observed) endIncident('next', observed);
+                  }
                 ) ?? Promise.resolve(false))
               : Promise.resolve(false);
           }
@@ -686,8 +696,11 @@ export function usePlayer(
       case 'audio-decode-unobserved':
         // Only the negotiated browser wrapper may act on this observation.
         return;
+      case 'opening-progress':
+        if (incident.current?.phase === 'opening') endIncident('progress');
+        return;
       case 'playback-resumed':
-        endIncident('progress');
+        if (incident.current?.phase === 'playing') endIncident('progress');
         failover.observedRecovery();
         return;
       case 'ended': {

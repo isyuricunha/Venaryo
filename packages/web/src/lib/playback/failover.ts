@@ -43,7 +43,7 @@ interface Retry {
 interface Actions {
   positionMs(): number;
   owner(): () => boolean;
-  observed?(opening: boolean): void;
+  observed?(opening: boolean): (() => boolean) | undefined;
   /** Opens the version again from `positionMs`. */
   load(positionMs: number, stall?: 'automatic' | 'manual'): void;
   /** Shows `error`, offering `retry`. */
@@ -135,7 +135,7 @@ export function useFailover(
           positionMs < 0
         )
           return;
-        actions.observed?.(!!opening);
+        const stillOwnsIncident = actions.observed?.(!!opening);
         const error = t({
           comment: 'Follows "Playback failed:"',
           message: 'the stream stalled',
@@ -149,6 +149,7 @@ export function useFailover(
         // selection once. A named/manual choice never enters this lane.
         if (reopened || opening) {
           const decline = () => {
+            if (stillOwnsIncident && !stillOwnsIncident()) return;
             if (
               opening
                 ? !opening()

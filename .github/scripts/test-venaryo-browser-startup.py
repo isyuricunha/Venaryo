@@ -309,7 +309,8 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                         "Container":"m3u8" if case=="stall" else "mp4",
                         "IsRemote":True,"SupportsDirectPlay":True,"SupportsTranscoding":False,
                         "Path":origin+("/media/stall/index.m3u8" if case=="stall" else "/media/alternate.mp4"),
-                        "MediaStreams":[],"RunTimeTicks":400_000_000}
+                        # Both are generated from the same 40 s fixture, not a catalog estimate.
+                        "MediaStreams":[],"RunTimeTicks":400_000_000,"VenaryoSourceRuntimeVerified":True}
                 cases = ["stall","next"] if requested in (None,"",ITEM) else [NAMES[requested]]
                 return web.json_response({"PlaySessionId":"persistent-session","MediaSources":[version(case) for case in cases]})
             if progress_watchdog and sid == SOURCES["stall"]:
@@ -405,6 +406,8 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                 return web.Response(status=404, headers={"X-Venaryo-Prepare-Failure":"mediated-source-refused"})
             raise web.HTTPNotFound()
         if path.endswith("/Venaryo/Prepare") and body.get("VenaryoAutomaticMediated"):
+            if header_failure_list:
+                raise web.HTTPNotFound()  # Exercise named, mandatory preparation after discovery.
             sid = SOURCES["prepared"]
             prepared_prepares.append(True)
             return web.json_response({
@@ -1172,8 +1175,16 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
 
             header_failure_list = True
             page = await launch(play("headerbad"))
+            await poll(lambda: len(failed_header_prepares) == 1)
+            # A pinned/manual source cannot silently switch on a 404.
+            await asyncio.sleep(1)
+            assert len(header_prepares) == 1 and not header_media_requests
+            assert SOURCES["headerbad"] in page.url
+            await page.close()
+            page = await launch(f"#/item/{ITEM}")
+            await page.locator('button[data-venaryo-automatic]').first.click(timeout=10_000)
             await page.wait_for_function("document.querySelector('video')?.currentTime > 0.2", timeout=25_000)
-            assert len(failed_header_prepares) == 1 and len(header_prepares) == 2
+            assert len(failed_header_prepares) == 2 and len(header_prepares) == 2
             assert not header_media_requests
             await page.close()
             header_failure_list = False

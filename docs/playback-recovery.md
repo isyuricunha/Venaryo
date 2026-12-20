@@ -5,6 +5,9 @@ unnamed **Play** action on a film or episode in the same-origin HTTPS web player
 can advance to five ordered alternates by default when the renderer chain reports a terminal
 startup failure. This is not an HTTP health verdict: it does not mark an addon
 globally unhealthy, reorder a shared stream list, or change saved preferences.
+Play picks the first ranked version when no preference exists. An explicit
+profile, administrator or legacy choice to open the picker still wins; manual
+selection remains available even when automatic playback is enabled.
 
 Automatic remux preparation is negotiated separately. The authenticated web
 client may request it for movies, and for episodes only when the server also
@@ -294,9 +297,10 @@ playhead. A stalled reopen or another independently observed stall can request
 full playback descriptors. The normal picker still requests the compact list.
 An alternate must be a distinct later ranked source from the same authenticated
 item. At the first frame, no timeline equivalence is needed. After a nonzero
-position, a candidate must have an independently declared duration within two
-seconds of the running duration and preserve known language and accessibility
-roles. Additional tracks and codec/container differences do not disqualify it.
+position, both source descriptors must carry source-specific runtime evidence
+within two seconds of the running duration. A catalog's estimated episode
+length is not evidence about a particular edit. Known language and accessibility
+roles must remain available. Additional tracks and codec/container differences do not disqualify it.
 
 Eligible plans include remote browser media, server-directed conversion and
 opaque, server-authorized mediated sources. The client hands off only the named

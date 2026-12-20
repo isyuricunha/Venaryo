@@ -102,7 +102,9 @@ const server = http.createServer(async (req, res) => {
       Name: Id,
       Type: 'Default',
       Path: origin + '/media/' + Id + '.webm',
+      // All three fixtures are the same 65-second representation.
       RunTimeTicks: item.RunTimeTicks,
+      VenaryoSourceRuntimeVerified: true,
       ...(!fields && {
         Container: 'webm',
         Protocol: 'Http',

@@ -32,6 +32,7 @@ export type PlaybackInfoResponse = NativePlaybackInfoResponse & {
 export type SourceInfo = MediaSourceInfo & {
   VenaryoOfferId?: string;
   VenaryoRequiresMediation?: true;
+  VenaryoSourceRuntimeVerified?: true;
   aiostreams?: AiostreamsSourceExtension;
 };
 

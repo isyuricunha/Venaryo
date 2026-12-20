@@ -17,6 +17,7 @@ const source = (id: string, extra: Partial<SourceInfo> = {}): SourceInfo => ({
   SupportsDirectPlay: true,
   SupportsTranscoding: false,
   RunTimeTicks: 400_000_000,
+  VenaryoSourceRuntimeVerified: true,
   MediaStreams: [],
   ...extra,
 });
@@ -112,6 +113,37 @@ test('startup may advance to an unknown duration; a nonzero resume cannot', () =
   );
   assert.equal(
     persistentStallCandidate([prior, next], prior, 1000, 0),
+    undefined
+  );
+});
+test('a shared title estimate cannot prove that a different cut can resume the bookmark', () => {
+  const titleOnly = { ...next, VenaryoSourceRuntimeVerified: undefined };
+  const priorTitleOnly = { ...prior, VenaryoSourceRuntimeVerified: undefined };
+  assert.equal(
+    persistentStallCandidate([prior, titleOnly], prior, 11000, 40000),
+    undefined
+  );
+  assert.equal(
+    persistentStallCandidate(
+      [priorTitleOnly, next],
+      priorTitleOnly,
+      11000,
+      40000
+    ),
+    undefined
+  );
+  assert.equal(
+    persistentStallCandidate([prior, titleOnly], prior, 0, 40000),
+    titleOnly
+  );
+  const differentPrior = { ...prior, RunTimeTicks: 700_000_000 };
+  assert.equal(
+    persistentStallCandidate(
+      [differentPrior, next],
+      differentPrior,
+      11000,
+      40000
+    ),
     undefined
   );
 });

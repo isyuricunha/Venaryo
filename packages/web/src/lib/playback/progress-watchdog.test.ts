@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import {
   createProgressWatchdog,
   createOpeningWatchdog,
+  createOpeningProgress,
   PROGRESS_STALL_MS,
   shouldReopenStalledSource,
 } from './progress-watchdog.js';
@@ -22,7 +23,7 @@ const fixture = () => {
     positionMs += advance;
     return watch.sample({ nowMs, positionMs, durationMs, eligible });
   };
-  return { sample, reset: watch.reset };
+  return { sample, reset: watch.reset, rearm: watch.rearm };
 };
 test('a real stationary media clock reports once after the full observed deadline', () => {
   const { sample } = fixture();
@@ -73,6 +74,30 @@ test('seek or hidden-page jump cannot itself clear a reported stall', () => {
   reset();
   assert.equal(sample(20_000), undefined);
   assert.equal(sample(200), 'resumed');
+});
+
+test('pause during recovery and resume at the same clock starts a whole fresh budget', () => {
+  const { sample, rearm } = fixture();
+  for (let i = 0; i < 20; i++) assert.equal(sample(), undefined);
+  assert.equal(sample(), 'stalled');
+  rearm();
+  for (let i = 0; i < 10; i++) assert.equal(sample(0, false), undefined);
+  rearm();
+  for (let i = 0; i < 20; i++) assert.equal(sample(), undefined);
+  assert.equal(sample(), 'stalled');
+});
+test('same-source opening progress requires two active continuous samples, not a seek', () => {
+  const watch = createOpeningProgress();
+  watch.arm();
+  assert.equal(watch.sample(10, 0, 1, true), false);
+  assert.equal(watch.sample(1010, 15000, 1, true), false);
+  watch.reset();
+  assert.equal(watch.sample(2010, 15100, 1, true), false);
+  assert.equal(watch.sample(3010, 16100, 1, true), true);
+  assert.equal(watch.sample(4010, 17100, 1, true), false);
+  watch.arm();
+  watch.cancel();
+  assert.equal(watch.sample(5010, 18100, 1, true), false);
 });
 
 test('a recovery that waited for authorization cannot override a new pause, seek or recovered clock', () => {
