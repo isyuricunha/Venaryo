@@ -7,6 +7,8 @@ import {
   createOpeningProgress,
   canDispatchOpening,
   watchOpeningBytes,
+  nativeHlsIdleLimit,
+  createHlsRequestProgress,
   OPENING_HARD_LIMIT_MS,
   NATIVE_HLS_UNOBSERVED_MS,
   PROGRESS_STALL_MS,
@@ -188,6 +190,44 @@ test('a named answer or grant must still own time when completed, even if it sta
   load(251, false);
   assert.equal(requests, 1);
   assert.equal(canDispatchOpening(NaN, 251), false);
+});
+
+test('a native HLS source returns to ordinary idle time after real activity or an explicit stall', () => {
+  assert.equal(nativeHlsIdleLimit(false, false), NATIVE_HLS_UNOBSERVED_MS);
+  assert.equal(nativeHlsIdleLimit(true, false), PROGRESS_STALL_MS);
+  assert.equal(nativeHlsIdleLimit(false, true), PROGRESS_STALL_MS);
+  const timer = createOpeningWatchdog(OPENING_HARD_LIMIT_MS);
+  timer.sample(0, true, nativeHlsIdleLimit(false, false));
+  timer.activity(5000);
+  for (let now = 6000; now < 25000; now += 1000)
+    assert.equal(
+      timer.sample(now, true, nativeHlsIdleLimit(true, false)),
+      undefined
+    );
+  assert.equal(
+    timer.sample(25000, true, nativeHlsIdleLimit(true, false)),
+    'idle'
+  );
+});
+
+test('later HLS part transfers prove progress even when the earlier request did not reopen a fragment', () => {
+  const live = createHlsRequestProgress();
+  const firstPart = live.start('main', {});
+  const audio = live.start('audio', {});
+  assert.equal(firstPart.observe(30, true, 206), true);
+  assert.equal(audio.observe(12, true, 200), true);
+
+  const nextPart = live.start('main', {});
+  assert.equal(firstPart.observe(90, true, 200), false);
+  firstPart.end();
+  assert.equal(nextPart.observe(0, true, 200), false);
+  assert.equal(nextPart.observe(25, false, 200), false);
+  assert.equal(nextPart.observe(25, true, 403), false);
+  assert.equal(nextPart.observe(25, true, 200), true);
+  assert.equal(nextPart.observe(25, true, 200), false);
+  nextPart.end();
+  assert.equal(nextPart.observe(50, true, 200), false);
+  assert.equal(audio.observe(24, true, 206), true);
 });
 
 test('the active HLS loader must deliver bytes; switching loader identity or aborting is not progress', () => {

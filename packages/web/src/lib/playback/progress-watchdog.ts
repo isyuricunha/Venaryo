@@ -3,6 +3,11 @@ export const PROGRESS_STALL_MS = 20_000;
 export const OPENING_HARD_LIMIT_MS = 38_000;
 /** Some native HLS stacks expose no per-segment activity before metadata. */
 export const NATIVE_HLS_UNOBSERVED_MS = 30_000;
+export const nativeHlsIdleLimit = (
+  observedActivity: boolean,
+  stalled: boolean
+) =>
+  observedActivity || stalled ? PROGRESS_STALL_MS : NATIVE_HLS_UNOBSERVED_MS;
 const MAX_SAMPLE_GAP_MS = 3_500;
 const MIN_ADVANCE_MS = 100;
 const END_GUARD_MS = 1_000;
@@ -77,6 +82,35 @@ export function watchOpeningBytes(initial: OpeningLoadStats) {
       return false;
     lastBytes = stats.loaded;
     return true;
+  };
+}
+
+/** Each HLS media-part XHR owns its fraction of the opening while still current. */
+export function createHlsRequestProgress() {
+  const active = new Map<'main' | 'audio', object>();
+  return {
+    start(kind: 'main' | 'audio', request: object) {
+      active.set(kind, request);
+      let previous = 0;
+      return {
+        observe(bytes: number, trusted: boolean, status: number): boolean {
+          if (
+            active.get(kind) !== request ||
+            !trusted ||
+            status < 200 ||
+            status >= 300 ||
+            !Number.isFinite(bytes) ||
+            bytes <= previous
+          )
+            return false;
+          previous = bytes;
+          return true;
+        },
+        end() {
+          if (active.get(kind) === request) active.delete(kind);
+        },
+      };
+    },
   };
 }
 

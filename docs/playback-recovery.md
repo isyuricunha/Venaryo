@@ -72,9 +72,12 @@ segment; multi-rendition failover and normal bounded retries for transient
 delivery errors remain in the HLS library.
 Manual, cross-origin and live playback do not enter that preference. A
 remaining native HLS path gets up to 30 seconds if it reports neither progress
-nor a trusted stall; an observed native stall keeps the ordinary idle window.
-The browser never infers byte progress from an opaque response or makes a
-duplicate probe.
+nor a trusted stall. Once activity is observable, or the native renderer
+reports a stall, the normal 20-second idle window applies. On the HLS.js XHR
+path, successful media-request byte counts can also cover later low-latency
+parts that do not emit a new fragment-loading event. Manifest requests and
+non-media data do not extend the window. The browser never infers byte
+progress from an opaque response or makes a duplicate probe.
 Only actual frames/time advancement counts as recovered playback.
 
 ## MP4 relay after a direct playback failure

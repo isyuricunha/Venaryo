@@ -4,8 +4,9 @@ import {
   createOpeningProgress,
   canDispatchOpening,
   OPENING_HARD_LIMIT_MS,
-  NATIVE_HLS_UNOBSERVED_MS,
+  nativeHlsIdleLimit,
   watchOpeningBytes,
+  createHlsRequestProgress,
   type OpeningLoadStats,
 } from './progress-watchdog.js';
 import {
@@ -22,6 +23,7 @@ import {
 import { t } from '@lingui/core/macro';
 import type React from 'react';
 import type HlsRenderer from 'hls.js';
+import type { FragmentLoaderContext } from 'hls.js';
 import { currentHost } from '@/lib/hosts';
 import type { VideoFit } from '@/lib/settings';
 import {
@@ -125,6 +127,7 @@ async function openHls(
     !file.source.IsInfiniteStream &&
     !file.progressiveVodHls &&
     beforePlayback();
+  const xhrProgress = createHlsRequestProgress();
   // Keep the existing subtitle, interstitial and protected-media policies.
   // Only enable the extra demuxing and audio rendition controllers needed
   // for ordinary multi-rendition HLS playback.
@@ -138,6 +141,31 @@ async function openHls(
           activeAutomaticOpening
         ),
       }),
+    xhrSetup(xhr, _url, context) {
+      // In low-latency HLS, subsequent parts of one fragment need not emit
+      // FRAG_LOADING. The public XHR hook still identifies each media request.
+      if (!file.recoverOpening || context.type !== 'media-fragment') return;
+      const frag = (context as FragmentLoaderContext).frag;
+      if (frag?.type !== 'main' && frag?.type !== 'audio') return;
+      const transfer = xhrProgress.start(frag.type, xhr);
+      const progress = (event: ProgressEvent) => {
+        if (
+          current() &&
+          !signal.aborted &&
+          transfer.observe(event.loaded, event.isTrusted, xhr.status)
+        )
+          onLoadProgress();
+      };
+      xhr.addEventListener('progress', progress);
+      xhr.addEventListener(
+        'loadend',
+        () => {
+          transfer.end();
+          xhr.removeEventListener('progress', progress);
+        },
+        { once: true }
+      );
+    },
     subtitleTrackController: undefined,
     subtitleStreamController: undefined,
     timelineController: undefined,
@@ -603,6 +631,7 @@ export function videoEngine(
         let nativeResource: string | undefined;
         let nativeHlsOpening = false;
         let nativeStalled = false;
+        let observedNativeActivity = false;
         let hlsTransfer: (() => boolean) | undefined;
         let openingIdle = false;
         let maxReadyState = 0;
@@ -618,6 +647,7 @@ export function videoEngine(
           document.visibilityState === 'visible';
         function openingActivity(now = performance.now()) {
           if (!openingEligible() || !openingWatch.activity(now)) return;
+          if (nativeHlsOpening) observedNativeActivity = true;
           if (openingIdle) {
             openingIdle = false;
             ++observationId;
@@ -658,8 +688,8 @@ export function videoEngine(
           const openingDelayed = openingWatch.sample(
             now,
             eligible,
-            nativeHlsOpening && !nativeStalled
-              ? NATIVE_HLS_UNOBSERVED_MS
+            nativeHlsOpening
+              ? nativeHlsIdleLimit(observedNativeActivity, nativeStalled)
               : undefined
           );
           if (openingDelayed === 'deadline') {
@@ -957,6 +987,8 @@ export function videoEngine(
             return;
           }
           hlsTransfer = undefined;
+          observedNativeActivity = false;
+          nativeStalled = false;
           el.autoplay = !openingPaused;
           el.src = next.url;
           nativeResource = el.src;
@@ -1013,7 +1045,9 @@ export function videoEngine(
               timeline.observePlaylist(live, durationSeconds);
               reportDuration();
             },
-            openingActivity,
+            () => {
+              if (!returnToNative) openingActivity();
+            },
             opening.signal,
             (renderer) => {
               hlsAudio = renderer;
