@@ -7,19 +7,48 @@ export interface LastVersion {
   service?: string;
 }
 
-const stored = storedMap<LastVersion | string>(
+type RememberedVersion = LastVersion & { unavailable?: true };
+const legacy = storedMap<LastVersion | string>(
   'aiostreams-web-last-versions',
   500
 );
+const scoped = storedMap<RememberedVersion>(
+  'aiostreams-web-last-versions-by-viewer',
+  500
+);
+const versionKey = (itemId: string, base: string, userId: string) =>
+  JSON.stringify([base, userId, itemId]);
 
-/** The version each item last played in, which resuming it goes straight to. */
+function remembered(
+  itemId: string,
+  base: string,
+  userId: string
+): RememberedVersion | undefined {
+  const last =
+    scoped.get(versionKey(itemId, base, userId)) ?? legacy.get(itemId);
+  return typeof last === 'string' ? { id: last } : last;
+}
+
+/** The version each viewer last played. Older item-only entries are read-only. */
 export const lastVersions = {
-  get(itemId: string): LastVersion | undefined {
-    const last = stored.get(itemId);
-    return typeof last === 'string' ? { id: last } : last;
+  get: remembered,
+  set(itemId: string, base: string, userId: string, last: LastVersion) {
+    scoped.set(versionKey(itemId, base, userId), last);
   },
-  set: (itemId: string, last: LastVersion | undefined) =>
-    stored.set(itemId, last),
+  /** Keep the bookmark and offer a choice next time rather than silently substituting. */
+  markUnavailable(
+    itemId: string,
+    base: string,
+    userId: string,
+    sourceId: string
+  ) {
+    const current = remembered(itemId, base, userId);
+    if (current?.id !== sourceId || current.unavailable) return;
+    scoped.set(versionKey(itemId, base, userId), {
+      ...current,
+      unavailable: true,
+    });
+  },
 };
 
 export const lastVersionOf = (source: SourceInfo): LastVersion => ({

@@ -1,6 +1,8 @@
 import { t } from '@lingui/core/macro';
+import { Trans } from '@lingui/react/macro';
 import React from 'react';
-import { LuPause, LuPlay, LuX } from 'react-icons/lu';
+import { LuLayers, LuPause, LuPlay, LuX } from 'react-icons/lu';
+import { Button } from '@aiostreams/ui/button';
 import { LoadingSpinner } from '@aiostreams/ui/loading-spinner';
 import { cn } from '@aiostreams/ui/core/styling';
 import { useMediaQuery } from '@aiostreams/ui/hooks/media-query';
@@ -257,6 +259,7 @@ interface MiniPlayerProps {
   item?: BaseItemDto;
   player?: PlayerController;
   error?: string;
+  onVersions?: () => void;
   /** For the page's own video, which stays where it is in the page so it plays on. */
   onVideoPlace?: (place: MiniVideoPlace) => void;
 }
@@ -306,7 +309,13 @@ export function MiniPlayer(props: MiniPlayerProps) {
  * swipe up opens and a swipe down closes. An app shows its video where the
  * card leaves room for it; the page's own goes in that room.
  */
-function CornerPlayer({ item, player, error, onVideoPlace }: MiniPlayerProps) {
+function CornerPlayer({
+  item,
+  player,
+  error,
+  onVersions,
+  onVideoPlace,
+}: MiniPlayerProps) {
   const { client } = useSession();
   const narrow = useMediaQuery(NARROW);
   const mode = narrow ? 'bar' : 'card';
@@ -579,6 +588,15 @@ function CornerPlayer({ item, player, error, onVideoPlace }: MiniPlayerProps) {
             {paused ? <LuPlay className="ms-0.5" /> : <LuPause />}
           </MiniButton>
         )}
+        {error && onVersions && (
+          <MiniButton
+            name="other-versions"
+            label={t`Other versions`}
+            onClick={onVersions}
+          >
+            <LuLayers />
+          </MiniButton>
+        )}
         <MiniButton name="close" label={t`Close`} onClick={closePlayback}>
           <LuX />
         </MiniButton>
@@ -688,6 +706,7 @@ function DockedPlayer({
   dock,
   player,
   error,
+  onVersions,
   onVideoPlace,
 }: MiniPlayerProps & { dock: HTMLElement }) {
   const box = useBoxOf(dock);
@@ -744,12 +763,24 @@ function DockedPlayer({
       }}
     >
       {error ? (
-        <p
-          data-name="error"
-          className="rounded-full bg-black/70 px-3 py-1 text-sm text-red-300"
-        >
-          {t`Playback failed`}
-        </p>
+        <div className="flex flex-col items-center gap-2 px-2 text-center">
+          <p
+            data-name="error"
+            className="rounded-full bg-black/70 px-3 py-1 text-sm text-red-300"
+          >
+            {onVersions ? error : t`Playback failed`}
+          </p>
+          {onVersions && (
+            <Button
+              size="sm"
+              intent="white"
+              className="pointer-events-auto rounded-full"
+              onClick={onVersions}
+            >
+              <Trans>Other versions</Trans>
+            </Button>
+          )}
+        </div>
       ) : (
         loading && <LoadingSpinner className="size-8" />
       )}

@@ -19,7 +19,7 @@ import {
 } from '@/lib/downloads';
 import { chosenPlayer } from '@/lib/playback/player-choice';
 import { streamsItself } from '@/lib/playback/stream';
-import { markAutomaticChannel } from '@/lib/playback/session';
+import { markRememberedSelection } from '@/lib/playback/session';
 import { stageVenaryoAutomaticIntent } from '@/lib/playback/venaryo-automatic';
 import {
   discoverVenaryoAutomatic,
@@ -54,7 +54,12 @@ interface PickerValue {
   /** Lists the item's versions; nothing is resolved until this is called. */
   open(
     item: BaseItemDto,
-    opts?: { startMs?: number; playing?: string; playlist?: string }
+    opts?: {
+      startMs?: number;
+      playing?: string;
+      playlist?: string;
+      replace?: boolean;
+    }
   ): void;
   /**
    * What Play does (see `useStraightPlay`); a hold does the other. A `version`
@@ -97,18 +102,28 @@ const isLive = (item: BaseItemDto) =>
   item.Type === 'TvChannel' || item.Type === 'Program';
 
 /** A channel or programme plays straight, in the version it last played. */
-const rememberedVersion = (item: BaseItemDto, startMs: number) =>
-  startMs > 0 || isLive(item) ? lastVersions.get(item.Id!) : undefined;
+const rememberedVersion = (
+  item: BaseItemDto,
+  startMs: number,
+  base: string,
+  userId: string
+) =>
+  startMs > 0 || isLive(item)
+    ? lastVersions.get(item.Id!, base, userId)
+    : undefined;
 
 export function useStraightPlay(): (
   item: BaseItemDto,
   startMs: number
 ) => boolean {
   const [autoPlay] = useVersionFlag('autoPlayFirst');
+  const { client, user } = useSession();
   return React.useCallback(
     (item, startMs) =>
-      autoPlay || isLive(item) || !!rememberedVersion(item, startMs),
-    [autoPlay]
+      autoPlay ||
+      isLive(item) ||
+      !!rememberedVersion(item, startMs, client.base, user.Id!),
+    [autoPlay, client.base, user.Id]
   );
 }
 
@@ -175,9 +190,10 @@ export function VersionPickerProvider({
   const addDownloads = useAddDownloads();
   const downloaded = useFindDownloaded();
   const [autoPick] = useVersionFlag('autoPlayFirst');
-  const { client } = useSession();
+  const { client, user } = useSession();
   const { startupSources } = useServerInfo();
   const { base } = client;
+  const userId = user.Id!;
   const automatic = useQuery({
     queryKey: [...useKey(), 'venaryo-automatic-capability'],
     enabled:
@@ -212,6 +228,7 @@ export function VersionPickerProvider({
     automaticAvailable,
     startupSources,
     automaticEpisodes,
+    userId,
   });
   latest.current = {
     straight,
@@ -226,6 +243,7 @@ export function VersionPickerProvider({
     automaticAvailable,
     startupSources,
     automaticEpisodes,
+    userId,
   };
 
   const value = React.useMemo<PickerValue>(() => {
@@ -235,12 +253,20 @@ export function VersionPickerProvider({
       startMs: number,
       opts: { version?: string; replace?: boolean; playlist?: string } = {}
     ) => {
-      const { queryClient, infoOptions, playVersion } = latest.current;
+      const { queryClient, infoOptions, playVersion, base, userId } =
+        latest.current;
       const { replace, playlist } = opts;
-      const last = opts.version
-        ? { id: opts.version }
-        : rememberedVersion(item, startMs);
-      // The player page finds the version itself, and lists them if it is gone.
+      const remembered = !opts.version
+        ? rememberedVersion(item, startMs, base, userId)
+        : undefined;
+      if (remembered?.unavailable) {
+        // The earlier Continue already confirmed this source is gone.
+        // Keep the resume point without automatically choosing a different cut.
+        setRequest({ item, startMs, replace, playlist });
+        return;
+      }
+      const last = opts.version ? { id: opts.version } : remembered;
+      // The player page finds the exact named version before opening media.
       if (
         !currentHost().play &&
         chosenPlayer().kind !== 'link' &&
@@ -270,16 +296,16 @@ export function VersionPickerProvider({
               : undefined
           );
         }
-        if (
-          !opts.version &&
-          !playlist &&
-          startMs === 0 &&
-          last?.id &&
-          item.Type === 'TvChannel' &&
-          currentHost().name === 'browser' &&
-          chosenPlayer().kind === 'app'
-        )
-          markAutomaticChannel(item.Id!, last.id, latest.current.client);
+        if (remembered?.id)
+          markRememberedSelection(
+            { itemId: item.Id!, sourceId: remembered.id, startMs, playlist },
+            latest.current.client,
+            !playlist &&
+              startMs === 0 &&
+              item.Type === 'TvChannel' &&
+              currentHost().name === 'browser' &&
+              chosenPlayer().kind === 'app'
+          );
         navigate(to.play(item.Id!, last?.id ?? '', startMs, playlist), {
           replace,
         });
@@ -362,6 +388,7 @@ export function VersionPickerProvider({
             startMs: opts?.startMs ?? 0,
             playing: opts?.playing,
             playlist: opts?.playlist,
+            replace: opts?.replace,
           })
         ),
       play: (item, opts) => {

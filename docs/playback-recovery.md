@@ -9,6 +9,14 @@ Play picks the first ranked version when no preference exists. An explicit
 profile, administrator or legacy choice to open the picker still wins; manual
 selection remains available even when automatic playback is enabled.
 
+If an authenticated named lookup no longer offers the last version and still
+has other playable choices, **Other versions** opens the list at the original
+bookmark. Nothing starts until the viewer picks a version. Later Continue/Watch
+actions for that unavailable version open the list rather than repeating the
+named lookup. The stale marker belongs to that viewer, server, title and saved
+version; opening a copied URL or choosing a version manually cannot set it.
+Successfully playing a version replaces the viewer's remembered entry.
+
 Automatic remux preparation is negotiated separately. The authenticated web
 client may request it for movies, and for episodes only when the server also
 advertises `VenaryoAutomaticMediatedEpisodes`. For an episode the resolver

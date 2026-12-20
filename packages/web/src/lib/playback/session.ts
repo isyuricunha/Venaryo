@@ -38,11 +38,12 @@ interface Rescue {
 type Handoff = { rescue: Rescue; startMs: number; playlist?: string };
 let selection:
   | {
-      kind: SwitchKind;
+      kind?: SwitchKind;
       itemId: string;
       sourceId: string;
       expires: number;
       channelViewer?: object;
+      remembered?: { viewer: object; startMs: number; playlist?: string };
       handoff?: Handoff;
     }
   | undefined;
@@ -61,18 +62,22 @@ export function markSelection(
   };
 }
 
-/** Only the user's ordinary channel Play can mark a remembered named route
- * automatic; copied URLs and explicit choices never carry this capability. */
-export function markAutomaticChannel(
-  itemId: string,
-  sourceId: string,
-  viewer: object
+/** A remembered version belongs to one Continue/Watch action, not a copied URL. */
+export function markRememberedSelection(
+  next: Playback,
+  viewer: object,
+  automaticChannel = false
 ) {
   selection = {
-    kind: 'automatic-first',
-    itemId,
-    sourceId,
-    channelViewer: viewer,
+    kind: automaticChannel ? 'automatic-first' : undefined,
+    itemId: next.itemId,
+    sourceId: next.sourceId,
+    channelViewer: automaticChannel ? viewer : undefined,
+    remembered: {
+      viewer,
+      startMs: Math.round(next.startMs),
+      playlist: next.playlist,
+    },
     expires: performance.now() + 2000,
   };
 }
@@ -94,6 +99,7 @@ export type Playing = (Playback | LinkPlayback) & {
   venaryoAutomatic?: VenaryoAutomaticIntent;
   selectionKind?: SwitchKind;
   automaticChannelViewer?: object;
+  rememberedViewer?: object;
   rescue?: Rescue;
 };
 
@@ -147,14 +153,15 @@ export const canPreview = (): boolean =>
 export function openPlayback(next: Playback | LinkPlayback): void {
   const pending = selection;
   selection = undefined;
-  const selectionKind =
+  const selected =
     pending &&
     'itemId' in next &&
     next.itemId === pending.itemId &&
     next.sourceId === pending.sourceId &&
     pending.expires > performance.now()
-      ? pending.kind
+      ? pending
       : undefined;
+  const selectionKind = selected?.kind;
   if (current && playbackKey(current) === playbackKey(next)) {
     takeVenaryoAutomaticIntent({});
     if (current.mini) set({ ...current, mini: false });
@@ -171,15 +178,22 @@ export function openPlayback(next: Playback | LinkPlayback): void {
       'itemId' in next &&
       !next.playlist &&
       next.startMs === 0
-        ? pending?.channelViewer
+        ? selected?.channelViewer
+        : undefined,
+    rememberedViewer:
+      selected?.remembered &&
+      'itemId' in next &&
+      selected.remembered.startMs === next.startMs &&
+      selected.remembered.playlist === next.playlist
+        ? selected.remembered.viewer
         : undefined,
     rescue:
       selectionKind &&
-      pending?.handoff &&
+      selected?.handoff &&
       'itemId' in next &&
-      pending.handoff.startMs === next.startMs &&
-      pending.handoff.playlist === next.playlist
-        ? pending.handoff.rescue
+      selected.handoff.startMs === next.startMs &&
+      selected.handoff.playlist === next.playlist
+        ? selected.handoff.rescue
         : undefined,
     mini: false,
     docked: zapping || undefined,
@@ -253,32 +267,43 @@ export function listVersionsFromPlayer(path: string): void {
 }
 
 /** Plays in the page's preview; the title already there opens full screen. */
-export function playDocked(next: Playback, channelViewer?: object): void {
+export function playDocked(next: Playback, rememberedViewer?: object): void {
   if (current?.docked && titleOf(current)?.itemId === next.itemId)
     return expandPlayback();
   set({
     ...next,
     mini: true,
     docked: true,
-    ...(channelViewer && !next.playlist && next.startMs === 0
+    rememberedViewer: next.sourceId ? rememberedViewer : undefined,
+    ...(rememberedViewer &&
+    currentHost().name === 'browser' &&
+    !next.playlist &&
+    next.startMs === 0
       ? {
           selectionKind: 'automatic-first' as const,
-          automaticChannelViewer: channelViewer,
+          automaticChannelViewer: rememberedViewer,
         }
       : {}),
   });
 }
 
-export function zapTo(next: Playback): void {
+export function zapTo(next: Playback, rememberedViewer?: object): void {
   zapping = !!current?.docked && onPlayerPage();
-  playOn(next);
+  if (rememberedViewer && next.sourceId && onPlayerPage())
+    markRememberedSelection(
+      next,
+      rememberedViewer,
+      currentHost().name === 'browser'
+    );
+  playOn(next, undefined, undefined, rememberedViewer);
 }
 
 /** A title the player moves on to: its page shows it, or the mini player plays it on. */
 export function playOn(
   next: Playback,
   selectionKind?: SwitchKind,
-  rescue?: Rescue
+  rescue?: Rescue,
+  rememberedViewer?: object
 ): void {
   if (selectionKind && onPlayerPage())
     markSelection(
@@ -298,6 +323,11 @@ export function playOn(
       ...next,
       selectionKind,
       rescue,
+      rememberedViewer: next.sourceId ? rememberedViewer : undefined,
+      automaticChannelViewer:
+        rememberedViewer && currentHost().name === 'browser'
+          ? rememberedViewer
+          : undefined,
       mini: true,
       docked: current?.docked,
     });

@@ -19,7 +19,7 @@ from aiohttp import web
 from playwright.async_api import async_playwright
 
 
-DIST = Path("packages/web/dist").resolve()
+DIST = Path(os.environ.get("QA_DIST", "packages/web/dist")).resolve()
 ITEM = "ab" * 16
 VIEWER = "aa" * 16
 SERIES = "bc" * 16
@@ -58,8 +58,11 @@ def synthetic_tls(tmp):
     return tls, base64.b64encode(hashlib.sha256(pubkey).digest()).decode("ascii")
 
 
-async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False, discovery_retry=False, discovery_progress=False, progress_watchdog=False, persistent_stall=False, prepared_recovery=False, managed_stall=False, prepared_stall=False, running_renewal=False, ranked_startup=False, alternate_audio=False, audio_evidence=False, audio_repair=False, audio_repair_surround=False):
+async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False, discovery_retry=False, discovery_progress=False, progress_watchdog=False, persistent_stall=False, prepared_recovery=False, managed_stall=False, prepared_stall=False, running_renewal=False, ranked_startup=False, alternate_audio=False, audio_evidence=False, audio_repair=False, audio_repair_surround=False, remembered_version=False):
     reports = []
+    remembered_exists = False
+    remembered_requests = []
+    remembered_reads = []
     repairs = []
     repair_segments = []
     repair_path = NAMED_HLS
@@ -209,6 +212,9 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
             if path.endswith(("/slow", "/bad3", "/bad4", "/bad5")):
                 return web.Response(status=503, headers={"Cache-Control": "no-store"})
             return web.FileResponse(clip.parent / "ranked-av.mp4", headers={"Content-Type":"video/mp4"})
+        if remembered_version and path in ("/media/native", "/media/next", "/media/invalid"):
+            remembered_reads.append(path.rsplit("/", 1)[1])
+            return web.FileResponse(clip.parent / "ranked-av.mp4", headers={"Content-Type":"video/mp4", "Cache-Control":"no-store"})
         if ranked_startup and path == "/media/untrusted":
             ranked_reads.append(path)
             return web.FileResponse(clip)
@@ -242,6 +248,14 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
         if path.endswith("/PlaybackInfo"):
             requested = body.get("MediaSourceId") or req.query.get("MediaSourceId")
             sid = requested or SOURCES["native"]
+            if remembered_version:
+                remembered_requests.append(requested)
+                def version(case):
+                    return {"Id":SOURCES[case], "Name":case, "Type":"Default",
+                            "Container":"mp4", "Protocol":"Http", "Path":origin+"/media/"+case,
+                            "SupportsDirectPlay":True, "RunTimeTicks":40_000_000, "MediaStreams":[]}
+                cases = [NAMES[requested]] if requested and (requested != SOURCES["invalid"] or remembered_exists) else ["native", "next"]
+                return web.json_response({"PlaySessionId":"remembered-session", "MediaSources":[version(case) for case in cases]})
             if discovery_progress and not requested and body.get("VenaryoDiscoveryProgress") is True:
                 progress_requests.append(body)
                 response = web.StreamResponse(headers={"Content-Type": "application/x-ndjson"})
@@ -530,6 +544,8 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
             dto = TITLE
             if ranked_startup:
                 dto = ({**TITLE,"Id":SERIES,"Type":"Series"} if req.query.get("Ids")==SERIES else {**TITLE,"Type":ranked_kind})
+            elif remembered_version:
+                dto = {**TITLE, "UserData":{"PlaybackPositionTicks":20_000_000}}
             elif named_retry and retry_expiry_case:
                 dto = {**TITLE,"Type":"Episode","SeriesId":SERIES,"IndexNumber":1,"ParentIndexNumber":1}
             return web.json_response({"Items": [dto], "TotalRecordCount": 1})
@@ -596,6 +612,67 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
 
             def play(case):
                 return f"#/play/{ITEM}?source={SOURCES[case]}"
+
+            if remembered_version:
+                legacy = "aiostreams-web-last-versions"
+                scoped = "aiostreams-web-last-versions-by-viewer"
+                resume_button = 'button[data-name="play"]'
+                def seed():
+                    return f"""if (!localStorage.getItem('{legacy}')) {{
+                      localStorage.setItem('{legacy}', JSON.stringify({{'{ITEM}':{{id:'{SOURCES["invalid"]}'}}}}));
+                    }}"""
+                await context.add_init_script(seed())
+                page = await launch(play("invalid") + "&start=2000")
+                failure = page.locator('[data-ui="player-error"]')
+                await failure.wait_for(timeout=12000)
+                assert await page.evaluate("(key) => localStorage.getItem(key)", scoped) is None
+                assert not remembered_reads, "A copied named URL unexpectedly substituted media"
+                await page.goto(origin + "/jellyfin/web/#/item/" + ITEM)
+                await page.locator(resume_button).first.click(timeout=12000)
+                await failure.get_by_text("This version is no longer available.").wait_for(timeout=12000)
+                assert f"source={SOURCES['invalid']}&start=2000" in page.url
+                assert not remembered_reads
+                page.on("pageerror", lambda e: print("Remembered page error:", e, flush=True))
+                await failure.get_by_role("button", name="Other versions").click(timeout=4000)
+                versions = page.locator('[data-ui="versions-list"]')
+                try:
+                    await versions.locator('[data-ui="version"]').last.wait_for(timeout=8000)
+                except Exception:
+                    print("Picker diagnostic:", remembered_requests, await page.locator("body").inner_text(), flush=True)
+                    raise
+                await page.get_by_role("button", name="Resume from 0:02").wait_for(timeout=8000)
+                assert await page.evaluate("(key)=>Object.values(JSON.parse(localStorage.getItem(key))).some(v=>v.unavailable===true)", scoped)
+                assert await page.evaluate("(key)=>Object.values(JSON.parse(localStorage.getItem(key))).every(v=>!v.unavailable)", legacy)
+                assert not remembered_reads
+                await page.keyboard.press("Escape")
+                await versions.wait_for(state="hidden", timeout=5000)
+                await failure.get_by_role("button", name="Back", exact=True).click(timeout=4000)
+                await page.locator(resume_button).first.wait_for(timeout=8000)
+                before = remembered_requests.count(SOURCES["invalid"])
+                await page.locator(resume_button).first.click(timeout=6000)
+                await versions.locator('[data-ui="version"]').last.wait_for(timeout=12000)
+                assert remembered_requests.count(SOURCES["invalid"]) == before and not remembered_reads
+                await page.get_by_role("button", name="Resume from 0:02").wait_for(timeout=8000)
+                await versions.locator('[data-ui="version"]').filter(has_text="next").locator('[data-ui="version-play"]').click(timeout=8000)
+                await page.wait_for_function("()=>{let v=document.querySelector('video'); return v?.currentTime>2.15&&v.videoWidth>0&&v.webkitAudioDecodedByteCount>0}", timeout=12000)
+                assert set(remembered_reads) == {"next"}, remembered_reads
+                await page.wait_for_function("(key)=>Object.values(JSON.parse(localStorage.getItem(key))).every(v=>!v.unavailable)", arg=scoped)
+                await page.close()
+
+                remembered_exists = True
+                remembered_reads.clear()
+                control = await browser.new_context()
+                await control.add_init_script(init_script)
+                await control.add_init_script(seed())
+                page = await control.new_page()
+                await page.goto(origin + "/jellyfin/web/#/item/" + ITEM)
+                await page.locator(resume_button).first.click(timeout=12000)
+                await page.wait_for_function("()=>{let v=document.querySelector('video'); return v?.currentTime>2.15&&v.videoWidth>0&&v.webkitAudioDecodedByteCount>0}", timeout=12000)
+                assert f"source={SOURCES['invalid']}&start=2000" in page.url
+                assert set(remembered_reads) == {"invalid"} and not await page.locator('[data-ui="versions-list"]').count()
+                await browser.close()
+                print("Verified: a missing remembered version offered an explicit picker, held the bookmark across Back/Continue, and left a healthy remembered version unchanged.", flush=True)
+                return
 
             if audio_repair:
                 page = await launch(play("named"))
@@ -1287,6 +1364,7 @@ if __name__ == "__main__":
     parser.add_argument("--managed-stall", action="store_true", help="Run growing managed VOD stall and single-slot recovery")
     parser.add_argument("--prepared-stall", action="store_true", help="Run silent prepared VOD stall to same-source native recovery")
     parser.add_argument("--running-renewal", action="store_true", help="Run exact HLS descriptor renewal during playback")
+    parser.add_argument("--remembered-version", action="store_true", help="Verify an unavailable remembered option preserves the resume point without automatically replacing it")
     parser.add_argument("--ranked-startup", action="store_true", help="Run ranked native movie/episode startup failure and explicit-source isolation")
     parser.add_argument("--alternate-audio", action="store_true", help="Exercise real HLS alternate audio playback and track switching")
     parser.add_argument("--audio-evidence", action="store_true", help="Verify browser audio diagnostics against genuine video-only, silent AAC and audible AAC")
@@ -1316,7 +1394,7 @@ if __name__ == "__main__":
             ],check=True)
         if args.persistent_stall or args.prepared_stall:
             subprocess.run(["ffmpeg","-v","error","-i",str(tmp/"stall.m3u8"),"-c","copy","-movflags","+faststart",str(tmp/"alternate.mp4")],check=True)
-        if args.ranked_startup:
+        if args.ranked_startup or args.remembered_version:
             subprocess.run([
                 "ffmpeg","-v","error","-f","lavfi","-i","testsrc2=size=160x96:rate=12",
                 "-f","lavfi","-i","sine=frequency=440:sample_rate=48000","-t","4",
@@ -1362,6 +1440,6 @@ if __name__ == "__main__":
                 '#EXT-X-STREAM-INF:BANDWIDTH=350000,CODECS="avc1.64001e,mp4a.40.2",RESOLUTION=160x96,AUDIO="sound"\npicture.m3u8\n',
                 encoding="utf-8")
         tls, pin = synthetic_tls(tmp)
-        asyncio.run(verify(clip, tls, pin, args.optional_subtitle_off, args.named_retry, args.discovery_retry, args.discovery_progress, args.progress_watchdog or args.persistent_stall, args.persistent_stall, args.prepared_recovery, args.managed_stall, args.prepared_stall, args.running_renewal, args.ranked_startup, args.alternate_audio, args.audio_evidence, args.audio_repair, args.audio_repair_surround))
-    if not args.optional_subtitle_off and not args.named_retry and not args.discovery_retry and not args.discovery_progress and not args.progress_watchdog and not args.persistent_stall and not args.prepared_recovery and not args.managed_stall and not args.prepared_stall and not args.running_renewal and not args.ranked_startup and not args.alternate_audio and not args.audio_evidence and not args.audio_repair:
+        asyncio.run(verify(clip, tls, pin, args.optional_subtitle_off, args.named_retry, args.discovery_retry, args.discovery_progress, args.progress_watchdog or args.persistent_stall, args.persistent_stall, args.prepared_recovery, args.managed_stall, args.prepared_stall, args.running_renewal, args.ranked_startup, args.alternate_audio, args.audio_evidence, args.audio_repair, args.audio_repair_surround, args.remembered_version))
+    if not args.remembered_version and not args.optional_subtitle_off and not args.named_retry and not args.discovery_retry and not args.discovery_progress and not args.progress_watchdog and not args.persistent_stall and not args.prepared_recovery and not args.managed_stall and not args.prepared_stall and not args.running_renewal and not args.ranked_startup and not args.alternate_audio and not args.audio_evidence and not args.audio_repair:
         print("Verified: HTTPS original-byte relay advanced without conversion; header-dependent exact managed HLS advanced, resumed after EVENT growth and recovered to the next version without native source access; automatic HLS fallback and named lease failure were distinct; 35s source recovered; invalid media, source switch and optional outage behaved as expected.")

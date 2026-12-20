@@ -274,7 +274,7 @@ export function PlayerPage({
     (!sourceId || sourceId === download.source.Id)
       ? download
       : undefined;
-  const { client } = useSession();
+  const { client, user } = useSession();
   const fetched = useItem(itemId);
   const item = { ...fetched, data: fetched.data ?? local?.item };
   // Pinned once found: a refreshed version list must not restart playback.
@@ -567,13 +567,35 @@ export function PlayerPage({
   // first where the setting skips the list.
   let standIn: SourceInfo | undefined;
   if (gone && info.data && !instead && !channel && !strictNamed) {
-    const last = lastVersions.get(itemId);
+    const last = lastVersions.get(itemId, client.base, user.Id!);
     standIn =
-      findVersion(sources, last?.id === named ? last : undefined) ??
-      (autoPlay ? sources[0] : undefined);
+      findVersion(
+        sources,
+        !last?.unavailable && last?.id === named ? last : undefined
+      ) ?? (autoPlay ? sources[0] : undefined);
     if (standIn) setInstead(standIn.Id!);
   }
   const missing = gone && !standIn;
+  const missingRemembered =
+    missing &&
+    !rescue &&
+    !startupOwner &&
+    !!sourceId &&
+    named === sourceId &&
+    !info.error &&
+    !!info.data &&
+    sources.length > 0 &&
+    !sources.some((offer) => offer.Id === sourceId) &&
+    activePlayback?.rememberedViewer === client
+      ? activePlayback
+      : undefined;
+  React.useEffect(() => {
+    // A failed discovery or a copied/manual URL proves nothing about the
+    // viewer's saved choice. A named reply with real alternatives but no
+    // match lets only this viewer stop remembering the exact missing source.
+    if (missingRemembered && playbackNow() === missingRemembered)
+      lastVersions.markUnavailable(itemId, client.base, user.Id!, sourceId);
+  }, [missingRemembered, itemId, client.base, user.Id, sourceId]);
   const handledMissing = React.useRef<VenaryoAutomaticIntent | undefined>(
     undefined
   );
@@ -656,7 +678,6 @@ export function PlayerPage({
   miniNow.current = mini;
   React.useEffect(() => {
     if (!missing || !item.data || strictNamed) return;
-    lastVersions.set(itemId, undefined);
     // In the mini player, a title moved on to has no page to list its versions on.
     if (miniNow.current) {
       closePlayback();
@@ -721,7 +742,7 @@ export function PlayerPage({
     automatic.pending ||
     (prepared?.lost.aborted ?? false) ||
     (!item.data && item.isLoading) ||
-    listed.isLoading ||
+    (useRankedList && listed.isLoading) ||
     info.isLoading ||
     playback.isLoading ||
     picks.isLoading ||
@@ -737,8 +758,30 @@ export function PlayerPage({
         : engine.failed
           ? t`This version didn't start.`
           : t`This version is no longer available.`;
-  if (mini && !playing)
-    return <MiniPlayer item={item.data} error={loading ? undefined : failed} />;
+  const needsChoices =
+    !loading &&
+    !!item.data &&
+    !!sourceId &&
+    !source &&
+    !rescue &&
+    !startupOwner;
+  const failure = needsChoices ? (
+    <VersionPickerProvider>
+      <NamedChoiceFailure
+        item={item.data!}
+        message={failed}
+        startMs={startMs}
+        playlist={playlist}
+        mini={mini}
+        zap={zap}
+      />
+    </VersionPickerProvider>
+  ) : mini ? (
+    <MiniPlayer item={item.data} error={loading ? undefined : failed} />
+  ) : (
+    <Failure itemId={itemId} message={failed} zap={zap} />
+  );
+  if (mini && !playing) return failure;
   return (
     <>
       {!mini && (
@@ -809,7 +852,7 @@ export function PlayerPage({
           />
         </VersionPickerProvider>
       ) : loading ? null : (
-        <Failure itemId={itemId} message={failed} zap={zap} />
+        failure
       )}
     </>
   );
@@ -1110,8 +1153,9 @@ function useReporting(
   const lasting = useFeature('versions') || !source.aiostreams;
 
   React.useEffect(() => {
-    if (started && lasting) lastVersions.set(item.Id!, lastVersionOf(source));
-  }, [started, lasting, item.Id, source]);
+    if (started && lasting && source.Id)
+      lastVersions.set(item.Id!, client.base, user.Id!, lastVersionOf(source));
+  }, [started, lasting, item.Id, client.base, user.Id, source]);
   React.useEffect(() => {
     if (started && item.Type === 'TvChannel')
       noteChannelPlayed(user.Id!, item.Id!);
@@ -1174,6 +1218,36 @@ function useReporting(
   React.useEffect(() => {
     reporter.current?.progress('SubtitleTrackChange');
   }, [subtitle]);
+}
+
+function NamedChoiceFailure({
+  item,
+  message,
+  startMs,
+  playlist,
+  mini,
+  zap,
+}: {
+  item: BaseItemDto;
+  message: string;
+  startMs: number;
+  playlist?: string;
+  mini: boolean;
+  zap?: Zap;
+}) {
+  const picker = useVersionPicker();
+  const onVersions = () =>
+    picker.open(item, { startMs, playlist, replace: !mini });
+  return mini ? (
+    <MiniPlayer item={item} error={message} onVersions={onVersions} />
+  ) : (
+    <Failure
+      itemId={item.Id!}
+      message={message}
+      onVersions={onVersions}
+      zap={zap}
+    />
+  );
 }
 
 function Failure({

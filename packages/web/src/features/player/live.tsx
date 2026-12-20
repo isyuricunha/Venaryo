@@ -16,6 +16,7 @@ import {
   useSchedules,
 } from '@/features/live-tv/live-tv';
 import { party } from '@/lib/party/party';
+import { useSession } from '@/lib/jellyfin/session';
 import { lastVersions } from '@/lib/playback/sources';
 import { zapTo } from '@/lib/playback/session';
 import type { PlayerController } from '@/lib/playback/controller';
@@ -25,12 +26,6 @@ import { ChannelList, useRowSchedules } from '@/features/live-tv/channel-list';
 
 /** The channel zapped away from, which the sheet offers to go back to. */
 let previousChannel: string | null = null;
-
-function zap(from: string, to: string) {
-  previousChannel = from;
-  rememberChannel(to);
-  zapTo({ itemId: to, sourceId: lastVersions.get(to)?.id ?? '', startMs: 0 });
-}
 
 export interface Zap {
   /** Missing where the channel isn't in the list the live page showed. */
@@ -46,12 +41,19 @@ export interface Zap {
 export function useZap(itemId: string, enabled: boolean): Zap | undefined {
   const lineup = useLineup();
   const byNumber = useChannelByNumber();
+  const { client, user } = useSession();
   if (!enabled) return undefined;
+  const zap = (to: string) => {
+    previousChannel = itemId;
+    rememberChannel(to);
+    const last = lastVersions.get(to, client.base, user.Id!);
+    zapTo({ itemId: to, sourceId: last?.id ?? '', startMs: 0 }, client);
+  };
   // A party plays one title for everyone.
   const solo = party.state()?.status !== 'live';
   const at = lineup.findIndex((c) => c.Id === itemId);
   const play = (channel: BaseItemDto) => {
-    if (solo && channel.Id !== itemId) zap(itemId, channel.Id!);
+    if (solo && channel.Id !== itemId) zap(channel.Id!);
   };
   return {
     step:
@@ -70,7 +72,7 @@ export function useZap(itemId: string, enabled: boolean): Zap | undefined {
     play,
     previous:
       solo && previousChannel && previousChannel !== itemId
-        ? () => zap(itemId, previousChannel!)
+        ? () => zap(previousChannel!)
         : undefined,
   };
 }

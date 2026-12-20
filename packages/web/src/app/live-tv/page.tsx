@@ -170,7 +170,7 @@ export function LiveTvPage({
   const playingId = docked ? playback.itemId : undefined;
   const wide = useMediaQuery(WIDE);
   const picker = useVersionPicker();
-  const { client } = useSession();
+  const { client, user } = useSession();
 
   // The grid wants a wide screen, and is a TV's only once measured on one.
   const shownView: LiveView =
@@ -289,14 +289,12 @@ export function LiveTvPage({
   const shownProgrammes = shown ? schedules.get(shown.Id!) : undefined;
 
   const play = (channel: BaseItemDto) => {
-    if (canPreview())
+    const last = lastVersions.get(channel.Id!, client.base, user.Id!);
+    if (last?.unavailable) picker.open(channel);
+    else if (canPreview())
       playDocked(
-        {
-          itemId: channel.Id!,
-          sourceId: lastVersions.get(channel.Id!)?.id ?? '',
-          startMs: 0,
-        },
-        currentHost().name === 'browser' ? client : undefined
+        { itemId: channel.Id!, sourceId: last?.id ?? '', startMs: 0 },
+        client
       );
     else picker.play(channel);
   };
