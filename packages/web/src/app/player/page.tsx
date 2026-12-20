@@ -87,7 +87,10 @@ import {
 import { useAutomaticVenaryoPlayback } from '@/lib/playback/venaryo-automatic-browser';
 import { beginStartupReport } from '@/lib/playback/startup-diagnostic';
 import { createNamedStartupRetry } from '@/lib/playback/named-startup-retry';
-import { playPreparedVenaryo } from '@/lib/playback/venaryo-automatic-engine';
+import {
+  playPreparedVenaryo,
+  type PreparedOpeningBudget,
+} from '@/lib/playback/venaryo-automatic-engine';
 import { playsWithWebGpu } from '@/lib/playback/player-choice';
 import { webGpuEngine } from '@/lib/playback/webgpu';
 import {
@@ -202,7 +205,7 @@ interface PlayerProps {
   local?: Download;
   /** A scoped ready worker, never a native watch-reporting session ID. */
   venaryoPrepared?: AutomaticVenaryoHlsPlayback;
-  onVenaryoDeclined?: () => void;
+  onVenaryoDeclined?: (opening?: PreparedOpeningBudget) => void;
   onVenaryoNativeRetry?: (
     startMs: number,
     paused: boolean,
@@ -453,8 +456,26 @@ function PlayerSession({
   };
   const [instead, setInstead] = React.useState<string>();
   const nativeContinuation = React.useRef<string | undefined>(undefined);
+  const retiredOpening = React.useRef<{
+    budget: PreparedOpeningBudget;
+    owner: NonNullable<ReturnType<typeof playbackNow>>;
+    viewer: typeof client;
+    itemId: string;
+  }>(undefined);
   const [autoPlay] = useVersionFlag('autoPlayFirst');
   const activePlayback = playbackNow();
+  const retired = retiredOpening.current;
+  const preparedFallbackUntil =
+    !restart &&
+    playing &&
+    !playing.venaryoPrepared &&
+    retired &&
+    retired.owner === activePlayback &&
+    retired.viewer === client &&
+    retired.itemId === itemId &&
+    retired.budget.sourceId === playing.source.Id
+      ? retired.budget.until
+      : undefined;
   const previous = restart?.continuation;
   const continuation =
     previous &&
@@ -893,7 +914,20 @@ function PlayerSession({
       source,
       playSessionId: prepared ? null : (info.data?.PlaySessionId ?? null),
       venaryoPrepared: prepared,
-      onVenaryoDeclined: prepared ? decline : undefined,
+      onVenaryoDeclined: prepared
+        ? (opening) => {
+            const owner = playbackNow();
+            if (!owner || owner.venaryoAutomatic !== venaryoAutomatic) return;
+            if (opening?.sourceId === prepared.sourceId)
+              retiredOpening.current = {
+                budget: opening,
+                owner,
+                viewer: client,
+                itemId,
+              };
+            decline();
+          }
+        : undefined,
       onVenaryoNativeRetry:
         prepared && venaryoAutomatic
           ? makeVenaryoNativeRetry(
@@ -1057,7 +1091,9 @@ function PlayerSession({
           }
           automaticStartupUntilMs={automaticStartupUntilMs}
           continuedOpeningUntilMs={
-            manualQuality?.until ?? continuedOpening?.until
+            manualQuality?.until ??
+            continuedOpening?.until ??
+            preparedFallbackUntil
           }
           previouslyPlayed={previouslyPlayed}
           retryPaused={restart?.paused ?? rescue?.paused}
@@ -1766,7 +1802,7 @@ function Player({
         playPreparedVenaryo(
           page(),
           venaryoPrepared,
-          () => onVenaryoDeclined?.(),
+          (opening) => onVenaryoDeclined?.(opening),
           (at, paused, recovery, manualRetry) =>
             onVenaryoNativeRetry?.(at, paused, recovery, manualRetry),
           t`The stream stopped loading.`

@@ -10,7 +10,10 @@ import {
   stageVenaryoAutomaticIntent,
   takeVenaryoAutomaticIntent,
 } from './venaryo-automatic.js';
-import { playPreparedVenaryo } from './venaryo-automatic-engine.js';
+import {
+  playPreparedVenaryo,
+  type PreparedOpeningBudget,
+} from './venaryo-automatic-engine.js';
 import type { EngineEvent, EngineFactory, EngineFile } from './engine.js';
 
 const viewer = Object.freeze({});
@@ -89,6 +92,7 @@ function harness() {
   let claimCalls = 0;
   let closes = 0;
   let early = 0;
+  const rejectedOpenings: (PreparedOpeningBudget | undefined)[] = [];
   let send: (event: EngineEvent) => void = () => assert.fail('no engine');
   const loads: EngineFile[] = [];
   const events: EngineEvent[] = [];
@@ -125,7 +129,10 @@ function harness() {
   const player = playPreparedVenaryo(
     inner,
     lease,
-    () => early++,
+    (opening) => {
+      early++;
+      rejectedOpenings.push(opening);
+    },
     (value, paused, recovery, manual) => {
       if (manual)
         manualRetries.push({ at: value, paused, rate: recovery?.rate });
@@ -141,6 +148,7 @@ function harness() {
     events,
     retries,
     manualRetries,
+    rejectedOpenings,
     get claimCalls() {
       return claimCalls;
     },
@@ -153,6 +161,25 @@ function harness() {
     },
   };
 }
+
+test('a failed unstarted preparation forwards only its exact source and original opening cutoff', async () => {
+  const h = harness();
+  h.player.load({ ...file, openingUntilMs: 38_500 });
+  await tick();
+  h.send({ type: 'failed', error: 'fixture failure' });
+  assert.deepEqual(h.rejectedOpenings, [
+    { sourceId: file.source.Id, until: 38_500 },
+  ]);
+  assert.equal(h.closes, 1);
+  h.player.load({
+    ...file,
+    source: { Id: 'unrelated' },
+    openingUntilMs: 51_000,
+  });
+  await tick();
+  assert.equal(h.rejectedOpenings.at(-1), undefined);
+  assert.equal(h.loads.length, 1);
+});
 
 test('skips StrictMode style cancelled mount; actual playback adopts one credential-free exact URL', async () => {
   const h = harness();

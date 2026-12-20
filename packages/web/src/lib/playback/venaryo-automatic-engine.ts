@@ -1,12 +1,17 @@
 import type { StartupDiagnostic } from './startup-diagnostic.js';
-import type { EngineEvent, EngineFactory } from './engine.js';
+import type { EngineEvent, EngineFactory, EngineFile } from './engine.js';
 import type { AutomaticVenaryoHlsPlayback } from './venaryo-hls.js';
+
+export interface PreparedOpeningBudget {
+  sourceId: string;
+  until: number;
+}
 
 /** Adopt one existing preparation. Never reopen it or run an extra source race. */
 export function playPreparedVenaryo(
   inner: EngineFactory,
   lease: AutomaticVenaryoHlsPlayback,
-  onStartupFailure: () => void,
+  onStartupFailure: (opening?: PreparedOpeningBudget) => void,
   onNativeRetry: (
     startMs: number,
     paused: boolean,
@@ -20,6 +25,11 @@ export function playPreparedVenaryo(
     let held = false;
     let started = false;
     let dropping = false;
+    let opening: PreparedOpeningBudget | undefined;
+    const openingFor = (file: EngineFile): PreparedOpeningBudget | undefined =>
+      file.openingUntilMs !== undefined && Number.isFinite(file.openingUntilMs)
+        ? { sourceId: lease.sourceId, until: file.openingUntilMs }
+        : undefined;
     const abandon = () => {
       if (!held) return;
       held = false;
@@ -37,7 +47,7 @@ export function playPreparedVenaryo(
       dropping = false;
       if (!started) {
         if (diagnostic) emit({ type: 'startup-fallback', diagnostic });
-        onStartupFailure();
+        onStartupFailure(opening);
       } else
         emit(
           event?.type === 'failed'
@@ -50,7 +60,10 @@ export function playPreparedVenaryo(
     const engine = inner((event) => {
       if (dropping) return;
       if (held) {
-        if (event.type === 'state' && event.state.started) started = true;
+        if (event.type === 'state' && event.state.started) {
+          started = true;
+          opening = undefined;
+        }
         if (event.type === 'failed' || event.type === 'unplayable')
           return reportStartFailure(event.diagnostic, event);
       }
@@ -75,6 +88,7 @@ export function playPreparedVenaryo(
             return;
           }
           if (lease.claim()) {
+            opening = openingFor(file);
             held = true;
             started = false;
             lease.lost.addEventListener('abort', lost, { once: true });
@@ -87,7 +101,7 @@ export function playPreparedVenaryo(
             });
           } else if (started)
             onNativeRetry(file.startMs, !!file.paused, file.recovery);
-          else onStartupFailure();
+          else onStartupFailure(openingFor(file));
         });
       },
       close() {
