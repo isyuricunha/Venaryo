@@ -843,7 +843,7 @@ describe('video conversion honors exact resulting mode', () => {
   });
 });
 
-it('declines an unnamed episode without resolving or opening it, but still prepares a named episode', async () => {
+it('declines an ineligible automatic episode without opening media, leaving named preparation available', async () => {
   harness.config.bootstrap.venaryoPlayback.enabled = true;
   harness.config.bootstrap.venaryoAutoMediatedSelectionEnabled = true;
   const lease = { observe: vi.fn(async () => ({})), start: vi.fn() };
@@ -886,7 +886,12 @@ it('declines an unnamed episode without resolving or opening it, but still prepa
       signal
     )
   ).resolves.toBeUndefined();
-  expect(harness.resolveLeading).not.toHaveBeenCalled();
+  expect(harness.resolveLeading).toHaveBeenCalledExactlyOnceWith(
+    proof.snapshot,
+    descriptor,
+    target.itemId,
+    signal
+  );
   expect(harness.prepareRanked).not.toHaveBeenCalled();
   expect(inspectSource).not.toHaveBeenCalled();
   expect(openSource).not.toHaveBeenCalled();
@@ -905,7 +910,7 @@ it('declines an unnamed episode without resolving or opening it, but still prepa
   expect(lease.start).not.toHaveBeenCalled();
 });
 
-it('prepares an automatic candidate with its exact private grant and no public credentials', async () => {
+async function checkAutomaticGrant(descriptor: { k: string }) {
   const bootstrap = harness.config.bootstrap;
   bootstrap.venaryoPlayback.enabled = true;
   bootstrap.venaryoPlayback.origins = [
@@ -932,7 +937,7 @@ it('prepares an automatic candidate with its exact private grant and no public c
   harness.createHls.mockReturnValue({ close: harness.close });
   harness.decode.mockResolvedValue({
     kind: 'descriptor',
-    descriptor: { k: 'movie' },
+    descriptor,
   });
   harness.resolveLeading.mockResolvedValue({
     msid: target.sourceId,
@@ -1031,7 +1036,22 @@ it('prepares an automatic candidate with its exact private grant and no public c
   );
   expect(lease.start).not.toHaveBeenCalled();
   await prepared.release();
-});
+}
+
+it.each([
+  { k: 'movie', t: 'movie', i: 'fixture-id' },
+  {
+    k: 'episode',
+    t: 'series',
+    i: 'fixture-id',
+    v: 'fixture-id:1:2',
+    s: 1,
+    e: 2,
+  },
+])(
+  'prepares a bounded automatic $k with its exact private grant and no public credentials',
+  checkAutomaticGrant
+);
 
 describe('exact running audio repair', () => {
   it('only plans audio conversion and preserves video', async () => {

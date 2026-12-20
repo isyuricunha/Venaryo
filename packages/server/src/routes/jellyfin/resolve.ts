@@ -407,12 +407,25 @@ export async function renewVenaryoSource(
  */
 export async function resolveVenaryoLeadingSource(
   ctx: JellyfinRequestContext,
-  descriptor: Extract<ContentDescriptor, { k: 'movie' }>,
+  descriptor: Extract<ContentDescriptor, { k: 'movie' | 'episode' }>,
   itemId: string,
   signal: AbortSignal
 ): Promise<MediaSourceRecord | undefined> {
   signal.throwIfAborted();
   if (encodeItemId(descriptor) !== itemId) return undefined;
+  if (descriptor.k === 'episode') {
+    // Catch-up/guide entries can also look like episodes. Only negotiate an
+    // automatic finite remux for a video declared by its non-live parent.
+    // The ordinary named/native lanes remain available when metadata is absent.
+    if (isChannel(descriptor.t, null)) return undefined;
+    const parent = await getMeta(ctx, descriptor.t, descriptor.i);
+    signal.throwIfAborted();
+    if (
+      !parent?.videos?.some((video) => video.id === descriptor.v) ||
+      isChannel(descriptor.t, parent)
+    )
+      return undefined;
+  }
   const target = await playTargetFor(ctx, descriptor);
   if (!target) return undefined;
   signal.throwIfAborted();

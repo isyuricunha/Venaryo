@@ -164,6 +164,7 @@ router.get(
       }),
       ...(advertisesVenaryoAutomaticMediated(req) && {
         VenaryoAutomaticMediated: true,
+        VenaryoAutomaticMediatedEpisodes: true,
       }),
     });
   })

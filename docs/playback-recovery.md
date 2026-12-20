@@ -6,9 +6,14 @@ can advance to five ordered alternates by default when the renderer chain report
 startup failure. This is not an HTTP health verdict: it does not mark an addon
 globally unhealthy, reorder a shared stream list, or change saved preferences.
 
-Automatic mediated preparation remains negotiated and movie-only. If that
-capability is unavailable or preparation is declined, the native startup
-recovery remains available. Explicitly selected sources, resumed sessions,
+Automatic remux preparation is negotiated separately. The authenticated web
+client may request it for movies, and for episodes only when the server also
+advertises `VenaryoAutomaticMediatedEpisodes`. For an episode the resolver
+requires a matching video ID in its non-live parent metadata. A channel, guide,
+missing metadata, or active subtitle provider leaves the ordinary route in
+place. No unseen source is promoted and no software encoder is started during
+discovery. If negotiation or preparation is declined, native startup recovery
+remains available. Explicitly selected sources, resumed sessions,
 playlists, live channels, external players and manually chosen quality do not
 acquire the new automatic startup intent. The existing playback and recovery
 paths remain in place. A replacement is named, and only an exact, single-use

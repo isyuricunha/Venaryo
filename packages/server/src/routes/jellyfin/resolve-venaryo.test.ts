@@ -71,6 +71,8 @@ vi.mock('@aiostreams/core', () => ({
     type === 'channel' ||
     meta?.behaviorHints?.isLive === true ||
     (!!meta?.videos?.length && meta.videos.every((v) => !!v.startTime)),
+  hasProgrammeVideos: () => false,
+  rememberShowEpisodes: vi.fn(),
   isPlayable: () => true,
   playableSources: (sources: unknown[]) => sources,
   FULL_SUPPORT: {},
@@ -398,6 +400,87 @@ describe('private Venaryo selected-source resolution', () => {
     expect(fixture.readLegacy).not.toHaveBeenCalled();
     expect(fixture.writeLegacy).not.toHaveBeenCalled();
     expect(fixture.writeMore).not.toHaveBeenCalled();
+  });
+
+  describe('bounded on-demand automatic episode preparation', () => {
+    const episode = {
+      k: 'episode',
+      t: 'series',
+      i: 'show',
+      v: 'show:1:2',
+      s: 1,
+      e: 2,
+    } as const satisfies ContentDescriptor;
+    const goodMeta = {
+      id: 'show',
+      type: 'series',
+      videos: [{ id: episode.v }],
+    };
+
+    async function run(input: {
+      descriptor?: typeof episode | (Omit<typeof episode, 't'> & { t: string });
+      meta?: unknown;
+      subtitles?: boolean;
+    }) {
+      const ctx = context();
+      const engine = await ctx.engine();
+      const getMeta = vi.spyOn(engine, 'getMeta').mockResolvedValue({
+        data: Object.hasOwn(input, 'meta') ? input.meta : goodMeta,
+      } as Awaited<ReturnType<typeof engine.getMeta>>);
+      if (input.subtitles)
+        vi.spyOn(engine, 'getResources').mockReturnValue([
+          { name: 'subtitles', types: ['series'], idPrefixes: [episode.v] },
+        ]);
+      const getStreams = vi.spyOn(engine, 'getStreams');
+      ctx.engine = async () => engine;
+      const candidate = await resolveVenaryoLeadingSource(
+        ctx,
+        input.descriptor ?? episode,
+        fixture.itemId,
+        new AbortController().signal
+      );
+      expect(fixture.readLegacy).not.toHaveBeenCalled();
+      expect(fixture.writeLegacy).not.toHaveBeenCalled();
+      expect(fixture.writeMore).not.toHaveBeenCalled();
+      return { candidate, getMeta, getStreams };
+    }
+
+    it('resolves only the exact video ID, once, retaining native order', async () => {
+      const { candidate, getMeta, getStreams } = await run({});
+      expect(candidate?.msid).toBe(fixture.chosen);
+      expect(getMeta).toHaveBeenCalledExactlyOnceWith(episode.t, episode.i);
+      expect(getStreams).toHaveBeenCalledExactlyOnceWith(episode.v, episode.t);
+    });
+
+    it.each([
+      ['unavailable metadata', { meta: null }],
+      [
+        'missing episode',
+        { meta: { ...goodMeta, videos: [{ id: 'show:1:3' }] } },
+      ],
+      [
+        'live programme',
+        { meta: { ...goodMeta, behaviorHints: { isLive: true } } },
+      ],
+      [
+        'guide-based channel',
+        {
+          meta: {
+            ...goodMeta,
+            videos: [{ id: episode.v, startTime: '2020-01-01T00:00:00Z' }],
+          },
+        },
+      ],
+      ['channel-typed archive', { descriptor: { ...episode, t: 'channel' } }],
+      ['late subtitles for this episode', { subtitles: true }],
+    ] as const)(
+      'keeps %s on the normal playback path',
+      async (_case, input) => {
+        const { candidate, getStreams } = await run(input);
+        expect(candidate).toBeUndefined();
+        expect(getStreams).not.toHaveBeenCalled();
+      }
+    );
   });
 
   it('keeps ordinary late subtitles when an active provider matches the resolved playback id', async () => {
