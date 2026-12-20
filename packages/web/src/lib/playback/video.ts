@@ -2,6 +2,7 @@ import {
   createProgressWatchdog,
   createOpeningWatchdog,
   createOpeningProgress,
+  canDispatchOpening,
   OPENING_HARD_LIMIT_MS,
   NATIVE_HLS_UNOBSERVED_MS,
   watchOpeningBytes,
@@ -49,6 +50,12 @@ import type {
 } from './engine';
 import { ownTrackLabel } from './controller';
 import {
+  automaticHlsFragmentPolicy,
+  hlsResponseStatus,
+  isDefinitiveMediaStatus,
+  mayFallbackToNativeHls,
+} from './hls-startup-fallback';
+import {
   browserMediaRoute,
   browserVideoTimeline,
   waitForPublishedVodPosition,
@@ -81,7 +88,12 @@ async function openHls(
   file: EngineFile,
   config: HlsRenderConfig,
   current: () => boolean,
-  failed: (error: string, diagnostic: StartupDiagnostic) => void,
+  beforePlayback: () => boolean,
+  failed: (
+    error: string,
+    diagnostic: StartupDiagnostic,
+    mayUseNative?: boolean
+  ) => void,
   observePlaylist: (live: boolean, durationSeconds: number) => void,
   onLoadProgress: () => void,
   signal: AbortSignal,
@@ -93,7 +105,7 @@ async function openHls(
   );
   if (!current()) return null;
   if (!Hls?.isSupported()) {
-    failed(browserCannot(), hlsDiagnostic('otherError'));
+    failed(browserCannot(), hlsDiagnostic('otherError'), true);
     return null;
   }
   if (file.progressiveVodHls && config.startPosition > 0) {
@@ -108,11 +120,24 @@ async function openHls(
       return null;
     }
   }
+  const activeAutomaticOpening = () =>
+    !!file.recoverOpening &&
+    !file.source.IsInfiniteStream &&
+    !file.progressiveVodHls &&
+    beforePlayback();
   // Keep the existing subtitle, interstitial and protected-media policies.
   // Only enable the extra demuxing and audio rendition controllers needed
   // for ordinary multi-rendition HLS playback.
   const hls = new Hls({
     ...config,
+    ...(file.recoverOpening &&
+      !file.source.IsInfiniteStream &&
+      !file.progressiveVodHls && {
+        fragLoadPolicy: automaticHlsFragmentPolicy(
+          Hls.DefaultConfig.fragLoadPolicy,
+          activeAutomaticOpening
+        ),
+      }),
     subtitleTrackController: undefined,
     subtitleStreamController: undefined,
     timelineController: undefined,
@@ -162,9 +187,32 @@ async function openHls(
     transfers.delete(frag.type);
     if (payload?.byteLength > 0) onLoadProgress();
   });
+  let terminalHlsError = false;
   hls.on(Hls.Events.ERROR, (_, data) => {
-    if (current() && data.fatal)
-      failed(streamStopped(), hlsDiagnostic(data.type, data.response?.code));
+    if (!current() || signal.aborted || terminalHlsError) return;
+    const status = hlsResponseStatus(
+      data.response?.code,
+      data.networkDetails?.status
+    );
+    // Keep hls.js rendition recovery for multi-level masters. With one main
+    // rendition, a verified refusal has no legitimate in-manifest alternative.
+    const refusedOnlyRendition =
+      activeAutomaticOpening() &&
+      data.details === Hls.ErrorDetails.FRAG_LOAD_ERROR &&
+      data.frag?.type === 'main' &&
+      hls.levels.length === 1 &&
+      isDefinitiveMediaStatus(status);
+    if (!data.fatal && !refusedOnlyRendition) return;
+    terminalHlsError = true;
+    if (!data.fatal) hls.stopLoad();
+    failed(
+      streamStopped(),
+      hlsDiagnostic(
+        status !== undefined && status >= 400 ? 'networkError' : data.type,
+        status
+      ),
+      mayFallbackToNativeHls(data.type, data.details, status)
+    );
   });
   if (config.liveDurationInfinity) {
     hls.on(Hls.Events.LEVEL_LOADED, (_, { details }) => {
@@ -172,6 +220,10 @@ async function openHls(
     });
   }
   try {
+    if (!canDispatchOpening(file.openingUntilMs)) {
+      hls.destroy();
+      return null;
+    }
     hls.loadSource(file.url);
     hls.attachMedia(el);
     return {
@@ -188,7 +240,7 @@ async function openHls(
     hls.destroy();
     if (current() && !signal.aborted) {
       onAudioTracks(null);
-      failed(browserCannot(), hlsDiagnostic('otherError'));
+      failed(browserCannot(), hlsDiagnostic('otherError'), true);
     }
     return null;
   }
@@ -891,6 +943,7 @@ export function videoEngine(
           sameOriginMedia(next.url) &&
           typeof MediaSource !== 'undefined' &&
           MediaSource.isTypeSupported(
+            // eslint-disable-next-line lingui/no-unlocalized-strings -- MIME and codec identifiers.
             'video/mp4; codecs="avc1.42E01E,mp4a.40.2"'
           );
         const route = browserMediaRoute(next, {
@@ -898,6 +951,11 @@ export function videoEngine(
           nativeHls: nativeHls && !preferObservable,
         });
         const openNative = () => {
+          if (file !== next || opening.signal.aborted) return;
+          if (!canDispatchOpening(next.openingUntilMs)) {
+            emit({ type: 'opening-deadline' });
+            return;
+          }
           hlsTransfer = undefined;
           el.autoplay = !openingPaused;
           el.src = next.url;
@@ -920,9 +978,11 @@ export function videoEngine(
             next,
             route.config,
             () => file === next,
-            (error, diagnostic) => {
+            () => file === next && !played && !openingPaused && !terminal,
+            (error, diagnostic, mayUseNative) => {
               if (returnToNative) return;
               if (
+                mayUseNative &&
                 preferObservable &&
                 !next.progressiveVodHls &&
                 !played &&

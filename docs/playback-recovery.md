@@ -63,7 +63,13 @@ retries remain available. Definitive errors still take the immediate path.
 Native HLS stacks can hide segment progress until the first frame, or download
 the first fragment twice. The same-origin, automatic VOD path can prefer MSE
 so it observes bytes from its actual fragment loader. A startup rejection can
-fall back to an available native renderer without renewing the deadline.
+fall back once to an available native renderer without renewing the deadline,
+but only when renderer capability, parsing or an opaque transport can differ.
+A known HTTP error, a transport timeout or a decryption/key error does not
+repeat the same URL through native HLS. An authenticated automatic opening
+with one rendition does not re-request an explicitly refused/missing
+segment; multi-rendition failover and normal bounded retries for transient
+delivery errors remain in the HLS library.
 Manual, cross-origin and live playback do not enter that preference. A
 remaining native HLS path gets up to 30 seconds if it reports neither progress
 nor a trusted stall; an observed native stall keeps the ordinary idle window.
