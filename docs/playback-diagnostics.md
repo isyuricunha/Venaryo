@@ -79,6 +79,21 @@ does not exist. The user may explicitly retry; automatic version recovery
 continues under the existing policy. Unknown codes and older servers retain
 legacy behavior. No upstream messages, hostnames or URLs are returned.
 
+### Original-byte relay
+
+For a mediated MP4 relay, `selected` means only that a transfer was offered.
+A successful, non-empty GET or byte range emits `relay-response-written` after
+the server finishes writing the exact requested body. HEAD, an invalid range,
+a cancelled response, and a source offer never imply a completed transfer.
+This is server-side evidence, not a client decode or proof of smooth playback.
+
+`relay-busy` means a GET reached the per-session reader limit.
+`relay-source-read-failed` means the upstream reader could not open/read the
+requested bytes or returned an invalid length. A failure after response headers
+may interrupt a 200/206 response rather than sending 503. Each outcome is logged
+at most once per prepared relay, under the same private attempt label. No URL,
+range, or upstream error message is recorded.
+
 ### Stall recovery receipts
 
 The first-party web player reports a stall as `client-recovery-observation`.

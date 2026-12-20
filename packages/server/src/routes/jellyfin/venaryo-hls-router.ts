@@ -7,7 +7,11 @@ import { createHash } from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
 import type { Readable } from 'node:stream';
 import type { ProgressiveHttpReader } from '@aiostreams/core';
-import { relayRange, openRelayRange } from './venaryo-progressive-relay.js';
+import {
+  relayRange,
+  openRelayRange,
+  type RelayObservation,
+} from './venaryo-progressive-relay.js';
 import { Router, type Request, type Response } from 'express';
 import {
   VenaryoPlaybackSessions,
@@ -89,6 +93,8 @@ export interface VenaryoPreparedSource {
   readonly target: Target;
   readonly container: 'mpegts' | 'mp4';
   readonly direct?: ProgressiveHttpReader;
+  /** A fixed, server-observed transfer result, never proof of decoding by the client. */
+  readonly observeRelay?: (outcome: RelayObservation) => void;
   readonly automaticMediaSource?: VenaryoAutomaticMediaSource;
   /** Verified exact input duration, not title metadata. */
   readonly runtimeTicks?: number;
@@ -141,6 +147,19 @@ interface Entry {
   artifact?: Artifact;
   activeRelayReads?: number;
   relayStarted?: true;
+  relayObservations?: Set<RelayObservation>;
+}
+
+function reportRelay(entry: Entry, outcome: RelayObservation) {
+  if (!entry.prepared.observeRelay) return;
+  const seen = (entry.relayObservations ??= new Set<RelayObservation>());
+  if (seen.has(outcome)) return;
+  seen.add(outcome);
+  try {
+    entry.prepared.observeRelay(outcome);
+  } catch {
+    // An optional diagnostics callback cannot change the media response.
+  }
 }
 
 const ID = /^[0-9a-f]{32}$/;
@@ -755,6 +774,7 @@ export function createVenaryoHlsRouter<Snapshot>(options: Options<Snapshot>): {
       }
       const length = range.end - range.start;
       if ((entry.activeRelayReads ?? 0) >= 2) {
+        if (req.method === 'GET') reportRelay(entry, 'relay-busy');
         res.status(503).end();
         return;
       }
@@ -767,16 +787,22 @@ export function createVenaryoHlsRouter<Snapshot>(options: Options<Snapshot>): {
       let stream: Readable | undefined;
       try {
         if (req.method !== 'HEAD') {
-          stream = await openRelayRange(reader, range, signal, async () => {
-            const current =
-              !signal.aborted &&
-              entries.get(resource.playSessionId) === entry &&
-              performance.now() < entry.expiresAt &&
-              (await options.isCurrent(entry.entitlement)) === true;
-            if (!current && !requestController.signal.aborted)
-              void remove(entry);
-            return current && !signal.aborted;
-          });
+          stream = await openRelayRange(
+            reader,
+            range,
+            signal,
+            async () => {
+              const current =
+                !signal.aborted &&
+                entries.get(resource.playSessionId) === entry &&
+                performance.now() < entry.expiresAt &&
+                (await options.isCurrent(entry.entitlement)) === true;
+              if (!current && !requestController.signal.aborted)
+                void remove(entry);
+              return current && !signal.aborted;
+            },
+            () => reportRelay(entry, 'relay-source-read-failed')
+          );
           if (!(await allowed()) || signal.aborted) {
             stream.destroy();
             res.status(404).end();
@@ -798,8 +824,13 @@ export function createVenaryoHlsRouter<Snapshot>(options: Options<Snapshot>): {
             `bytes ${range.start}-${range.end - 1}/${reader.size}`
           );
         }
-        if (stream) await pipeline(stream, res);
-        else res.end();
+        if (stream) {
+          // openRelayRange enforces a positive, exact byte count. A finished
+          // outgoing message is not a claim about the browser or its decoder.
+          await pipeline(stream, res);
+          if (res.writableFinished)
+            reportRelay(entry, 'relay-response-written');
+        } else res.end();
       } catch {
         if (res.headersSent) res.destroy();
         else res.status(503).end();

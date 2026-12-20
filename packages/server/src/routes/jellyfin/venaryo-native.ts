@@ -276,17 +276,19 @@ export function initializeVenaryoPlayback(): void {
               request.audioStreamIndex
             )
           ) {
-            playbackLogs.attempt(
+            const relayReport = playbackLogs.attempt(
               'proxy',
               'device-compatible-relay',
               verifiedSource,
               evidence()
-            )('selected');
+            );
+            relayReport('selected');
             return {
               target: request.target,
               container: 'mp4',
               runtimeTicks,
               direct: lease.relay(),
+              observeRelay: relayReport,
             };
           }
           if (request.directRelay === true)

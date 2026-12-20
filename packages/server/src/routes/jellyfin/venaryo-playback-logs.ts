@@ -1,4 +1,5 @@
 import { PREPARE_FAILURES } from './venaryo-prepare-failure.js';
+import type { RelayObservation } from './venaryo-progressive-relay.js';
 import type {
   ExactSourceObservation,
   HttpSourcePolicyDetail,
@@ -62,6 +63,7 @@ export type PlaybackReason =
   | 'software-video'
   | 'software-full';
 export type PlaybackResult =
+  | RelayObservation
   | 'selected'
   | 'redirected'
   | 'unavailable'

@@ -4,6 +4,9 @@ import type { ProgressiveHttpReader } from '@aiostreams/core';
 /** Keep every upstream range within the existing transport's default bound. */
 const CHUNK_BYTES = 4 * 1024 * 1024;
 
+export type RelayObservation =
+  'relay-response-written' | 'relay-busy' | 'relay-source-read-failed';
+
 export interface RelayRange {
   readonly start: number;
   readonly end: number;
@@ -43,7 +46,8 @@ export async function openRelayRange(
   reader: ProgressiveHttpReader,
   range: RelayRange,
   signal: AbortSignal,
-  authorizeNext?: () => Promise<boolean>
+  authorizeNext?: () => Promise<boolean>,
+  onSourceReadFailure?: () => void
 ): Promise<Readable> {
   const { start, end } = range;
   if (
@@ -60,7 +64,35 @@ export async function openRelayRange(
   let upstream: Readable | undefined;
   let offset = start;
   let stop = Math.min(end, start + CHUNK_BYTES);
-  upstream = await reader.open(offset, stop, lifetime);
+  let failureReported = false;
+  const reportReadFailure = () => {
+    // A disconnected client or revoked grant is not a defect at the origin.
+    if (!lifetime.aborted && !failureReported) {
+      failureReported = true;
+      try {
+        onSourceReadFailure?.();
+      } catch {
+        // Diagnostic sinks must not change a transfer or its original error.
+      }
+    }
+  };
+  const open = async () => {
+    try {
+      const part = await reader.open(offset, stop, lifetime);
+      // The route rechecks authorization before consuming the first bytes.
+      // An upstream can already emit an error in that interval.
+      part.once('error', reportReadFailure);
+      return part;
+    } catch (error) {
+      reportReadFailure();
+      throw error;
+    }
+  };
+  const invalidBytes = (message: string) => {
+    reportReadFailure();
+    return new Error(message);
+  };
+  upstream = await open();
   const initial = upstream;
   async function* read() {
     try {
@@ -71,13 +103,21 @@ export async function openRelayRange(
         try {
           for await (const value of current) {
             lifetime.throwIfAborted();
-            if (!Buffer.isBuffer(value)) throw new Error('Invalid media bytes');
+            if (!Buffer.isBuffer(value))
+              throw invalidBytes('Invalid media bytes');
             count += value.length;
-            if (count > stop - offset) throw new Error('Invalid media length');
+            if (count > stop - offset)
+              throw invalidBytes('Invalid media length');
             yield value;
           }
-          if (count !== stop - offset) throw new Error('Truncated media range');
+          if (count !== stop - offset)
+            throw invalidBytes('Truncated media range');
+        } catch (error) {
+          // A source can close early without emitting its own error event.
+          if (current.destroyed && !current.readableEnded) reportReadFailure();
+          throw error;
         } finally {
+          current.off('error', reportReadFailure);
           current.destroy();
         }
         offset = stop;
@@ -86,7 +126,7 @@ export async function openRelayRange(
             throw new Error('Media session ended');
           lifetime.throwIfAborted();
           stop = Math.min(end, offset + CHUNK_BYTES);
-          upstream = await reader.open(offset, stop, lifetime);
+          upstream = await open();
         }
       }
     } finally {
@@ -98,6 +138,8 @@ export async function openRelayRange(
   stream.on('error', () => {});
   stream.once('close', () => {
     controller.abort();
+    initial.off('error', reportReadFailure);
+    upstream?.off('error', reportReadFailure);
     initial.destroy();
     upstream?.destroy();
     signal.removeEventListener('abort', abort);

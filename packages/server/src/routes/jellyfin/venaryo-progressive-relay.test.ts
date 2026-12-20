@@ -1,4 +1,4 @@
-import { Readable } from 'node:stream';
+import { PassThrough, Readable } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
 import { relayRange, openRelayRange } from './venaryo-progressive-relay.js';
 
@@ -92,6 +92,85 @@ describe('progressive relay range contract', () => {
     controller.abort();
     await new Promise<void>((resolve) => stream.once('close', resolve));
     expect(upstream.destroyed).toBe(true);
+  });
+  it('never attributes a cancelled downstream request or denied continuation to upstream I/O', async () => {
+    const failed = vi.fn();
+    const size = 4 * 1024 * 1024 + 2;
+    const stream = await openRelayRange(
+      {
+        size,
+        open: async (start, end) => Readable.from([Buffer.alloc(end - start)]),
+      },
+      relayRange(size, undefined)!,
+      new AbortController().signal,
+      async () => false,
+      failed
+    );
+    await expect(stream.toArray()).rejects.toThrow('Media session ended');
+    expect(failed).not.toHaveBeenCalled();
+
+    const cancelled = new AbortController();
+    const closed = await openRelayRange(
+      { size: 2, open: async () => Readable.from([Buffer.alloc(2)]) },
+      relayRange(2, undefined)!,
+      cancelled.signal,
+      undefined,
+      failed
+    );
+    const done = new Promise<void>((resolve) => closed.once('close', resolve));
+    cancelled.abort();
+    await done;
+    expect(failed).not.toHaveBeenCalled();
+  });
+  it('identifies a reader failure after successful open without emitting its error text', async () => {
+    const error = new Error('private-origin-message');
+    const failed = vi.fn();
+    async function* broken() {
+      yield Buffer.alloc(1);
+      throw error;
+    }
+    const stream = await openRelayRange(
+      { size: 2, open: async () => Readable.from(broken()) },
+      relayRange(2, undefined)!,
+      new AbortController().signal,
+      undefined,
+      failed
+    );
+    await expect(stream.toArray()).rejects.toThrow(error);
+    expect(failed.mock.calls).toEqual([[]]);
+  });
+  it('reports a premature upstream close even if the reader supplied no error', async () => {
+    const source = new PassThrough();
+    const failed = vi.fn();
+    const stream = await openRelayRange(
+      { size: 5, open: async () => source },
+      relayRange(5, undefined)!,
+      new AbortController().signal,
+      undefined,
+      failed
+    );
+    const reading = stream.toArray();
+    source.write(Buffer.from('a'));
+    setImmediate(() => source.destroy());
+    await expect(reading).rejects.toThrow();
+    expect(failed.mock.calls).toEqual([[]]);
+  });
+  it('handles an upstream error before the authorized response begins consuming bytes', async () => {
+    const source = new PassThrough();
+    const failure = new Error('fixture reader closed before first byte');
+    const report = vi.fn();
+    const stream = await openRelayRange(
+      { size: 5, open: async () => source },
+      relayRange(5, undefined)!,
+      new AbortController().signal,
+      undefined,
+      report
+    );
+    source.destroy(failure);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(report.mock.calls).toEqual([[]]);
+    await expect(stream.toArray()).rejects.toThrow(failure);
+    expect(report).toHaveBeenCalledOnce();
   });
   it('rejects incorrect byte counts rather than concatenating changed data', async () => {
     const stream = await openRelayRange(

@@ -697,6 +697,29 @@ it('keeps only bounded selection details and one scoped decision after failure',
   expect(JSON.stringify(records)).not.toContain(secret);
 });
 
+it('keeps server MP4 transfer evidence separate from selection and client rendering', () => {
+  const { log, records } = recorder();
+  const report = log.attempt('proxy', 'device-compatible-relay', source);
+  report('selected');
+  report('relay-busy');
+  report('relay-source-read-failed');
+  report('relay-response-written');
+  expect(records.map((r) => r.result)).toEqual([
+    'selected',
+    'relay-busy',
+    'relay-source-read-failed',
+    'relay-response-written',
+  ]);
+  expect(new Set(records.map((r) => r.attemptId)).size).toBe(1);
+  expect(
+    records.every(
+      (r) => r.mode === 'proxy' && r.reason === 'device-compatible-relay'
+    )
+  ).toBe(true);
+  for (const value of Object.values(source))
+    expect(JSON.stringify(records)).not.toContain(value);
+});
+
 describe('bounded recovery observations', () => {
   const lifetime = 4 * 60 * MINUTE;
   it('distinguishes selection, recovery decisions and actual client reports', () => {

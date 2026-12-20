@@ -148,6 +148,7 @@ async function harness({
     await beforeAuthenticate?.(viewer);
     return { owner: viewer, snapshot, revision: 'revision-one' };
   });
+  const observeRelay = vi.fn<(outcome: string) => void>();
   const bytes = Buffer.from('fixture-media-representation');
   const readRelay = vi.fn(async (start: number, end: number) =>
     Readable.from([bytes.subarray(start, end)])
@@ -165,6 +166,7 @@ async function harness({
           target: { itemId, sourceId: selectedId },
           container: 'mp4' as const,
           direct: { size: bytes.length, open: readRelay },
+          observeRelay,
         };
       return exact
         ? {
@@ -253,6 +255,7 @@ async function harness({
     prepare,
     bytes,
     readRelay,
+    observeRelay,
     grant,
     start,
     release,
@@ -753,6 +756,88 @@ describe('authenticated original-byte relay', () => {
     expect(await converted.json()).toMatchObject({
       TranscodingUrl: expect.stringMatching(/index\.m3u8$/),
     });
+  });
+
+  it('identifies capacity separately from source I/O and counts only a completed body', async () => {
+    const h = await harness({ direct: true });
+    const response = await h.prepare({ ...play, VenaryoDirectRelay: true });
+    const { VenaryoDirectUrl: path } = (await response.json()) as {
+      VenaryoDirectUrl: string;
+    };
+    const cookie = response.headers.get('Set-Cookie')!.split(';', 1)[0];
+    const headers = { Cookie: cookie };
+    const get = () => h.web(path, { headers });
+    expect(h.observeRelay).not.toHaveBeenCalled();
+    await h.web(path, { method: 'HEAD', headers });
+    await h.web(path, { headers: { ...headers, Range: 'bytes=999-' } });
+    expect(h.observeRelay).not.toHaveBeenCalled();
+
+    const ready = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    let entered = 0;
+    const blocked = async (start: number, end: number) => {
+      if (++entered === 2) ready.resolve();
+      await release.promise;
+      return Readable.from([h.bytes.subarray(start, end)]);
+    };
+    h.readRelay.mockImplementationOnce(blocked).mockImplementationOnce(blocked);
+    const requests = [get(), get()];
+    try {
+      await ready.promise;
+      expect((await get()).status).toBe(503);
+      expect((await get()).status).toBe(503);
+      expect(h.observeRelay.mock.calls).toEqual([['relay-busy']]);
+    } finally {
+      release.resolve();
+      await Promise.all(
+        requests.map(async (request) =>
+          expect(Buffer.from(await (await request).arrayBuffer())).toEqual(
+            h.bytes
+          )
+        )
+      );
+    }
+    expect(h.observeRelay.mock.calls).toEqual([
+      ['relay-busy'],
+      ['relay-response-written'],
+    ]);
+    h.readRelay
+      .mockRejectedValueOnce(new Error('secret-fixture-origin'))
+      .mockRejectedValueOnce(new Error('secret-fixture-origin'));
+    expect((await get()).status).toBe(503);
+    expect((await get()).status).toBe(503);
+    expect(h.observeRelay.mock.calls).toEqual([
+      ['relay-busy'],
+      ['relay-response-written'],
+      ['relay-source-read-failed'],
+    ]);
+  });
+
+  it('does not misclassify a truncated GET as written or let a failing telemetry sink break media', async () => {
+    const h = await harness({ direct: true });
+    const response = await h.prepare({ ...play, VenaryoDirectRelay: true });
+    const { VenaryoDirectUrl: path } = (await response.json()) as {
+      VenaryoDirectUrl: string;
+    };
+    const headers = {
+      Cookie: response.headers.get('Set-Cookie')!.split(';', 1)[0],
+    };
+    h.readRelay.mockImplementationOnce(async () =>
+      Readable.from([h.bytes.subarray(0, 2)])
+    );
+    await expect(
+      (async () => (await h.web(path, { headers })).arrayBuffer())()
+    ).rejects.toThrow();
+    expect(h.observeRelay.mock.calls).toEqual([['relay-source-read-failed']]);
+    h.observeRelay.mockImplementationOnce(() => {
+      throw new Error('diagnostics unavailable');
+    });
+    expect(
+      Buffer.from(await (await h.web(path, { headers })).arrayBuffer())
+    ).toEqual(h.bytes);
+    expect(h.observeRelay.mock.calls.at(-1)).toEqual([
+      'relay-response-written',
+    ]);
   });
 
   it('requires a named relay grant, serves exact bytes and denies HLS assets and foreign authorization', async () => {
