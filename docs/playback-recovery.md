@@ -97,6 +97,9 @@ replacement’s existing hard cutoff. An explicit retry remains separate. A
 quality change is a fresh, bounded manual request for that same source at
 the chosen bitrate; it does not go back through automatic rankings and
 preserves the current bookmark, pause, rate and compatible track choices.
+A decoded frame at the requested paused position completes opening and remains
+visible without recording a playback start. A paused opening with no ready
+frame still obeys its cutoff.
 
 ## MP4 relay after a direct playback failure
 

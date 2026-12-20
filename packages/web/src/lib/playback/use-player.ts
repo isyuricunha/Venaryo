@@ -762,20 +762,28 @@ export function usePlayer(
       case 'startup-fallback':
         startupReport.current?.fallback(event.diagnostic);
         return;
-      case 'state':
-        if (event.state.started) {
-          const cap = openingDeadline.current;
+      case 'state': {
+        const cap = openingDeadline.current;
+        // A decoder-ready frame at the intended paused position completes
+        // opening without pretending this renderer played.
+        if (
+          event.state.started ||
+          (cap && pausedIntent.current && event.state.pausedFrameReady)
+        ) {
           if (cap && !canDispatchOpening(cap.until)) return cap.expire();
           clearOpeningDeadline();
           failover.observedRecovery();
-          hasStarted.current = true;
-          manualOpening.current = false;
-          startupReport.current?.started();
+          if (event.state.started) {
+            hasStarted.current = true;
+            manualOpening.current = false;
+            startupReport.current?.started();
+          }
           patch({ startupSlow: false });
           automaticTerminal.cancel();
           namedStartup.cancel();
         }
         return patch(event.state);
+      }
       case 'position':
         return playhead.set(event);
       case 'tracks':
