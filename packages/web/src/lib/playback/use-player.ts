@@ -20,6 +20,8 @@ import { captureRecovery, recoveredTrack } from './recovery-preferences';
 import type { RecoveryPreferences } from './recovery-preferences';
 import {
   OPENING_HARD_LIMIT_MS,
+  canDispatchOpening,
+  openingTimeLeft,
   shouldReopenStalledSource,
 } from './progress-watchdog';
 import { createAutomaticTerminalFailover } from './automatic-terminal-failover';
@@ -274,6 +276,19 @@ export function usePlayer(
   };
   const openGeneration = React.useRef(0);
   const mediaAccessBlocked = React.useRef(false);
+  const openingRetired = React.useRef(false);
+  const openingDeadline = React.useRef<
+    | {
+        until: number;
+        timer: ReturnType<typeof setTimeout>;
+        expire(): void;
+      }
+    | undefined
+  >(undefined);
+  const clearOpeningDeadline = () => {
+    if (openingDeadline.current) clearTimeout(openingDeadline.current.timer);
+    openingDeadline.current = undefined;
+  };
   const openSource = (
     renderer: PlayerEngine,
     file: EngineFile,
@@ -283,33 +298,83 @@ export function usePlayer(
     const generation = ++openGeneration.current;
     const current = () =>
       openGeneration.current === generation && active.current === renderer;
+    clearOpeningDeadline();
+    openingRetired.current = false;
     mediaAccessBlocked.current = false;
     patch({ startupSlow: false });
+    const monitorOpening =
+      !manualOpening.current &&
+      (!!file.recoverOpening ||
+        (!hasStarted.current &&
+          latest.current.automaticStartupUntilMs !== undefined));
+    if (monitorOpening) {
+      const now = performance.now();
+      const localUntil = file.recoverOpening
+        ? now + OPENING_HARD_LIMIT_MS
+        : Infinity;
+      const until = hasStarted.current
+        ? localUntil
+        : (firstOpeningUntil.current ??= Math.min(
+            localUntil,
+            latest.current.automaticStartupUntilMs ?? Infinity
+          ));
+      const expire = () => {
+        if (!current() || openingDeadline.current?.expire !== expire) return;
+        clearOpeningDeadline();
+        const evaluated = ++openGeneration.current;
+        const action = interaction.current;
+        const at = requestedPosition.current;
+        const callback = () =>
+          openGeneration.current === evaluated &&
+          interaction.current === action;
+        openingRetired.current = true;
+        automaticTerminal.cancel();
+        namedStartup.cancel();
+        // Stop this exact renderer and revoke its managed lease before an
+        // alternate lookup. No late frame can override the terminal ruling.
+        renderer.close();
+        patch({ waiting: false, reconnecting: false, startupSlow: false });
+        failover.openingExpired(
+          at,
+          !pausedIntent.current && document.visibilityState === 'visible',
+          callback
+        );
+      };
+      openingDeadline.current = {
+        until,
+        timer: setTimeout(expire, Math.ceil(openingTimeLeft(until, now))),
+        expire,
+      };
+      if (!canDispatchOpening(until)) return expire();
+    }
     withDirectMediaAccess(
       latest.current.client,
       file.url,
       () => {
         if (!current()) return;
+        const cap = openingDeadline.current;
+        if (cap && !canDispatchOpening(cap.until)) return cap.expire();
         const ready = prepare ? prepare() : file;
-        if (!ready) return;
+        if (!ready) {
+          clearOpeningDeadline();
+          return;
+        }
+        if (cap && !canDispatchOpening(cap.until)) return cap.expire();
         endIncident('cancelled');
         startupReport.current?.closed();
         startupReport.current = latest.current.startDiagnostics?.();
-        if (!ready.recoverOpening) renderer.load(ready);
-        else {
-          const until = performance.now() + OPENING_HARD_LIMIT_MS;
-          const initialUntil = manualOpening.current
-            ? until
-            : Math.min(until, latest.current.automaticStartupUntilMs ?? Infinity);
-          const openingUntilMs = hasStarted.current
-            ? until
-            : (firstOpeningUntil.current ??= initialUntil);
-          renderer.load({ ...ready, openingUntilMs });
-        }
+        renderer.load({
+          ...ready,
+          recoverOpening: manualOpening.current ? false : ready.recoverOpening,
+          openingUntilMs: cap?.until,
+        });
         afterLoad?.();
       },
       (failure) => {
         if (!current()) return;
+        const cap = openingDeadline.current;
+        if (cap && !canDispatchOpening(cap.until)) return cap.expire();
+        clearOpeningDeadline();
         endIncident('cancelled');
         mediaAccessBlocked.current = true;
         automaticTerminal.cancel();
@@ -658,7 +723,11 @@ export function usePlayer(
   };
 
   handle.current = (event) => {
-    if (mediaAccessBlocked.current && event.type !== 'closed') return;
+    if (
+      (mediaAccessBlocked.current || openingRetired.current) &&
+      event.type !== 'closed'
+    )
+      return;
     switch (event.type) {
       case 'autoplay-blocked':
         pausedIntent.current = true;
@@ -674,6 +743,9 @@ export function usePlayer(
         return;
       case 'state':
         if (event.state.started) {
+          const cap = openingDeadline.current;
+          if (cap && !canDispatchOpening(cap.until)) return cap.expire();
+          clearOpeningDeadline();
           failover.observedRecovery();
           hasStarted.current = true;
           startupReport.current?.started();
@@ -695,6 +767,9 @@ export function usePlayer(
         restoreRecovery();
         return;
       }
+      case 'opening-deadline':
+        openingDeadline.current?.expire();
+        return;
       case 'opening-stalled':
         if (
           latest.current.onPersistentStall &&
@@ -756,6 +831,7 @@ export function usePlayer(
           return recovery.dropped(`failed: ${event.error}`);
         const report = startupReport.current;
         const decline = () => {
+          clearOpeningDeadline();
           report?.decision(
             settings.failover.enabled.read() && !liveSource
               ? 'normal-failover'
@@ -786,6 +862,7 @@ export function usePlayer(
           };
           const report = startupReport.current;
           const continueFailover = () => {
+            clearOpeningDeadline();
             const next = latest.current.onAutomaticTerminalUnplayable;
             if (!settings.failover.enabled.read()) report?.decision('disabled');
             else if (hasStarted.current) report?.decision('already-started');
@@ -951,6 +1028,7 @@ export function usePlayer(
     openSource(engineAt.current ? use(0) : active.current, file);
     return () => {
       ++openGeneration.current;
+      clearOpeningDeadline();
       endIncident('cancelled');
       startupReport.current?.closed();
       startupReport.current = undefined;

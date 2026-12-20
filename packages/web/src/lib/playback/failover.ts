@@ -63,6 +63,11 @@ export interface Failover {
   /** The version failed to play, offering `retry` when failover can't help. */
   failed(error: string, retry?: Retry): void;
   observedStall(positionMs: number, opening?: () => boolean): void;
+  openingExpired(
+    positionMs: number,
+    mayAdvance: boolean,
+    stillOwns: () => boolean
+  ): void;
   observedRecovery(): void;
   cancelObserved(): void;
 }
@@ -124,6 +129,36 @@ export function useFailover(
     };
     return {
       failed,
+      openingExpired(
+        positionMs: number,
+        mayAdvance: boolean,
+        stillOwns: () => boolean
+      ) {
+        persistent.cancel();
+        observedError = false;
+        const { enabled, actions } = latest.current;
+        const incident = actions.observed?.(true);
+        const valid = () => stillOwns() && (!incident || incident());
+        const decline = () => {
+          if (!valid()) return;
+          actions.failed(t`This version didn't start.`, {
+            label: t`Try again`,
+            run: () => actions.load(positionMs, 'manual'),
+          });
+        };
+        if (
+          !mayAdvance ||
+          !enabled ||
+          !settings.failover.enabled.read() ||
+          !persistent.offer({
+            allowed: !!actions.stalledNext,
+            positionMs,
+            next: (at, signal) => actions.stalledNext!(at, signal, valid),
+            onDecline: decline,
+          })
+        )
+          decline();
+      },
       observedStall(positionMs: number, opening?: () => boolean) {
         const { enabled, state, actions } = latest.current;
         if (

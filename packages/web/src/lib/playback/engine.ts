@@ -117,6 +117,7 @@ export type EngineEvent =
   | { type: 'loaded' }
   | { type: 'ended' }
   | { type: 'opening-stalled'; valid: () => boolean }
+  | { type: 'opening-deadline' }
   | { type: 'playback-stalled'; positionMs: number }
   | { type: 'playback-resumed' }
   | { type: 'audio-decode-unobserved'; positionMs: number }

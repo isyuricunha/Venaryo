@@ -5,6 +5,7 @@ import {
   createProgressWatchdog,
   createOpeningWatchdog,
   createOpeningProgress,
+  canDispatchOpening,
   OPENING_HARD_LIMIT_MS,
   PROGRESS_STALL_MS,
   shouldReopenStalledSource,
@@ -154,6 +155,23 @@ test('opening activity grants a new idle window but never pushes the original de
   assert.equal(timer.sample(OPENING_HARD_LIMIT_MS, false), undefined);
   assert.equal(timer.sample(OPENING_HARD_LIMIT_MS + 1000, true), 'deadline');
   assert.equal(timer.sample(OPENING_HARD_LIMIT_MS + 2000, true), undefined);
+});
+
+test('a named answer or grant must still own time when completed, even if it started earlier', async () => {
+  const expires = 250;
+  let requests = 0;
+  const load = (now: number, automatic = true) => {
+    if (!canDispatchOpening(automatic ? expires : undefined, now)) return;
+    requests++;
+  };
+  assert.equal(canDispatchOpening(expires, 249), true);
+  await Promise.resolve();
+  load(250);
+  load(251);
+  assert.equal(requests, 0);
+  load(251, false);
+  assert.equal(requests, 1);
+  assert.equal(canDispatchOpening(NaN, 251), false);
 });
 
 test('a transfer that stops gets a full idle window after its last progress', () => {

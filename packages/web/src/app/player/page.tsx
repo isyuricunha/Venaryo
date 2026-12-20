@@ -63,6 +63,10 @@ import {
   usePlayerFullscreen,
 } from '@/lib/playback/fullscreen';
 import type { RecoveryPreferences } from '@/lib/playback/recovery-preferences';
+import {
+  canDispatchOpening,
+  openingTimeLeft,
+} from '@/lib/playback/progress-watchdog';
 import { usePlayer } from '@/lib/playback/use-player';
 import type { EngineFactory, StatsRow } from '@/lib/playback/engine';
 import { videoEngine } from '@/lib/playback/video';
@@ -405,8 +409,26 @@ function PlayerSession({
     !playlist &&
     (!instead || nativeContinuation.current === instead) &&
     !local;
+  const automaticStartupUntilMs =
+    rescue?.startupUntil ??
+    (automaticSelection ? venaryoAutomatic?.startupUntil : undefined);
+  const pendingUntil = !playing ? automaticStartupUntilMs : undefined;
+  const [, checkOpeningDeadline] = React.useReducer(
+    (count: number) => count + 1,
+    0
+  );
+  React.useEffect(() => {
+    if (pendingUntil === undefined) return;
+    const timer = setTimeout(
+      checkOpeningDeadline,
+      Math.ceil(openingTimeLeft(pendingUntil))
+    );
+    return () => clearTimeout(timer);
+  }, [pendingUntil]);
+  const openingExpired = !canDispatchOpening(pendingUntil);
   const selectedByUser = automaticSelection && !restart;
-  const preparingMediated = selectedByUser && venaryoAutomatic?.prepareMediated;
+  const preparingMediated =
+    !openingExpired && selectedByUser && venaryoAutomatic?.prepareMediated;
   const negotiatingEntry = preparingMediated && !item.data && !item.error;
   const automatic = useAutomaticVenaryoPlayback(
     client,
@@ -507,7 +529,8 @@ function PlayerSession({
   const startupOwner =
     selectedByUser && startMs === 0 ? venaryoAutomatic : undefined;
   const strictNamed = !!sourceId || !!rescue || !!startupOwner;
-  const native = !negotiatingEntry && !automatic.pending && !prepared;
+  const native =
+    !openingExpired && !negotiatingEntry && !automatic.pending && !prepared;
   const { explicit, useRankedList } = nativePlaybackLookup(sourceId, instead);
   const listed = usePlaybackInfo(itemId, {
     enabled: native && !local && useRankedList,
@@ -704,6 +727,7 @@ function PlayerSession({
   }, [playing]);
   if (
     !playing &&
+    canDispatchOpening(pendingUntil) &&
     item.data &&
     source &&
     (!prepared || !prepared.lost.aborted) &&
@@ -750,20 +774,22 @@ function PlayerSession({
   }
 
   const loading =
-    negotiatingEntry ||
-    automatic.pending ||
-    (prepared?.lost.aborted ?? false) ||
-    (!item.data && item.isLoading) ||
-    (useRankedList && listed.isLoading) ||
-    info.isLoading ||
-    playback.isLoading ||
-    picks.isLoading ||
-    youTube.isLoading ||
-    (fromEngine && !engine.opened && !engine.failed) ||
-    (missing && !channel && !strictNamed);
+    !openingExpired &&
+    (negotiatingEntry ||
+      automatic.pending ||
+      (prepared?.lost.aborted ?? false) ||
+      (!item.data && item.isLoading) ||
+      (useRankedList && listed.isLoading) ||
+      info.isLoading ||
+      playback.isLoading ||
+      picks.isLoading ||
+      youTube.isLoading ||
+      (fromEngine && !engine.opened && !engine.failed) ||
+      (missing && !channel && !strictNamed));
   useFullWindowFor(mini || (!playing && !loading));
-  const failed =
-    missing && channel
+  const failed = openingExpired
+    ? t`This version didn't start.`
+    : missing && channel
       ? t`Nothing plays on this channel right now.`
       : youTubeId && !youTube.data
         ? t`This video didn't load.`
@@ -773,10 +799,7 @@ function PlayerSession({
   const needsChoices =
     !loading &&
     !!item.data &&
-    !!sourceId &&
-    !source &&
-    !rescue &&
-    !startupOwner;
+    (openingExpired || (!!sourceId && !source && !rescue && !startupOwner));
   const failure = needsChoices ? (
     <NamedChoiceFailure
       item={item.data!}
@@ -855,10 +878,7 @@ function PlayerSession({
             (!restart || !!restart.recovery) &&
             settings.player.quality.read() === 0
           }
-          automaticStartupUntilMs={
-            rescue?.startupUntil ??
-            (automaticSelection ? venaryoAutomatic?.startupUntil : undefined)
-          }
+          automaticStartupUntilMs={automaticStartupUntilMs}
           retryPaused={restart?.paused ?? rescue?.paused}
           retryRecovery={restart?.recovery ?? rescue?.preferences}
           onReload={reload}

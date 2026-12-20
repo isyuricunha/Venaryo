@@ -546,8 +546,12 @@ export function videoEngine(
             }
           }
           const openingDelayed = openingWatch.sample(now, eligible);
-          if (openingDelayed) {
-            openingIdle = openingDelayed === 'idle';
+          if (openingDelayed === 'deadline') {
+            emit({ type: 'opening-deadline' });
+            return;
+          }
+          if (openingDelayed === 'idle') {
+            openingIdle = true;
             const id = observationId;
             openingProgress.arm();
             emit({

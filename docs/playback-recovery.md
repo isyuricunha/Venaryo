@@ -55,8 +55,11 @@ data, or advancing readiness/buffering) can defer an idle decision without
 claiming playback started. A source with data still arriving has a hard
 38-second limit from its first automatic renderer open, not a new 38 seconds
 per signal or renderer. Visibility changes, seeks and native rescheduling
-cannot extend that deadline. Paused or hidden players do not switch on this
-timer. Definitive errors still take the existing immediate failure path.
+cannot extend that deadline. A hard timeout retires the opening renderer
+before looking for an alternate; a late frame from that renderer or a named
+response or authorization received after the global cutoff cannot start
+playback. Paused or hidden players do not switch on this timer. Explicit
+retries remain available. Definitive errors still take the immediate path.
 When a browser withholds cross-origin loading signals, the player does not
 infer byte progress or make a duplicate probe. Only actual frames/time
 advancement counts as a recovered playback.

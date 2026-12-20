@@ -5,6 +5,13 @@ const MAX_SAMPLE_GAP_MS = 3_500;
 const MIN_ADVANCE_MS = 100;
 const END_GUARD_MS = 1_000;
 
+/** Half-open window; a completion at the exact cutoff is already late. */
+export const openingTimeLeft = (until: number, now = performance.now()) =>
+  Math.max(0, until - now);
+
+export const canDispatchOpening = (until?: number, now = performance.now()) =>
+  until === undefined || openingTimeLeft(until, now) > 0;
+
 // Only count contiguous foreground time with active playback intent.
 export function createOpeningWatchdog(until: number) {
   let last: number | undefined;
