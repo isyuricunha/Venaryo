@@ -12,6 +12,7 @@ export interface VenaryoAutomaticIntent {
     readonly sourceId: string;
     readonly startMs: number;
     readonly attempted: readonly string[];
+    readonly following?: readonly string[];
   };
 }
 
@@ -82,7 +83,8 @@ export function stageVenaryoStartupAlternate(
   owner: VenaryoAutomaticIntent,
   failedId: string,
   nextId: string,
-  startMs: number
+  startMs: number,
+  following: readonly string[] = []
 ): boolean {
   const attempted = owner.alternate?.attempted ?? [];
   const now = performance.now();
@@ -107,6 +109,15 @@ export function stageVenaryoStartupAlternate(
       sourceId: nextId,
       startMs: Math.round(startMs),
       attempted: [...attempted, failedId],
+      following: [...new Set(following)]
+        .filter(
+          (id) =>
+            !!id && id !== nextId && id !== failedId && !attempted.includes(id)
+        )
+        .slice(
+          0,
+          (owner.sourceLimit ?? DEFAULT_STARTUP_SOURCES) - attempted.length - 2
+        ),
     },
   };
   return true;
@@ -157,10 +168,12 @@ type ReportDecision = (
 ) => void;
 
 /** One ordered native transition on terminal startup failure, not a health observation. */
-export function makeVenaryoStartupTransition(
+export function makeVenaryoStartupTransition<
+  T extends string | { id: string; following: readonly string[] },
+>(
   stillOwnsPlayback: () => boolean,
-  nextVersion: () => Promise<string | undefined>,
-  play: (id: string, startMs: number, report?: ReportDecision) => boolean
+  nextVersion: () => Promise<T | undefined>,
+  play: (candidate: T, startMs: number, report?: ReportDecision) => boolean
 ) {
   let exhausted = false;
   return async (
@@ -179,7 +192,7 @@ export function makeVenaryoStartupTransition(
       return false;
     }
     exhausted = true;
-    let next: string | undefined;
+    let next: T | undefined;
     try {
       next = await nextVersion();
     } catch {

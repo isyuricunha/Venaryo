@@ -307,6 +307,34 @@ test('coincident manual or later automatic playback cannot consume an old same-p
   assert.equal(retryFrom(prior)(-1), false);
 });
 
+test('vanished ranked startup preserves remaining order, never replays a failed source, and carries the original budget', () => {
+  stageVenaryoAutomaticIntent('item', viewer, false, 3);
+  const entry = takeVenaryoAutomaticIntent({
+    itemId: 'item',
+    sourceId: '',
+    startMs: 0,
+  })!;
+  assert.equal(
+    stageVenaryoStartupAlternate(entry, 'A', 'B', 0, ['A', 'C', 'C', 'D']),
+    true
+  );
+  const b = takeVenaryoAutomaticIntent({
+    itemId: 'item',
+    sourceId: 'B',
+    startMs: 0,
+  })!;
+  assert.deepEqual(b.alternate?.following, ['C']);
+  assert.equal(stageVenaryoStartupAlternate(b, 'B', 'A', 0), false);
+  assert.equal(stageVenaryoStartupAlternate(b, 'B', 'C', 0), true);
+  const c = takeVenaryoAutomaticIntent({
+    itemId: 'item',
+    sourceId: 'C',
+    startMs: 0,
+  })!;
+  assert.deepEqual(c.alternate?.attempted, ['A', 'B']);
+  assert.equal(c.startupUntil, entry.startupUntil);
+  assert.equal(stageVenaryoStartupAlternate(c, 'C', 'D', 0), false);
+});
 test('only an unnamed native entry consults the ranked list', () => {
   assert.deepEqual(nativePlaybackLookup(''), {
     explicit: undefined,

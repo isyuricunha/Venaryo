@@ -310,7 +310,7 @@ available. Raw private headers, external-only links, local files and parties do
 not enter this path. If no compatible source is available, the player stops
 rather than moving a bookmark to an unverified timeline. Live reconnects never
 carry VOD positions; an automatic channel alternate starts at the live edge,
-and a manually pinned version remains pinned. The browser detects a frozen live clock even when no network error or waiting event fires, but never seeks a channel to a VOD bookmark. A missing or changed named recovery target stops explicitly rather than playing an arbitrary replacement from the fresh response. An unresponsive candidate lookup is bounded to 12 seconds.
+and a manually pinned version remains pinned. The browser detects a frozen live clock even when no network error or waiting event fires, but never seeks a channel to a VOD bookmark. If a ranked startup target disappears before it renders, the original Play action may advance to its previously ranked next ID, verifying that exact ID afresh under the same six-source/90-second budget. A pinned target or a midplay handoff that disappears stops explicitly. Neither path substitutes an unrelated version from the named response or opens the picker on its own. An unresponsive candidate lookup is bounded to 12 seconds.
 
 The player checks session ownership and playback intent again after lookup.
 A one-use in-memory handoff carries attempted identifiers, the source budget,

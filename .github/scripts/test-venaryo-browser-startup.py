@@ -67,6 +67,8 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
     ranked_capability = True
     ranked_episode_capability = False
     ranked_status = 503
+    ranked_missing = False
+    ranked_missing_reads = []
     alternate_reads = []
     ranked_prepare = []
     ranked_reads = []
@@ -301,7 +303,16 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                             "Container":"mp4","IsRemote":True,"SupportsDirectPlay":True,
                             "SupportsTranscoding":False,"Path":origin+"/media/"+case,
                             "RunTimeTicks":40_000_000,"MediaStreams":[]}
-                cases = ["invalid","slow","bad3","bad4","bad5","next"] if not requested else [NAMES[requested]]
+                if ranked_missing:
+                    # A fails. B was ranked but is gone when opened; the named
+                    # response contains A and C, not a substitute for B.
+                    if requested == SOURCES["slow"]:
+                        ranked_missing_reads.append(len(ranked_reads))
+                        cases = ["invalid","next"]
+                    else:
+                        cases = ["invalid","slow","next"] if not requested else [NAMES[requested]]
+                else:
+                    cases = ["invalid","slow","bad3","bad4","bad5","next"] if not requested else [NAMES[requested]]
                 return web.json_response({"PlaySessionId":"ranked-session","MediaSources":[ranked_version(case) for case in cases]})
             if persistent_stall:
                 def version(case):
@@ -715,6 +726,30 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                 await browser.close()
                 return
             if ranked_startup:
+                ranked_missing = True
+                ranked_capability = False
+                ranked_status = 403
+                page = await launch(f"#/item/{ITEM}")
+                await page.locator('button[data-venaryo-automatic="native"]').first.click(timeout=10000)
+                await page.wait_for_function("(id)=>location.hash.includes('source='+id) && Array.from(document.querySelectorAll('video')).some(v=>v.currentTime>.3 && v.videoWidth && v.webkitAudioDecodedByteCount>0)",arg=SOURCES["next"],timeout=20000)
+                assert ranked_missing_reads and "/media/invalid" in ranked_reads[:ranked_missing_reads[0]]
+                assert "/media/invalid" not in ranked_reads[ranked_missing_reads[0]:] and "/media/slow" not in ranked_reads,ranked_reads
+                await poll(lambda: bool(events("next","/Attempt")))
+                assert events("next","/Attempt")[-1]["Selection"]["Ordinal"] == 3
+                await page.close()
+                await context.close()
+                context = await browser.new_context()
+                await context.add_init_script(init_script)
+                ranked_reads.clear()
+                ranked_missing_reads.clear()
+                page = await launch(play("slow"))
+                await page.get_by_text("This version is no longer available.",exact=True).wait_for(timeout=10000)
+                assert ranked_missing_reads and not ranked_reads,ranked_reads
+                assert not await page.locator('[data-ui=version-play]').count()
+                assert parse_qs(urlsplit(page.url).fragment.split("?",1)[1])["source"]==[SOURCES["slow"]]
+                print("Verified: automatic A failed, B vanished, C actually played as attempt 3; a manual B stopped without any media or picker.",flush=True)
+                await page.close()
+                ranked_missing = False
                 for kind, capability, status in (("Episode", True, 403), ("Episode", True, 503), ("Movie", True, 404), ("Movie", False, 429), ("Movie", False, 0)):
                     # Separate local preferences, history and cached title metadata
                     # for each case; the synthetic item ID is deliberately reused.

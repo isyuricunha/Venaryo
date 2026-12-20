@@ -448,15 +448,19 @@ export function PlayerPage({
         const info = await queryClient.fetchQuery(infoOptions(itemId));
         const ordered = playableSources(info);
         if (!ordered.some((entry) => entry.Id === playing.source.Id)) return;
-        return (
-          nextVersions(itemId, ordered, playing.source).find(
-            (entry) =>
-              !!entry.Id &&
-              !venaryoAutomatic?.alternate?.attempted.includes(entry.Id)
-          )?.Id ?? undefined
-        );
+        const remaining = nextVersions(itemId, ordered, playing.source)
+          .map((x) => x.Id)
+          .filter(
+            (id): id is string =>
+              !!id &&
+              !venaryoAutomatic?.alternate?.attempted.includes(id) &&
+              ordered.filter((other) => other.Id === id).length === 1
+          );
+        return remaining.length
+          ? { id: remaining[0], following: remaining.slice(1) }
+          : undefined;
       },
-      (next, at, report) => {
+      ({ id: next, following }, at, report) => {
         const { itemId, playing, venaryoAutomatic } = latestAutomatic.current;
         if (
           venaryoAutomatic &&
@@ -478,7 +482,8 @@ export function PlayerPage({
             venaryoAutomatic,
             playing.source.Id,
             next,
-            at
+            at,
+            following
           )
         )
           return false;
@@ -487,6 +492,9 @@ export function PlayerPage({
       }
     )
   );
+  const startupOwner =
+    selectedByUser && startMs === 0 ? venaryoAutomatic : undefined;
+  const strictNamed = !!sourceId || !!rescue || !!startupOwner;
   const native = !negotiatingEntry && !automatic.pending && !prepared;
   const { explicit, useRankedList } = nativePlaybackLookup(sourceId, instead);
   const listed = usePlaybackInfo(itemId, {
@@ -495,7 +503,16 @@ export function PlayerPage({
   const named = explicit || playableSources(listed.data)[0]?.Id || undefined;
   const info = usePlaybackInfo(itemId, {
     sourceId: named,
-    recovery: rescue,
+    recovery:
+      rescue ??
+      startupOwner ??
+      (sourceId &&
+      activePlayback &&
+      'itemId' in activePlayback &&
+      activePlayback.itemId === itemId &&
+      activePlayback.sourceId === sourceId
+        ? activePlayback
+        : undefined),
     enabled: native && !local && !!named,
   });
   const playback = usePlaybackPrefs();
@@ -535,7 +552,9 @@ export function PlayerPage({
               rescue.durationMs,
               !!rescue.live
             )
-          : sources.find((s) => s.Id === named)
+          : strictNamed && sources.filter((s) => s.Id === named).length !== 1
+            ? undefined
+            : sources.find((s) => s.Id === named)
         : sources[0]
       : undefined);
   const channel = item.data?.Type === 'TvChannel';
@@ -547,7 +566,7 @@ export function PlayerPage({
   // A named version that is gone: its release from another addon, else the
   // first where the setting skips the list.
   let standIn: SourceInfo | undefined;
-  if (gone && info.data && !instead && !channel && !rescue) {
+  if (gone && info.data && !instead && !channel && !strictNamed) {
     const last = lastVersions.get(itemId);
     standIn =
       findVersion(sources, last?.id === named ? last : undefined) ??
@@ -555,6 +574,54 @@ export function PlayerPage({
     if (standIn) setInstead(standIn.Id!);
   }
   const missing = gone && !standIn;
+  const handledMissing = React.useRef<VenaryoAutomaticIntent | undefined>(
+    undefined
+  );
+  React.useEffect(() => {
+    if (
+      !missing ||
+      !native ||
+      !startupOwner ||
+      !named ||
+      mini ||
+      !info.data ||
+      handledMissing.current === startupOwner ||
+      playbackNow()?.venaryoAutomatic !== startupOwner ||
+      !settings.failover.enabled.read() ||
+      settings.player.quality.read() !== 0
+    )
+      return;
+    handledMissing.current = startupOwner;
+    // This source vanished before it had a renderer. Only the exact Play
+    // action may advance through its previous rankings; never use the first
+    // unrelated entry from a named response. Each following ID is opened
+    // with a fresh authenticated named read and consumes the existing budget.
+    const ranked = playableSources(listed.data);
+    const from = ranked.findIndex((s) => s.Id === named);
+    const ids =
+      startupOwner.alternate?.following ??
+      (from >= 0
+        ? ranked
+            .slice(from + 1)
+            .map((s) => s.Id)
+            .filter(
+              (id): id is string =>
+                !!id && ranked.filter((s) => s.Id === id).length === 1
+            )
+        : []);
+    const [id, ...others] = ids;
+    if (id && stageVenaryoStartupAlternate(startupOwner, named, id, 0, others))
+      playOn({ itemId, sourceId: id, startMs: 0 });
+  }, [
+    missing,
+    native,
+    startupOwner,
+    named,
+    mini,
+    info.data,
+    listed.data,
+    itemId,
+  ]);
   const zap = useZap(itemId, channel);
   const youTubeId = playing ? undefined : source?.aiostreams?.ytId;
   const youTube = useYouTubeStream(youTubeId);
@@ -588,7 +655,7 @@ export function PlayerPage({
   const miniNow = React.useRef(mini);
   miniNow.current = mini;
   React.useEffect(() => {
-    if (!missing || !item.data || rescue) return;
+    if (!missing || !item.data || strictNamed) return;
     lastVersions.set(itemId, undefined);
     // In the mini player, a title moved on to has no page to list its versions on.
     if (miniNow.current) {
@@ -598,7 +665,7 @@ export function PlayerPage({
     // A channel stays in the player, which zaps on from it.
     else if (!channel)
       navigate(versionsPath(item.data, playlist), { replace: true });
-  }, [missing, item.data, itemId, playlist, channel, rescue]);
+  }, [missing, item.data, itemId, playlist, channel, strictNamed]);
   React.useEffect(() => {
     if (playing) noteLastPlayed(playing.item, playing.source);
   }, [playing]);
@@ -660,7 +727,7 @@ export function PlayerPage({
     picks.isLoading ||
     youTube.isLoading ||
     (fromEngine && !engine.opened && !engine.failed) ||
-    (missing && !channel && !rescue);
+    (missing && !channel && !strictNamed);
   useFullWindowFor(mini || (!playing && !loading));
   const failed =
     missing && channel
