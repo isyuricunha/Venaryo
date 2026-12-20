@@ -662,12 +662,39 @@ function PlayerSession({
   const native =
     !openingExpired && !negotiatingEntry && !automatic.pending && !prepared;
   const { explicit, useRankedList } = nativePlaybackLookup(sourceId, instead);
+  const lookupWindow =
+    pendingUntil !== undefined &&
+    activePlayback &&
+    !mini &&
+    !namedOverride &&
+    (automaticSelection || (rescue?.automatic && !rescue.paused)) &&
+    settings.failover.enabled.read()
+      ? {
+          until: pendingUntil,
+          current: () =>
+            playbackNow() === activePlayback &&
+            settings.failover.enabled.read(),
+        }
+      : undefined;
   const listed = usePlaybackInfo(itemId, {
+    lookupWindow,
     enabled: native && !local && useRankedList,
   });
   const named = explicit || playableSources(listed.data)[0]?.Id || undefined;
   const info = usePlaybackInfo(itemId, {
     sourceId: named,
+    lookupWindow:
+      lookupWindow &&
+      retired &&
+      retired.owner === activePlayback &&
+      retired.viewer === client &&
+      retired.itemId === itemId &&
+      retired.budget.sourceId === named
+        ? {
+            ...lookupWindow,
+            until: Math.min(lookupWindow.until, retired.budget.until),
+          }
+        : lookupWindow,
     recovery:
       namedOverride ??
       rescue ??

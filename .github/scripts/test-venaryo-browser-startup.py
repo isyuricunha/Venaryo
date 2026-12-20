@@ -79,6 +79,8 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
     ranked_status = 503
     ranked_missing = False
     ranked_missing_reads = []
+    quota_reads = []
+    quota_retry_after = 2
     alternate_reads = []
     ranked_prepare = []
     ranked_reads = []
@@ -414,6 +416,15 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                     "Path":origin+"/media/audio/master.m3u8","MediaStreams":[],"RunTimeTicks":200_000_000
                 }]})
             if ranked_startup:
+                # Local discovery quota, not an upstream media status: the
+                # fourth named lookup must wait and retry the same candidate.
+                if (not ranked_missing and ranked_kind == "Episode" and ranked_status == 403
+                        and requested == SOURCES["bad4"] and body.get("SkipSubtitles") is True):
+                    now = asyncio.get_running_loop().time()
+                    quota_reads.append(now)
+                    if now - quota_reads[0] < quota_retry_after:
+                        return web.json_response({"Message":"Too many requests, please slow down"},
+                            status=429, headers={"Retry-After":str(quota_retry_after)})
                 def ranked_version(case):
                     return {"Id":SOURCES[case],"VenaryoOfferId":"offer-"+case,"Name":case,"Type":"Default","Protocol":"Http",
                             "Container":"mp4","IsRemote":True,"SupportsDirectPlay":True,
@@ -1052,6 +1063,10 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                         print("Ranked fixture diagnostic:",kind,page.url,ranked_reads,ranked_prepare,[(k,b.get("MediaSourceId"),b.get("Event")) for k,b in reports],flush=True)
                         raise
                     assert all(path in ranked_reads for path in ("/media/invalid", "/media/slow", "/media/bad3", "/media/bad4", "/media/bad5", "/media/next")), ranked_reads
+                    if kind == "Episode" and status == 403:
+                        assert len(quota_reads) >= 2 and quota_reads[1] - quota_reads[0] >= quota_retry_after, quota_reads
+                        print("Discovery quota respected; same fourth source reopened after",
+                              round(quota_reads[1] - quota_reads[0], 2), "seconds.", flush=True)
                     if status == 0:
                         assert "/media/untrusted" not in ranked_reads
                         assert any("ERR_CERT_AUTHORITY_INVALID" in (reason or "") for reason in failed_requests), failed_requests
@@ -1066,6 +1081,26 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                     assert parse_qs(urlsplit(page.url).fragment.split("?",1)[1])["source"]==[SOURCES["next"]]
                     print("Verified ranked startup:",kind,"mediated capability",capability,"first failure",status or "untrusted TLS","then four HTTP 503s, then decoded video and AAC",flush=True)
                     await page.close()
+                    if kind == "Episode" and status == 403:
+                        # A new choice while the old action waits must win, even
+                        # when the old lookup's Retry-After later expires.
+                        await context.close()
+                        context = await browser.new_context()
+                        await context.add_init_script(init_script)
+                        quota_reads.clear()
+                        ranked_reads.clear()
+                        page = await launch(f"#/item/{SERIES}")
+                        await page.locator('button[data-venaryo-automatic="ready"]').first.click(timeout=10_000)
+                        await poll(lambda: bool(quota_reads))
+                        await page.evaluate("(hash) => {location.hash = hash}", play("next"))
+                        await page.wait_for_function(
+                            "Array.from(document.querySelectorAll('video')).some(v=>v.currentTime>.3 && v.webkitAudioDecodedByteCount>0)",
+                            timeout=8000)
+                        await asyncio.sleep(quota_retry_after + .3)
+                        assert len(quota_reads) == 1 and "/media/bad4" not in ranked_reads and "/media/bad5" not in ranked_reads
+                        assert parse_qs(urlsplit(page.url).fragment.split("?",1)[1])["source"] == [SOURCES["next"]]
+                        print("Verified manual source choice cancels an outstanding playback lookup cooldown.", flush=True)
+                        await page.close()
                 await context.close()
                 context = await browser.new_context()
                 await context.add_init_script(init_script)

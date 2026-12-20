@@ -7,7 +7,12 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import type { JellyfinClient, Purpose } from './client';
+import { JellyfinError, type JellyfinClient, type Purpose } from './client';
+import {
+  withinPlaybackQuota,
+  type PlaybackLookupWindow,
+} from './playback-lookup-backoff';
+import { OPENING_HARD_LIMIT_MS } from '../playback/progress-watchdog';
 import { useSession } from './session';
 import {
   chosenPlayer,
@@ -95,6 +100,7 @@ export async function requestPlaybackInfo(
     discoveryStatus?: boolean;
     observeDiscovery?: (progress: DiscoveryProgress) => void;
     signal?: AbortSignal;
+    lookupWindow?: PlaybackLookupWindow;
   } = {}
 ): Promise<PlaybackInfoResponse> {
   const support = opts.support ?? playerSupport();
@@ -103,7 +109,7 @@ export async function requestPlaybackInfo(
       ? { MediaSourceFields: LISTED_FIELDS.join(',') }
       : {};
   const addonSubtitles = opts.addonSubtitles ?? opts.purpose === 'download';
-  const ask = (extra?: object) =>
+  const query = (extra?: object) =>
     client.request<PlaybackInfoResponse>(
       'POST',
       `/Items/${itemId}/PlaybackInfo`,
@@ -149,6 +155,26 @@ export async function requestPlaybackInfo(
         ...(opts.signal && { connectivity: false }),
       }
     );
+  // The optional second audio-track negotiation shares the original cutoff.
+  const bound = opts.lookupWindow && {
+    ...opts.lookupWindow,
+    until: Math.min(
+      opts.lookupWindow.until,
+      performance.now() + OPENING_HARD_LIMIT_MS
+    ),
+  };
+  const ask = (extra?: object) =>
+    bound && opts.signal
+      ? withinPlaybackQuota(
+          () => query(extra),
+          (error) =>
+            error instanceof JellyfinError && error.status === 429
+              ? error.retryAfterMs
+              : undefined,
+          bound,
+          opts.signal
+        )
+      : query(extra);
   let info = await ask();
   // A server that converts weighs a file by the sound named, else it can skip
   // the check; subtitles are the player's own to draw.
@@ -188,6 +214,7 @@ function usePlaybackInfoRequest(headerMediation: boolean) {
         full?: boolean;
         addonSubtitles?: boolean;
         signal?: AbortSignal;
+        lookupWindow?: PlaybackLookupWindow;
         observeDiscovery?: (progress: DiscoveryProgress) => void;
       } = {}
     ) =>
@@ -309,6 +336,7 @@ export function usePlaybackInfo(
     kept?: boolean;
     /** A one-use player handoff must not use a named response from an earlier play. */
     recovery?: object;
+    lookupWindow?: PlaybackLookupWindow;
     sourceId?: string;
     enabled?: boolean;
     purpose?: Purpose;
@@ -325,8 +353,15 @@ export function usePlaybackInfo(
     ...(recovery !== undefined && {
       queryKey: [...named.queryKey, 'recovery', recovery],
       gcTime: 0,
+    }),
+    ...((recovery !== undefined || opts.lookupWindow) && {
       queryFn: ({ signal }: { signal: AbortSignal }) =>
-        request(itemId, { sourceId: opts.sourceId, signal }),
+        request(itemId, {
+          sourceId: opts.sourceId,
+          purpose: opts.purpose,
+          signal,
+          lookupWindow: opts.lookupWindow,
+        }),
     }),
     ...(progress &&
       opts.listing &&

@@ -336,6 +336,14 @@ It is not a live provider or browser E-AC3 codec acceptance test.
 ## Resuming a previously playable episode
 
 A stored version identity is not proof that its current locator remains valid.
+In an automatic Play action, a throttled version lookup is not a failed
+media source: the server has not opened its media yet. If Venaryo's
+PlaybackInfo endpoint returns HTTP 429 with a numeric Retry-After, the web
+player waits the indicated interval and retries the same lookup (at most
+twice). It does not try other sources during the cooldown or extend the
+opening deadline. Leaving the action cancels the retry. A 429 from a media
+provider is separate, and manual source selection is unchanged.
+
 The named startup retry performs one fresh, scoped PlaybackInfo request and,
 when the provider can confirm the same representation, accepts a renewed
 descriptor without changing the selected source or requested seek position.
