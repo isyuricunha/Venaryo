@@ -46,6 +46,8 @@ export interface EngineFile {
   recoverOpening?: boolean;
   /** Monotonic hard limit shared by all renderers of the original opening. */
   openingUntilMs?: number;
+  /** Explicit Try again, not an automatic recovery or a new prepared grant. */
+  manualRetry?: true;
   startMs: number;
   /** Opens without playing. */
   paused?: boolean;

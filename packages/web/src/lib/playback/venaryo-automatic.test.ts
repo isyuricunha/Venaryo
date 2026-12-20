@@ -86,18 +86,21 @@ const tick = () => Promise.resolve();
 function harness() {
   const lost = new AbortController();
   let claimed = false;
+  let claimCalls = 0;
   let closes = 0;
   let early = 0;
   let send: (event: EngineEvent) => void = () => assert.fail('no engine');
   const loads: EngineFile[] = [];
   const events: EngineEvent[] = [];
   const retries: [number, boolean][] = [];
+  const manualRetries: { at: number; paused: boolean; rate?: number }[] = [];
   const lease = {
     sourceId: file.source.Id!,
     source: file.source,
     url: 'https://fixture.example.test/safe/index.m3u8',
     lost: lost.signal,
     claim() {
+      claimCalls++;
       if (claimed || lost.signal.aborted) return false;
       claimed = true;
       return true;
@@ -123,7 +126,11 @@ function harness() {
     inner,
     lease,
     () => early++,
-    (value, paused) => retries.push([value, paused]),
+    (value, paused, recovery, manual) => {
+      if (manual)
+        manualRetries.push({ at: value, paused, rate: recovery?.rate });
+      else retries.push([value, paused]);
+    },
     'fixture failure'
   )((event) => events.push(event), {});
   return {
@@ -133,6 +140,10 @@ function harness() {
     loads,
     events,
     retries,
+    manualRetries,
+    get claimCalls() {
+      return claimCalls;
+    },
     send: (event: EngineEvent) => send(event),
     get closes() {
       return closes;
@@ -160,6 +171,27 @@ test('skips StrictMode style cancelled mount; actual playback adopts one credent
   ]);
   h.player.close();
   assert.equal(h.closes, 1);
+});
+
+test('explicit Retry after a prepared opening is retired sends an exact manual handoff even before the first frame', async () => {
+  const h = harness();
+  h.player.load(file);
+  await tick();
+  h.player.close();
+  h.player.load({
+    ...file,
+    manualRetry: true,
+    startMs: 7800,
+    paused: true,
+    recovery: { rate: 1.25 },
+  });
+  await tick();
+  assert.equal(h.closes, 1);
+  assert.equal(h.claimCalls, 1);
+  assert.equal(h.loads.length, 1);
+  assert.equal(h.early, 0);
+  assert.deepEqual(h.retries, []);
+  assert.deepEqual(h.manualRetries, [{ at: 7800, paused: true, rate: 1.25 }]);
 });
 
 test('invalid or revoked grant before the first frame preserves existing initial choice', async () => {
@@ -273,18 +305,18 @@ test('a valid late same-player retry uses the exact source and position once', (
     prepareMediated: true,
     expiresAt: -10_000,
   };
-  const resumes: [string, number, boolean][] = [];
+  const resumes: [string, number, boolean, true?][] = [];
   const retry = makeVenaryoNativeRetry(
     prior,
     'prepared',
     () => prior,
-    (id, at, paused) => {
-      resumes.push([id, at, paused]);
+    (id, at, paused, _recovery, manualRetry) => {
+      resumes.push([id, at, paused, manualRetry]);
     }
   );
-  assert.equal(retry(12_345.6, true), true);
+  assert.equal(retry(12_345.6, true, undefined, true), true);
   assert.equal(retry(30_000), false);
-  assert.deepEqual(resumes, [['prepared', 12_345.6, true]]);
+  assert.deepEqual(resumes, [['prepared', 12_345.6, true, true]]);
 });
 
 test('coincident manual or later automatic playback cannot consume an old same-player retry', () => {

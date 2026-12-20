@@ -198,7 +198,8 @@ interface PlayerProps {
   onVenaryoNativeRetry?: (
     startMs: number,
     paused: boolean,
-    recovery?: RecoveryPreferences
+    recovery?: RecoveryPreferences,
+    manualRetry?: true
   ) => void;
   selectionReport?: Omit<
     import('@/lib/playback/startup-diagnostic').SelectionReport,
@@ -309,7 +310,11 @@ function PlayerSession({
     n: number;
     paused?: boolean;
     recovery?: RecoveryPreferences;
+    manualPreparedRetry?: true;
   }>();
+  const manualPreparedRetry = restart?.manualPreparedRetry
+    ? restart
+    : undefined;
   const canRetryNamed = useFeature('refreshVersions');
   const canRenewRunning = useFeature('renewSource');
   const requestNamedRetry = useNamedStartupPlaybackInfo();
@@ -403,6 +408,7 @@ function PlayerSession({
       ? activePlayback.rescue
       : undefined;
   const automaticSelection =
+    !manualPreparedRetry &&
     venaryoAutomatic?.viewer === client &&
     venaryoAutomatic?.itemId === itemId &&
     matchesAutomaticStartup(venaryoAutomatic, sourceId, startMs) &&
@@ -528,7 +534,8 @@ function PlayerSession({
   );
   const startupOwner =
     selectedByUser && startMs === 0 ? venaryoAutomatic : undefined;
-  const strictNamed = !!sourceId || !!rescue || !!startupOwner;
+  const strictNamed =
+    !!sourceId || !!rescue || !!startupOwner || !!manualPreparedRetry;
   const native =
     !openingExpired && !negotiatingEntry && !automatic.pending && !prepared;
   const { explicit, useRankedList } = nativePlaybackLookup(sourceId, instead);
@@ -539,6 +546,7 @@ function PlayerSession({
   const info = usePlaybackInfo(itemId, {
     sourceId: named,
     recovery:
+      manualPreparedRetry ??
       rescue ??
       startupOwner ??
       (sourceId &&
@@ -691,6 +699,7 @@ function PlayerSession({
   const won = opened && opened.source.Id !== source?.Id ? opened : null;
   const fromLink =
     playing &&
+    !manualPreparedRetry &&
     !playing.engine &&
     !playing.launched &&
     !playing.local &&
@@ -702,13 +711,13 @@ function PlayerSession({
   const winner = won ?? standby;
   // A later version that won plays under its own id, which switching versions goes by.
   React.useEffect(() => {
-    if (!winner) return;
+    if (!winner || manualPreparedRetry) return;
     winner.stream?.close();
     playOn(
       { itemId, sourceId: winner.source.Id!, startMs, playlist },
       'automatic-race'
     );
-  }, [winner, itemId, startMs, playlist]);
+  }, [winner, itemId, startMs, playlist, manualPreparedRetry]);
   const miniNow = React.useRef(mini);
   miniNow.current = mini;
   React.useEffect(() => {
@@ -749,7 +758,7 @@ function PlayerSession({
               venaryoAutomatic,
               prepared.sourceId,
               () => playbackNow()?.venaryoAutomatic,
-              (id, at, paused, recovery) => {
+              (id, at, paused, recovery, manualRetry) => {
                 // Stay in this player. Replacing the route could hand a stale
                 // retry to an unrelated manual play with identical parameters.
                 discard();
@@ -760,6 +769,7 @@ function PlayerSession({
                   n: (r?.n ?? 0) + 1,
                   paused,
                   recovery,
+                  manualPreparedRetry: manualRetry,
                 }));
                 setPlaying(null);
               }
@@ -837,8 +847,9 @@ function PlayerSession({
           key={`${playing.venaryoPrepared ? 'prepared' : 'native'}:${restart?.n ?? 0}`}
           {...playing}
           selectionReport={{
-            Kind:
-              restart || instead
+            Kind: manualPreparedRetry
+              ? 'manual'
+              : restart || instead
                 ? 'retry'
                 : selectedByUser
                   ? venaryoAutomatic?.alternate
@@ -871,6 +882,7 @@ function PlayerSession({
           }
           onNamedStartupRetry={canRetryNamed ? retryNamed : undefined}
           allowPersistentStallFailover={
+            !manualPreparedRetry &&
             (!sourceId || automaticSelection || !!rescue?.automatic) &&
             (!instead || nativeContinuation.current === instead) &&
             !playlist &&
@@ -1584,8 +1596,8 @@ function Player({
           page(),
           venaryoPrepared,
           () => onVenaryoDeclined?.(),
-          (at, paused, recovery) =>
-            onVenaryoNativeRetry?.(at, paused, recovery),
+          (at, paused, recovery, manualRetry) =>
+            onVenaryoNativeRetry?.(at, paused, recovery, manualRetry),
           t`The stream stopped loading.`
         ),
       ];

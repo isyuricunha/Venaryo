@@ -59,7 +59,9 @@ cannot extend that deadline. A hard timeout retires the opening renderer
 before looking for an alternate; a late frame from that renderer or a named
 response or authorization received after the global cutoff cannot start
 playback. Paused or hidden players do not switch on this timer. Explicit
-retries remain available. Definitive errors still take the immediate path.
+retries remain available. A retry of a prepared opening resolves that exact
+version afresh without recycling its discarded grant or inheriting an
+expired automatic budget. Definitive errors still take the immediate path.
 Native HLS stacks can hide segment progress until the first frame, or download
 the first fragment twice. The same-origin, automatic VOD path can prefer MSE
 so it observes bytes from its actual fragment loader. A startup rejection can

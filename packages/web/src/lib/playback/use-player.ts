@@ -371,6 +371,7 @@ export function usePlayer(
           ...ready,
           recoverOpening: manualOpening.current ? false : ready.recoverOpening,
           openingUntilMs: cap?.until,
+          ...(manualOpening.current && { manualRetry: true as const }),
         });
         afterLoad?.();
       },

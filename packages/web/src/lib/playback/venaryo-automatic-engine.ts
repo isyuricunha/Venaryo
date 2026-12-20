@@ -10,7 +10,8 @@ export function playPreparedVenaryo(
   onNativeRetry: (
     startMs: number,
     paused: boolean,
-    recovery?: import('./recovery-preferences.js').RecoveryPreferences
+    recovery?: import('./recovery-preferences.js').RecoveryPreferences,
+    manualRetry?: true
   ) => void,
   stoppedError: string
 ): EngineFactory {
@@ -63,7 +64,17 @@ export function playPreparedVenaryo(
         abandon();
         void Promise.resolve().then(() => {
           if (at !== generation) return;
-          if (file.source.Id === lease.sourceId && lease.claim()) {
+          if (file.source.Id !== lease.sourceId) {
+            onStartupFailure();
+            return;
+          }
+          // A deliberate retry of the retired package must re-resolve the
+          // exact source, even if this grant never delivered its first frame.
+          if (file.manualRetry) {
+            onNativeRetry(file.startMs, !!file.paused, file.recovery, true);
+            return;
+          }
+          if (lease.claim()) {
             held = true;
             started = false;
             lease.lost.addEventListener('abort', lost, { once: true });

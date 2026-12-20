@@ -135,14 +135,16 @@ export function makeVenaryoNativeRetry(
     id: string,
     startMs: number,
     paused: boolean,
-    recovery?: import('./recovery-preferences.js').RecoveryPreferences
+    recovery?: import('./recovery-preferences.js').RecoveryPreferences,
+    manualRetry?: true
   ) => void
 ) {
   let used = false;
   return (
     startMs: number,
     paused = false,
-    recovery?: import('./recovery-preferences.js').RecoveryPreferences
+    recovery?: import('./recovery-preferences.js').RecoveryPreferences,
+    manualRetry?: true
   ): boolean => {
     if (
       used ||
@@ -152,7 +154,7 @@ export function makeVenaryoNativeRetry(
     )
       return false;
     used = true;
-    retry(sourceId, startMs, paused, recovery);
+    retry(sourceId, startMs, paused, recovery, manualRetry);
     return true;
   };
 }
