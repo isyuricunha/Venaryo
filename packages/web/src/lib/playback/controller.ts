@@ -197,6 +197,8 @@ export interface PlayerOptions {
   startMs: number;
   onEnded(): void;
   monitorProgress?: boolean;
+  /** Absolute budget for unattended, not-yet-started playback. */
+  automaticStartupUntilMs?: number;
   startDiagnostics?: () => BrowserStartupReport;
   prefs: PlaybackPrefs;
   subtitleStyle?: SubtitleStyle;

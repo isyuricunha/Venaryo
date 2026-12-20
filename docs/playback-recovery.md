@@ -38,10 +38,24 @@ route. The action defaults to six distinct sources (the initial selection plus f
 Set `VENARYO_STARTUP_SOURCES` to a total from 1 to 12 in the environment or
 choose Automatic web playback sources in the Jellyfin settings. The client
 captures the limit at Play. New alternate transitions have a 90-second deadline.
-The deadline does not forcibly terminate media already opening or playing.
+Once frames have started, that deadline does not end the playback or constrain
+later recovery. Before the first frame, both the current automatic opening and
+further automatic transitions honor the remaining time.
 The action cannot revisit a failed ID, restart automatic mediated preparation,
 or persist its authorization in a URL. Recovery is subject to the user's
 failover setting and is abandoned if the action changes or its deadline expires.
+
+Opening gets 20 seconds of foreground idle time. Verified activity from the
+current renderer (a trusted native resource-loading event, actual HLS fragment
+data, or advancing readiness/buffering) can defer an idle decision without
+claiming playback started. A source with data still arriving has a hard
+38-second limit from its first automatic renderer open, not a new 38 seconds
+per signal or renderer. Visibility changes, seeks and native rescheduling
+cannot extend that deadline. Paused or hidden players do not switch on this
+timer. Definitive errors still take the existing immediate failure path.
+When a browser withholds cross-origin loading signals, the player does not
+infer byte progress or make a duplicate probe. Only actual frames/time
+advancement counts as a recovered playback.
 
 ## MP4 relay after a direct playback failure
 
@@ -61,7 +75,12 @@ build the web workspace and run:
 ```sh
 pnpm -F @aiostreams/web build
 python -B .github/scripts/test-venaryo-browser-startup.py --ranked-startup
+python -B .github/scripts/test-venaryo-browser-startup.py --opening-progress
 ```
+The opening-progress case delivers real MP4 bytes over HTTPS in both runs.
+When the tail metadata finally arrives, the original source must play.
+When valid bytes keep arriving but the metadata never arrives before the
+deadline, the alternate must play without an unbounded wait.
 
 The scenario uses synthetic MP4 media on a temporary HTTPS origin and an actual
 HTTP 503, 404 or 429 response or a real untrusted TLS handshake from the leading

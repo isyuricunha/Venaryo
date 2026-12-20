@@ -58,8 +58,11 @@ def synthetic_tls(tmp):
     return tls, base64.b64encode(hashlib.sha256(pubkey).digest()).decode("ascii")
 
 
-async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False, discovery_retry=False, discovery_progress=False, progress_watchdog=False, persistent_stall=False, prepared_recovery=False, managed_stall=False, prepared_stall=False, running_renewal=False, ranked_startup=False, alternate_audio=False, audio_evidence=False, audio_repair=False, audio_repair_surround=False, remembered_version=False):
+async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False, discovery_retry=False, discovery_progress=False, progress_watchdog=False, persistent_stall=False, prepared_recovery=False, managed_stall=False, prepared_stall=False, running_renewal=False, ranked_startup=False, alternate_audio=False, audio_evidence=False, audio_repair=False, audio_repair_surround=False, remembered_version=False, opening_progress=False):
     reports = []
+    opening_nothing = False
+    opening_media = []
+    opening_activity = []
     remembered_exists = False
     remembered_requests = []
     remembered_reads = []
@@ -215,6 +218,36 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
         if remembered_version and path in ("/media/native", "/media/next", "/media/invalid"):
             remembered_reads.append(path.rsplit("/", 1)[1])
             return web.FileResponse(clip.parent / "ranked-av.mp4", headers={"Content-Type":"video/mp4", "Cache-Control":"no-store"})
+        if opening_progress and path == "/media/invalid":
+            opening_media.append(("first", asyncio.get_running_loop().time()))
+            data = (clip.parent / "tail-moov.mp4").read_bytes()
+            response = web.StreamResponse(headers={"Content-Type":"video/mp4","Cache-Control":"no-store"})
+            await response.prepare(req)
+            try:
+                if opening_nothing:
+                    # Continuously deliver legitimate bytes, but not the tail
+                    # metadata needed to parse the video before the hard cap.
+                    end = data.rindex(b"moov") - 4
+                    chunk = max(1, end // 30)
+                    chunks, interval = 25, 2
+                else:
+                    chunk = (len(data) + 12) // 13
+                    chunks, interval = 13, 2.1
+                for n in range(chunks):
+                    if req.transport is None or req.transport.is_closing():
+                        break
+                    part = data[n*chunk:(n+1)*chunk]
+                    await response.write(part)
+                    opening_activity.append(asyncio.get_running_loop().time())
+                    if n + 1 < chunks:
+                        await asyncio.sleep(interval)
+                await response.write_eof()
+            except ConnectionResetError:
+                pass
+            return response
+        if opening_progress and path == "/media/next":
+            opening_media.append(("next", asyncio.get_running_loop().time()))
+            return web.FileResponse(clip.parent / "ranked-av.mp4", headers={"Content-Type":"video/mp4","Cache-Control":"no-store"})
         if ranked_startup and path == "/media/untrusted":
             ranked_reads.append(path)
             return web.FileResponse(clip)
@@ -248,6 +281,13 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
         if path.endswith("/PlaybackInfo"):
             requested = body.get("MediaSourceId") or req.query.get("MediaSourceId")
             sid = requested or SOURCES["native"]
+            if opening_progress:
+                cases = [NAMES[requested]] if requested else ["invalid", "next"]
+                return web.json_response({"PlaySessionId":"opening-progress-session","MediaSources":[{
+                    "Id":SOURCES[case],"Name":case,"Type":"Default","Protocol":"Http",
+                    "Container":"mp4","IsRemote":True,"Path":origin+"/media/"+case,
+                    "SupportsDirectPlay":True,"RunTimeTicks":40_000_000,"MediaStreams":[]
+                } for case in cases]})
             if remembered_version:
                 remembered_requests.append(requested)
                 def version(case):
@@ -612,6 +652,29 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
 
             def play(case):
                 return f"#/play/{ITEM}?source={SOURCES[case]}"
+
+            if opening_progress:
+                for opening_nothing in (False, True):
+                    opening_media.clear()
+                    opening_activity.clear()
+                    page = await launch(f"#/item/{ITEM}")
+                    await page.locator('button[data-name="play"]').first.click(timeout=12000)
+                    await page.wait_for_function("()=>{let v=document.querySelector('video'); return v?.currentTime>.18&&v.videoWidth>0&&v.webkitAudioDecodedByteCount>0}", timeout=58000)
+                    names = {name for name,_ in opening_media}
+                    assert len(opening_activity) >= 10
+                    if opening_nothing:
+                        assert names == {"first","next"}, opening_media
+                        first = min(at for name, at in opening_media if name == "first")
+                        jumped = min(at for name, at in opening_media if name == "next")
+                        assert 35 <= jumped - first <= 47, (jumped - first, opening_media)
+                        assert jumped - max(at for at in opening_activity if at <= jumped) < 4
+                        print("Verified: ongoing bytes could not extend the opening beyond the hard limit; the next version decoded.", flush=True)
+                    else:
+                        assert names == {"first"}, opening_media
+                        print("Verified: valid tail-metadata MP4 kept sending real bytes for over 25 seconds and played without a replacement.", flush=True)
+                    await page.close()
+                await browser.close()
+                return
 
             if remembered_version:
                 legacy = "aiostreams-web-last-versions"
@@ -1364,6 +1427,7 @@ if __name__ == "__main__":
     parser.add_argument("--managed-stall", action="store_true", help="Run growing managed VOD stall and single-slot recovery")
     parser.add_argument("--prepared-stall", action="store_true", help="Run silent prepared VOD stall to same-source native recovery")
     parser.add_argument("--running-renewal", action="store_true", help="Run exact HLS descriptor renewal during playback")
+    parser.add_argument("--opening-progress", action="store_true", help="Verify a slow native MP4 opening keeps genuine progress but caps incomplete trickle")
     parser.add_argument("--remembered-version", action="store_true", help="Verify an unavailable remembered option preserves the resume point without automatically replacing it")
     parser.add_argument("--ranked-startup", action="store_true", help="Run ranked native movie/episode startup failure and explicit-source isolation")
     parser.add_argument("--alternate-audio", action="store_true", help="Exercise real HLS alternate audio playback and track switching")
@@ -1394,13 +1458,17 @@ if __name__ == "__main__":
             ],check=True)
         if args.persistent_stall or args.prepared_stall:
             subprocess.run(["ffmpeg","-v","error","-i",str(tmp/"stall.m3u8"),"-c","copy","-movflags","+faststart",str(tmp/"alternate.mp4")],check=True)
-        if args.ranked_startup or args.remembered_version:
+        if args.ranked_startup or args.remembered_version or args.opening_progress:
             subprocess.run([
                 "ffmpeg","-v","error","-f","lavfi","-i","testsrc2=size=160x96:rate=12",
                 "-f","lavfi","-i","sine=frequency=440:sample_rate=48000","-t","4",
                 "-c:v","libx264","-pix_fmt","yuv420p","-g","12","-c:a","aac","-b:a","96k",
                 "-movflags","+faststart",str(tmp/"ranked-av.mp4"),
             ],check=True)
+        if args.opening_progress:
+            subprocess.run(["ffmpeg","-v","error","-i",str(tmp/"ranked-av.mp4"),"-c","copy",str(tmp/"tail-moov.mp4")], check=True)
+            data = (tmp/"tail-moov.mp4").read_bytes()
+            assert 0 < data.index(b"mdat") < data.rindex(b"moov") < len(data)
         if args.audio_evidence:
             for name, sound in (("absent",None),("quiet","anullsrc=channel_layout=stereo:sample_rate=48000"),("tone","sine=frequency=440:sample_rate=48000")):
                 audio_input=["-f","lavfi","-i",sound] if sound else []
@@ -1440,6 +1508,6 @@ if __name__ == "__main__":
                 '#EXT-X-STREAM-INF:BANDWIDTH=350000,CODECS="avc1.64001e,mp4a.40.2",RESOLUTION=160x96,AUDIO="sound"\npicture.m3u8\n',
                 encoding="utf-8")
         tls, pin = synthetic_tls(tmp)
-        asyncio.run(verify(clip, tls, pin, args.optional_subtitle_off, args.named_retry, args.discovery_retry, args.discovery_progress, args.progress_watchdog or args.persistent_stall, args.persistent_stall, args.prepared_recovery, args.managed_stall, args.prepared_stall, args.running_renewal, args.ranked_startup, args.alternate_audio, args.audio_evidence, args.audio_repair, args.audio_repair_surround, args.remembered_version))
-    if not args.remembered_version and not args.optional_subtitle_off and not args.named_retry and not args.discovery_retry and not args.discovery_progress and not args.progress_watchdog and not args.persistent_stall and not args.prepared_recovery and not args.managed_stall and not args.prepared_stall and not args.running_renewal and not args.ranked_startup and not args.alternate_audio and not args.audio_evidence and not args.audio_repair:
+        asyncio.run(verify(clip, tls, pin, args.optional_subtitle_off, args.named_retry, args.discovery_retry, args.discovery_progress, args.progress_watchdog or args.persistent_stall, args.persistent_stall, args.prepared_recovery, args.managed_stall, args.prepared_stall, args.running_renewal, args.ranked_startup, args.alternate_audio, args.audio_evidence, args.audio_repair, args.audio_repair_surround, args.remembered_version, args.opening_progress))
+    if not args.opening_progress and not args.remembered_version and not args.optional_subtitle_off and not args.named_retry and not args.discovery_retry and not args.discovery_progress and not args.progress_watchdog and not args.persistent_stall and not args.prepared_recovery and not args.managed_stall and not args.prepared_stall and not args.running_renewal and not args.ranked_startup and not args.alternate_audio and not args.audio_evidence and not args.audio_repair:
         print("Verified: HTTPS original-byte relay advanced without conversion; header-dependent exact managed HLS advanced, resumed after EVENT growth and recovered to the next version without native source access; automatic HLS fallback and named lease failure were distinct; 35s source recovered; invalid media, source switch and optional outage behaved as expected.")

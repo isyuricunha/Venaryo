@@ -2,6 +2,7 @@ import {
   createProgressWatchdog,
   createOpeningWatchdog,
   createOpeningProgress,
+  OPENING_HARD_LIMIT_MS,
 } from './progress-watchdog.js';
 import {
   canObserveMissingAudio,
@@ -74,6 +75,7 @@ async function openHls(
   current: () => boolean,
   failed: (error: string, diagnostic: StartupDiagnostic) => void,
   observePlaylist: (live: boolean, durationSeconds: number) => void,
+  onLoadProgress: () => void,
   signal: AbortSignal,
   onAudioTracks: (renderer: HlsRenderer | null) => void
 ): Promise<HlsRenderer | null> {
@@ -122,6 +124,10 @@ async function openHls(
   hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, reportAudio);
   hls.on(Hls.Events.AUDIO_TRACK_SWITCHING, reportAudio);
   hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, reportAudio);
+  hls.on(Hls.Events.FRAG_LOADED, (_, data) => {
+    if (data.payload?.byteLength > 0 && current() && !signal.aborted)
+      onLoadProgress();
+  });
   hls.on(Hls.Events.ERROR, (_, data) => {
     if (current() && data.fatal)
       failed(streamStopped(), hlsDiagnostic(data.type, data.response?.code));
@@ -485,10 +491,16 @@ export function videoEngine(
         const audioWatchdog = createAudioDecodeWatchdog();
         let played = false;
         let terminal = false;
-        const openingWatch = createOpeningWatchdog();
+        const openingWatch = createOpeningWatchdog(
+          next.openingUntilMs ?? performance.now() + OPENING_HARD_LIMIT_MS
+        );
         const openingProgress = createOpeningProgress();
         let openingPaused = !!next.paused;
         let observationId = 0;
+        let nativeResource: string | undefined;
+        let openingIdle = false;
+        let maxReadyState = 0;
+        let maxBufferedMs = 0;
         const openingEligible = () =>
           !!next.recoverOpening &&
           !played &&
@@ -498,8 +510,18 @@ export function videoEngine(
           !el.ended &&
           !el.error &&
           document.visibilityState === 'visible';
+        function openingActivity(now = performance.now()) {
+          if (!openingEligible() || !openingWatch.activity(now)) return;
+          if (openingIdle) {
+            openingIdle = false;
+            ++observationId;
+            openingProgress.cancel();
+            emit({ type: 'opening-load-resumed' });
+          }
+        }
         const resetProgress = () => {
           ++observationId;
+          openingIdle = false;
           openingWatch.reset();
           openingProgress.reset();
           watchdog.reset();
@@ -513,7 +535,19 @@ export function videoEngine(
         userSeek = renewObservation;
         const observeProgress = () => {
           const positionMs = el.currentTime * 1000;
-          if (openingWatch.sample(performance.now(), openingEligible())) {
+          const now = performance.now();
+          const eligible = openingEligible();
+          if (eligible) {
+            const ahead = bufferedAhead(el) ?? 0;
+            if (el.readyState > maxReadyState || ahead > maxBufferedMs + 100) {
+              maxReadyState = Math.max(maxReadyState, el.readyState);
+              maxBufferedMs = Math.max(maxBufferedMs, ahead);
+              openingActivity(now);
+            }
+          }
+          const openingDelayed = openingWatch.sample(now, eligible);
+          if (openingDelayed) {
+            openingIdle = openingDelayed === 'idle';
             const id = observationId;
             openingProgress.arm();
             emit({
@@ -628,7 +662,7 @@ export function videoEngine(
           )
             set({ pausedFrameReady: true });
         };
-        const handlers: Record<string, () => void> = {
+        const handlers: Record<string, (event: Event) => void> = {
           loadedmetadata: () => {
             // Growing HLS delegates the initial position to hls.js before it loads a segment.
             if (!next.progressiveVodHls && next.startMs)
@@ -677,7 +711,19 @@ export function videoEngine(
               buffered: buffered(),
             });
           },
-          progress: () => emit({ type: 'position', buffered: buffered() }),
+          progress: (event) => {
+            // A native decoder may not yet expose buffered time (for example
+            // MP4 metadata at the tail). Trust only the browser's resource
+            // loading event for this renderer; never probe a provider URL.
+            if (
+              event.isTrusted &&
+              nativeResource &&
+              el.currentSrc === nativeResource &&
+              el.networkState === HTMLMediaElement.NETWORK_LOADING
+            )
+              openingActivity();
+            emit({ type: 'position', buffered: buffered() });
+          },
           volumechange: () => set({ volume: el.volume, muted: el.muted }),
           ratechange: () => set({ rate: el.playbackRate }),
           ended: () => {
@@ -779,6 +825,7 @@ export function videoEngine(
               timeline.observePlaylist(live, durationSeconds);
               reportDuration();
             },
+            openingActivity,
             opening.signal,
             (renderer) => {
               hlsAudio = renderer;
@@ -798,6 +845,7 @@ export function videoEngine(
           });
         } else {
           el.src = next.url;
+          nativeResource = el.src;
           if ((monitored || next.recoverOpening) && !next.paused) play();
         }
       },

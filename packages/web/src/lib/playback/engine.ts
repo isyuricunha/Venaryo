@@ -44,6 +44,8 @@ export interface EngineFile {
   /** Opt-in browser VOD clock observation. */
   monitorProgress?: boolean;
   recoverOpening?: boolean;
+  /** Monotonic hard limit shared by all renderers of the original opening. */
+  openingUntilMs?: number;
   startMs: number;
   /** Opens without playing. */
   paused?: boolean;
@@ -105,6 +107,7 @@ export type EngineEvent =
   | { type: 'startup-delay' }
   | { type: 'autoplay-blocked' }
   | { type: 'opening-progress' }
+  | { type: 'opening-load-resumed' }
   | { type: 'startup-fallback'; diagnostic: StartupDiagnostic }
   | { type: 'state'; state: EngineState }
   | { type: 'position'; positionMs?: number; buffered?: readonly TimeRange[] }

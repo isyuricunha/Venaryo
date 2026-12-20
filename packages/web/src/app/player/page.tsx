@@ -205,6 +205,7 @@ interface PlayerProps {
   retryPaused?: boolean;
   retryRecovery?: RecoveryPreferences;
   allowPersistentStallFailover?: boolean;
+  automaticStartupUntilMs?: number;
   /** A YouTube version's stream. */
   youTube?: string;
   /** A version the app's engine streams, where it serves it. */
@@ -845,6 +846,10 @@ export function PlayerPage({
               !mini &&
               (!restart || !!restart.recovery) &&
               settings.player.quality.read() === 0
+            }
+            automaticStartupUntilMs={
+              rescue?.startupUntil ??
+              (automaticSelection ? venaryoAutomatic?.startupUntil : undefined)
             }
             retryPaused={restart?.paused ?? rescue?.paused}
             retryRecovery={restart?.recovery ?? rescue?.preferences}
@@ -1513,6 +1518,7 @@ function Player({
   retryPaused,
   retryRecovery,
   allowPersistentStallFailover,
+  automaticStartupUntilMs,
   onCovered,
   playlist,
   mini,
@@ -1713,6 +1719,7 @@ function Player({
     source,
     startMs,
     onEnded,
+    automaticStartupUntilMs,
     monitorProgress:
       !playlistItemId &&
       !hostPlayer &&

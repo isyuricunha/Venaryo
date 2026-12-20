@@ -5,6 +5,7 @@ import {
   createProgressWatchdog,
   createOpeningWatchdog,
   createOpeningProgress,
+  OPENING_HARD_LIMIT_MS,
   PROGRESS_STALL_MS,
   shouldReopenStalledSource,
 } from './progress-watchdog.js';
@@ -128,16 +129,40 @@ test('a recovery that waited for authorization cannot override a new pause, seek
   assert.equal(shouldReopenStalledSource(4000, 4000, NaN, false), false);
 });
 test('a stuck opening requires contiguous active time and resets on interruption', () => {
-  const timer = createOpeningWatchdog();
+  const timer = createOpeningWatchdog(100_000);
   for (let n = 0; n < 20; n++)
-    assert.equal(timer.sample(n * 1000, true), false);
-  assert.equal(timer.sample(20000, false), false);
+    assert.equal(timer.sample(n * 1000, true), undefined);
+  assert.equal(timer.sample(20000, false), undefined);
   for (let n = 21; n < 38; n++)
-    assert.equal(timer.sample(n * 1000, true), false);
+    assert.equal(timer.sample(n * 1000, true), undefined);
   for (let n = 60; n < 80; n++)
-    assert.equal(timer.sample(n * 1000, true), false);
-  assert.equal(timer.sample(80000, true), true);
-  assert.equal(timer.sample(81000, true), false);
+    assert.equal(timer.sample(n * 1000, true), undefined);
+  assert.equal(timer.sample(80000, true), 'idle');
+  assert.equal(timer.sample(81000, true), undefined);
   timer.reset();
-  assert.equal(timer.sample(NaN, true), false);
+  assert.equal(timer.sample(NaN, true), undefined);
+});
+
+test('opening activity grants a new idle window but never pushes the original deadline', () => {
+  const timer = createOpeningWatchdog(OPENING_HARD_LIMIT_MS);
+  for (let now = 0; now < OPENING_HARD_LIMIT_MS; now += 1000) {
+    if (now % 2000 === 0) assert.equal(timer.activity(now), true);
+    assert.equal(timer.sample(now, true), undefined);
+  }
+  timer.reset(); // Native rescheduling or user interaction cannot renew the cap.
+  assert.equal(timer.activity(OPENING_HARD_LIMIT_MS), false);
+  assert.equal(timer.sample(OPENING_HARD_LIMIT_MS, false), undefined);
+  assert.equal(timer.sample(OPENING_HARD_LIMIT_MS + 1000, true), 'deadline');
+  assert.equal(timer.sample(OPENING_HARD_LIMIT_MS + 2000, true), undefined);
+});
+
+test('a transfer that stops gets a full idle window after its last progress', () => {
+  const timer = createOpeningWatchdog(OPENING_HARD_LIMIT_MS);
+  const last = 11_000;
+  timer.sample(0, true);
+  for (let now = 1000; now < last + PROGRESS_STALL_MS; now += 1000) {
+    if (now <= last) timer.activity(now);
+    assert.equal(timer.sample(now, true), undefined);
+  }
+  assert.equal(timer.sample(last + PROGRESS_STALL_MS, true), 'idle');
 });

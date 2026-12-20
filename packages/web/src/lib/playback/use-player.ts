@@ -18,7 +18,10 @@ import type { Chapter } from './chapters';
 import { useFailover } from './failover';
 import { captureRecovery, recoveredTrack } from './recovery-preferences';
 import type { RecoveryPreferences } from './recovery-preferences';
-import { shouldReopenStalledSource } from './progress-watchdog';
+import {
+  OPENING_HARD_LIMIT_MS,
+  shouldReopenStalledSource,
+} from './progress-watchdog';
 import { createAutomaticTerminalFailover } from './automatic-terminal-failover';
 import {
   canRetryNamedStartup,
@@ -166,6 +169,8 @@ export function usePlayer(
   }, []);
   const playhead = usePlayheadWriter(startMs);
   const hasStarted = React.useRef(false);
+  const firstOpeningUntil = React.useRef<number | undefined>(undefined);
+  const manualOpening = React.useRef(false);
   const [automaticTerminal] = React.useState(createAutomaticTerminalFailover);
   const [namedStartup] = React.useState(() =>
     createAutomaticTerminalFailover(8_000)
@@ -290,7 +295,17 @@ export function usePlayer(
         endIncident('cancelled');
         startupReport.current?.closed();
         startupReport.current = latest.current.startDiagnostics?.();
-        renderer.load(ready);
+        if (!ready.recoverOpening) renderer.load(ready);
+        else {
+          const until = performance.now() + OPENING_HARD_LIMIT_MS;
+          const initialUntil = manualOpening.current
+            ? until
+            : Math.min(until, latest.current.automaticStartupUntilMs ?? Infinity);
+          const openingUntilMs = hasStarted.current
+            ? until
+            : (firstOpeningUntil.current ??= initialUntil);
+          renderer.load({ ...ready, openingUntilMs });
+        }
         afterLoad?.();
       },
       (failure) => {
@@ -482,6 +497,10 @@ export function usePlayer(
       },
       observed: startIncident,
       load: (at, stall) => {
+        if (stall === 'manual') {
+          firstOpeningUntil.current = undefined;
+          manualOpening.current = true;
+        }
         if (!stall) {
           requestedPosition.current = at;
           restart();
@@ -701,6 +720,12 @@ export function usePlayer(
       case 'opening-progress':
         if (incident.current?.phase === 'opening') endIncident('progress');
         return;
+      case 'opening-load-resumed':
+        // Bytes or buffering can withdraw a pending idle decision, but
+        // only advancing playback can count as successful recovery.
+        if (incident.current?.phase === 'opening') endIncident('cancelled');
+        failover.observedRecovery();
+        return;
       case 'playback-resumed':
         if (incident.current?.phase === 'playing') endIncident('progress');
         failover.observedRecovery();
@@ -916,6 +941,8 @@ export function usePlayer(
     timing.clearRetimed();
     if (mediaAccessBlocked.current) restart();
     requestedPosition.current = startMs;
+    firstOpeningUntil.current = undefined;
+    manualOpening.current = false;
     pausedIntent.current = !!latest.current.startPaused;
     const file = latestFile.current(startMs);
     if (file.volume) patch(file.volume);

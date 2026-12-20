@@ -1,30 +1,44 @@
 export const PROGRESS_STALL_MS = 20_000;
+/** Upper bound per opening, even if bytes or buffered ranges keep arriving. */
+export const OPENING_HARD_LIMIT_MS = 38_000;
 const MAX_SAMPLE_GAP_MS = 3_500;
 const MIN_ADVANCE_MS = 100;
 const END_GUARD_MS = 1_000;
 
 // Only count contiguous foreground time with active playback intent.
-export function createOpeningWatchdog() {
+export function createOpeningWatchdog(until: number) {
   let last: number | undefined;
   let elapsed = 0;
+  let deadlineReported = false;
   const reset = () => {
     last = undefined;
     elapsed = 0;
   };
   return {
     reset,
-    sample(now: number, eligible: boolean) {
+    activity(now: number): boolean {
+      if (!Number.isFinite(now) || now >= until) return false;
+      last = now;
+      elapsed = 0;
+      return true;
+    },
+    sample(now: number, eligible: boolean): 'idle' | 'deadline' | undefined {
       if (!eligible || !Number.isFinite(now)) {
         reset();
-        return false;
+        return;
+      }
+      if (now >= until) {
+        if (deadlineReported) return;
+        deadlineReported = true;
+        return 'deadline';
       }
       if (last === undefined || now <= last || now - last > MAX_SAMPLE_GAP_MS)
         elapsed = 0;
       else elapsed += now - last;
       last = now;
-      if (elapsed < PROGRESS_STALL_MS) return false;
+      if (elapsed < PROGRESS_STALL_MS) return;
       reset();
-      return true;
+      return 'idle';
     },
   };
 }
