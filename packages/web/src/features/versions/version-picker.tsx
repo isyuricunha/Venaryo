@@ -41,7 +41,11 @@ import { useRestoreFocus } from '@/lib/input';
 import { airsLater, itemSubtitle, itemTitle, ticksToMs } from '@/lib/format';
 import { itemPath, navigate, to } from '@/lib/paths';
 import { settings, useSetting } from '@/lib/settings';
-import type { BaseItemDto, PlaybackInfoResponse } from '@/lib/jellyfin/types';
+import type {
+  BaseItemDto,
+  PlaybackInfoResponse,
+  SourceInfo,
+} from '@/lib/jellyfin/types';
 import { type Request, Versions, focusSelf } from './version-list';
 import { type Unaired, UnairedQuestion } from './unaired-question';
 import { ExternalPrompt } from './external-prompt';
@@ -59,6 +63,8 @@ interface PickerValue {
       playing?: string;
       playlist?: string;
       replace?: boolean;
+      /** A scoped action can consume a selection before normal navigation. */
+      choose?: (source: SourceInfo, startMs: number) => boolean;
     }
   ): void;
   /**
@@ -389,6 +395,7 @@ export function VersionPickerProvider({
             playing: opts?.playing,
             playlist: opts?.playlist,
             replace: opts?.replace,
+            choose: opts?.choose,
           })
         ),
       play: (item, opts) => {

@@ -16,6 +16,10 @@ actions for that unavailable version open the list rather than repeating the
 named lookup. The stale marker belongs to that viewer, server, title and saved
 version; opening a copied URL or choosing a version manually cannot set it.
 Successfully playing a version replaces the viewer's remembered entry.
+If the old version returns in the picker, choosing it explicitly opens a
+fresh named lookup, even at the same bookmark and address. For live TV, a
+channel change with a known unavailable version opens choices while leaving
+the current channel playing until the viewer picks a replacement.
 
 Automatic remux preparation is negotiated separately. The authenticated web
 client may request it for movies, and for episodes only when the server also

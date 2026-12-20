@@ -294,7 +294,8 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                     return {"Id":SOURCES[case], "Name":case, "Type":"Default",
                             "Container":"mp4", "Protocol":"Http", "Path":origin+"/media/"+case,
                             "SupportsDirectPlay":True, "RunTimeTicks":40_000_000, "MediaStreams":[]}
-                cases = [NAMES[requested]] if requested and (requested != SOURCES["invalid"] or remembered_exists) else ["native", "next"]
+                cases = ([NAMES[requested]] if requested and (requested != SOURCES["invalid"] or remembered_exists)
+                         else ["invalid", "next"] if remembered_exists else ["native", "next"])
                 return web.json_response({"PlaySessionId":"remembered-session", "MediaSources":[version(case) for case in cases]})
             if discovery_progress and not requested and body.get("VenaryoDiscoveryProgress") is True:
                 progress_requests.append(body)
@@ -733,8 +734,30 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                 await page.wait_for_function("()=>{let v=document.querySelector('video'); return v?.currentTime>2.15&&v.videoWidth>0&&v.webkitAudioDecodedByteCount>0}", timeout=12000)
                 assert f"source={SOURCES['invalid']}&start=2000" in page.url
                 assert set(remembered_reads) == {"invalid"} and not await page.locator('[data-ui="versions-list"]').count()
+                await page.close()
+
+                # The exact removed ID can appear again later. Explicitly
+                # choosing it with the same resume time is a new named open,
+                # even though its route string is unchanged.
+                remembered_exists = False
+                remembered_reads.clear()
+                returned = await browser.new_context()
+                await returned.add_init_script(init_script)
+                await returned.add_init_script(seed())
+                page = await returned.new_page()
+                await page.goto(origin + "/jellyfin/web/#/item/" + ITEM)
+                await page.locator(resume_button).first.click(timeout=12000)
+                await page.locator('[data-ui="player-error"]').get_by_role("button", name="Other versions").wait_for(timeout=12000)
+                route = page.url
+                before = remembered_requests.count(SOURCES["invalid"])
+                remembered_exists = True
+                await page.locator('[data-ui="player-error"]').get_by_role("button", name="Other versions").click()
+                await page.locator('[data-ui="versions-list"] [data-ui="version"]').filter(has_text="invalid").locator('[data-ui="version-play"]').click(timeout=10000)
+                await page.wait_for_function("()=>{let v=document.querySelector('video'); return v?.currentTime>2.15&&v.videoWidth>0&&v.webkitAudioDecodedByteCount>0}", timeout=12000)
+                assert remembered_requests.count(SOURCES["invalid"]) == before + 1
+                assert page.url == route and set(remembered_reads) == {"invalid"}
                 await browser.close()
-                print("Verified: a missing remembered version offered an explicit picker, held the bookmark across Back/Continue, and left a healthy remembered version unchanged.", flush=True)
+                print("Verified: the missing remembered source preserved the bookmark across choices, did not change a healthy version, and could be explicitly reopened on the exact same route when it returned.", flush=True)
                 return
 
             if audio_repair:

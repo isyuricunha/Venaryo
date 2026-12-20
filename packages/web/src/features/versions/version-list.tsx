@@ -70,6 +70,7 @@ export interface Request {
   /** From the player: the version playing, which a pick replaces. */
   playing?: string;
   replace?: boolean;
+  choose?: (source: SourceInfo, startMs: number) => boolean;
   /** A pick downloads `items`, which start with `item`, or replaces `replace`'s version. */
   download?: { items: BaseItemDto[]; replace?: Download };
   /** The playlist a pick plays on through. */
@@ -274,6 +275,7 @@ export function Versions({
       exact: true,
     });
     onDone();
+    if (request.choose?.(source, startMs)) return;
     play(item, {
       manual: true,
       source,

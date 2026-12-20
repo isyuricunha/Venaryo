@@ -100,6 +100,8 @@ export type Playing = (Playback | LinkPlayback) & {
   selectionKind?: SwitchKind;
   automaticChannelViewer?: object;
   rememberedViewer?: object;
+  /** A manual re-selection of the same failed route needs a new player view. */
+  revision?: number;
   rescue?: Rescue;
 };
 
@@ -222,6 +224,42 @@ export function leftPlayback(how: 'back' | 'forward' | 'replace'): void {
   set(keep ? { ...current, mini: true } : null);
 }
 
+/**
+ * Only the current missing-version picker can explicitly reopen the same
+ * named route. Normal navigation and mini-player expansion keep their player.
+ */
+export function reopenUnavailablePlayback(
+  expected: Playing | null,
+  next: Playback
+): boolean {
+  const failed = titleOf(expected);
+  if (
+    !failed ||
+    current !== expected ||
+    !next.sourceId ||
+    playbackKey(failed) !== playbackKey(next) ||
+    !Number.isFinite(next.startMs) ||
+    next.startMs < 0
+  )
+    return false;
+  const startMs = Math.round(next.startMs);
+  selection = undefined;
+  takeVenaryoAutomaticIntent({});
+  set({
+    ...next,
+    startMs,
+    mini: failed.mini,
+    docked: failed.docked,
+    selectionKind: 'manual',
+    revision: (failed.revision ?? 0) + 1,
+  });
+  if (!failed.mini && startMs !== failed.startMs)
+    navigate(to.play(next.itemId, next.sourceId, startMs, next.playlist), {
+      replace: true,
+    });
+  return true;
+}
+
 /** A player launched outside the page, which has no video for the mini player. */
 let launched = false;
 
@@ -287,7 +325,11 @@ export function playDocked(next: Playback, rememberedViewer?: object): void {
   });
 }
 
-export function zapTo(next: Playback, rememberedViewer?: object): void {
+export function zapTo(
+  next: Playback,
+  rememberedViewer?: object,
+  selectionKind?: 'manual'
+): void {
   zapping = !!current?.docked && onPlayerPage();
   if (rememberedViewer && next.sourceId && onPlayerPage())
     markRememberedSelection(
@@ -295,7 +337,7 @@ export function zapTo(next: Playback, rememberedViewer?: object): void {
       rememberedViewer,
       currentHost().name === 'browser'
     );
-  playOn(next, undefined, undefined, rememberedViewer);
+  playOn(next, selectionKind, undefined, rememberedViewer);
 }
 
 /** A title the player moves on to: its page shows it, or the mini player plays it on. */

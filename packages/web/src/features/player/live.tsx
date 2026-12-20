@@ -18,14 +18,15 @@ import {
 import { party } from '@/lib/party/party';
 import { useSession } from '@/lib/jellyfin/session';
 import { lastVersions } from '@/lib/playback/sources';
-import { zapTo } from '@/lib/playback/session';
+import { playbackNow, zapTo } from '@/lib/playback/session';
+import { useVersionPicker } from '@/features/versions/version-picker';
 import type { PlayerController } from '@/lib/playback/controller';
 import { useRestoreFocus } from '@/lib/input';
 import type { BaseItemDto } from '@/lib/jellyfin/types';
 import { ChannelList, useRowSchedules } from '@/features/live-tv/channel-list';
 
 /** The channel zapped away from, which the sheet offers to go back to. */
-let previousChannel: string | null = null;
+let previousChannel: { viewer: object; item: BaseItemDto } | undefined;
 
 export interface Zap {
   /** Missing where the channel isn't in the list the live page showed. */
@@ -38,22 +39,45 @@ export interface Zap {
 }
 
 /** The channels around the playing one, from the live page's list. */
-export function useZap(itemId: string, enabled: boolean): Zap | undefined {
+export function useZap(
+  item: BaseItemDto | undefined,
+  enabled: boolean
+): Zap | undefined {
   const lineup = useLineup();
   const byNumber = useChannelByNumber();
   const { client, user } = useSession();
-  if (!enabled) return undefined;
-  const zap = (to: string) => {
-    previousChannel = itemId;
-    rememberChannel(to);
-    const last = lastVersions.get(to, client.base, user.Id!);
-    zapTo({ itemId: to, sourceId: last?.id ?? '', startMs: 0 }, client);
-  };
+  const picker = useVersionPicker();
+  if (!enabled || !item?.Id) return undefined;
   // A party plays one title for everyone.
   const solo = party.state()?.status !== 'live';
-  const at = lineup.findIndex((c) => c.Id === itemId);
+  const at = lineup.findIndex((c) => c.Id === item.Id);
   const play = (channel: BaseItemDto) => {
-    if (solo && channel.Id !== itemId) zap(channel.Id!);
+    const to = channel.Id;
+    if (!solo || !to || to === item.Id) return;
+    const owner = playbackNow();
+    const jump = (sourceId: string, manually = false) => {
+      previousChannel = { viewer: client, item };
+      rememberChannel(to);
+      zapTo(
+        { itemId: to, sourceId, startMs: 0 },
+        manually ? undefined : client,
+        manually ? 'manual' : undefined
+      );
+    };
+    const last = lastVersions.get(to, client.base, user.Id!);
+    if (!last?.unavailable) return jump(last?.id ?? '');
+    // A cancelled choice leaves the current channel and its renderer alone.
+    picker.open(channel, {
+      choose: (source) => {
+        if (
+          source.Id &&
+          playbackNow() === owner &&
+          party.state()?.status !== 'live'
+        )
+          jump(source.Id, true);
+        return true;
+      },
+    });
   };
   return {
     step:
@@ -71,8 +95,13 @@ export function useZap(itemId: string, enabled: boolean): Zap | undefined {
     lineup,
     play,
     previous:
-      solo && previousChannel && previousChannel !== itemId
-        ? () => zap(previousChannel!)
+      solo &&
+      previousChannel?.viewer === client &&
+      previousChannel.item.Id !== item.Id
+        ? () => {
+            const previous = previousChannel;
+            if (previous?.viewer === client) play(previous.item);
+          }
         : undefined,
   };
 }
@@ -92,7 +121,7 @@ export function useLiveChannel(
   // Only a channel's programme moves on.
   const now = useNow(30_000, enabled);
   const schedules = useSchedules([[item.Id!]], { enabled });
-  const zapping = useZap(item.Id!, enabled);
+  const zapping = useZap(item, enabled);
   if (!zapping) return undefined;
   const programmes = schedules.get(item.Id!) ?? [];
   return {

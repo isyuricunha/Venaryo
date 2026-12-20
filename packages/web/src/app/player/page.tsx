@@ -129,6 +129,7 @@ import {
   minimisePlayback,
   playbackNow,
   playOn,
+  reopenUnavailablePlayback,
   setLaunched,
   stopPlayback,
   usePlayback,
@@ -251,21 +252,31 @@ export function pageEngines(
   return playsWithWebGpu() ? [webGpuEngine(video), own] : [own];
 }
 
-export function PlayerPage({
-  itemId,
-  sourceId,
-  startMs,
-  playlist,
-  mini,
-  venaryoAutomatic,
-}: {
+interface PlayerPageProps {
   itemId: string;
   sourceId: string;
   startMs: number;
   playlist?: string;
   mini: boolean;
   venaryoAutomatic?: VenaryoAutomaticIntent;
-}) {
+}
+
+export function PlayerPage(props: PlayerPageProps) {
+  return (
+    <VersionPickerProvider>
+      <PlayerSession {...props} />
+    </VersionPickerProvider>
+  );
+}
+
+function PlayerSession({
+  itemId,
+  sourceId,
+  startMs,
+  playlist,
+  mini,
+  venaryoAutomatic,
+}: PlayerPageProps) {
   const download = useDownloadOf(itemId);
   // A finished download plays its own file, with or without the server.
   const local =
@@ -645,7 +656,7 @@ export function PlayerPage({
     listed.data,
     itemId,
   ]);
-  const zap = useZap(itemId, channel);
+  const zap = useZap(item.data, channel);
   const youTubeId = playing ? undefined : source?.aiostreams?.ytId;
   const youTube = useYouTubeStream(youTubeId);
   const fromEngine =
@@ -767,16 +778,15 @@ export function PlayerPage({
     !rescue &&
     !startupOwner;
   const failure = needsChoices ? (
-    <VersionPickerProvider>
-      <NamedChoiceFailure
-        item={item.data!}
-        message={failed}
-        startMs={startMs}
-        playlist={playlist}
-        mini={mini}
-        zap={zap}
-      />
-    </VersionPickerProvider>
+    <NamedChoiceFailure
+      item={item.data!}
+      sourceId={sourceId}
+      message={failed}
+      startMs={startMs}
+      playlist={playlist}
+      mini={mini}
+      zap={zap}
+    />
   ) : mini ? (
     <MiniPlayer item={item.data} error={loading ? undefined : failed} />
   ) : (
@@ -798,64 +808,61 @@ export function PlayerPage({
         />
       )}
       {playing ? (
-        <VersionPickerProvider>
-          <Player
-            // This page grants at most one prepared lifetime. A warm native
-            // result can replace it without an intermediate empty render.
-            key={`${playing.venaryoPrepared ? 'prepared' : 'native'}:${restart?.n ?? 0}`}
-            {...playing}
-            selectionReport={{
-              Kind:
-                restart || instead
-                  ? 'retry'
-                  : selectedByUser
-                    ? venaryoAutomatic?.alternate
-                      ? 'automatic-alternate'
-                      : 'automatic-first'
-                    : (playbackNow()?.selectionKind ??
-                      (playlist
-                        ? 'playlist'
-                        : startMs > 0
-                          ? 'resume'
-                          : sourceId
-                            ? 'named'
-                            : 'unscoped')),
-              ...(selectedByUser && {
-                Ordinal:
-                  (venaryoAutomatic?.alternate?.attempted.length ?? 0) + 1,
-                Limit: venaryoAutomatic?.sourceLimit,
-              }),
-              Available: playableSources(listed.data).length || undefined,
-            }}
-            startMs={restart?.at ?? startMs}
-            playlist={playlist}
-            onCovered={setCovered}
-            mini={mini}
-            onQuality={changeQuality}
-            attemptedMediatedSourceId={attemptedMediatedSourceId}
-            onAutomaticTerminalUnplayable={
-              selectedByUser && startMs === 0
-                ? onAutomaticTerminalUnplayable
-                : undefined
-            }
-            onNamedStartupRetry={canRetryNamed ? retryNamed : undefined}
-            allowPersistentStallFailover={
-              (!sourceId || automaticSelection || !!rescue?.automatic) &&
-              (!instead || nativeContinuation.current === instead) &&
-              !playlist &&
-              !mini &&
-              (!restart || !!restart.recovery) &&
-              settings.player.quality.read() === 0
-            }
-            automaticStartupUntilMs={
-              rescue?.startupUntil ??
-              (automaticSelection ? venaryoAutomatic?.startupUntil : undefined)
-            }
-            retryPaused={restart?.paused ?? rescue?.paused}
-            retryRecovery={restart?.recovery ?? rescue?.preferences}
-            onReload={reload}
-          />
-        </VersionPickerProvider>
+        <Player
+          // This page grants at most one prepared lifetime. A warm native
+          // result can replace it without an intermediate empty render.
+          key={`${playing.venaryoPrepared ? 'prepared' : 'native'}:${restart?.n ?? 0}`}
+          {...playing}
+          selectionReport={{
+            Kind:
+              restart || instead
+                ? 'retry'
+                : selectedByUser
+                  ? venaryoAutomatic?.alternate
+                    ? 'automatic-alternate'
+                    : 'automatic-first'
+                  : (playbackNow()?.selectionKind ??
+                    (playlist
+                      ? 'playlist'
+                      : startMs > 0
+                        ? 'resume'
+                        : sourceId
+                          ? 'named'
+                          : 'unscoped')),
+            ...(selectedByUser && {
+              Ordinal: (venaryoAutomatic?.alternate?.attempted.length ?? 0) + 1,
+              Limit: venaryoAutomatic?.sourceLimit,
+            }),
+            Available: playableSources(listed.data).length || undefined,
+          }}
+          startMs={restart?.at ?? startMs}
+          playlist={playlist}
+          onCovered={setCovered}
+          mini={mini}
+          onQuality={changeQuality}
+          attemptedMediatedSourceId={attemptedMediatedSourceId}
+          onAutomaticTerminalUnplayable={
+            selectedByUser && startMs === 0
+              ? onAutomaticTerminalUnplayable
+              : undefined
+          }
+          onNamedStartupRetry={canRetryNamed ? retryNamed : undefined}
+          allowPersistentStallFailover={
+            (!sourceId || automaticSelection || !!rescue?.automatic) &&
+            (!instead || nativeContinuation.current === instead) &&
+            !playlist &&
+            !mini &&
+            (!restart || !!restart.recovery) &&
+            settings.player.quality.read() === 0
+          }
+          automaticStartupUntilMs={
+            rescue?.startupUntil ??
+            (automaticSelection ? venaryoAutomatic?.startupUntil : undefined)
+          }
+          retryPaused={restart?.paused ?? rescue?.paused}
+          retryRecovery={restart?.recovery ?? rescue?.preferences}
+          onReload={reload}
+        />
       ) : loading ? null : (
         failure
       )}
@@ -1227,6 +1234,7 @@ function useReporting(
 
 function NamedChoiceFailure({
   item,
+  sourceId,
   message,
   startMs,
   playlist,
@@ -1234,6 +1242,7 @@ function NamedChoiceFailure({
   zap,
 }: {
   item: BaseItemDto;
+  sourceId: string;
   message: string;
   startMs: number;
   playlist?: string;
@@ -1241,8 +1250,23 @@ function NamedChoiceFailure({
   zap?: Zap;
 }) {
   const picker = useVersionPicker();
-  const onVersions = () =>
-    picker.open(item, { startMs, playlist, replace: !mini });
+  const onVersions = () => {
+    const owner = playbackNow();
+    picker.open(item, {
+      startMs,
+      playlist,
+      replace: !mini,
+      choose: (source, at) =>
+        playbackNow() !== owner ||
+        (source.Id === sourceId &&
+          reopenUnavailablePlayback(owner, {
+            itemId: item.Id!,
+            sourceId,
+            startMs: at,
+            playlist,
+          })),
+    });
+  };
   return mini ? (
     <MiniPlayer item={item} error={message} onVersions={onVersions} />
   ) : (
@@ -1637,7 +1661,7 @@ function Player({
   const nextLiveVersion = useNextLiveVersion(item, source, playlist);
   const played = React.useRef(false);
   const nextVersion = useNextVersion(item, source, played, playlist);
-  const zap = useZap(item.Id!, item.Type === 'TvChannel');
+  const zap = useZap(item, item.Type === 'TvChannel');
   const [subtitleStyle] = useSetting(settings.subtitle.style);
   const localSubtitle = React.useCallback(
     (stream: MediaStream) => {
