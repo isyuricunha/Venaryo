@@ -1,6 +1,8 @@
 export const PROGRESS_STALL_MS = 20_000;
 /** Upper bound per opening, even if bytes or buffered ranges keep arriving. */
 export const OPENING_HARD_LIMIT_MS = 38_000;
+/** Some native HLS stacks expose no per-segment activity before metadata. */
+export const NATIVE_HLS_UNOBSERVED_MS = 30_000;
 const MAX_SAMPLE_GAP_MS = 3_500;
 const MIN_ADVANCE_MS = 100;
 const END_GUARD_MS = 1_000;
@@ -29,7 +31,11 @@ export function createOpeningWatchdog(until: number) {
       elapsed = 0;
       return true;
     },
-    sample(now: number, eligible: boolean): 'idle' | 'deadline' | undefined {
+    sample(
+      now: number,
+      eligible: boolean,
+      idleLimit = PROGRESS_STALL_MS
+    ): 'idle' | 'deadline' | undefined {
       if (!eligible || !Number.isFinite(now)) {
         reset();
         return;
@@ -43,12 +49,37 @@ export function createOpeningWatchdog(until: number) {
         elapsed = 0;
       else elapsed += now - last;
       last = now;
-      if (elapsed < PROGRESS_STALL_MS) return;
+      if (elapsed < idleLimit) return;
       reset();
       return 'idle';
     },
   };
 }
+/** Only rising bytes on a non-aborted HLS loader count, not a scheduled load. */
+export interface OpeningLoadStats {
+  readonly loaded: number;
+  readonly aborted: boolean;
+}
+
+export function watchOpeningBytes(initial: OpeningLoadStats) {
+  let stats = initial;
+  let lastBytes = initial.loaded;
+  return (current: OpeningLoadStats): boolean => {
+    if (current !== stats) {
+      stats = current;
+      lastBytes = 0;
+    }
+    if (
+      stats.aborted ||
+      !Number.isFinite(stats.loaded) ||
+      stats.loaded <= lastBytes
+    )
+      return false;
+    lastBytes = stats.loaded;
+    return true;
+  };
+}
+
 /** An opening that resumes must prove actual advancement, not just playing
  * or one timestamp jump from initial seeking. Discontinuities require a
  * fresh pair of foreground samples from the same renderer. */

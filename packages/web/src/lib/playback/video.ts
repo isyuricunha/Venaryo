@@ -3,6 +3,9 @@ import {
   createOpeningWatchdog,
   createOpeningProgress,
   OPENING_HARD_LIMIT_MS,
+  NATIVE_HLS_UNOBSERVED_MS,
+  watchOpeningBytes,
+  type OpeningLoadStats,
 } from './progress-watchdog.js';
 import {
   canObserveMissingAudio,
@@ -67,6 +70,11 @@ import {
 /** A cue would show `{\an8}`-style tags as text. */
 const cueText = (text: string) => text.replace(/\{\\[^}]*\}/g, '');
 
+interface OpenedHls {
+  renderer: HlsRenderer;
+  progressed(): boolean;
+}
+
 /** HLS through the browser’s Media Source renderer, until the next file. */
 async function openHls(
   el: HTMLVideoElement,
@@ -78,7 +86,7 @@ async function openHls(
   onLoadProgress: () => void,
   signal: AbortSignal,
   onAudioTracks: (renderer: HlsRenderer | null) => void
-): Promise<HlsRenderer | null> {
+): Promise<OpenedHls | null> {
   const Hls = await import('hls.js').then(
     ({ default: renderer }) => renderer,
     () => undefined
@@ -124,9 +132,35 @@ async function openHls(
   hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, reportAudio);
   hls.on(Hls.Events.AUDIO_TRACK_SWITCHING, reportAudio);
   hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, reportAudio);
-  hls.on(Hls.Events.FRAG_LOADED, (_, data) => {
-    if (data.payload?.byteLength > 0 && current() && !signal.aborted)
-      onLoadProgress();
+  const transfers = new Map<
+    string,
+    {
+      target: { readonly stats: OpeningLoadStats };
+      progressed: ReturnType<typeof watchOpeningBytes>;
+    }
+  >();
+  hls.on(Hls.Events.FRAG_LOADING, (_, { frag, part }) => {
+    // Media loaders expose real transferred bytes on the active fragment/part.
+    // Manifest polling, key loads and a new loader alone are not progress.
+    if (
+      (frag.type !== 'main' && frag.type !== 'audio') ||
+      !current() ||
+      signal.aborted
+    )
+      return;
+    const target = part ?? frag;
+    if (transfers.get(frag.type)?.target !== target)
+      transfers.set(frag.type, {
+        target,
+        progressed: watchOpeningBytes(target.stats),
+      });
+  });
+  hls.on(Hls.Events.FRAG_LOADED, (_, { frag, part, payload }) => {
+    const transfer = transfers.get(frag.type);
+    if (transfer?.target !== (part ?? frag) || !current() || signal.aborted)
+      return;
+    transfers.delete(frag.type);
+    if (payload?.byteLength > 0) onLoadProgress();
   });
   hls.on(Hls.Events.ERROR, (_, data) => {
     if (current() && data.fatal)
@@ -140,7 +174,16 @@ async function openHls(
   try {
     hls.loadSource(file.url);
     hls.attachMedia(el);
-    return hls;
+    return {
+      renderer: hls,
+      progressed() {
+        if (!current() || signal.aborted) return false;
+        let advanced = false;
+        for (const transfer of transfers.values())
+          if (transfer.progressed(transfer.target.stats)) advanced = true;
+        return advanced;
+      },
+    };
   } catch {
     hls.destroy();
     if (current() && !signal.aborted) {
@@ -180,6 +223,14 @@ const LINK_TYPES = new Map([
   ['m3u', HLS],
   ['ts', 'video/mp2t'],
 ]);
+
+function sameOriginMedia(url: string): boolean {
+  try {
+    return new URL(url, window.location.href).origin === window.location.origin;
+  } catch {
+    return false;
+  }
+}
 
 function linkType(url: string): string | undefined {
   const name = url.split(/[?#]/)[0].split('/').pop() ?? '';
@@ -498,6 +549,9 @@ export function videoEngine(
         let openingPaused = !!next.paused;
         let observationId = 0;
         let nativeResource: string | undefined;
+        let nativeHlsOpening = false;
+        let nativeStalled = false;
+        let hlsTransfer: (() => boolean) | undefined;
         let openingIdle = false;
         let maxReadyState = 0;
         let maxBufferedMs = 0;
@@ -539,13 +593,23 @@ export function videoEngine(
           const eligible = openingEligible();
           if (eligible) {
             const ahead = bufferedAhead(el) ?? 0;
-            if (el.readyState > maxReadyState || ahead > maxBufferedMs + 100) {
+            if (
+              hlsTransfer?.() ||
+              el.readyState > maxReadyState ||
+              ahead > maxBufferedMs + 100
+            ) {
               maxReadyState = Math.max(maxReadyState, el.readyState);
               maxBufferedMs = Math.max(maxBufferedMs, ahead);
               openingActivity(now);
             }
           }
-          const openingDelayed = openingWatch.sample(now, eligible);
+          const openingDelayed = openingWatch.sample(
+            now,
+            eligible,
+            nativeHlsOpening && !nativeStalled
+              ? NATIVE_HLS_UNOBSERVED_MS
+              : undefined
+          );
           if (openingDelayed === 'deadline') {
             emit({ type: 'opening-deadline' });
             return;
@@ -715,6 +779,14 @@ export function videoEngine(
               buffered: buffered(),
             });
           },
+          stalled: (event) => {
+            if (
+              event.isTrusted &&
+              nativeResource &&
+              el.currentSrc === nativeResource
+            )
+              nativeStalled = true;
+          },
           progress: (event) => {
             // A native decoder may not yet expose buffered time (for example
             // MP4 metadata at the tail). Trust only the browser's resource
@@ -724,8 +796,10 @@ export function videoEngine(
               nativeResource &&
               el.currentSrc === nativeResource &&
               el.networkState === HTMLMediaElement.NETWORK_LOADING
-            )
+            ) {
+              nativeStalled = false;
               openingActivity();
+            }
             emit({ type: 'position', buffered: buffered() });
           },
           volumechange: () => set({ volume: el.volume, muted: el.muted }),
@@ -796,11 +870,41 @@ export function videoEngine(
         }
         el.autoplay = !next.paused;
         if (next.paused) set({ paused: true });
-        const playlist = linkType(next.url) === HLS;
+        // Named Jellyfin streaming routes can redirect without a file suffix.
+        // Use their advertised HLS container, not a guessed URL content type.
+        const container =
+          typeof next.source.Container === 'string'
+            ? next.source.Container.toLowerCase()
+            : undefined;
+        const playlist =
+          linkType(next.url) === HLS ||
+          container === 'm3u8' ||
+          container === 'm3u';
+        const nativeHls = playlist && !!el.canPlayType(HLS);
+        // In the unattended VOD path some native stacks refetch the first
+        // segment before reporting any progress. Prefer the observable MSE
+        // renderer only for this same-origin, already-resolved resource.
+        const preferObservable =
+          nativeHls &&
+          next.recoverOpening &&
+          !next.source.IsInfiniteStream &&
+          sameOriginMedia(next.url) &&
+          typeof MediaSource !== 'undefined' &&
+          MediaSource.isTypeSupported(
+            'video/mp4; codecs="avc1.42E01E,mp4a.40.2"'
+          );
         const route = browserMediaRoute(next, {
           playlist,
-          nativeHls: playlist && !!el.canPlayType(HLS),
+          nativeHls: nativeHls && !preferObservable,
         });
+        const openNative = () => {
+          hlsTransfer = undefined;
+          el.autoplay = !openingPaused;
+          el.src = next.url;
+          nativeResource = el.src;
+          nativeHlsOpening = playlist;
+          if ((monitored || next.recoverOpening) && !openingPaused) play();
+        };
         if (route.kind === 'unavailable') {
           deadline.close();
           emit({
@@ -810,12 +914,32 @@ export function videoEngine(
             diagnostic: { reason: 'native-source-unusable' },
           });
         } else if (route.kind === 'hls.js') {
-          void openHls(
+          let returnToNative = false;
+          const negotiation: Promise<OpenedHls | null> = openHls(
             el,
             next,
             route.config,
             () => file === next,
             (error, diagnostic) => {
+              if (returnToNative) return;
+              if (
+                preferObservable &&
+                !next.progressiveVodHls &&
+                !played &&
+                !terminal
+              ) {
+                returnToNative = true;
+                void negotiation.then((opened) => {
+                  if (file !== next || opening.signal.aborted) {
+                    opened?.renderer.destroy();
+                    return;
+                  }
+                  if (hls === opened?.renderer) dropHls();
+                  else opened?.renderer.destroy();
+                  openNative();
+                });
+                return;
+              }
               terminal = true;
               deadline.close();
               emit({
@@ -835,9 +959,12 @@ export function videoEngine(
               hlsAudio = renderer;
               listTracks();
             }
-          ).then((opened) => {
+          );
+          void negotiation.then((opened) => {
+            if (returnToNative) return;
             if (file === next) {
-              hls = opened;
+              hls = opened?.renderer ?? null;
+              hlsTransfer = opened?.progressed;
               if (
                 opened &&
                 (monitored || next.recoverOpening) &&
@@ -845,13 +972,9 @@ export function videoEngine(
                 playGeneration === 0
               )
                 play();
-            } else opened?.destroy();
+            } else opened?.renderer.destroy();
           });
-        } else {
-          el.src = next.url;
-          nativeResource = el.src;
-          if ((monitored || next.recoverOpening) && !next.paused) play();
-        }
+        } else openNative();
       },
       // Browsers keep a closed player in their media controls until its video drops the stream.
       close() {

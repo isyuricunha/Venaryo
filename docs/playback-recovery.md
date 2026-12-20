@@ -50,8 +50,8 @@ or persist its authorization in a URL. Recovery is subject to the user's
 failover setting and is abandoned if the action changes or its deadline expires.
 
 Opening gets 20 seconds of foreground idle time. Verified activity from the
-current renderer (a trusted native resource-loading event, actual HLS fragment
-data, or advancing readiness/buffering) can defer an idle decision without
+current renderer (a trusted native resource-loading event, an increase in
+actual bytes on the current HLS fragment or part, or advancing readiness/buffering) can defer an idle decision without
 claiming playback started. A source with data still arriving has a hard
 38-second limit from its first automatic renderer open, not a new 38 seconds
 per signal or renderer. Visibility changes, seeks and native rescheduling
@@ -60,9 +60,16 @@ before looking for an alternate; a late frame from that renderer or a named
 response or authorization received after the global cutoff cannot start
 playback. Paused or hidden players do not switch on this timer. Explicit
 retries remain available. Definitive errors still take the immediate path.
-When a browser withholds cross-origin loading signals, the player does not
-infer byte progress or make a duplicate probe. Only actual frames/time
-advancement counts as a recovered playback.
+Native HLS stacks can hide segment progress until the first frame, or download
+the first fragment twice. The same-origin, automatic VOD path can prefer MSE
+so it observes bytes from its actual fragment loader. A startup rejection can
+fall back to an available native renderer without renewing the deadline.
+Manual, cross-origin and live playback do not enter that preference. A
+remaining native HLS path gets up to 30 seconds if it reports neither progress
+nor a trusted stall; an observed native stall keeps the ordinary idle window.
+The browser never infers byte progress from an opaque response or makes a
+duplicate probe.
+Only actual frames/time advancement counts as recovered playback.
 
 ## MP4 relay after a direct playback failure
 

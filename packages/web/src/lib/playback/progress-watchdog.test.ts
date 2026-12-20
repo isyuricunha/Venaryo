@@ -6,7 +6,9 @@ import {
   createOpeningWatchdog,
   createOpeningProgress,
   canDispatchOpening,
+  watchOpeningBytes,
   OPENING_HARD_LIMIT_MS,
+  NATIVE_HLS_UNOBSERVED_MS,
   PROGRESS_STALL_MS,
   shouldReopenStalledSource,
 } from './progress-watchdog.js';
@@ -144,6 +146,20 @@ test('a stuck opening requires contiguous active time and resets on interruption
   assert.equal(timer.sample(NaN, true), undefined);
 });
 
+test('unobservable native HLS gets bounded grace without treating silence as movement', () => {
+  const timer = createOpeningWatchdog(OPENING_HARD_LIMIT_MS);
+  for (let now = 0; now < NATIVE_HLS_UNOBSERVED_MS; now += 1000)
+    assert.equal(timer.sample(now, true, NATIVE_HLS_UNOBSERVED_MS), undefined);
+  assert.equal(
+    timer.sample(NATIVE_HLS_UNOBSERVED_MS, true, NATIVE_HLS_UNOBSERVED_MS),
+    'idle'
+  );
+  assert.equal(
+    timer.sample(OPENING_HARD_LIMIT_MS, true, NATIVE_HLS_UNOBSERVED_MS),
+    'deadline'
+  );
+});
+
 test('opening activity grants a new idle window but never pushes the original deadline', () => {
   const timer = createOpeningWatchdog(OPENING_HARD_LIMIT_MS);
   for (let now = 0; now < OPENING_HARD_LIMIT_MS; now += 1000) {
@@ -172,6 +188,24 @@ test('a named answer or grant must still own time when completed, even if it sta
   load(251, false);
   assert.equal(requests, 1);
   assert.equal(canDispatchOpening(NaN, 251), false);
+});
+
+test('the active HLS loader must deliver bytes; switching loader identity or aborting is not progress', () => {
+  const first = { loaded: 150, aborted: false };
+  const sample = watchOpeningBytes(first);
+  assert.equal(sample(first), false);
+  first.loaded = 300;
+  assert.equal(sample(first), true);
+  assert.equal(sample(first), false);
+  first.aborted = true;
+  first.loaded = 640;
+  assert.equal(sample(first), false);
+  const next = { loaded: 0, aborted: false };
+  assert.equal(sample(next), false);
+  next.loaded = 20;
+  assert.equal(sample(next), true);
+  next.loaded = Number.NaN;
+  assert.equal(sample(next), false);
 });
 
 test('a transfer that stops gets a full idle window after its last progress', () => {
