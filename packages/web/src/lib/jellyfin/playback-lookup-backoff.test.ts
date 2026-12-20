@@ -88,21 +88,22 @@ test('an absent/invalid cooldown or exhausted deadline cannot start another quer
 });
 
 test('a late timer does not dispatch; other errors are not quota', async () => {
-  let calls = 0,
-    checks = 0;
+  let calls = 0;
+  const window = fresh();
   await assert.rejects(
     withinPlaybackQuota(
       async () => {
         calls++;
         throw quota;
       },
-      delayFor,
-      {
-        ...fresh(),
-        get until() {
-          return checks++ ? 0 : performance.now() + 30_000;
-        },
+      (error) => {
+        // Simulate the deadline passing while a wakeup is delayed.
+        setTimeout(() => {
+          window.until = 0;
+        }, 25);
+        return delayFor(error);
       },
+      window,
       new AbortController().signal
     ),
     (e) => e === quota
@@ -122,4 +123,52 @@ test('a late timer does not dispatch; other errors are not quota', async () => {
     (e) => e === unrelated
   );
   assert.equal(calls, 2);
+});
+
+test('an already expired handoff never starts its named lookup', async () => {
+  await assert.rejects(
+    withinPlaybackQuota(
+      async () => assert.fail('Expired handoff made a new request'),
+      delayFor,
+      { ...fresh(), until: performance.now() },
+      new AbortController().signal
+    ),
+    { name: 'TimeoutError' }
+  );
+});
+
+test('late shared results and expired HTTP lookups do not take over', async () => {
+  const late = Promise.withResolvers<string>();
+  const lateWindow = fresh();
+  const pending = withinPlaybackQuota(
+    () => late.promise,
+    delayFor,
+    lateWindow,
+    new AbortController().signal
+  );
+  lateWindow.until = 0;
+  late.resolve('obsolete');
+  await assert.rejects(pending, { name: 'AbortError' });
+
+  let aborted = false;
+  await assert.rejects(
+    withinPlaybackQuota(
+      (signal) =>
+        new Promise<void>((_, reject) => {
+          signal.addEventListener(
+            'abort',
+            () => {
+              aborted = true;
+              reject(signal.reason);
+            },
+            { once: true }
+          );
+        }),
+      delayFor,
+      { ...fresh(), until: performance.now() + 30 },
+      new AbortController().signal
+    ),
+    { name: 'TimeoutError' }
+  );
+  assert.ok(aborted);
 });

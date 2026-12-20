@@ -33,6 +33,8 @@ interface Rescue {
   attempted: string[];
   limit: number;
   startupUntil?: number;
+  /** Absolute deadline for the recovery list and its one authorized named lookup. */
+  lookupUntil?: number;
   durationMs: number;
 }
 type Handoff = { rescue: Rescue; startMs: number; playlist?: string };

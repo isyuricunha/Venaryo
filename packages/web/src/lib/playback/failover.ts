@@ -54,6 +54,7 @@ interface Actions {
   stalledNext?(
     positionMs: number,
     signal: AbortSignal,
+    lookupUntil: number,
     opening?: () => boolean
   ): Promise<boolean>;
   stillStalled?(positionMs: number): boolean;
@@ -153,7 +154,8 @@ export function useFailover(
           !persistent.offer({
             allowed: !!actions.stalledNext,
             positionMs,
-            next: (at, signal) => actions.stalledNext!(at, signal, valid),
+            next: (at, signal, lookupUntil) =>
+              actions.stalledNext!(at, signal, lookupUntil, valid),
             onDecline: decline,
           })
         )
@@ -201,7 +203,8 @@ export function useFailover(
             !persistent.offer({
               allowed: !!actions.stalledNext,
               positionMs,
-              next: (at, signal) => actions.stalledNext!(at, signal, opening),
+              next: (at, signal, lookupUntil) =>
+                actions.stalledNext!(at, signal, lookupUntil, opening),
               onDecline: decline,
             })
           )

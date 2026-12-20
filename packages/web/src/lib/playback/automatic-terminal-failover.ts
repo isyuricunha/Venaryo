@@ -1,4 +1,8 @@
-type Next = (positionMs: number, signal: AbortSignal) => Promise<boolean>;
+type Next = (
+  positionMs: number,
+  signal: AbortSignal,
+  lookupUntil: number
+) => Promise<boolean>;
 
 interface Offer {
   readonly allowed: boolean;
@@ -27,6 +31,7 @@ export function createAutomaticTerminalFailover(deadlineMs = 10_000) {
       attempted = true;
 
       const controller = new AbortController();
+      const lookupUntil = performance.now() + deadlineMs;
       const finish = (accepted: boolean) => {
         if (pending?.controller !== controller) return;
         clearTimeout(pending.timer);
@@ -44,7 +49,7 @@ export function createAutomaticTerminalFailover(deadlineMs = 10_000) {
         .then(() =>
           controller.signal.aborted
             ? false
-            : next(positionMs, controller.signal)
+            : next(positionMs, controller.signal, lookupUntil)
         )
         .then(
           (accepted) => finish(accepted === true),

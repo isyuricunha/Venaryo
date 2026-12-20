@@ -115,6 +115,8 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
     stall_release = asyncio.Event()
     stall_requests = []
     alternate_requests = []
+    stall_quota = {"list": [], "named": []}
+    stall_quota_delay = 2
     prepared_lease_fails = False
     prepared_releases = []
     prepared_native_requests = []
@@ -442,6 +444,22 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                     cases = ["invalid","slow","bad3","bad4","bad5","next"] if not requested else [NAMES[requested]]
                 return web.json_response({"PlaySessionId":"ranked-session","MediaSources":[ranked_version(case) for case in cases]})
             if persistent_stall:
+                # These are local PlaybackInfo quota responses, not failures
+                # of either media URL. Only the cold recovery list and the
+                # authorized next source are limited, after A's one reopen.
+                phase = None
+                if len(stall_manifests) >= 2 and body.get("SkipSubtitles") is True:
+                    if not requested and not req.query.get("MediaSourceFields"):
+                        phase = "list"
+                    elif requested == SOURCES["next"]:
+                        phase = "named"
+                if phase:
+                    now = asyncio.get_running_loop().time()
+                    reads = stall_quota[phase]
+                    reads.append(now)
+                    if now - reads[0] < stall_quota_delay:
+                        return web.json_response({"Message":"PlaybackInfo quota"},
+                            status=429, headers={"Retry-After":str(stall_quota_delay)})
                 def version(case):
                     return {"Id": SOURCES[case], "Name":case, "Type":"Default","Protocol":"Http",
                         "Container":"m3u8" if case=="stall" else "mp4",
@@ -1365,27 +1383,56 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                     await asyncio.sleep(2)
                     after=await page.evaluate("document.querySelector('video').currentTime")
                     assert abs(after-before)<.1 and 7<=after<=8.2,(before,after)
-                    await poll(lambda: bool(alternate_requests),30)
+                    await poll(lambda: bool(stall_quota["list"]), 30)
+                    await poll(lambda: len(stall_quota["list"]) == 2, 6)
+                    await poll(lambda: bool(stall_quota["named"]), 6)
+                    await poll(lambda: len(stall_quota["named"]) == 2, 6)
+                    assert all(reads[1] - reads[0] >= stall_quota_delay
+                        for reads in stall_quota.values()), stall_quota
+                    assert stall_quota["list"][0] < stall_quota["named"][0]
+                    await poll(lambda: bool(alternate_requests),10)
                     await page.wait_for_function("document.querySelector('video')?.currentTime > 8.5 && document.querySelector('video').currentSrc.endsWith('/alternate.mp4')",timeout=20_000)
                     assert parse_qs(urlsplit(page.url).fragment.split("?",1)[1])["source"]==[SOURCES["next"]],page.url
                     assert len(stall_manifests)==2
                     resumed=await page.evaluate("document.querySelector('video').currentTime")
-                    assert resumed<16,resumed
-                    print("Verified: two genuine stalls, one reopen, then one ordered MP4 alternate; stalled position",round(after,2),"resumed",round(resumed,2),flush=True)
+                    resumed_at = int(parse_qs(urlsplit(page.url).fragment.split("?",1)[1])["start"][0])/1000
+                    assert abs(resumed_at - after) < .25 and resumed < 16,(after,resumed_at,resumed)
+                    print("Verified: two genuine stalls, one reopen, then one ordered MP4 alternate; stalled position",round(after,2),"resumed at",round(resumed_at,2),"advanced to",round(resumed,2),flush=True)
+                    print("Recovery cooldown:",{phase:round(reads[1] - reads[0],2)
+                        for phase,reads in stall_quota.items()},flush=True)
                     await page.close()
+                    def reset_stall():
+                        stall_manifests.clear()
+                        stall_requests.clear()
+                        alternate_requests.clear()
+                        for reads in stall_quota.values():
+                            reads.clear()
+                        stall_release.clear()
+                        stall_blocked.clear()
+                    reset_stall()
+                    # An explicit pause during the cold-list cooldown cancels
+                    # the automatic lookup without replacing or restarting video.
+                    stall_quota_delay = 5
+                    page = await launch(f"#/play/{ITEM}")
+                    await poll(lambda: bool(stall_quota["list"]), 75)
+                    await page.keyboard.press("Space")
+                    await page.wait_for_function("document.querySelector('video')?.paused",timeout=3000)
+                    await asyncio.sleep(stall_quota_delay + .5)
+                    assert len(stall_quota["list"]) == 1 and not stall_quota["named"], stall_quota
+                    assert not alternate_requests and len(stall_manifests) == 2
+                    await page.close()
+                    print("Verified: pause cancels the in-flight recovery cooldown.",flush=True)
+
                     # Explicit choice must stay on the stalled HLS. A second
                     # observation presents a retry, not an alternate request.
-                    stall_manifests.clear()
-                    stall_requests.clear()
-                    alternate_requests.clear()
-                    stall_release.clear()
-                    stall_blocked.clear()
+                    reset_stall()
                     page=await launch(play("stall"))
                     await page.wait_for_function("document.querySelector('video')?.currentTime > 0.3",timeout=20_000)
                     await poll(lambda: len(stall_manifests)==2,35)
                     await page.wait_for_function("document.querySelector('video')?.currentTime > 7",timeout=15_000)
                     await page.get_by_text("Playback failed",exact=False).first.wait_for(timeout=35_000)
                     assert not alternate_requests and len(stall_manifests)==2
+                    assert not any(stall_quota.values()), stall_quota
                     assert parse_qs(urlsplit(page.url).fragment.split("?",1)[1])["source"]==[SOURCES["stall"]]
                     await page.close()
                     print("Verified: explicit HLS choice stayed on the selected source after persistent stall.",flush=True)

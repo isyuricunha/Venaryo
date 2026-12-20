@@ -78,6 +78,23 @@ function browserHeaderMediation(client: JellyfinClient): boolean {
   );
 }
 
+/** Retry only a rate-limited PlaybackInfo operation, not failed media requests. */
+export function retryPlaybackInfoWithin<T>(
+  request: (signal: AbortSignal) => Promise<T>,
+  window: PlaybackLookupWindow,
+  signal: AbortSignal
+): Promise<T> {
+  return withinPlaybackQuota(
+    request,
+    (error) =>
+      error instanceof JellyfinError && error.status === 429
+        ? error.retryAfterMs
+        : undefined,
+    window,
+    signal
+  );
+}
+
 export async function requestPlaybackInfo(
   client: JellyfinClient,
   userId: string,
@@ -109,7 +126,7 @@ export async function requestPlaybackInfo(
       ? { MediaSourceFields: LISTED_FIELDS.join(',') }
       : {};
   const addonSubtitles = opts.addonSubtitles ?? opts.purpose === 'download';
-  const query = (extra?: object) =>
+  const query = (extra?: object, signal = opts.signal) =>
     client.request<PlaybackInfoResponse>(
       'POST',
       `/Items/${itemId}/PlaybackInfo`,
@@ -150,9 +167,9 @@ export async function requestPlaybackInfo(
         },
         query: { userId, ...listed },
         purpose: opts.purpose,
-        signal: opts.signal,
+        signal,
         observeDiscovery: opts.observeDiscovery,
-        ...(opts.signal && { connectivity: false }),
+        ...(signal && { connectivity: false }),
       }
     );
   // The optional second audio-track negotiation shares the original cutoff.
@@ -165,12 +182,8 @@ export async function requestPlaybackInfo(
   };
   const ask = (extra?: object) =>
     bound && opts.signal
-      ? withinPlaybackQuota(
-          () => query(extra),
-          (error) =>
-            error instanceof JellyfinError && error.status === 429
-              ? error.retryAfterMs
-              : undefined,
+      ? retryPlaybackInfoWithin(
+          (signal) => query(extra, signal),
           bound,
           opts.signal
         )

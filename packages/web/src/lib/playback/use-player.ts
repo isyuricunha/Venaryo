@@ -661,7 +661,7 @@ export function usePlayer(
       },
       stillStalled,
       stalledNext: opts.onPersistentStall
-        ? (at, signal, opening) => {
+        ? (at, signal, lookupUntil, opening) => {
             const observed = incident.current;
             const requested = requestedPosition.current;
             const generation = openGeneration.current;
@@ -681,6 +681,7 @@ export function usePlayer(
                   at,
                   live.current.durationMs,
                   signal,
+                  lookupUntil,
                   guard,
                   opening
                     ? (recovering.current ?? snapshotRecovery())

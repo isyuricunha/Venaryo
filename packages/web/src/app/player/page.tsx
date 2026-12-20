@@ -21,6 +21,7 @@ import { useItem } from '@/lib/jellyfin/queries';
 import {
   useLaterSubtitles,
   useMaxBitrate,
+  retryPlaybackInfoWithin,
   usePlaybackInfo,
   usePlaybackInfoOptions,
   useNamedStartupPlaybackInfo,
@@ -662,15 +663,19 @@ function PlayerSession({
   const native =
     !openingExpired && !negotiatingEntry && !automatic.pending && !prepared;
   const { explicit, useRankedList } = nativePlaybackLookup(sourceId, instead);
+  const lookupUntil =
+    pendingUntil === undefined && rescue?.lookupUntil === undefined
+      ? undefined
+      : Math.min(pendingUntil ?? Infinity, rescue?.lookupUntil ?? Infinity);
   const lookupWindow =
-    pendingUntil !== undefined &&
+    lookupUntil !== undefined &&
     activePlayback &&
     !mini &&
     !namedOverride &&
     (automaticSelection || (rescue?.automatic && !rescue.paused)) &&
     settings.failover.enabled.read()
       ? {
-          until: pendingUntil,
+          until: lookupUntil,
           current: () =>
             playbackNow() === activePlayback &&
             settings.failover.enabled.read(),
@@ -706,7 +711,11 @@ function PlayerSession({
       activePlayback.sourceId === sourceId
         ? activePlayback
         : undefined),
-    enabled: native && !local && !!named,
+    enabled:
+      native &&
+      !local &&
+      !!named &&
+      (rescue?.lookupUntil === undefined || !!lookupWindow),
   });
   const playback = usePlaybackPrefs();
   const picks = useShowPicks();
@@ -1291,7 +1300,7 @@ function useNextVersion(
     paused: boolean,
     durationMs: number,
     guard: () => boolean,
-    stalled?: AbortSignal,
+    stalled?: { signal: AbortSignal; until: number },
     onDispatch?: () => void
   ): Promise<boolean> => {
     const owner = playbackNow();
@@ -1312,6 +1321,9 @@ function useNextVersion(
     const startupUntil = played.current
       ? undefined
       : (prior?.startupUntil ?? intent?.startupUntil);
+    const lookupUntil = stalled
+      ? Math.min(stalled.until, startupUntil ?? Infinity)
+      : undefined;
     const attempted = [
       ...new Set([
         ...(prior?.attempted ?? intent?.alternate?.attempted ?? []),
@@ -1331,7 +1343,10 @@ function useNextVersion(
       latest.current.client === client &&
       settings.failover.enabled.read() &&
       guard() &&
-      (!stalled || settings.player.quality.read() === 0);
+      (!stalled ||
+        (!stalled.signal.aborted &&
+          canDispatchOpening(lookupUntil) &&
+          settings.player.quality.read() === 0));
     // Never carry a nonzero playback position to an unverified timeline.
     // A terminal failure on the legacy/manual playback path retains its own policy.
     const matchTimeline =
@@ -1342,9 +1357,20 @@ function useNextVersion(
     return scopedVersionLookup(
       owns,
       async () => {
-        const info = await queryClient.fetchQuery(
-          infoOptions(item.Id!, undefined, { full: matchTimeline })
-        );
+        const query = () =>
+          queryClient.fetchQuery(
+            infoOptions(item.Id!, undefined, { full: matchTimeline })
+          );
+        // Keep an already loaded/shared list usable, but make waiting and
+        // retries exclusive to this stall. Never cancel another consumer.
+        const info =
+          stalled && lookupUntil !== undefined
+            ? await retryPlaybackInfoWithin(
+                query,
+                { until: lookupUntil, current: owns },
+                stalled.signal
+              )
+            : await query();
         const ordered = playableSources(info);
         const remaining = nextVersions(item.Id!, ordered, source).filter(
           (entry) => entry.Id && !attempted.includes(entry.Id)
@@ -1376,13 +1402,14 @@ function useNextVersion(
             limit,
             durationMs: runtime,
             startupUntil,
+            lookupUntil,
             automatic:
               !!stalled || !!prior?.automatic || !!intent || !owner.sourceId,
           }
         );
         return true;
       },
-      stalled
+      stalled?.signal
     );
   };
   return move;
@@ -2051,14 +2078,22 @@ function Player({
       !local &&
       !youTube &&
       !source.IsInfiniteStream
-        ? (at, durationMs, signal, guard, preferences, onDispatch) =>
+        ? (
+            at,
+            durationMs,
+            signal,
+            lookupUntil,
+            guard,
+            preferences,
+            onDispatch
+          ) =>
             nextVersion(
               at,
               preferences,
               false,
               durationMs,
               guard,
-              signal,
+              { signal, until: lookupUntil },
               onDispatch
             )
         : undefined,

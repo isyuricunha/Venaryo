@@ -341,8 +341,22 @@ media source: the server has not opened its media yet. If Venaryo's
 PlaybackInfo endpoint returns HTTP 429 with a numeric Retry-After, the web
 player waits the indicated interval and retries the same lookup (at most
 twice). It does not try other sources during the cooldown or extend the
-opening deadline. Leaving the action cancels the retry. A 429 from a media
-provider is separate, and manual source selection is unchanged.
+opening deadline. Leaving the action cancels the retry. After playback has
+started, the existing ten-second stall-recovery lookup window covers both
+the full version list and the exact named alternative. Reopening the
+media does not extend this lookup window; playback resumes from the
+stalled position only after the alternative passes the usual timeline
+checks. Pausing, seeking, or changing the choice cancels stale recovery
+work. A 429 from a media provider is separate, and manual source
+selection is unchanged.
+
+Run the browser regression for consecutive lookup throttles, recovery
+position, pause, and deliberate version selection:
+
+```sh
+python -B .github/scripts/test-venaryo-browser-startup.py --persistent-stall
+```
+
 
 The named startup retry performs one fresh, scoped PlaybackInfo request and,
 when the provider can confirm the same representation, accepts a renewed

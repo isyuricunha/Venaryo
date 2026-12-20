@@ -233,6 +233,7 @@ export interface PlayerOptions {
     positionMs: number,
     durationMs: number,
     signal: AbortSignal,
+    lookupUntil: number,
     stillStalled: () => boolean,
     preferences: import('./recovery-preferences.js').RecoveryPreferences,
     onDispatch: () => void
