@@ -60,31 +60,6 @@ export function createOpeningWatchdog(until: number) {
     },
   };
 }
-/** Only rising bytes on a non-aborted HLS loader count, not a scheduled load. */
-export interface OpeningLoadStats {
-  readonly loaded: number;
-  readonly aborted: boolean;
-}
-
-export function watchOpeningBytes(initial: OpeningLoadStats) {
-  let stats = initial;
-  let lastBytes = initial.loaded;
-  return (current: OpeningLoadStats): boolean => {
-    if (current !== stats) {
-      stats = current;
-      lastBytes = 0;
-    }
-    if (
-      stats.aborted ||
-      !Number.isFinite(stats.loaded) ||
-      stats.loaded <= lastBytes
-    )
-      return false;
-    lastBytes = stats.loaded;
-    return true;
-  };
-}
-
 /** Each HLS media-part XHR owns its fraction of the opening while still current. */
 export function createHlsRequestProgress() {
   const active = new Map<'main' | 'audio', object>();
@@ -97,6 +72,7 @@ export function createHlsRequestProgress() {
           if (
             active.get(kind) !== request ||
             !trusted ||
+            !Number.isInteger(status) ||
             status < 200 ||
             status >= 300 ||
             !Number.isFinite(bytes) ||

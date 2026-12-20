@@ -5,9 +5,7 @@ import {
   canDispatchOpening,
   OPENING_HARD_LIMIT_MS,
   nativeHlsIdleLimit,
-  watchOpeningBytes,
   createHlsRequestProgress,
-  type OpeningLoadStats,
 } from './progress-watchdog.js';
 import {
   canObserveMissingAudio,
@@ -79,11 +77,6 @@ import {
 /** A cue would show `{\an8}`-style tags as text. */
 const cueText = (text: string) => text.replace(/\{\\[^}]*\}/g, '');
 
-interface OpenedHls {
-  renderer: HlsRenderer;
-  progressed(): boolean;
-}
-
 /** HLS through the browser’s Media Source renderer, until the next file. */
 async function openHls(
   el: HTMLVideoElement,
@@ -100,7 +93,7 @@ async function openHls(
   onLoadProgress: () => void,
   signal: AbortSignal,
   onAudioTracks: (renderer: HlsRenderer | null) => void
-): Promise<OpenedHls | null> {
+): Promise<HlsRenderer | null> {
   const Hls = await import('hls.js').then(
     ({ default: renderer }) => renderer,
     () => undefined
@@ -185,36 +178,6 @@ async function openHls(
   hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, reportAudio);
   hls.on(Hls.Events.AUDIO_TRACK_SWITCHING, reportAudio);
   hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, reportAudio);
-  const transfers = new Map<
-    string,
-    {
-      target: { readonly stats: OpeningLoadStats };
-      progressed: ReturnType<typeof watchOpeningBytes>;
-    }
-  >();
-  hls.on(Hls.Events.FRAG_LOADING, (_, { frag, part }) => {
-    // Media loaders expose real transferred bytes on the active fragment/part.
-    // Manifest polling, key loads and a new loader alone are not progress.
-    if (
-      (frag.type !== 'main' && frag.type !== 'audio') ||
-      !current() ||
-      signal.aborted
-    )
-      return;
-    const target = part ?? frag;
-    if (transfers.get(frag.type)?.target !== target)
-      transfers.set(frag.type, {
-        target,
-        progressed: watchOpeningBytes(target.stats),
-      });
-  });
-  hls.on(Hls.Events.FRAG_LOADED, (_, { frag, part, payload }) => {
-    const transfer = transfers.get(frag.type);
-    if (transfer?.target !== (part ?? frag) || !current() || signal.aborted)
-      return;
-    transfers.delete(frag.type);
-    if (payload?.byteLength > 0) onLoadProgress();
-  });
   let terminalHlsError = false;
   hls.on(Hls.Events.ERROR, (_, data) => {
     if (!current() || signal.aborted || terminalHlsError) return;
@@ -254,16 +217,7 @@ async function openHls(
     }
     hls.loadSource(file.url);
     hls.attachMedia(el);
-    return {
-      renderer: hls,
-      progressed() {
-        if (!current() || signal.aborted) return false;
-        let advanced = false;
-        for (const transfer of transfers.values())
-          if (transfer.progressed(transfer.target.stats)) advanced = true;
-        return advanced;
-      },
-    };
+    return hls;
   } catch {
     hls.destroy();
     if (current() && !signal.aborted) {
@@ -632,7 +586,6 @@ export function videoEngine(
         let nativeHlsOpening = false;
         let nativeStalled = false;
         let observedNativeActivity = false;
-        let hlsTransfer: (() => boolean) | undefined;
         let openingIdle = false;
         let maxReadyState = 0;
         let maxBufferedMs = 0;
@@ -675,11 +628,7 @@ export function videoEngine(
           const eligible = openingEligible();
           if (eligible) {
             const ahead = bufferedAhead(el) ?? 0;
-            if (
-              hlsTransfer?.() ||
-              el.readyState > maxReadyState ||
-              ahead > maxBufferedMs + 100
-            ) {
+            if (el.readyState > maxReadyState || ahead > maxBufferedMs + 100) {
               maxReadyState = Math.max(maxReadyState, el.readyState);
               maxBufferedMs = Math.max(maxBufferedMs, ahead);
               openingActivity(now);
@@ -986,7 +935,6 @@ export function videoEngine(
             emit({ type: 'opening-deadline' });
             return;
           }
-          hlsTransfer = undefined;
           observedNativeActivity = false;
           nativeStalled = false;
           el.autoplay = !openingPaused;
@@ -1005,7 +953,7 @@ export function videoEngine(
           });
         } else if (route.kind === 'hls.js') {
           let returnToNative = false;
-          const negotiation: Promise<OpenedHls | null> = openHls(
+          const negotiation = openHls(
             el,
             next,
             route.config,
@@ -1023,11 +971,11 @@ export function videoEngine(
                 returnToNative = true;
                 void negotiation.then((opened) => {
                   if (file !== next || opening.signal.aborted) {
-                    opened?.renderer.destroy();
+                    opened?.destroy();
                     return;
                   }
-                  if (hls === opened?.renderer) dropHls();
-                  else opened?.renderer.destroy();
+                  if (hls && hls === opened) dropHls();
+                  else opened?.destroy();
                   openNative();
                 });
                 return;
@@ -1057,8 +1005,7 @@ export function videoEngine(
           void negotiation.then((opened) => {
             if (returnToNative) return;
             if (file === next) {
-              hls = opened?.renderer ?? null;
-              hlsTransfer = opened?.progressed;
+              hls = opened;
               if (
                 opened &&
                 (monitored || next.recoverOpening) &&
@@ -1066,7 +1013,7 @@ export function videoEngine(
                 playGeneration === 0
               )
                 play();
-            } else opened?.renderer.destroy();
+            } else opened?.destroy();
           });
         } else openNative();
       },

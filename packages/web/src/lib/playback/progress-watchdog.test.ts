@@ -6,7 +6,6 @@ import {
   createOpeningWatchdog,
   createOpeningProgress,
   canDispatchOpening,
-  watchOpeningBytes,
   nativeHlsIdleLimit,
   createHlsRequestProgress,
   OPENING_HARD_LIMIT_MS,
@@ -230,22 +229,28 @@ test('later HLS part transfers prove progress even when the earlier request did 
   assert.equal(audio.observe(24, true, 206), true);
 });
 
-test('the active HLS loader must deliver bytes; switching loader identity or aborting is not progress', () => {
-  const first = { loaded: 150, aborted: false };
-  const sample = watchOpeningBytes(first);
-  assert.equal(sample(first), false);
-  first.loaded = 300;
-  assert.equal(sample(first), true);
-  assert.equal(sample(first), false);
-  first.aborted = true;
-  first.loaded = 640;
-  assert.equal(sample(first), false);
-  const next = { loaded: 0, aborted: false };
-  assert.equal(sample(next), false);
-  next.loaded = 20;
-  assert.equal(sample(next), true);
-  next.loaded = Number.NaN;
-  assert.equal(sample(next), false);
+test('slowly delivered HTTP error bodies do not renew HLS startup', () => {
+  const timer = createOpeningWatchdog(OPENING_HARD_LIMIT_MS);
+  const requests = createHlsRequestProgress();
+  const success = requests.start('main', {});
+  assert.equal(timer.sample(0, true), undefined);
+  const lastValidAt = 3000;
+  if (success.observe(1024, true, 206)) timer.activity(lastValidAt);
+  success.end();
+
+  const denied = requests.start('main', {});
+  for (let now = 4000; now <= lastValidAt + PROGRESS_STALL_MS; now += 1000) {
+    if (denied.observe(now * 10, true, 403)) timer.activity(now);
+    assert.equal(
+      timer.sample(now, true),
+      now === lastValidAt + PROGRESS_STALL_MS ? 'idle' : undefined
+    );
+  }
+  denied.end();
+  assert.equal(
+    requests.start('main', {}).observe(512, true, Number.NaN),
+    false
+  );
 });
 
 test('a transfer that stops gets a full idle window after its last progress', () => {

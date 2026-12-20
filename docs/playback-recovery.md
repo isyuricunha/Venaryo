@@ -77,8 +77,9 @@ remaining native HLS path gets up to 30 seconds if it reports neither progress
 nor a trusted stall. Once activity is observable, or the native renderer
 reports a stall, the normal 20-second idle window applies. On the HLS.js XHR
 path, successful media-request byte counts can also cover later low-latency
-parts that do not emit a new fragment-loading event. Manifest requests and
-non-media data do not extend the window. The browser never infers byte
+parts that do not emit a new fragment-loading event. Manifest requests,
+non-media data and HTTP error response bodies do not extend the window. The
+browser never infers byte
 progress from an opaque response or makes a duplicate probe.
 Only actual frames/time advancement counts as recovered playback.
 
