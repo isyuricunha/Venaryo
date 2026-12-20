@@ -88,8 +88,9 @@ The idle timer observes the newly opened response rather than treating refresh
 itself as media progress. A verified same-source renewal after playback or an
 already-played preparation reopening natively does not inherit that startup
 cutoff. It preserves position and pause intent, waits for the new renderer's
-own playback evidence, and does not authorize a different named version.
-An explicit retry remains separate.
+own playback evidence, and does not authorize a different named version. An exact refresh before the
+replacement’s own first frame retains that earlier playback proof and the
+replacement’s existing hard cutoff. An explicit retry remains separate.
 
 ## MP4 relay after a direct playback failure
 

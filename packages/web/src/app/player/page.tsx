@@ -319,10 +319,10 @@ function PlayerSession({
       viewer: typeof client;
       itemId: string;
       sourceId: string;
-    } & (
-      | { phase: 'opening'; until: number; recoverOpening: boolean }
-      | { phase: 'playing'; prepared?: true }
-    );
+      previouslyPlayed: boolean;
+      opening?: { until: number; recoverOpening: boolean };
+      preparedLookup?: object;
+    };
   }>();
   const manualPreparedRetry = restart?.manualPreparedRetry
     ? restart
@@ -335,6 +335,7 @@ function PlayerSession({
   );
   const latestNamedRetry = useLatest({
     playing,
+    continuation: restart?.continuation,
     client,
     itemId,
     canRetryNamed,
@@ -383,7 +384,14 @@ function PlayerSession({
           transcodes(source)
         )
           return false;
-        const { positionMs, paused, running, opening, recovery } = intent();
+        const {
+          positionMs,
+          paused,
+          running,
+          previouslyPlayed,
+          opening,
+          recovery,
+        } = intent();
         if (
           !canDispatchOpening(opening?.until) ||
           !Number.isFinite(positionMs) ||
@@ -395,6 +403,14 @@ function PlayerSession({
                 directUrl(here.client, here.itemId, prior.source)))
         )
           return false;
+        const previous = here.continuation;
+        const preparedLookup =
+          previous?.owner === owner &&
+          previous.viewer === here.client &&
+          previous.itemId === here.itemId &&
+          previous.sourceId === prior.source.Id
+            ? previous.preparedLookup
+            : undefined;
         setPlaying({ ...prior, source, playSessionId });
         setRestart((r) => ({
           at: positionMs,
@@ -402,15 +418,15 @@ function PlayerSession({
           paused,
           recovery,
           continuation:
-            running || opening
+            previouslyPlayed || opening
               ? {
                   owner,
                   viewer: here.client,
                   itemId: here.itemId,
                   sourceId: prior.source.Id!,
-                  ...(opening
-                    ? { phase: 'opening', ...opening }
-                    : { phase: 'playing' }),
+                  previouslyPlayed,
+                  opening,
+                  preparedLookup,
                 }
               : undefined,
         }));
@@ -430,20 +446,14 @@ function PlayerSession({
     previous.itemId === itemId &&
     (previous.sourceId === playing?.source.Id ||
       (!playing &&
-        previous.phase === 'playing' &&
-        previous.prepared &&
+        previous.preparedLookup &&
         previous.sourceId === instead &&
         nativeContinuation.current === instead))
       ? previous
       : undefined;
-  const continuedOpening =
-    continuation?.phase === 'opening' ? continuation : undefined;
-  const previouslyPlayed = continuation?.phase === 'playing';
-  const preparedRetry =
-    manualPreparedRetry ??
-    (continuation?.phase === 'playing' && continuation.prepared
-      ? restart
-      : undefined);
+  const continuedOpening = continuation?.opening;
+  const previouslyPlayed = continuation?.previouslyPlayed === true;
+  const preparedRetry = manualPreparedRetry ?? continuation?.preparedLookup;
   const rescue =
     activePlayback &&
     'itemId' in activePlayback &&
@@ -482,7 +492,8 @@ function PlayerSession({
   const openingExpired = !canDispatchOpening(pendingUntil);
   const selectedByUser = automaticSelection && !restart;
   const ownsRankedOpening =
-    selectedByUser || (automaticSelection && !!continuedOpening);
+    selectedByUser ||
+    (automaticSelection && !previouslyPlayed && !!continuedOpening);
   const routeChoice = activePlayback?.selectionKind;
   const explicitSelection =
     automaticSelection || rescue?.automatic
@@ -847,8 +858,8 @@ function PlayerSession({
                   // retired preparation previously reported playback.
                   continuation: !manualRetry
                     ? {
-                        phase: 'playing',
-                        prepared: true,
+                        previouslyPlayed: true,
+                        preparedLookup: {},
                         owner,
                         viewer: client,
                         itemId,
@@ -1872,6 +1883,7 @@ function Player({
     onEnded,
     automaticStartupUntilMs,
     continuedOpeningUntilMs,
+    previouslyPlayed,
     monitorProgress:
       !playlistItemId &&
       !hostPlayer &&

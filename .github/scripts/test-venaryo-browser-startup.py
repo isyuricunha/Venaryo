@@ -58,7 +58,7 @@ def synthetic_tls(tmp):
     return tls, base64.b64encode(hashlib.sha256(pubkey).digest()).decode("ascii")
 
 
-async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False, discovery_retry=False, discovery_progress=False, progress_watchdog=False, persistent_stall=False, prepared_recovery=False, managed_stall=False, prepared_stall=False, running_renewal=False, ranked_startup=False, alternate_audio=False, audio_evidence=False, audio_repair=False, audio_repair_surround=False, remembered_version=False, opening_progress=False, independent_players=False, retry_after_deadline=False, prepared_expired_retry=False):
+async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False, discovery_retry=False, discovery_progress=False, progress_watchdog=False, persistent_stall=False, prepared_recovery=False, managed_stall=False, prepared_stall=False, running_renewal=False, ranked_startup=False, alternate_audio=False, audio_evidence=False, audio_repair=False, audio_repair_surround=False, remembered_version=False, opening_progress=False, independent_players=False, retry_after_deadline=False, prepared_expired_retry=False, prepared_chain=False):
     reports = []
     retry_case = "auth"
     retry_grants = 0
@@ -117,6 +117,8 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
     prepared_releases = []
     prepared_native_requests = []
     prepared_named_requests = []
+    prepared_chain_reads = []
+    prepared_chain_lookups = []
     prepared_renewals = []
     prepared_prepares = []
     renewal_expire = asyncio.Event()
@@ -276,10 +278,19 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
         if ranked_startup and path == "/media/untrusted":
             ranked_reads.append(path)
             return web.FileResponse(clip)
+        if prepared_chain and path == "/media/refreshed-exact.mp4":
+            prepared_chain_reads.append("fresh")
+            return web.FileResponse(clip.parent / "ranked-av.mp4", headers={"Cache-Control": "no-store"})
         if path.startswith("/media/"):
             case = path.rsplit("/", 1)[-1]
             if (prepared_recovery or prepared_stall) and case == "prepared":
                 prepared_native_requests.append(True)
+                if prepared_chain:
+                    if not prepared_chain_lookups:
+                        prepared_chain_reads.append("first-native-failed")
+                        return web.Response(status=502, text="fixture unavailable", headers={"Cache-Control": "no-store"})
+                    prepared_chain_reads.append("fresh")
+                    return web.FileResponse(clip.parent / "ranked-av.mp4", headers={"Cache-Control": "no-store"})
                 if prepared_stall:
                     return web.FileResponse(clip.parent / ("ranked-av.mp4" if prepared_expired_retry else "alternate.mp4"))
             if case in ("retry", "retry-fresh"):
@@ -306,6 +317,18 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
         if path.endswith("/PlaybackInfo"):
             requested = body.get("MediaSourceId") or req.query.get("MediaSourceId")
             sid = requested or SOURCES["native"]
+            if prepared_chain and prepared_lease_fails and "first-native-failed" in prepared_chain_reads:
+                prepared_chain_lookups.append(requested)
+                assert requested == SOURCES["prepared"]
+                assert 'Token="fixture"' in req.headers.get("Authorization", "")
+                return web.json_response({
+                    "PlaySessionId": "prepared-chain-fresh", "VenaryoSourceRenewed": True, "MediaSources": [{
+                        "Id": requested, "Name": "Exact renewed fixture", "Type": "Default", "Protocol": "Http",
+                        "Container": "mp4", "IsRemote": True, "SupportsDirectPlay": True, "SupportsTranscoding": False,
+                        "Path": origin + "/media/refreshed-exact.mp4", "RunTimeTicks": 40_000_000,
+                        "MediaStreams": [], "VenaryoOfferId": "chain-offer",
+                    }],
+                })
             if prepared_expired_retry:
                 if requested:
                     prepared_named_requests.append(requested)
@@ -635,7 +658,7 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
             return web.json_response({"Items": [dto], "TotalRecordCount": 1})
         if path == "/System/Info/Public":
             return web.json_response({"Id": "server", "ServerName": "Fixture", "Version": "10.10.0",
-                                      **({"aiostreams": {"features": {"refreshVersions": 1, "renewSource": 1}}} if (named_retry or running_renewal) else {"aiostreams": {"features": {"refreshVersions": 1, "discoveryStatus": 1}}} if discovery_retry else {"aiostreams":{"features":{"refreshVersions":1,"discoveryProgress":1}}} if discovery_progress else {"aiostreams":{"features":{"versions":1}}} if (progress_watchdog or alternate_audio or audio_evidence or retry_after_deadline) else {})})
+                                      **({"aiostreams": {"features": {"refreshVersions": 1, "renewSource": 1}}} if (named_retry or running_renewal or prepared_chain) else {"aiostreams": {"features": {"refreshVersions": 1, "discoveryStatus": 1}}} if discovery_retry else {"aiostreams":{"features":{"refreshVersions":1,"discoveryProgress":1}}} if discovery_progress else {"aiostreams":{"features":{"versions":1}}} if (progress_watchdog or alternate_audio or audio_evidence or retry_after_deadline) else {})})
         if path.startswith("/Sessions/Playing"):
             kind = path.removeprefix("/Sessions/Playing")
             reports.append((kind, body))
@@ -1145,13 +1168,16 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                 await browser.close()
                 return
             if prepared_recovery:
-                for pause in (True, False):
+                cases = ((False, 0), (False, 95)) if prepared_chain else ((True, None), (False, None))
+                for pause, elapsed in cases:
                     await context.close()
                     context = await browser.new_context()
                     await context.add_init_script(init_script)
                     prepared_lease_fails = False
                     prepared_releases.clear()
                     prepared_native_requests.clear()
+                    prepared_chain_reads.clear()
+                    prepared_chain_lookups.clear()
                     prepared_prepares.clear()
                     prepared_renewals.clear()
                     reports.clear()
@@ -1175,6 +1201,37 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                             "document.querySelector('video')?.currentSrc.startsWith('blob:')"
                         )
                     )
+                    if elapsed is not None:
+                        await page.evaluate("""(seconds) => {
+                            const old = document.querySelector('video');
+                            window.chainLastPosition = old.currentTime;
+                            old.addEventListener('timeupdate', () => {
+                                if (Number.isFinite(old.currentTime))
+                                    window.chainLastPosition = Math.max(window.chainLastPosition, old.currentTime);
+                            });
+                            const now = performance.now.bind(performance);
+                            Object.defineProperty(performance, 'now', { value: () => now() + seconds * 1000 });
+                        }""", elapsed)
+                        prepared_lease_fails = True
+                        await poll(lambda: "first-native-failed" in prepared_chain_reads, 12)
+                        await poll(lambda: bool(prepared_chain_lookups), 12)
+                        await page.wait_for_function("""(at) => {
+                            const v = document.querySelector('video');
+                            return v?.currentTime > at + .25 && v.videoWidth > 0 && v.webkitAudioDecodedByteCount > 0;
+                        }""", arg=at, timeout=12000)
+                        def fresh_starts():
+                            return [entry for entry in events("prepared", kind="")
+                                    if entry.get("PlaySessionId") == "prepared-chain-fresh"]
+                        await poll(fresh_starts)
+                        start = fresh_starts()[0]["PositionTicks"] / 10_000_000
+                        last = await page.evaluate("window.chainLastPosition")
+                        assert last - .4 <= start <= last + .9, (elapsed, at, last, start)
+                        assert set(prepared_chain_lookups) == {SOURCES["prepared"]}
+                        assert "fresh" in prepared_chain_reads and len(prepared_releases) == len(prepared_prepares) == 1
+                        assert await page.evaluate("document.querySelector('video').playbackRate") == rate
+                        print("Verified exact two-step recovery:", elapsed, "s, last-old", round(last, 3), "new", round(start, 3), flush=True)
+                        await page.close()
+                        continue
                     prepared_lease_fails = True
                     try:
                         await poll(lambda: bool(prepared_native_requests), 12)
@@ -1571,6 +1628,7 @@ if __name__ == "__main__":
     parser.add_argument("--managed-stall", action="store_true", help="Run growing managed VOD stall and single-slot recovery")
     parser.add_argument("--prepared-stall", action="store_true", help="Run silent prepared VOD stall to same-source native recovery")
     parser.add_argument("--prepared-expired-retry", action="store_true", help="Verify a deliberate retry after an unstarted prepared grant was retired")
+    parser.add_argument("--prepared-chain", action="store_true", help="Verify a played preparation followed by a failed native opening and an exact refresh")
     parser.add_argument("--running-renewal", action="store_true", help="Run exact HLS descriptor renewal during playback")
     parser.add_argument("--retry-after-deadline", action="store_true", help="Verify a first explicit retry remains usable after the old automatic deadline has passed")
     parser.add_argument("--independent-players", action="store_true", help="Check pasted links and trailers without a version picker")
@@ -1584,6 +1642,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.prepared_expired_retry:
         args.prepared_stall = True
+    if args.prepared_chain:
+        args.prepared_recovery = True
     if args.audio_repair_surround:
         args.audio_repair = True
     with TemporaryDirectory() as temp:
@@ -1607,7 +1667,7 @@ if __name__ == "__main__":
             ],check=True)
         if args.persistent_stall or args.prepared_stall:
             subprocess.run(["ffmpeg","-v","error","-i",str(tmp/"stall.m3u8"),"-c","copy","-movflags","+faststart",str(tmp/"alternate.mp4")],check=True)
-        if args.ranked_startup or args.remembered_version or args.opening_progress or args.independent_players or args.retry_after_deadline or args.prepared_expired_retry:
+        if args.ranked_startup or args.remembered_version or args.opening_progress or args.independent_players or args.retry_after_deadline or args.prepared_expired_retry or args.prepared_chain:
             subprocess.run([
                 "ffmpeg","-v","error","-f","lavfi","-i","testsrc2=size=160x96:rate=12",
                 "-f","lavfi","-i","sine=frequency=440:sample_rate=48000","-t","4",
@@ -1659,6 +1719,6 @@ if __name__ == "__main__":
                 '#EXT-X-STREAM-INF:BANDWIDTH=350000,CODECS="avc1.64001e,mp4a.40.2",RESOLUTION=160x96,AUDIO="sound"\npicture.m3u8\n',
                 encoding="utf-8")
         tls, pin = synthetic_tls(tmp)
-        asyncio.run(verify(clip, tls, pin, args.optional_subtitle_off, args.named_retry, args.discovery_retry, args.discovery_progress, args.progress_watchdog or args.persistent_stall, args.persistent_stall, args.prepared_recovery, args.managed_stall, args.prepared_stall, args.running_renewal, args.ranked_startup, args.alternate_audio, args.audio_evidence, args.audio_repair, args.audio_repair_surround, args.remembered_version, args.opening_progress, args.independent_players, args.retry_after_deadline, args.prepared_expired_retry))
+        asyncio.run(verify(clip, tls, pin, args.optional_subtitle_off, args.named_retry, args.discovery_retry, args.discovery_progress, args.progress_watchdog or args.persistent_stall, args.persistent_stall, args.prepared_recovery, args.managed_stall, args.prepared_stall, args.running_renewal, args.ranked_startup, args.alternate_audio, args.audio_evidence, args.audio_repair, args.audio_repair_surround, args.remembered_version, args.opening_progress, args.independent_players, args.retry_after_deadline, args.prepared_expired_retry, args.prepared_chain))
     if not args.retry_after_deadline and not args.independent_players and not args.opening_progress and not args.remembered_version and not args.optional_subtitle_off and not args.named_retry and not args.discovery_retry and not args.discovery_progress and not args.progress_watchdog and not args.persistent_stall and not args.prepared_recovery and not args.managed_stall and not args.prepared_stall and not args.running_renewal and not args.ranked_startup and not args.alternate_audio and not args.audio_evidence and not args.audio_repair:
         print("Verified: HTTPS original-byte relay advanced without conversion; header-dependent exact managed HLS advanced, resumed after EVENT growth and recovered to the next version without native source access; automatic HLS fallback and named lease failure were distinct; 35s source recovered; invalid media, source switch and optional outage behaved as expected.")

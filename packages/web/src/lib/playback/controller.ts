@@ -201,6 +201,8 @@ export interface PlayerOptions {
   automaticStartupUntilMs?: number;
   /** Absolute startup cutoff inherited from an exact automatic named refresh. */
   continuedOpeningUntilMs?: number;
+  /** This exact action/source played before the current renderer was mounted. */
+  previouslyPlayed?: boolean;
   startDiagnostics?: () => BrowserStartupReport;
   prefs: PlaybackPrefs;
   subtitleStyle?: SubtitleStyle;
@@ -242,6 +244,7 @@ export interface PlayerOptions {
       positionMs: number;
       paused: boolean;
       running: boolean;
+      previouslyPlayed: boolean;
       opening?: { until: number; recoverOpening: boolean };
       recovery?: import('./recovery-preferences.js').RecoveryPreferences;
     }

@@ -701,6 +701,7 @@ export function usePlayer(
     onDecline: () => void
   ) => {
     const running = hasStarted.current;
+    const previouslyPlayed = running || !!latest.current.previouslyPlayed;
     if (
       !latest.current.onNamedStartupRetry ||
       manualOpening.current ||
@@ -733,6 +734,7 @@ export function usePlayer(
               positionMs: requestedPosition.current,
               paused: pausedIntent.current,
               running,
+              previouslyPlayed,
               opening,
               recovery: running ? snapshotRecovery() : latest.current.recovery,
             }))
