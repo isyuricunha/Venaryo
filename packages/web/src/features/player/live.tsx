@@ -19,7 +19,7 @@ import { party } from '@/lib/party/party';
 import { useSession } from '@/lib/jellyfin/session';
 import { lastVersions } from '@/lib/playback/sources';
 import { playbackNow, zapTo } from '@/lib/playback/session';
-import { useVersionPicker } from '@/features/versions/version-picker';
+import { useOptionalVersionPicker } from '@/features/versions/version-picker';
 import type { PlayerController } from '@/lib/playback/controller';
 import { useRestoreFocus } from '@/lib/input';
 import type { BaseItemDto } from '@/lib/jellyfin/types';
@@ -46,7 +46,7 @@ export function useZap(
   const lineup = useLineup();
   const byNumber = useChannelByNumber();
   const { client, user } = useSession();
-  const picker = useVersionPicker();
+  const picker = useOptionalVersionPicker();
   if (!enabled || !item?.Id) return undefined;
   // A party plays one title for everyone.
   const solo = party.state()?.status !== 'live';
@@ -67,7 +67,7 @@ export function useZap(
     const last = lastVersions.get(to, client.base, user.Id!);
     if (!last?.unavailable) return jump(last?.id ?? '');
     // A cancelled choice leaves the current channel and its renderer alone.
-    picker.open(channel, {
+    picker?.open(channel, {
       choose: (source) => {
         if (
           source.Id &&

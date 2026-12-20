@@ -173,8 +173,13 @@ export function usePreloadVersions(item: BaseItemDto | undefined) {
   }, [preload, id, local, queryClient, infoOptions]);
 }
 
+/** Generic player controls also render outside a title's version picker. */
+export function useOptionalVersionPicker(): PickerValue | null {
+  return React.useContext(PickerContext);
+}
+
 export function useVersionPicker(): PickerValue {
-  const value = React.useContext(PickerContext);
+  const value = useOptionalVersionPicker();
   if (!value) throw new Error('useVersionPicker needs a VersionPickerProvider');
   return value;
 }
