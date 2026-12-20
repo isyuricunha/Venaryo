@@ -1,5 +1,6 @@
 import type { DiscoveryProgress } from './discovery-progress';
 import React from 'react';
+import { recoveryQueryScope } from './recovery-query';
 import {
   queryOptions,
   useMutation,
@@ -306,6 +307,8 @@ export function usePlaybackInfo(
     /** The list takes one asked for in the last `PRELOADED_MS`. */
     preloaded?: boolean;
     kept?: boolean;
+    /** A one-use player handoff must not use a named response from an earlier play. */
+    recovery?: object;
     sourceId?: string;
     enabled?: boolean;
     purpose?: Purpose;
@@ -315,8 +318,16 @@ export function usePlaybackInfo(
   const options = usePlaybackInfoOptions();
   const request = usePlaybackInfoRequest(useBrowserHeaderMediation());
   const progress = useFeature('discoveryProgress');
+  const named = options(itemId, opts.sourceId, { purpose: opts.purpose });
+  const recovery = recoveryQueryScope(opts.recovery, opts.sourceId);
   return useQuery({
-    ...options(itemId, opts.sourceId, { purpose: opts.purpose }),
+    ...named,
+    ...(recovery !== undefined && {
+      queryKey: [...named.queryKey, 'recovery', recovery],
+      gcTime: 0,
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        request(itemId, { sourceId: opts.sourceId, signal }),
+    }),
     ...(progress &&
       opts.listing &&
       !opts.kept &&

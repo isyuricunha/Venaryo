@@ -495,6 +495,7 @@ export function PlayerPage({
   const named = explicit || playableSources(listed.data)[0]?.Id || undefined;
   const info = usePlaybackInfo(itemId, {
     sourceId: named,
+    recovery: rescue,
     enabled: native && !local && !!named,
   });
   const playback = usePlaybackPrefs();

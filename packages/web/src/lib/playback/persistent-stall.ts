@@ -78,7 +78,12 @@ export function persistentStallCandidate(
       value - positionMs > 1000
     );
   };
-  if (resume && !provenRuntime(from) && !provenRuntime(prior)) return;
+  // A positively measured changed cut overrides evidence from the previous lookup.
+  if (
+    resume &&
+    !provenRuntime(from.VenaryoSourceRuntimeVerified === true ? from : prior)
+  )
+    return;
   const roles = (source: SourceInfo) =>
     (source.MediaStreams ?? [])
       .filter((track) => track.Type === 'Audio' || track.Type === 'Subtitle')
@@ -131,6 +136,7 @@ export function exactRecoverySource(
   if (source.Type === 'Placeholder' || !!source.IsInfiniteStream !== live)
     return;
   if (live) return startMs === 0 ? source : undefined;
+  if (!browserRecoveryDescriptor(source)) return;
   if (startMs > 0) {
     const observed = (source.RunTimeTicks ?? NaN) / 10000;
     if (

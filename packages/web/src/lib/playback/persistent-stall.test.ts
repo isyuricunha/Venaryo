@@ -1,6 +1,7 @@
 /* eslint-disable lingui/no-unlocalized-strings -- synthetic test descriptors */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { recoveryQueryScope } from '../jellyfin/recovery-query.js';
 import type { SourceInfo } from '../jellyfin/types.js';
 import {
   browserRecoveryDescriptor,
@@ -21,6 +22,15 @@ const source = (id: string, extra: Partial<SourceInfo> = {}): SourceInfo => ({
   VenaryoSourceRuntimeVerified: true,
   MediaStreams: [],
   ...extra,
+});
+test('a named handoff gets a new read, while its own rerenders share it and ordinary plays stay cached', () => {
+  const earlier = {},
+    later = {};
+  assert.equal(recoveryQueryScope(undefined, 'named'), undefined);
+  assert.equal(recoveryQueryScope(earlier, undefined), undefined);
+  const key = recoveryQueryScope(earlier, 'named');
+  assert.equal(recoveryQueryScope(earlier, 'named'), key);
+  assert.notEqual(recoveryQueryScope(later, 'named'), key);
 });
 const prior = source('one');
 const next = source('two');
@@ -185,6 +195,10 @@ test('a shared title estimate cannot prove that a different cut can resume the b
     next
   );
   const differentPrior = { ...prior, RunTimeTicks: 700_000_000 };
+  assert.equal(
+    persistentStallCandidate([differentPrior, next], prior, 11000, 40000),
+    undefined
+  );
   assert.equal(
     persistentStallCandidate(
       [differentPrior, next],
