@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { SourceInfo } from '../jellyfin/types.js';
 import {
+  browserRecoveryDescriptor,
+  nextLiveCandidate,
   persistentStallCandidate,
   scopedVersionLookup,
 } from './persistent-stall.js';
@@ -54,19 +56,74 @@ test('preserves different durations, track semantics and restricted delivery ins
     source('two', { Path: prior.Path }),
     source('two', { Path: 'file:///private' }),
     source('two', { SupportsDirectPlay: false }),
-    source('two', { SupportsTranscoding: true }),
+    source('two', { Path: 'https://someone:secret@media.example.test/file' }),
     source('two', { VenaryoRequiresMediation: true }),
     source('two', { IsInfiniteStream: true }),
     source('two', { RequiredHttpHeaders: { Authorization: 'fixture' } }),
-    source('two', {
-      MediaStreams: [{ Type: 'Subtitle', IsForced: true, Language: 'por' }],
-    }),
   ]) {
     assert.equal(
       persistentStallCandidate([prior, candidate], prior, 8000, 40000),
       undefined
     );
   }
+});
+test('chooses named plans without taking capabilities for delivered transports', () => {
+  const direct = source('direct', { SupportsTranscoding: true });
+  const converted = source('converted', {
+    Path: undefined,
+    SupportsDirectPlay: false,
+    SupportsTranscoding: true,
+    TranscodingUrl: '/jellyfin/Videos/fixture/master.m3u8',
+  });
+  const opaque = source('opaque', {
+    VenaryoRequiresMediation: true,
+    Path: '',
+    SupportsDirectPlay: false,
+    aiostreams: { id: 'opaque' } as NonNullable<SourceInfo['aiostreams']>,
+  });
+  for (const candidate of [direct, converted, opaque]) {
+    assert.equal(browserRecoveryDescriptor(candidate), true);
+    assert.equal(
+      persistentStallCandidate([prior, candidate], prior, 5000, 40000),
+      candidate
+    );
+  }
+  for (const candidate of [
+    { ...opaque, Id: 'other' },
+    { ...opaque, Path: 'https://unexpected.example.test' },
+    { ...opaque, RequiredHttpHeaders: { Cookie: 'fixture' } },
+    { ...converted, TranscodingUrl: '//outside.example.test/transcode' },
+    { ...converted, TranscodingUrl: 'https://outside.example.test/transcode' },
+    { ...converted, TranscodingUrl: '/\\\\outside.example.test/transcode' },
+    { ...direct, Path: 'file:///private' },
+    { ...direct, IsInfiniteStream: true },
+  ])
+    assert.equal(browserRecoveryDescriptor(candidate), false);
+});
+test('startup may advance to an unknown duration; a nonzero resume cannot', () => {
+  const candidate = source('two', { RunTimeTicks: undefined });
+  assert.equal(
+    persistentStallCandidate([prior, candidate], prior, 0, 0),
+    candidate
+  );
+  assert.equal(
+    persistentStallCandidate([prior, candidate], prior, 1000, 40000),
+    undefined
+  );
+  assert.equal(
+    persistentStallCandidate([prior, next], prior, 1000, 0),
+    undefined
+  );
+});
+test('live candidates do not borrow VOD timelines or wrap after a missing channel', () => {
+  const a = source('a', { IsInfiniteStream: true }),
+    b = source('b', { IsInfiniteStream: true });
+  const c = source('c', { IsInfiniteStream: true });
+  assert.equal(nextLiveCandidate([a, next, b, c], 'a', ['a', 'b']), c);
+  assert.equal(nextLiveCandidate([a, next, b], 'unlisted', []), undefined);
+  assert.equal(nextLiveCandidate([a, b, a], 'a', []), undefined);
+  assert.equal(nextLiveCandidate([a, b, b], 'a', []), undefined);
+  assert.equal(nextLiveCandidate([a, next], 'a', []), undefined);
 });
 test('late shared lookup cannot replace a changed or cancelled playback action', async () => {
   for (const mode of ['cancel', 'owner', 'resume', 'valid'] as const) {
@@ -105,7 +162,8 @@ test('track order can change but the available roles must match', () => {
   const second = source('b', {
     MediaStreams: [
       { ...b, Index: 1 },
-      { ...a, Index: 2 },
+      { ...a, Index: 2, Codec: 'opus' },
+      { Type: 'Audio', Language: 'eng', Codec: 'aac', Index: 3 },
     ],
   });
   assert.equal(

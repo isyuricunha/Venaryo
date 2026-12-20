@@ -345,9 +345,15 @@ export function venaryoHlsFallback(
         if (attempt.phase === 'audio-opening')
           attempt.file = { ...attempt.file, startMs: event.positionMs };
       }
+      if (event.type === 'autoplay-blocked') {
+        attempt.file = { ...attempt.file, paused: true };
+      }
       if (event.type === 'state') {
         const { paused, muted, volume, rate, subtitle } = event.state;
-        if (paused !== undefined) attempt.file = { ...attempt.file, paused };
+        // A failed/replaced HTML resource may emit pause before any frame.
+        // Keep explicit setPaused/autoplay policy instead of treating this as user intent.
+        if (paused !== undefined && (attempt.started || event.state.started))
+          attempt.file = { ...attempt.file, paused };
         if (
           attempt.file.volume &&
           (muted !== undefined || volume !== undefined)

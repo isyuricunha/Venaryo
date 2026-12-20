@@ -42,7 +42,6 @@ export function createProgressWatchdog() {
   let anchor = 0;
   let stationaryMs = 0;
   let reported = false;
-  let recovered = false;
   const reset = () => {
     lastSample = undefined;
     stationaryMs = 0;
@@ -55,7 +54,6 @@ export function createProgressWatchdog() {
       durationMs,
       eligible,
     }: Sample): 'stalled' | 'resumed' | undefined {
-      if (recovered) return;
       if (
         !eligible ||
         !Number.isFinite(nowMs) ||
@@ -74,7 +72,12 @@ export function createProgressWatchdog() {
         elapsed <= MAX_SAMPLE_GAP_MS &&
         positionMs - anchor >= MIN_ADVANCE_MS;
       if (reported && advanced) {
-        recovered = true;
+        // Genuine advancement ends only this incident. A later independent
+        // stall must accumulate a full fresh budget on the same renderer.
+        reported = false;
+        stationaryMs = 0;
+        anchor = positionMs;
+        lastSample = nowMs;
         return 'resumed';
       }
       const discontinuity =

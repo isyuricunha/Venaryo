@@ -29,6 +29,7 @@ export function nextVersions(
   source: SourceInfo
 ): SourceInfo[] {
   const at = versions.findIndex((v) => v.Id === source.Id);
+  if (at < 0) return [];
   return versions
     .slice(at + 1)
     .filter((v) => v.Id !== source.Id && !failed.has(itemId, v.Id!));
@@ -41,6 +42,8 @@ interface Retry {
 
 interface Actions {
   positionMs(): number;
+  owner(): () => boolean;
+  observed?(opening: boolean): void;
   /** Opens the version again from `positionMs`. */
   load(positionMs: number, stall?: 'automatic' | 'manual'): void;
   /** Shows `error`, offering `retry`. */
@@ -111,7 +114,13 @@ export function useFailover(
         appLog('info', `failover: opening the version again: ${error}`);
         return load();
       }
-      void actions.next(at).then((moved) => moved || fail(), fail);
+      const owns = actions.owner();
+      const declined = () => {
+        if (owns()) fail();
+      };
+      void actions.next(at).then((moved) => {
+        if (!moved) declined();
+      }, declined);
     };
     return {
       failed,
@@ -126,6 +135,7 @@ export function useFailover(
           positionMs < 0
         )
           return;
+        actions.observed?.(!!opening);
         const error = t({
           comment: 'Follows "Playback failed:"',
           message: 'the stream stalled',

@@ -32,7 +32,11 @@ test('a real stationary media clock reports once after the full observed deadlin
   assert.equal(sample(), 'stalled');
   for (let i = 0; i < 25; i++) assert.equal(sample(), undefined);
   assert.equal(sample(300), 'resumed');
+  for (let i = 0; i < PROGRESS_STALL_MS / 1000 - 1; i++)
+    assert.equal(sample(), undefined);
+  assert.equal(sample(), 'stalled');
   for (let i = 0; i < 25; i++) assert.equal(sample(), undefined);
+  assert.equal(sample(300), 'resumed');
 });
 test('progress, even slow accumulated progress, prevents false recovery', () => {
   const { sample } = fixture();

@@ -11,15 +11,17 @@ client may request it for movies, and for episodes only when the server also
 advertises `VenaryoAutomaticMediatedEpisodes`. For an episode the resolver
 requires a matching video ID in its non-live parent metadata. A channel, guide,
 missing metadata, or active subtitle provider leaves the ordinary route in
-place. No unseen source is promoted and no software encoder is started during
-discovery. Discovery, media inspection and the last authorization check share
-one ten-second preparation budget. A shared addon lookup can finish later,
-but cannot start a media probe or hand off a lease after the budget expires.
-An accepted lease keeps its ordinary playback lifetime. If preparation is
-declined, native startup recovery remains available. Explicitly selected sources, resumed sessions,
-playlists, live channels, external players and manually chosen quality do not
-acquire the new automatic startup intent. The existing playback and recovery
-paths remain in place. A replacement is named, and only an exact, single-use
+place. No unseen source is promoted and no software encoder starts during
+discovery. Discovery, media inspection, and authorization share one ten-second
+preparation budget. A shared lookup can finish later but cannot start a probe
+or hand off a lease after that deadline. Accepted leases retain their ordinary
+playback lifetime. If preparation is declined, native playback remains available.
+
+Continue keeps its saved position and remembered source without requesting
+fresh unnamed preparation. A later source change must meet the timeline checks
+below. Explicitly selected sources, playlists, external players, and manually
+chosen quality do not enter automatic stall switching. Live channels use their
+own reconnect policy. A replacement is named, and only an exact, single-use
 in-memory handoff may carry the remaining automatic startup budget to that
 route. The action defaults to six distinct sources (the initial selection plus five alternates).
 Set `VENARYO_STARTUP_SOURCES` to a total from 1 to 12 in the environment or
@@ -290,12 +292,20 @@ replacement opens at a saved position.
 During playback the first observed clock stall reopens the same version at the
 playhead. A stalled reopen or another independently observed stall can request
 full playback descriptors. The normal picker still requests the compact list.
-A compatible alternate must follow the current source in rank order, have a
-unique identifier and different path, support direct playback, match the audio
-and subtitle layout regardless of track order, and be within two seconds of
-the observed duration. Live media, local files, parties, manual versions,
-required headers and mediated-only streams do not qualify for this automatic
-stall switch. Other existing transport and terminal error policies still apply.
+An alternate must be a distinct later ranked source from the same authenticated
+item. At the first frame, no timeline equivalence is needed. After a nonzero
+position, a candidate must have an independently declared duration within two
+seconds of the running duration and preserve known language and accessibility
+roles. Additional tracks and codec/container differences do not disqualify it.
+
+Eligible plans include remote browser media, server-directed conversion and
+opaque, server-authorized mediated sources. The client hands off only the named
+source ID; the server still decides whether relay, remux or transcoding is
+available. Raw private headers, external-only links, local files and parties do
+not enter this path. If no compatible source is available, the player stops
+rather than moving a bookmark to an unverified timeline. Live reconnects never
+carry VOD positions; an automatic channel alternate starts at the live edge,
+and a manually pinned version remains pinned.
 
 The player checks session ownership and playback intent again after lookup.
 A one-use in-memory handoff carries attempted identifiers, the source budget,

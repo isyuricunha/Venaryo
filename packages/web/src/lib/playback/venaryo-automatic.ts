@@ -6,6 +6,8 @@ export interface VenaryoAutomaticIntent {
   readonly expiresAt: number;
   readonly sourceLimit?: number;
   readonly startupUntil?: number;
+  /** Present only for a user-initiated Continue action, never for a manual source. */
+  readonly resume?: { readonly sourceId?: string; readonly startMs: number };
   readonly alternate?: {
     readonly sourceId: string;
     readonly startMs: number;
@@ -22,12 +24,14 @@ export function stageVenaryoAutomaticIntent(
   itemId: string,
   viewer: object,
   prepareMediated = true,
-  limit = DEFAULT_STARTUP_SOURCES
+  limit = DEFAULT_STARTUP_SOURCES,
+  resume?: VenaryoAutomaticIntent['resume']
 ) {
   pending = {
     itemId,
     viewer,
-    prepareMediated,
+    prepareMediated: !resume && prepareMediated,
+    resume,
     sourceLimit:
       Number.isInteger(limit) && limit >= 1 && limit <= 12
         ? limit
@@ -68,7 +72,10 @@ export function matchesAutomaticStartup(
   return owner.alternate
     ? owner.alternate.sourceId === sourceId &&
         owner.alternate.startMs === startMs
-    : !sourceId && startMs === 0;
+    : owner.resume
+      ? owner.resume.sourceId === (sourceId || undefined) &&
+        owner.resume.startMs === startMs
+      : !sourceId && startMs === 0;
 }
 
 export function stageVenaryoStartupAlternate(

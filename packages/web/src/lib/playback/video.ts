@@ -479,7 +479,7 @@ export function videoEngine(
         const deadline = startupDeadline(() => {
           if (file === next) emit({ type: 'startup-delay' });
         });
-        let watchdog = createProgressWatchdog();
+        const watchdog = createProgressWatchdog();
         const audioWatchdog = createAudioDecodeWatchdog();
         let played = false;
         let terminal = false;
@@ -528,7 +528,6 @@ export function videoEngine(
           if (observation === 'stalled')
             emit({ type: 'playback-stalled', positionMs });
           else if (observation === 'resumed') {
-            watchdog = createProgressWatchdog();
             emit({ type: 'playback-resumed' });
           }
           if (
@@ -570,6 +569,7 @@ export function videoEngine(
             ) {
               openingPaused = true;
               deadline.pause();
+              emit({ type: 'autoplay-blocked' });
               set({ paused: true, waiting: false });
             }
           });
@@ -617,6 +617,10 @@ export function videoEngine(
             set({ started: true, paused: false, waiting: false });
           },
           pause: () => {
+            // load(), a network failure or a revoked renderer can pause a new
+            // element without a user gesture. Explicit controls and a real
+            // autoplay denial already set openingPaused independently.
+            if (!el.paused || (!played && !openingPaused)) return;
             openingPaused = true;
             resetProgress();
             set({ paused: true });

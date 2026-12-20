@@ -21,6 +21,8 @@ const NOTICE_MS = 2_000;
 const PROGRESS_CHECKS = 2;
 
 interface Actions {
+  active(): boolean;
+  automatic(): boolean;
   reopen(): void;
   failed(error: string | null, retry?: () => void): Promise<void>;
   showNotice(shown: boolean): void;
@@ -28,6 +30,7 @@ interface Actions {
 }
 
 export interface LiveRecovery {
+  suspend(): void;
   dropped(why: string): void;
   /** Gives up at once on a source the engine can't read. */
   unsupported(error: string): void;
@@ -81,7 +84,17 @@ class Outage implements LiveRecovery {
 
   constructor(private readonly actions: { readonly current: Actions }) {}
 
+  suspend(): void {
+    this.end();
+  }
+
   dropped(why: string): void {
+    if (!this.actions.current.active()) return this.suspend();
+    if (!this.actions.current.automatic()) {
+      this.end();
+      void this.actions.current.failed(null, () => this.reopen());
+      return;
+    }
     const now = Date.now();
     if (now - this.reopenedAt < STALE_EVENT_MS) return;
     this.stopTimers();
@@ -99,10 +112,15 @@ class Outage implements LiveRecovery {
       () => this.actions.current.showNotice(true),
       NOTICE_MS
     );
-    this.timer = setTimeout(() => this.reopen(), delay);
+    this.timer = setTimeout(() => {
+      if (!this.actions.current.active()) return this.suspend();
+      if (!this.actions.current.automatic()) return this.dropped(why);
+      this.reopen();
+    }, delay);
   }
 
   unsupported(error: string): void {
+    if (!this.actions.current.active()) return this.suspend();
     appLog('warn', `live: unsupported: ${error}`);
     this.end();
     void this.actions.current.failed(error);
@@ -127,6 +145,7 @@ class Outage implements LiveRecovery {
   }
 
   private reopen(): void {
+    if (!this.actions.current.active()) return this.suspend();
     this.reopening = true;
     this.reopenedAt = Date.now();
     this.timer = setTimeout(

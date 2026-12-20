@@ -47,6 +47,29 @@ test('explicit named playback, resume, playlist and changed target cannot consum
   }
 });
 
+test('Continue preserves the authenticated action and exact bookmark without an unnamed prepare', () => {
+  const resume = { sourceId: 'remembered', startMs: 12000 };
+  stageVenaryoAutomaticIntent(selection.itemId, viewer, true, 6, resume);
+  const intent = takeVenaryoAutomaticIntent({ ...selection, ...resume });
+  assert.equal(intent?.viewer, viewer);
+  assert.equal(intent?.prepareMediated, false);
+  assert.equal(
+    takeVenaryoAutomaticIntent({ ...selection, ...resume }),
+    undefined
+  );
+  for (const changed of [
+    { startMs: 0 },
+    { sourceId: 'other' },
+    { playlist: 'queue' },
+  ]) {
+    stageVenaryoAutomaticIntent(selection.itemId, viewer, true, 6, resume);
+    assert.equal(
+      takeVenaryoAutomaticIntent({ ...selection, ...resume, ...changed }),
+      undefined
+    );
+  }
+});
+
 const file: EngineFile = {
   item: { Id: 'fixture' },
   source: { Id: 'checked-source' },

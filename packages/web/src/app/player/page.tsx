@@ -42,6 +42,8 @@ import {
 } from '@/lib/playback/stream';
 import { nextVersions, noteStarted, noteFailed } from '@/lib/playback/failover';
 import {
+  browserRecoveryDescriptor,
+  nextLiveCandidate,
   persistentStallCandidate,
   scopedVersionLookup,
 } from '@/lib/playback/persistent-stall';
@@ -54,7 +56,7 @@ import type { EngineStream } from '@/lib/streams';
 import { PlaybackReporter } from '@/lib/playback/reporter';
 import { currentHost } from '@/lib/hosts';
 import { appBridge, appLog } from '@/lib/hosts/shell/bridge';
-import { useFeature } from '@/lib/jellyfin/server-info';
+import { useFeature, useServerInfo } from '@/lib/jellyfin/server-info';
 import {
   leaveFullscreen,
   usePlayerFullscreen,
@@ -370,6 +372,7 @@ export function PlayerPage({
     });
   };
   const [instead, setInstead] = React.useState<string>();
+  const nativeContinuation = React.useRef<string | undefined>(undefined);
   const [autoPlay] = useVersionFlag('autoPlayFirst');
   const activePlayback = playbackNow();
   const rescue =
@@ -387,7 +390,7 @@ export function PlayerPage({
     venaryoAutomatic?.itemId === itemId &&
     matchesAutomaticStartup(venaryoAutomatic, sourceId, startMs) &&
     !playlist &&
-    !instead &&
+    (!instead || nativeContinuation.current === instead) &&
     !local;
   const selectedByUser = automaticSelection && !restart;
   const preparingMediated = selectedByUser && venaryoAutomatic?.prepareMediated;
@@ -395,7 +398,8 @@ export function PlayerPage({
   const automatic = useAutomaticVenaryoPlayback(
     client,
     itemId,
-    (preparingMediated && item.data?.Type === 'Movie') ||
+    (preparingMediated &&
+      (item.data?.Type === 'Movie' || item.data?.Type === 'Episode')) ||
       (!!playing?.venaryoPrepared && venaryoAutomatic?.viewer === client)
   );
   const prepared = automatic.lease;
@@ -615,6 +619,7 @@ export function PlayerPage({
                 // Stay in this player. Replacing the route could hand a stale
                 // retry to an unrelated manual play with identical parameters.
                 discard();
+                nativeContinuation.current = id;
                 setInstead(id);
                 setRestart((r) => ({
                   at,
@@ -707,12 +712,14 @@ export function PlayerPage({
             onQuality={changeQuality}
             attemptedMediatedSourceId={attemptedMediatedSourceId}
             onAutomaticTerminalUnplayable={
-              selectedByUser ? onAutomaticTerminalUnplayable : undefined
+              selectedByUser && startMs === 0
+                ? onAutomaticTerminalUnplayable
+                : undefined
             }
             onNamedStartupRetry={canRetryNamed ? retryNamed : undefined}
             allowPersistentStallFailover={
               (!sourceId || automaticSelection || !!rescue?.automatic) &&
-              !instead &&
+              (!instead || nativeContinuation.current === instead) &&
               !playlist &&
               !mini &&
               (!restart || !!restart.recovery) &&
@@ -803,17 +810,61 @@ function useNextLiveVersion(
 ) {
   const queryClient = useQueryClient();
   const infoOptions = usePlaybackInfoOptions();
-  return async (): Promise<boolean> => {
-    const info = await queryClient
-      .fetchQuery(infoOptions(item.Id!))
-      .catch(() => undefined);
-    const versions = playableSources(info);
-    const index = versions.findIndex((v) => v.Id === source.Id) + 1;
-    const next = versions[index];
-    if (!next) return false;
-    appLog('info', `live: trying version ${index + 1} of ${versions.length}`);
-    playOn({ itemId: item.Id!, sourceId: next.Id!, startMs: 0, playlist });
-    return true;
+  const { client } = useSession();
+  const { startupSources } = useServerInfo();
+  return async (
+    guard: () => boolean,
+    preferences: RecoveryPreferences
+  ): Promise<boolean> => {
+    const owner = playbackNow();
+    if (
+      !owner ||
+      !('itemId' in owner) ||
+      !item.Id ||
+      owner.itemId !== item.Id ||
+      !source.Id
+    )
+      return false;
+    const prior = owner.rescue?.viewer === client ? owner.rescue : undefined;
+    // A manually pinned channel source must not be silently replaced.
+    if (
+      (owner.sourceId && !prior?.automatic) ||
+      (owner.sourceId && owner.sourceId !== source.Id)
+    )
+      return false;
+    const attempted = [...new Set([...(prior?.attempted ?? []), source.Id])];
+    const limit = prior?.limit ?? startupSources ?? 6;
+    const valid = () =>
+      playbackNow() === owner &&
+      guard() &&
+      settings.failover.enabled.read() &&
+      attempted.length < limit;
+    return scopedVersionLookup(
+      valid,
+      async () => {
+        const info = await queryClient.fetchQuery(
+          infoOptions(item.Id!, undefined, { full: true })
+        );
+        return nextLiveCandidate(playableSources(info), source.Id!, attempted);
+      },
+      (next) => {
+        // A fresh live source starts at its live edge; never carry a VOD clock.
+        playOn(
+          { itemId: item.Id!, sourceId: next.Id!, startMs: 0, playlist },
+          'automatic-failover',
+          {
+            viewer: client,
+            preferences: { ...preferences, crossSource: true },
+            paused: false,
+            automatic: true,
+            attempted,
+            limit,
+            durationMs: 0,
+          }
+        );
+        return true;
+      }
+    );
   };
 }
 
@@ -840,7 +891,8 @@ function useNextVersion(
     paused: boolean,
     durationMs: number,
     guard: () => boolean,
-    stalled?: AbortSignal
+    stalled?: AbortSignal,
+    onDispatch?: () => void
   ): Promise<boolean> => {
     const owner = playbackNow();
     if (
@@ -880,18 +932,24 @@ function useNextVersion(
       settings.failover.enabled.read() &&
       guard() &&
       (!stalled || settings.player.quality.read() === 0);
+    // Never carry a nonzero playback position to an unverified timeline.
+    // A terminal failure on the legacy/manual playback path retains its own policy.
+    const matchTimeline =
+      !!stalled ||
+      (startMs > 0 &&
+        (!!intent || prior?.automatic === true || !owner.sourceId));
     if (!stalled) noteFailed(item.Id!, source);
     return scopedVersionLookup(
       owns,
       async () => {
         const info = await queryClient.fetchQuery(
-          infoOptions(item.Id!, undefined, { full: !!stalled })
+          infoOptions(item.Id!, undefined, { full: matchTimeline })
         );
         const ordered = playableSources(info);
         const remaining = nextVersions(item.Id!, ordered, source).filter(
           (entry) => entry.Id && !attempted.includes(entry.Id)
         );
-        return stalled
+        return matchTimeline
           ? persistentStallCandidate(
               ordered.filter(
                 (entry) => entry.Id === source.Id || remaining.includes(entry)
@@ -904,6 +962,7 @@ function useNextVersion(
       },
       (next) => {
         if (!next.Id || next.Id === source.Id) return false;
+        onDispatch?.();
         // eslint-disable-next-line lingui/no-unlocalized-strings -- internal diagnostic
         appLog('info', 'failover: moving to next version');
         playOn(
@@ -1507,9 +1566,7 @@ function Player({
       !local &&
       !youTube &&
       !source.IsInfiniteStream &&
-      (!!venaryoPrepared ||
-        !!source.VenaryoRequiresMediation ||
-        (!source.SupportsTranscoding && source.IsRemote === true)),
+      (!!venaryoPrepared || browserRecoveryDescriptor(source)),
     onClosed: stop,
     onAdvance: (next) => {
       countPlayedOn();
@@ -1522,24 +1579,33 @@ function Player({
     },
     // A party plays one version for everyone.
     onLiveFailed: playlistItemId ? undefined : nextLiveVersion,
-    onFailover: playlistItemId ? undefined : nextVersion,
+    onFailover:
+      playlistItemId ||
+      selectionReport?.Kind === 'manual' ||
+      selectionReport?.Kind === 'named'
+        ? undefined
+        : nextVersion,
     onPersistentStall:
       allowPersistentStallFailover &&
       (item.Type === 'Movie' || item.Type === 'Episode') &&
-      source.IsRemote === true &&
-      source.SupportsDirectPlay === true &&
+      (!!venaryoPrepared || browserRecoveryDescriptor(source)) &&
       !playlistItemId &&
       !hostPlayer &&
       !launched &&
-      !venaryoPrepared &&
       !engine &&
       !local &&
       !youTube &&
-      !source.IsInfiniteStream &&
-      !source.VenaryoRequiresMediation &&
-      !source.SupportsTranscoding
-        ? (at, durationMs, signal, guard, preferences) =>
-            nextVersion(at, preferences, false, durationMs, guard, signal)
+      !source.IsInfiniteStream
+        ? (at, durationMs, signal, guard, preferences, onDispatch) =>
+            nextVersion(
+              at,
+              preferences,
+              false,
+              durationMs,
+              guard,
+              signal,
+              onDispatch
+            )
         : undefined,
     onAutomaticTerminalUnplayable,
     onNamedStartupRetry:

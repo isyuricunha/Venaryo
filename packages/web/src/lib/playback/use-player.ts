@@ -244,6 +244,24 @@ export function usePlayer(
   };
   const latestFile = useLatest(fileFor);
   const startupReport = React.useRef<BrowserStartupReport>(undefined);
+  type Phase = 'opening' | 'playing';
+  type Outcome = 'reopen' | 'next' | 'progress' | 'exhausted' | 'cancelled';
+  const incident = React.useRef<
+    { receipt: BrowserStartupReport; phase: Phase } | undefined
+  >(undefined);
+  const endIncident = (outcome: Outcome) => {
+    const active = incident.current;
+    incident.current = undefined;
+    active?.receipt.recovery(active.phase, outcome);
+  };
+  const startIncident = (opening: boolean) => {
+    const receipt = startupReport.current;
+    if (!receipt || incident.current || !latest.current.onPersistentStall)
+      return;
+    const phase = opening ? 'opening' : 'playing';
+    incident.current = { receipt, phase };
+    receipt.recovery(phase, 'stalled');
+  };
   const openGeneration = React.useRef(0);
   const mediaAccessBlocked = React.useRef(false);
   const openSource = (
@@ -256,8 +274,6 @@ export function usePlayer(
     const current = () =>
       openGeneration.current === generation && active.current === renderer;
     mediaAccessBlocked.current = false;
-    startupReport.current?.closed();
-    startupReport.current = undefined;
     patch({ startupSlow: false });
     withDirectMediaAccess(
       latest.current.client,
@@ -266,12 +282,15 @@ export function usePlayer(
         if (!current()) return;
         const ready = prepare ? prepare() : file;
         if (!ready) return;
+        endIncident('cancelled');
+        startupReport.current?.closed();
         startupReport.current = latest.current.startDiagnostics?.();
         renderer.load(ready);
         afterLoad?.();
       },
       (failure) => {
         if (!current()) return;
+        endIncident('cancelled');
         mediaAccessBlocked.current = true;
         automaticTerminal.cancel();
         namedStartup.cancel();
@@ -327,10 +346,23 @@ export function usePlayer(
   const liveSource = !!source.IsInfiniteStream;
   const recovery = useLiveRecovery(liveSource, url, state, {
     reopen,
+    active: () => !pausedIntent.current && !mediaAccessBlocked.current,
+    automatic: () => settings.failover.enabled.read(),
     failed: async (error, retry) => {
-      if (mediaAccessBlocked.current || (await latest.current.onLiveFailed?.()))
+      const generation = openGeneration.current;
+      const action = interaction.current;
+      const guard = () =>
+        !mediaAccessBlocked.current &&
+        !pausedIntent.current &&
+        openGeneration.current === generation &&
+        interaction.current === action;
+      if (
+        !guard() ||
+        (settings.failover.enabled.read() &&
+          (await latest.current.onLiveFailed?.(guard, snapshotRecovery())))
+      )
         return;
-      if (mediaAccessBlocked.current) return;
+      if (!guard()) return;
       patch({
         waiting: false,
         error:
@@ -436,6 +468,14 @@ export function usePlayer(
     state,
     {
       positionMs: () => playhead.positionMs,
+      owner: () => {
+        const generation = openGeneration.current;
+        const action = interaction.current;
+        return () =>
+          openGeneration.current === generation &&
+          interaction.current === action;
+      },
+      observed: startIncident,
       load: (at, stall) => {
         if (!stall) {
           requestedPosition.current = at;
@@ -471,6 +511,7 @@ export function usePlayer(
               )
             )
               return;
+            if (stall === 'automatic') endIncident('reopen');
             recovering.current = snapshotRecovery();
             rate = now.rate;
             restart();
@@ -484,6 +525,7 @@ export function usePlayer(
       },
       failed: (error, retry) => {
         if (mediaAccessBlocked.current) return;
+        endIncident('exhausted');
         patch({ error });
         setRetry({
           label: retry.label,
@@ -541,7 +583,8 @@ export function usePlayer(
                   guard,
                   opening
                     ? (recovering.current ?? snapshotRecovery())
-                    : snapshotRecovery()
+                    : snapshotRecovery(),
+                  () => endIncident('next')
                 ) ?? Promise.resolve(false))
               : Promise.resolve(false);
           }
@@ -588,6 +631,12 @@ export function usePlayer(
   handle.current = (event) => {
     if (mediaAccessBlocked.current && event.type !== 'closed') return;
     switch (event.type) {
+      case 'autoplay-blocked':
+        pausedIntent.current = true;
+        endIncident('cancelled');
+        automaticTerminal.cancel();
+        failover.cancelObserved();
+        return;
       case 'startup-delay':
         startupReport.current?.delayed();
         return patch({ startupSlow: true });
@@ -599,7 +648,6 @@ export function usePlayer(
           failover.observedRecovery();
           hasStarted.current = true;
           startupReport.current?.started();
-          startupReport.current = undefined;
           patch({ startupSlow: false });
           automaticTerminal.cancel();
           namedStartup.cancel();
@@ -639,6 +687,7 @@ export function usePlayer(
         // Only the negotiated browser wrapper may act on this observation.
         return;
       case 'playback-resumed':
+        endIncident('progress');
         failover.observedRecovery();
         return;
       case 'ended': {
@@ -684,7 +733,9 @@ export function usePlayer(
             if (
               (hasStarted.current && canRenewRunningSource(event.diagnostic)) ||
               (latest.current.onPersistentStall &&
-                (hasStarted.current || latest.current.recovery))
+                (hasStarted.current ||
+                  latest.current.recovery ||
+                  requestedPosition.current > 0))
             )
               failover.failed(event.reason);
             else patch({ error: event.reason });
@@ -854,6 +905,7 @@ export function usePlayer(
     openSource(engineAt.current ? use(0) : active.current, file);
     return () => {
       ++openGeneration.current;
+      endIncident('cancelled');
       startupReport.current?.closed();
       startupReport.current = undefined;
       active.current.close();
@@ -973,21 +1025,29 @@ export function usePlayer(
     subtitleLift: shownLift,
     thumbnails,
     togglePlay: () => {
+      endIncident('cancelled');
       ++interaction.current;
       failover.cancelObserved();
       pausedIntent.current = !live.current.paused;
+      if (pausedIntent.current) recovery?.suspend();
+      automaticTerminal.cancel();
       engine.setPaused(pausedIntent.current);
     },
     setPaused: (paused) => {
+      endIncident('cancelled');
       ++interaction.current;
       failover.cancelObserved();
       pausedIntent.current = paused;
+      if (paused) recovery?.suspend();
+      automaticTerminal.cancel();
       engine.setPaused(paused);
     },
     seek: (ms, snapMs) => {
+      endIncident('cancelled');
       ++interaction.current;
       failover.cancelObserved();
       requestedPosition.current = ms;
+      automaticTerminal.cancel();
       engine.seek(ms, snapMs);
       playhead.set({ positionMs: ms });
     },
@@ -999,6 +1059,7 @@ export function usePlayer(
     setRate:
       engine.setRate &&
       ((rate) => {
+        endIncident('cancelled');
         ++interaction.current;
         failover.cancelObserved();
         if (recovering.current)
@@ -1006,6 +1067,7 @@ export function usePlayer(
         engine.setRate!(rate);
       }),
     setAudio: (id) => {
+      endIncident('cancelled');
       if (recovering.current)
         recovering.current = { ...recovering.current, audio: undefined };
       ++interaction.current;
@@ -1013,6 +1075,7 @@ export function usePlayer(
       setAudio(id);
     },
     setSubtitle: (id) => {
+      endIncident('cancelled');
       manualSubtitle.current = true;
       if (recovering.current)
         recovering.current = { ...recovering.current, subtitle: undefined };

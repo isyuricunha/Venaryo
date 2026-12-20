@@ -103,6 +103,7 @@ export type EngineState = Partial<
 
 export type EngineEvent =
   | { type: 'startup-delay' }
+  | { type: 'autoplay-blocked' }
   | { type: 'startup-fallback'; diagnostic: StartupDiagnostic }
   | { type: 'state'; state: EngineState }
   | { type: 'position'; positionMs?: number; buffered?: readonly TimeRange[] }

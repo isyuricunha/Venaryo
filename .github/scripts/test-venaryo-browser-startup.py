@@ -65,6 +65,7 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
     repair_path = NAMED_HLS
     ranked_kind = "Movie"
     ranked_capability = True
+    ranked_episode_capability = False
     ranked_status = 503
     alternate_reads = []
     ranked_prepare = []
@@ -506,7 +507,7 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
             assert name in {f"header{i}.ts" for i in range(4)}
             return web.FileResponse(clip.parent / name, headers={"Content-Type": "video/mp2t"})
         if path == "/System/Info":
-            return web.json_response({"VenaryoAutomaticMediated": ranked_capability if ranked_startup else True, "VenaryoWebHls": True, "VenaryoDirectRelay": True, **({"VenaryoAudioRepair":True} if audio_repair else {})})
+            return web.json_response({"VenaryoAutomaticMediated": ranked_capability if ranked_startup else True, **({"VenaryoAutomaticMediatedEpisodes": True} if ranked_episode_capability else {}), "VenaryoWebHls": True, "VenaryoDirectRelay": True, **({"VenaryoAudioRepair":True} if audio_repair else {})})
         if path == "/Users/Me":
             return web.json_response({"Id": VIEWER, "Name": "Fixture", "Configuration": ({"SubtitleMode": "None"} if optional_subtitle_off else {}), "Policy": {}})
         if ranked_startup and path == "/Shows/NextUp":
@@ -719,6 +720,8 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                     await context.add_init_script(init_script)
                     ranked_kind = kind
                     ranked_capability = capability
+                    # One episode uses an older movie-only server, the other opts in.
+                    ranked_episode_capability = kind == "Episode" and status == 503
                     ranked_status = status
                     ranked_reads.clear()
                     ranked_prepare.clear()
@@ -745,7 +748,7 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                         assert receipt["Ordinal"] == ordinal and receipt["Limit"] == 6, receipt
                         if ordinal < 6:
                             assert any(e.get("Reason")=="advance" for e in events(name,event="switch")), events(name)
-                    assert ranked_prepare.count(True)==(1 if kind=="Movie" and capability else 0),ranked_prepare
+                    assert ranked_prepare.count(True)==(1 if capability and (kind=="Movie" or ranked_episode_capability) else 0),ranked_prepare
                     assert parse_qs(urlsplit(page.url).fragment.split("?",1)[1])["source"]==[SOURCES["next"]]
                     print("Verified ranked startup:",kind,"mediated capability",capability,"first failure",status or "untrusted TLS","then four HTTP 503s, then decoded video and AAC",flush=True)
                     await page.close()

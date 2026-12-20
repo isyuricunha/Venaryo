@@ -392,25 +392,26 @@ export async function discoverVenaryoAutomatic(
   client: Connection,
   pageUrl: string,
   signal: AbortSignal
-): Promise<boolean> {
+): Promise<'movies' | 'movies-and-episodes' | undefined> {
   const base = firstPartyBase(client.base, pageUrl);
-  if (!base || !client.token) return false;
+  if (!base || !client.token) return;
   const request = authenticatedRequests(
     defaultTransport(),
     client.authorization
   );
-  return (
-    (await request(
-      'GET',
-      `${base}/System/Info`,
-      DISCOVERY_TIMEOUT_MS,
-      async (response) => {
-        if (response.status !== 200) return false;
-        const body: unknown = await response.json();
-        return object(body)?.VenaryoAutomaticMediated === true;
-      },
-      signal
-    )) === true
+  return request(
+    'GET',
+    `${base}/System/Info`,
+    DISCOVERY_TIMEOUT_MS,
+    async (response) => {
+      if (response.status !== 200) return;
+      const info = object(await response.json());
+      if (info?.VenaryoAutomaticMediated !== true) return;
+      return info.VenaryoAutomaticMediatedEpisodes === true
+        ? ('movies-and-episodes' as const)
+        : ('movies' as const);
+    },
+    signal
   );
 }
 

@@ -145,6 +145,22 @@ test('uses exactly the same item and saved position, and does not forward provid
   assert.equal(h.released, 1);
 });
 
+test('a native pause from a failed pre-start renderer does not pause the replacement relay', async () => {
+  for (const decision of ['play', 'user-pause', 'browser-blocked'] as const) {
+    const h = harness();
+    h.engine.load({ ...file, paused: false });
+    h.send({ type: 'state', state: { paused: true } });
+    h.send(unsupported);
+    if (decision === 'user-pause') h.engine.setPaused(true);
+    if (decision === 'browser-blocked') h.send({ type: 'autoplay-blocked' });
+    h.lease.resolve({ ...h.converted, delivery: 'proxy' });
+    await tick();
+    assert.equal(h.loads.length, 2);
+    assert.equal(h.loads[1].paused, decision !== 'play');
+    h.engine.close();
+  }
+});
+
 test('a denied optional prepare is exactly the original native event', async () => {
   const h = harness();
   h.engine.load(file);

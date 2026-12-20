@@ -210,7 +210,10 @@ export interface PlayerOptions {
   /** That player moved on to what it was given with `queueNext`. */
   onAdvance?: (next: QueuedItem) => void;
   /** Moves on from a live source that kept failing; false when there is nothing else to play. */
-  onLiveFailed?: () => Promise<boolean>;
+  onLiveFailed?: (
+    guard: () => boolean,
+    preferences: import('./recovery-preferences.js').RecoveryPreferences
+  ) => Promise<boolean>;
   /** Plays the next version from `positionMs`; false when there is nothing else to play. */
   onFailover?: (
     positionMs: number,
@@ -224,7 +227,8 @@ export interface PlayerOptions {
     durationMs: number,
     signal: AbortSignal,
     stillStalled: () => boolean,
-    preferences: import('./recovery-preferences.js').RecoveryPreferences
+    preferences: import('./recovery-preferences.js').RecoveryPreferences,
+    onDispatch: () => void
   ) => Promise<boolean>;
   /** One fresh exact named descriptor for startup or running transport failure. */
   onNamedStartupRetry?: (

@@ -183,15 +183,21 @@ export function VersionPickerProvider({
       currentHost().name === 'browser' &&
       !!client.token &&
       !!firstPartyBase(base, window.location.href),
-    queryFn: async ({ signal }) =>
-      (await discoverVenaryoAutomatic(client, window.location.href, signal)) &&
-      !signal.aborted &&
-      canOfferGrowingVod() &&
-      !signal.aborted,
+    queryFn: async ({ signal }) => {
+      if (!canOfferGrowingVod() || signal.aborted) return null;
+      return (
+        (await discoverVenaryoAutomatic(
+          client,
+          window.location.href,
+          signal
+        )) ?? null
+      );
+    },
     staleTime: 30_000,
     retry: false,
   });
-  const automaticAvailable = automatic.data === true;
+  const automaticAvailable = !!automatic.data;
+  const automaticEpisodes = automatic.data === 'movies-and-episodes';
   const latest = React.useRef({
     straight,
     queryClient,
@@ -204,6 +210,7 @@ export function VersionPickerProvider({
     client,
     automaticAvailable,
     startupSources,
+    automaticEpisodes,
   });
   latest.current = {
     straight,
@@ -217,6 +224,7 @@ export function VersionPickerProvider({
     client,
     automaticAvailable,
     startupSources,
+    automaticEpisodes,
   };
 
   const value = React.useMemo<PickerValue>(() => {
@@ -238,8 +246,8 @@ export function VersionPickerProvider({
         party.state()?.status !== 'live'
       ) {
         if (
-          !last &&
-          startMs === 0 &&
+          !opts.version &&
+          (startMs === 0 ? !last : Number.isFinite(startMs) && startMs > 0) &&
           !playlist &&
           (item.Type === 'Movie' || item.Type === 'Episode') &&
           currentHost().name === 'browser' &&
@@ -252,8 +260,13 @@ export function VersionPickerProvider({
           stageVenaryoAutomaticIntent(
             item.Id!,
             latest.current.client,
-            item.Type === 'Movie' && latest.current.automaticAvailable,
-            latest.current.startupSources
+            item.Type === 'Episode'
+              ? latest.current.automaticEpisodes
+              : latest.current.automaticAvailable,
+            latest.current.startupSources,
+            startMs > 0
+              ? { sourceId: last?.id, startMs: Math.round(startMs) }
+              : undefined
           );
         }
         navigate(to.play(item.Id!, last?.id ?? '', startMs, playlist), {
