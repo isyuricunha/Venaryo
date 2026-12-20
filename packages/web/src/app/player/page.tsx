@@ -213,6 +213,8 @@ interface PlayerProps {
   allowPersistentStallFailover?: boolean;
   automaticStartupUntilMs?: number;
   continuedOpeningUntilMs?: number;
+  /** This exact source already produced playback before its renderer was replaced. */
+  previouslyPlayed?: boolean;
   /** A YouTube version's stream. */
   youTube?: string;
   /** A version the app's engine streams, where it serves it. */
@@ -312,14 +314,15 @@ function PlayerSession({
     paused?: boolean;
     recovery?: RecoveryPreferences;
     manualPreparedRetry?: true;
-    opening?: {
+    continuation?: {
       owner: NonNullable<ReturnType<typeof playbackNow>>;
       viewer: typeof client;
       itemId: string;
       sourceId: string;
-      until: number;
-      recoverOpening: boolean;
-    };
+    } & (
+      | { phase: 'opening'; until: number; recoverOpening: boolean }
+      | { phase: 'playing'; prepared?: true }
+    );
   }>();
   const manualPreparedRetry = restart?.manualPreparedRetry
     ? restart
@@ -398,13 +401,18 @@ function PlayerSession({
           n: (r?.n ?? 0) + 1,
           paused,
           recovery,
-          opening: opening && {
-            ...opening,
-            owner,
-            viewer: here.client,
-            itemId: here.itemId,
-            sourceId: prior.source.Id!,
-          },
+          continuation:
+            running || opening
+              ? {
+                  owner,
+                  viewer: here.client,
+                  itemId: here.itemId,
+                  sourceId: prior.source.Id!,
+                  ...(opening
+                    ? { phase: 'opening', ...opening }
+                    : { phase: 'playing' }),
+                }
+              : undefined,
         }));
         return true;
       },
@@ -414,15 +422,28 @@ function PlayerSession({
   const nativeContinuation = React.useRef<string | undefined>(undefined);
   const [autoPlay] = useVersionFlag('autoPlayFirst');
   const activePlayback = playbackNow();
-  const previousOpening = restart?.opening;
-  const continuedOpening =
-    previousOpening &&
-    previousOpening.owner === activePlayback &&
-    previousOpening.viewer === client &&
-    previousOpening.itemId === itemId &&
-    previousOpening.sourceId === playing?.source.Id
-      ? previousOpening
+  const previous = restart?.continuation;
+  const continuation =
+    previous &&
+    previous.owner === activePlayback &&
+    previous.viewer === client &&
+    previous.itemId === itemId &&
+    (previous.sourceId === playing?.source.Id ||
+      (!playing &&
+        previous.phase === 'playing' &&
+        previous.prepared &&
+        previous.sourceId === instead &&
+        nativeContinuation.current === instead))
+      ? previous
       : undefined;
+  const continuedOpening =
+    continuation?.phase === 'opening' ? continuation : undefined;
+  const previouslyPlayed = continuation?.phase === 'playing';
+  const preparedRetry =
+    manualPreparedRetry ??
+    (continuation?.phase === 'playing' && continuation.prepared
+      ? restart
+      : undefined);
   const rescue =
     activePlayback &&
     'itemId' in activePlayback &&
@@ -441,9 +462,10 @@ function PlayerSession({
     !playlist &&
     (!instead || nativeContinuation.current === instead) &&
     !local;
-  const automaticStartupUntilMs =
-    rescue?.startupUntil ??
-    (automaticSelection ? venaryoAutomatic?.startupUntil : undefined);
+  const automaticStartupUntilMs = previouslyPlayed
+    ? undefined
+    : (rescue?.startupUntil ??
+      (automaticSelection ? venaryoAutomatic?.startupUntil : undefined));
   const pendingUntil = !playing ? automaticStartupUntilMs : undefined;
   const [, checkOpeningDeadline] = React.useReducer(
     (count: number) => count + 1,
@@ -572,7 +594,7 @@ function PlayerSession({
   const startupOwner =
     selectedByUser && startMs === 0 ? venaryoAutomatic : undefined;
   const strictNamed =
-    !!sourceId || !!rescue || !!startupOwner || !!manualPreparedRetry;
+    !!sourceId || !!rescue || !!startupOwner || !!preparedRetry;
   const native =
     !openingExpired && !negotiatingEntry && !automatic.pending && !prepared;
   const { explicit, useRankedList } = nativePlaybackLookup(sourceId, instead);
@@ -583,7 +605,7 @@ function PlayerSession({
   const info = usePlaybackInfo(itemId, {
     sourceId: named,
     recovery:
-      manualPreparedRetry ??
+      preparedRetry ??
       rescue ??
       startupOwner ??
       (sourceId &&
@@ -620,7 +642,7 @@ function PlayerSession({
   );
   const [covered, setCovered] = React.useState(true);
   const sources = local ? [local.source!] : playableSources(info.data);
-  const source =
+  const selectedSource =
     prepared?.source ??
     (native
       ? named
@@ -637,6 +659,17 @@ function PlayerSession({
             : sources.find((s) => s.Id === named)
         : sources[0]
       : undefined);
+  // The scoped continuation of an HTTP preparation is still a named HTTP
+  // source, not a finder for a different renderer or an unrelated version.
+  const source =
+    preparedRetry &&
+    selectedSource &&
+    (selectedSource.IsInfiniteStream ||
+      selectedSource.Type === 'Placeholder' ||
+      selectedSource.aiostreams?.ytId ||
+      streamsFromEngine(selectedSource))
+      ? undefined
+      : selectedSource;
   const channel = item.data?.Type === 'TvChannel';
   const gone =
     native &&
@@ -736,7 +769,7 @@ function PlayerSession({
   const won = opened && opened.source.Id !== source?.Id ? opened : null;
   const fromLink =
     playing &&
-    !manualPreparedRetry &&
+    !preparedRetry &&
     !playing.engine &&
     !playing.launched &&
     !playing.local &&
@@ -748,13 +781,13 @@ function PlayerSession({
   const winner = won ?? standby;
   // A later version that won plays under its own id, which switching versions goes by.
   React.useEffect(() => {
-    if (!winner || manualPreparedRetry) return;
+    if (!winner || preparedRetry) return;
     winner.stream?.close();
     playOn(
       { itemId, sourceId: winner.source.Id!, startMs, playlist },
       'automatic-race'
     );
-  }, [winner, itemId, startMs, playlist, manualPreparedRetry]);
+  }, [winner, itemId, startMs, playlist, preparedRetry]);
   const miniNow = React.useRef(mini);
   miniNow.current = mini;
   React.useEffect(() => {
@@ -798,6 +831,9 @@ function PlayerSession({
               (id, at, paused, recovery, manualRetry) => {
                 // Stay in this player. Replacing the route could hand a stale
                 // retry to an unrelated manual play with identical parameters.
+                const owner = playbackNow();
+                if (!owner || owner.venaryoAutomatic !== venaryoAutomatic)
+                  return;
                 discard();
                 nativeContinuation.current = id;
                 setInstead(id);
@@ -807,6 +843,18 @@ function PlayerSession({
                   paused,
                   recovery,
                   manualPreparedRetry: manualRetry,
+                  // The non-manual callback is only reachable after the
+                  // retired preparation previously reported playback.
+                  continuation: !manualRetry
+                    ? {
+                        phase: 'playing',
+                        prepared: true,
+                        owner,
+                        viewer: client,
+                        itemId,
+                        sourceId: id,
+                      }
+                    : undefined,
                 }));
                 setPlaying(null);
               }
@@ -846,13 +894,14 @@ function PlayerSession({
   const needsChoices =
     !loading &&
     !!item.data &&
-    (openingExpired || (!!sourceId && !source && !rescue && !startupOwner));
+    (openingExpired ||
+      (!!(sourceId || preparedRetry) && !source && !rescue && !startupOwner));
   const failure = needsChoices ? (
     <NamedChoiceFailure
       item={item.data!}
-      sourceId={sourceId}
+      sourceId={preparedRetry ? (instead ?? sourceId) : sourceId}
       message={failed}
-      startMs={startMs}
+      startMs={preparedRetry ? (restart?.at ?? startMs) : startMs}
       playlist={playlist}
       mini={mini}
       zap={zap}
@@ -928,11 +977,13 @@ function PlayerSession({
             !mini &&
             (!restart ||
               !!restart.recovery ||
-              !!continuedOpening?.recoverOpening) &&
+              !!continuedOpening?.recoverOpening ||
+              previouslyPlayed) &&
             settings.player.quality.read() === 0
           }
           automaticStartupUntilMs={automaticStartupUntilMs}
           continuedOpeningUntilMs={continuedOpening?.until}
+          previouslyPlayed={previouslyPlayed}
           retryPaused={restart?.paused ?? rescue?.paused}
           retryRecovery={restart?.recovery ?? rescue?.preferences}
           onReload={reload}
@@ -1618,6 +1669,7 @@ function Player({
   allowPersistentStallFailover,
   automaticStartupUntilMs,
   continuedOpeningUntilMs,
+  previouslyPlayed,
   onCovered,
   playlist,
   mini,
@@ -1734,7 +1786,7 @@ function Player({
     );
   }, [playlistItemId, ended]);
   const nextLiveVersion = useNextLiveVersion(item, source, playlist);
-  const played = React.useRef(false);
+  const played = React.useRef(!!previouslyPlayed);
   const nextVersion = useNextVersion(item, source, played, playlist);
   const zap = useZap(item, item.Type === 'TvChannel');
   const [subtitleStyle] = useSetting(settings.subtitle.style);

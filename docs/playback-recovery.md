@@ -85,7 +85,11 @@ Only actual frames/time advancement counts as recovered playback. An automatic
 refresh before the first frame revalidates the same source, not a new attempt:
 the reopened renderer retains the original hard cutoff and ranked failover.
 The idle timer observes the newly opened response rather than treating refresh
-itself as media progress. An explicit retry and post-start renewal are separate.
+itself as media progress. A verified same-source renewal after playback or an
+already-played preparation reopening natively does not inherit that startup
+cutoff. It preserves position and pause intent, waits for the new renderer's
+own playback evidence, and does not authorize a different named version.
+An explicit retry remains separate.
 
 ## MP4 relay after a direct playback failure
 
