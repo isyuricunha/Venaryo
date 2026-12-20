@@ -80,6 +80,7 @@ interface Sample {
   nowMs: number;
   positionMs: number;
   durationMs: number;
+  live?: boolean;
   eligible: boolean;
 }
 
@@ -106,15 +107,17 @@ export function createProgressWatchdog() {
       nowMs,
       positionMs,
       durationMs,
+      live = false,
       eligible,
     }: Sample): 'stalled' | 'resumed' | undefined {
       if (
         !eligible ||
         !Number.isFinite(nowMs) ||
         !Number.isFinite(positionMs) ||
-        !Number.isFinite(durationMs) ||
         positionMs < 0 ||
-        durationMs - positionMs <= END_GUARD_MS
+        (!live &&
+          (!Number.isFinite(durationMs) ||
+            durationMs - positionMs <= END_GUARD_MS))
       ) {
         reset();
         return;

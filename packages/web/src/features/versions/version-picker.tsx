@@ -19,6 +19,7 @@ import {
 } from '@/lib/downloads';
 import { chosenPlayer } from '@/lib/playback/player-choice';
 import { streamsItself } from '@/lib/playback/stream';
+import { markAutomaticChannel } from '@/lib/playback/session';
 import { stageVenaryoAutomaticIntent } from '@/lib/playback/venaryo-automatic';
 import {
   discoverVenaryoAutomatic,
@@ -269,6 +270,16 @@ export function VersionPickerProvider({
               : undefined
           );
         }
+        if (
+          !opts.version &&
+          !playlist &&
+          startMs === 0 &&
+          last?.id &&
+          item.Type === 'TvChannel' &&
+          currentHost().name === 'browser' &&
+          chosenPlayer().kind === 'app'
+        )
+          markAutomaticChannel(item.Id!, last.id, latest.current.client);
         navigate(to.play(item.Id!, last?.id ?? '', startMs, playlist), {
           replace,
         });

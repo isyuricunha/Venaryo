@@ -25,6 +25,26 @@ const fixture = () => {
   };
   return { sample, reset: watch.reset, rearm: watch.rearm };
 };
+test('a live clock with no finite duration or waiting event reports a single foreground freeze; unknown VOD stays out', () => {
+  for (const live of [true, false]) {
+    const w = createProgressWatchdog();
+    const sample = (t: number, p: number, eligible = true) =>
+      w.sample({
+        nowMs: t,
+        positionMs: p,
+        durationMs: Infinity,
+        eligible,
+        live,
+      });
+    for (let i = 0; i < 20; i++)
+      assert.equal(sample(i * 1000, 31_000), undefined);
+    assert.equal(sample(20_000, 31_000), live ? 'stalled' : undefined);
+    assert.equal(sample(21_000, 31_000), undefined);
+    assert.equal(sample(22_000, 31_500), live ? 'resumed' : undefined);
+    sample(23_000, 31_500, false);
+    assert.equal(sample(60_000, 31_500), undefined);
+  }
+});
 test('a real stationary media clock reports once after the full observed deadline', () => {
   const { sample } = fixture();
   assert.equal(sample(), undefined);

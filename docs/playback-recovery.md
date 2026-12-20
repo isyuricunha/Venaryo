@@ -297,8 +297,9 @@ playhead. A stalled reopen or another independently observed stall can request
 full playback descriptors. The normal picker still requests the compact list.
 An alternate must be a distinct later ranked source from the same authenticated
 item. At the first frame, no timeline equivalence is needed. After a nonzero
-position, both source descriptors must carry source-specific runtime evidence
-within two seconds of the running duration. A catalog's estimated episode
+position, both sources need source-specific runtime evidence within two seconds
+of the running duration. For the active source this may already come from its
+own authenticated probe; the alternate still needs evidence before selection. A catalog's estimated episode
 length is not evidence about a particular edit. Known language and accessibility
 roles must remain available. Additional tracks and codec/container differences do not disqualify it.
 
@@ -309,7 +310,7 @@ available. Raw private headers, external-only links, local files and parties do
 not enter this path. If no compatible source is available, the player stops
 rather than moving a bookmark to an unverified timeline. Live reconnects never
 carry VOD positions; an automatic channel alternate starts at the live edge,
-and a manually pinned version remains pinned.
+and a manually pinned version remains pinned. The browser detects a frozen live clock even when no network error or waiting event fires, but never seeks a channel to a VOD bookmark. A missing or changed named recovery target stops explicitly rather than playing an arbitrary replacement from the fresh response. An unresponsive candidate lookup is bounded to 12 seconds.
 
 The player checks session ownership and playback intent again after lookup.
 A one-use in-memory handoff carries attempted identifiers, the source budget,

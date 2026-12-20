@@ -369,6 +369,9 @@ function preparedSource(
     Type: 'Default',
     Container: 'ts',
     RunTimeTicks: source.RunTimeTicks,
+    ...(source.VenaryoSourceRuntimeVerified === true && {
+      VenaryoSourceRuntimeVerified: true,
+    }),
     DefaultAudioStreamIndex: streams.find((track) => track.Type === 'Audio')
       ?.Index,
     DefaultSubtitleStreamIndex: -1,

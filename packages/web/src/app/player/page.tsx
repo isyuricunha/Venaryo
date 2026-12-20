@@ -43,6 +43,7 @@ import {
 import { nextVersions, noteStarted, noteFailed } from '@/lib/playback/failover';
 import {
   browserRecoveryDescriptor,
+  exactRecoverySource,
   nextLiveCandidate,
   persistentStallCandidate,
   scopedVersionLookup,
@@ -525,7 +526,15 @@ export function PlayerPage({
     prepared?.source ??
     (native
       ? named
-        ? sources.find((s) => s.Id === named)
+        ? rescue
+          ? exactRecoverySource(
+              sources,
+              named,
+              startMs,
+              rescue.durationMs,
+              !!rescue.live
+            )
+          : sources.find((s) => s.Id === named)
         : sources[0]
       : undefined);
   const channel = item.data?.Type === 'TvChannel';
@@ -537,7 +546,7 @@ export function PlayerPage({
   // A named version that is gone: its release from another addon, else the
   // first where the setting skips the list.
   let standIn: SourceInfo | undefined;
-  if (gone && info.data && !instead && !channel) {
+  if (gone && info.data && !instead && !channel && !rescue) {
     const last = lastVersions.get(itemId);
     standIn =
       findVersion(sources, last?.id === named ? last : undefined) ??
@@ -578,7 +587,7 @@ export function PlayerPage({
   const miniNow = React.useRef(mini);
   miniNow.current = mini;
   React.useEffect(() => {
-    if (!missing || !item.data) return;
+    if (!missing || !item.data || rescue) return;
     lastVersions.set(itemId, undefined);
     // In the mini player, a title moved on to has no page to list its versions on.
     if (miniNow.current) {
@@ -588,7 +597,7 @@ export function PlayerPage({
     // A channel stays in the player, which zaps on from it.
     else if (!channel)
       navigate(versionsPath(item.data, playlist), { replace: true });
-  }, [missing, item.data, itemId, playlist, channel]);
+  }, [missing, item.data, itemId, playlist, channel, rescue]);
   React.useEffect(() => {
     if (playing) noteLastPlayed(playing.item, playing.source);
   }, [playing]);
@@ -650,15 +659,16 @@ export function PlayerPage({
     picks.isLoading ||
     youTube.isLoading ||
     (fromEngine && !engine.opened && !engine.failed) ||
-    (missing && !channel);
+    (missing && !channel && !rescue);
   useFullWindowFor(mini || (!playing && !loading));
-  const failed = missing
-    ? t`Nothing plays on this channel right now.`
-    : youTubeId && !youTube.data
-      ? t`This video didn't load.`
-      : engine.failed
-        ? t`This version didn't start.`
-        : t`This version is no longer available.`;
+  const failed =
+    missing && channel
+      ? t`Nothing plays on this channel right now.`
+      : youTubeId && !youTube.data
+        ? t`This video didn't load.`
+        : engine.failed
+          ? t`This version didn't start.`
+          : t`This version is no longer available.`;
   if (mini && !playing)
     return <MiniPlayer item={item.data} error={loading ? undefined : failed} />;
   return (
@@ -828,7 +838,9 @@ function useNextLiveVersion(
     const prior = owner.rescue?.viewer === client ? owner.rescue : undefined;
     // A manually pinned channel source must not be silently replaced.
     if (
-      (owner.sourceId && !prior?.automatic) ||
+      (owner.sourceId &&
+        !prior?.automatic &&
+        owner.automaticChannelViewer !== client) ||
       (owner.sourceId && owner.sourceId !== source.Id)
     )
       return false;
@@ -857,6 +869,7 @@ function useNextLiveVersion(
             preferences: { ...preferences, crossSource: true },
             paused: false,
             automatic: true,
+            live: true,
             attempted,
             limit,
             durationMs: 0,
@@ -1565,8 +1578,9 @@ function Player({
       !engine &&
       !local &&
       !youTube &&
-      !source.IsInfiniteStream &&
-      (!!venaryoPrepared || browserRecoveryDescriptor(source)),
+      (source.IsInfiniteStream
+        ? item.Type === 'TvChannel'
+        : !!venaryoPrepared || browserRecoveryDescriptor(source)),
     onClosed: stop,
     onAdvance: (next) => {
       countPlayedOn();

@@ -309,6 +309,7 @@ test('mediated-only source never opens the redacted original, preserves position
   assert.equal(h.loads[0].headers, undefined);
   assert.equal(h.loads[0].progressiveVodHls, true);
   assert.equal(h.loads[0].source.RunTimeTicks, 50_000_000);
+  assert.equal(h.loads[0].source.VenaryoSourceRuntimeVerified, true);
   assert.equal(h.loads[0].startMs, 8_000);
   h.engine.close();
   assert.equal(h.released, 1);

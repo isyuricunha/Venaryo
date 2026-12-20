@@ -18,10 +18,15 @@ export interface Playback {
 }
 
 type SwitchKind =
-  'manual' | 'automatic-failover' | 'automatic-stall' | 'automatic-race';
+  | 'manual'
+  | 'automatic-first'
+  | 'automatic-failover'
+  | 'automatic-stall'
+  | 'automatic-race';
 // A one-use handoff for the exact destination. Keep preferences out of URLs.
 interface Rescue {
   viewer: object;
+  live?: true;
   preferences: import('./recovery-preferences').RecoveryPreferences;
   paused: boolean;
   automatic: boolean;
@@ -37,6 +42,7 @@ let selection:
       itemId: string;
       sourceId: string;
       expires: number;
+      channelViewer?: object;
       handoff?: Handoff;
     }
   | undefined;
@@ -51,6 +57,22 @@ export function markSelection(
     handoff,
     itemId,
     sourceId,
+    expires: performance.now() + 2000,
+  };
+}
+
+/** Only the user's ordinary channel Play can mark a remembered named route
+ * automatic; copied URLs and explicit choices never carry this capability. */
+export function markAutomaticChannel(
+  itemId: string,
+  sourceId: string,
+  viewer: object
+) {
+  selection = {
+    kind: 'automatic-first',
+    itemId,
+    sourceId,
+    channelViewer: viewer,
     expires: performance.now() + 2000,
   };
 }
@@ -71,6 +93,7 @@ export type Playing = (Playback | LinkPlayback) & {
   docked?: boolean;
   venaryoAutomatic?: VenaryoAutomaticIntent;
   selectionKind?: SwitchKind;
+  automaticChannelViewer?: object;
   rescue?: Rescue;
 };
 
@@ -143,6 +166,13 @@ export function openPlayback(next: Playback | LinkPlayback): void {
   set({
     ...next,
     selectionKind,
+    automaticChannelViewer:
+      selectionKind === 'automatic-first' &&
+      'itemId' in next &&
+      !next.playlist &&
+      next.startMs === 0
+        ? pending?.channelViewer
+        : undefined,
     rescue:
       selectionKind &&
       pending?.handoff &&
@@ -223,10 +253,20 @@ export function listVersionsFromPlayer(path: string): void {
 }
 
 /** Plays in the page's preview; the title already there opens full screen. */
-export function playDocked(next: Playback): void {
+export function playDocked(next: Playback, channelViewer?: object): void {
   if (current?.docked && titleOf(current)?.itemId === next.itemId)
     return expandPlayback();
-  set({ ...next, mini: true, docked: true });
+  set({
+    ...next,
+    mini: true,
+    docked: true,
+    ...(channelViewer && !next.playlist && next.startMs === 0
+      ? {
+          selectionKind: 'automatic-first' as const,
+          automaticChannelViewer: channelViewer,
+        }
+      : {}),
+  });
 }
 
 export function zapTo(next: Playback): void {

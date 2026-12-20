@@ -32,6 +32,7 @@ import {
 import { currentHost } from '@/lib/hosts';
 import { airTime, dayLabel } from '@/lib/format';
 import { toast } from 'sonner';
+import { useSession } from '@/lib/jellyfin/session';
 import { lastVersions } from '@/lib/playback/sources';
 import {
   canPreview,
@@ -169,6 +170,7 @@ export function LiveTvPage({
   const playingId = docked ? playback.itemId : undefined;
   const wide = useMediaQuery(WIDE);
   const picker = useVersionPicker();
+  const { client } = useSession();
 
   // The grid wants a wide screen, and is a TV's only once measured on one.
   const shownView: LiveView =
@@ -288,11 +290,14 @@ export function LiveTvPage({
 
   const play = (channel: BaseItemDto) => {
     if (canPreview())
-      playDocked({
-        itemId: channel.Id!,
-        sourceId: lastVersions.get(channel.Id!)?.id ?? '',
-        startMs: 0,
-      });
+      playDocked(
+        {
+          itemId: channel.Id!,
+          sourceId: lastVersions.get(channel.Id!)?.id ?? '',
+          startMs: 0,
+        },
+        currentHost().name === 'browser' ? client : undefined
+      );
     else picker.play(channel);
   };
   const watch = (channel: BaseItemDto) => {

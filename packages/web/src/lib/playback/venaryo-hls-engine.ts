@@ -203,6 +203,9 @@ export function venaryoHlsFallback(
           Container: playback.delivery === 'proxy' ? 'mp4' : 'ts',
           ...(attempt.file.source.VenaryoRequiresMediation && {
             RunTimeTicks: playback.runtimeTicks,
+            VenaryoSourceRuntimeVerified: playback.runtimeTicks
+              ? (true as const)
+              : undefined,
           }),
         },
         ...(attempt.file.source.VenaryoRequiresMediation &&
@@ -303,6 +306,7 @@ export function venaryoHlsFallback(
           ...attempt.file.source,
           Container: 'ts',
           RunTimeTicks: playback.runtimeTicks,
+          VenaryoSourceRuntimeVerified: true,
         },
       });
     }

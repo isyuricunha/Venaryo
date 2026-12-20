@@ -690,8 +690,10 @@ export function usePlayer(
           !pausedIntent.current &&
           !live.current.paused &&
           !live.current.error
-        )
-          failover.observedStall(event.positionMs);
+        ) {
+          if (recovery) recovery.dropped('frozen-clock');
+          else failover.observedStall(event.positionMs);
+        }
         return;
       case 'audio-decode-unobserved':
         // Only the negotiated browser wrapper may act on this observation.
@@ -742,6 +744,10 @@ export function usePlayer(
       case 'unplayable': {
         if (!chain[engineAt.current + 1]) {
           if (event.diagnostic) startupReport.current?.failed(event.diagnostic);
+          if (recovery)
+            return hasStarted.current
+              ? recovery.dropped('unsupported')
+              : recovery.unsupported(event.reason);
           const onDecline = () => {
             if (
               (hasStarted.current && canRenewRunningSource(event.diagnostic)) ||

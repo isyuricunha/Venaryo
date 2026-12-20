@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import type { SourceInfo } from '../jellyfin/types.js';
 import {
   browserRecoveryDescriptor,
+  exactRecoverySource,
   nextLiveCandidate,
   persistentStallCandidate,
   scopedVersionLookup,
@@ -23,6 +24,47 @@ const source = (id: string, extra: Partial<SourceInfo> = {}): SourceInfo => ({
 });
 const prior = source('one');
 const next = source('two');
+test('a vanished, duplicated or changed recovery handoff cannot substitute the first named response', () => {
+  assert.equal(
+    exactRecoverySource([prior], 'two', 8000, 40000, false),
+    undefined
+  );
+  assert.equal(
+    exactRecoverySource([prior, next, next], 'two', 8000, 40000, false),
+    undefined
+  );
+  assert.equal(
+    exactRecoverySource(
+      [prior, source('two', { RunTimeTicks: 110_000_000 })],
+      'two',
+      8000,
+      40000,
+      false
+    ),
+    undefined
+  );
+  assert.equal(
+    exactRecoverySource(
+      [prior, source('two', { VenaryoSourceRuntimeVerified: undefined })],
+      'two',
+      8000,
+      40000,
+      false
+    ),
+    undefined
+  );
+  assert.equal(
+    exactRecoverySource([prior, next], 'two', 8000, 40000, false),
+    next
+  );
+  assert.equal(
+    exactRecoverySource([prior, next], 'two', 0, 0, true),
+    undefined
+  );
+  const live = source('two', { IsInfiniteStream: true });
+  assert.equal(exactRecoverySource([live], 'two', 0, 0, true), live);
+  assert.equal(exactRecoverySource([live], 'two', 8000, 0, true), undefined);
+});
 test('persistent stall chooses only an ordered, compatible direct alternate', () => {
   assert.equal(
     persistentStallCandidate([prior, next], prior, 8000, 40000),
@@ -136,6 +178,12 @@ test('a shared title estimate cannot prove that a different cut can resume the b
     persistentStallCandidate([prior, titleOnly], prior, 0, 40000),
     titleOnly
   );
+  // The active presentation may already have its own exact authenticated probe,
+  // even when the newly listed title only repeats a catalog estimate.
+  assert.equal(
+    persistentStallCandidate([priorTitleOnly, next], prior, 11000, 40000),
+    next
+  );
   const differentPrior = { ...prior, RunTimeTicks: 700_000_000 };
   assert.equal(
     persistentStallCandidate(
@@ -180,6 +228,31 @@ test('late shared lookup cannot replace a changed or cancelled playback action',
     finish('two');
     assert.equal(await pending, mode === 'valid');
     assert.equal(accepted, mode === 'valid' ? 1 : 0);
+  }
+});
+test('a stalled or cancelled shared lookup stops promptly and its late result cannot take over', async () => {
+  for (const cancelled of [true, false]) {
+    let settle!: (v: string) => void;
+    const held = new Promise<string>((res) => {
+      settle = res;
+    });
+    const controller = new AbortController();
+    let dispatched = 0;
+    const pending = scopedVersionLookup(
+      () => true,
+      () => held,
+      () => {
+        dispatched++;
+        return true;
+      },
+      controller.signal,
+      10
+    );
+    if (cancelled) controller.abort();
+    assert.equal(await pending, false);
+    settle('two');
+    await Promise.resolve();
+    assert.equal(dispatched, 0);
   }
 });
 test('track order can change but the available roles must match', () => {

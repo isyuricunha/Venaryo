@@ -541,6 +541,7 @@ export function videoEngine(
             nowMs: performance.now(),
             positionMs,
             durationMs: timeline.durationMs(el.duration),
+            live: next.source.IsInfiniteStream === true,
             eligible:
               played &&
               !terminal &&
@@ -573,6 +574,7 @@ export function videoEngine(
                 !terminal &&
                 file === next &&
                 !next.progressiveVodHls &&
+                !next.source.IsInfiniteStream &&
                 !next.source.VenaryoRequiresMediation &&
                 linkType(next.url) !== HLS &&
                 canObserveMissingAudio(el),
@@ -580,10 +582,9 @@ export function videoEngine(
           )
             emit({ type: 'audio-decode-unobserved', positionMs });
         };
-        const progressTimer =
-          next.monitorProgress && !next.source.IsInfiniteStream
-            ? setInterval(observeProgress, 1000)
-            : undefined;
+        const progressTimer = next.monitorProgress
+          ? setInterval(observeProgress, 1000)
+          : undefined;
         let playGeneration = 0;
         const play = () => {
           const at = ++playGeneration;

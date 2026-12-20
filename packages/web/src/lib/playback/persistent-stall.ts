@@ -78,7 +78,7 @@ export function persistentStallCandidate(
       value - positionMs > 1000
     );
   };
-  if (resume && !provenRuntime(from)) return;
+  if (resume && !provenRuntime(from) && !provenRuntime(prior)) return;
   const roles = (source: SourceInfo) =>
     (source.MediaStreams ?? [])
       .filter((track) => track.Type === 'Audio' || track.Type === 'Subtitle')
@@ -114,6 +114,38 @@ export function persistentStallCandidate(
   });
 }
 
+/** A recovery handoff is not an ordinary named bookmark. Revalidate the exact
+ * descriptor from the authorization-scoped named response before any start.
+ * A rotating locator for the same ID is allowed; a different cut is not. */
+export function exactRecoverySource(
+  supplied: readonly SourceInfo[],
+  id: string,
+  startMs: number,
+  durationMs: number,
+  live: boolean
+): SourceInfo | undefined {
+  const exact = supplied.filter((source) => source.Id === id);
+  if (!id || exact.length !== 1 || !Number.isFinite(startMs) || startMs < 0)
+    return;
+  const source = exact[0];
+  if (source.Type === 'Placeholder' || !!source.IsInfiniteStream !== live)
+    return;
+  if (live) return startMs === 0 ? source : undefined;
+  if (startMs > 0) {
+    const observed = (source.RunTimeTicks ?? NaN) / 10000;
+    if (
+      source.VenaryoSourceRuntimeVerified !== true ||
+      !Number.isFinite(observed) ||
+      !Number.isFinite(durationMs) ||
+      durationMs <= 0 ||
+      Math.abs(observed - durationMs) > 2000 ||
+      observed - startMs <= 1000
+    )
+      return;
+  }
+  return source;
+}
+
 /** Existing live channels elect only a distinct, later live version of the same item.
  * Absence of the current ID is not permission to wrap around to the first entry. */
 export function nextLiveCandidate(
@@ -143,11 +175,26 @@ export async function scopedVersionLookup<T>(
   stillOwns: () => boolean,
   lookup: () => Promise<T | undefined>,
   accept: (result: T) => boolean,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  timeoutMs = 12_000
 ): Promise<boolean> {
   if (signal?.aborted || !stillOwns()) return false;
-  const result = await lookup().catch(() => undefined);
-  return result !== undefined && !signal?.aborted && stillOwns()
-    ? accept(result)
-    : false;
+  let stop!: () => void;
+  const stopped = new Promise<undefined>((resolve) => {
+    stop = () => resolve(undefined);
+  });
+  const timer = setTimeout(stop, timeoutMs);
+  signal?.addEventListener('abort', stop, { once: true });
+  try {
+    const result = await Promise.race([
+      stopped,
+      lookup().catch(() => undefined),
+    ]);
+    return result !== undefined && !signal?.aborted && stillOwns()
+      ? accept(result)
+      : false;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', stop);
+  }
 }
