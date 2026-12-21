@@ -22,11 +22,20 @@ export const canDispatchOpening = (until?: number, now = performance.now()) =>
 /** A same-source recovery has one active budget, including across renderer changes. */
 export function createStalledReopenBudget(now: number, paused: boolean) {
   let until = now + OPENING_HARD_LIMIT_MS;
+  let userPositionMs: number | undefined;
   let remaining: number | undefined = paused
     ? OPENING_HARD_LIMIT_MS
     : undefined;
   return {
     until: () => (remaining === undefined ? until : undefined),
+    // Ownership is source-wide: replacing a rejected renderer is not permission
+    // to discard the user's seek or choose a different version on expiry.
+    get userPositionMs() {
+      return userPositionMs;
+    },
+    recordUserSeek(positionMs: number) {
+      userPositionMs = positionMs;
+    },
     setPaused(next: boolean, at: number) {
       if (next) remaining ??= openingTimeLeft(until, at);
       else if (remaining !== undefined) {

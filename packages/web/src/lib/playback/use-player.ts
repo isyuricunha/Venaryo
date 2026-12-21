@@ -289,7 +289,6 @@ export function usePlayer(
         expire(): void;
         reopening?: ReturnType<typeof createStalledReopenBudget>;
         dispatched?: boolean;
-        userPositioned?: boolean;
         setPaused?(paused: boolean): void;
         detach?(): void;
       }
@@ -363,7 +362,7 @@ export function usePlayer(
           at,
           !pausedIntent.current &&
             !manualOpening.current &&
-            !cap.userPositioned &&
+            cap.reopening?.userPositionMs === undefined &&
             document.visibilityState === 'visible',
           callback
         );
@@ -407,7 +406,9 @@ export function usePlayer(
         const cap = openingDeadline.current;
         if (cap && !canDispatchOpening(cap.until)) return cap.expire();
         const ready =
-          cap?.reopening && cap.userPositioned && !cap.dispatched && prepare
+          cap?.reopening?.userPositionMs !== undefined &&
+          !cap.dispatched &&
+          prepare
             ? undefined
             : prepare
               ? prepare()
@@ -426,6 +427,11 @@ export function usePlayer(
         }
         renderer.load({
           ...ready,
+          ...(reopening &&
+            !prepare && {
+              startMs: reopening.userPositionMs ?? ready.startMs,
+              paused: pausedIntent.current,
+            }),
           recoverOpening: manualOpening.current ? false : ready.recoverOpening,
           // The player owns the pausable reopen deadline, including time
           // spent before a converted stream reaches the browser renderer.
@@ -1034,9 +1040,12 @@ export function usePlayer(
           const now = live.current;
           // A renderer rejected before startup may report its initial zero
           // clock. Only a renderer that played can supersede the requested seek.
-          const at = now.started
-            ? (event.positionMs ?? playhead.positionMs)
-            : requestedPosition.current;
+          const reopening = openingDeadline.current?.reopening;
+          const at =
+            reopening?.userPositionMs ??
+            (now.started
+              ? (event.positionMs ?? playhead.positionMs)
+              : requestedPosition.current);
           requestedPosition.current = at;
           if (now.started) recovering.current = snapshotRecovery();
           active.current.close();
@@ -1050,7 +1059,7 @@ export function usePlayer(
               if (saved && saved.rate !== 1) next.setRate?.(saved.rate);
             },
             undefined,
-            openingDeadline.current?.reopening
+            reopening
           );
         };
         if (!hasStarted.current || !retryNamedStartup(event, nextRenderer))
@@ -1311,8 +1320,7 @@ export function usePlayer(
       requestedPosition.current = ms;
       // Keep a new user seek authoritative. It neither grants a new budget
       // nor authorizes an automatic switch to a different version.
-      const cap = openingDeadline.current;
-      if (cap?.reopening) cap.userPositioned = true;
+      openingDeadline.current?.reopening?.recordUserSeek(ms);
       automaticTerminal.cancel();
       engine.seek(ms, snapMs);
       playhead.set({ positionMs: ms });

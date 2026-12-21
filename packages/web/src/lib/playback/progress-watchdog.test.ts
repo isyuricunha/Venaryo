@@ -146,6 +146,22 @@ test('a running reopen has one budget, excluding deliberate pause time', () => {
   assert.equal(canDispatchOpening(budget.until(), 180_000), false);
 });
 
+test('a direct-to-transcode handoff inherits the manual seek and deadline, even for a seek to zero', () => {
+  const direct = { reopening: createStalledReopenBudget(100, false) };
+  assert.equal(direct.reopening.userPositionMs, undefined);
+  direct.reopening.recordUserSeek(8_300);
+  const transcode = { reopening: direct.reopening };
+  assert.equal(transcode.reopening.userPositionMs, 8_300);
+  assert.equal(transcode.reopening.until(), 38_100);
+  transcode.reopening.recordUserSeek(0);
+  assert.equal(direct.reopening.userPositionMs, 0);
+  assert.equal(canDispatchOpening(transcode.reopening.until(), 38_100), false);
+  assert.notEqual(transcode.reopening.userPositionMs, undefined);
+  const nextSource = createStalledReopenBudget(40_000, false);
+  assert.equal(nextSource.userPositionMs, undefined);
+  assert.equal(nextSource.until(), 78_000);
+});
+
 test('a reopen already paused starts its clock at the first explicit resume', () => {
   const budget = createStalledReopenBudget(100, true);
   assert.equal(budget.until(), undefined);
