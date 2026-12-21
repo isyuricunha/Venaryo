@@ -1304,7 +1304,7 @@ async function airingItems(
 }
 
 /**
- * The next episode of each followed anime or caught-up show, where it
+ * The next scheduled episode of each followed show, where it
  * airs before `to`, and watchlisted films that premiere by then, soonest first.
  */
 async function upcomingItems(
@@ -1334,7 +1334,7 @@ async function upcomingItems(
       t: row.mediaType,
       i: seriesIdOf(row.baseId, row.videoId, row.mediaType),
     };
-    return nextToAir(ctx, d, row).catch(() => null);
+    return nextToAir(ctx, d, now).catch(() => null);
   });
   const premieres = await mapLimited(films, UPCOMING_CONCURRENCY, (row) =>
     datedFilm(ctx, row, now).catch(() => [])

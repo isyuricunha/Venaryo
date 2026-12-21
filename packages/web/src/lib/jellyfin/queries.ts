@@ -283,11 +283,11 @@ export function usePersonItems(personId: string, types: string) {
   });
 }
 
-/** The next episode of each show the user is caught up on. */
+/** The next scheduled episode of each followed show. */
 export function useUpcoming() {
   const { client, user } = useSession();
   return useQuery({
-    queryKey: [...useKey(), 'upcoming'],
+    queryKey: [...useKey(), 'upcoming', 'calendar-v2'],
     meta: { cache: 'home' },
     queryFn: () =>
       client.get<BaseItemDtoQueryResult>('/Shows/Upcoming', {

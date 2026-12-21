@@ -163,7 +163,7 @@ export const jellyfinSchema = {
     default: 90,
     label: 'Upcoming window (days)',
     description:
-      'How far ahead the Upcoming row looks for the next episode of each show you are caught up on.',
+      'How far ahead the Upcoming row looks for the next episode of each show you follow.',
     env: 'JELLYFIN_UPCOMING_DAYS',
     requiresRestart: false,
     secret: false,

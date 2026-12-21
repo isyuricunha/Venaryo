@@ -89,15 +89,19 @@ and run `node packages/frontend/scripts/invite-regression.mjs` from the
 repository root. The browser uses intercepted requests. The server mail
 suite exercises SMTP separately with a local Mailpit instance.
 
-### Upcoming anime
+### Upcoming and the calendar
 
-Upcoming selects the nearest dated future episode of a followed anime,
-including watchlisted titles and shows with unfinished episodes. It
-recognizes anime metadata, anime-specific identifiers and the anime genre.
-Providers using only season zero retain their original IDs in Upcoming
-and the calendar. A mixed season list still treats season zero as specials.
-The player does not infer a release date from a weekly cadence. The
-configured horizon and the viewer's own history and watchlist still apply.
+For each profile, Upcoming uses the same recent shows and watchlist as
+the calendar. It shows the earliest unplayed future episode per show
+within the configured window, even if the viewer is midway through
+an episode or has a backlog. This also covers anime listed as regular
+series with translated genres. Next Up and Continue Watching retain
+their playback rules.
+
+Anime providers using only season zero retain their original IDs.
+Mixed season lists still treat season zero as specials. No release date
+is inferred from a weekly cadence. An episode needs a date from the
+provider or a linked tracker.
 
 ### Catalog notifications
 

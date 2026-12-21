@@ -918,31 +918,24 @@ export async function nextUpForSeries(
   return next;
 }
 
-/** Follow anime release dates independently of the Next Up queue. */
+/** Use calendar dates even when a provider labels anime as ordinary series. */
 export async function nextToAir(
   ctx: JellyfinRequestContext,
   d: { t: string; i: string },
-  last: WatchStateRow
+  now: number
 ): Promise<JellyfinItem | null> {
   const meta = await getMeta(ctx, d.t, d.i);
   if (!meta) return null;
-  const schedule = animeSchedule(d.t, meta);
-  const at = await watchingPosition(ctx, d, last, schedule.zeroOnly);
+  const { zeroOnly } = animeSchedule(d.t, meta);
+  // No playback anchor here. A partial episode or backlog belongs to Next Up.
+  const at = await watchingPosition(ctx, d, undefined, zeroOnly);
   if (!at) return null;
-  // A followed anime can have a scheduled release and a backlog at once.
-  // This only changes Upcoming. Continue Watching and Next Up keep their rules.
-  if (schedule.anime) {
-    const next = nearestPremiere(
-      at.eps.filter((slot) => !slotPlayed(slot)),
-      (slot) => slot.video.released,
-      Date.now()
-    );
-    return next ? at.build(next) : null;
-  }
-  if (at.resume) return null;
-  const ahead = at.eps.slice(at.from + 1).filter((e) => !slotPlayed(e));
-  if (ahead.some((e) => !isUnairedVideo(e.video))) return null;
-  return ahead[0] ? at.build(ahead[0]) : null;
+  const next = nearestPremiere(
+    at.eps.filter((slot) => !slotPlayed(slot)),
+    (slot) => slot.video.released,
+    now
+  );
+  return next ? at.build(next) : null;
 }
 
 function resolveOnOpen(ctx: JellyfinRequestContext, asked = false): boolean {
