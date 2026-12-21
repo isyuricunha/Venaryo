@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { after, before, test } from 'node:test';
 import '../index.js';
 import { initialiseConfig } from '../config/index.js';
 import { closeDb, initDb } from '../db/db.js';
@@ -20,6 +20,20 @@ import {
 import { TorrentLibraryRepository } from '../db/repositories/torrent-library.js';
 import { UsenetLibraryRepository } from '../db/repositories/usenet-library.js';
 import { mediaInfoProber, type ProbeTarget } from './probe.js';
+
+let temp: string | undefined;
+before(async () => {
+  temp = await mkdtemp(join(tmpdir(), 'venaryo-probe-identity-'));
+  await initDb(`sqlite://${join(temp, 'fixture.sqlite')}`);
+  await initialiseConfig();
+});
+after(async () => {
+  try {
+    await closeDb();
+  } finally {
+    if (temp) await rm(temp, { recursive: true, force: true });
+  }
+});
 
 // Two real PCM streams long enough for the production reader's plausibility check.
 // They have the same size, no media filename, and different byte rates and lengths.
@@ -48,16 +62,6 @@ test(
     timeout: 30_000,
   },
   async (t) => {
-    const temp = await mkdtemp(join(tmpdir(), 'venaryo-probe-identity-'));
-    t.after(async () => {
-      try {
-        await closeDb();
-      } finally {
-        await rm(temp, { recursive: true, force: true });
-      }
-    });
-    await initDb(`sqlite://${join(temp, 'fixture.sqlite')}`);
-    await initialiseConfig();
     const a = wave(32768);
     const b = wave(65536);
     const opens: string[] = [];
