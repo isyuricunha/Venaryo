@@ -102,3 +102,53 @@ test('does not fold unrelated Japanese titles or distinct editions', () => {
     3
   );
 });
+
+test('localized TVDB and TMDB previews share one card in either order and both remain accessible', () => {
+  const a = row('tvdb:454920', 'Pause: A War Between Humans and AI', {
+    Type: 'Series',
+    ProductionYear: 2024,
+    ProviderIds: { Tmdb: '276365', Tvdb: '454920' },
+  });
+  const b = row('tmdb:276365', '暂停！智序重组', {
+    Type: 'Series',
+    ProductionYear: 2024,
+    ProviderIds: { TMDB: '276365' },
+  });
+  for (const rows of [
+    [a, b],
+    [b, a],
+  ]) {
+    assert.deepEqual(titleCards(rows), [{ item: a, alternatives: [b] }]);
+    assert.equal(titleCards(rows, false).length, 2);
+  }
+  const resumed = { ...b, UserData: { Key: 'b', PlaybackPositionTicks: 20 } };
+  assert.deepEqual(titleCards([a, resumed]), [
+    { item: resumed, alternatives: [a] },
+  ]);
+});
+
+test('shared show IDs do not absorb split releases, conflicting providers or other media', () => {
+  const a = row('a', 'Series', {
+    Type: 'Series',
+    ProviderIds: { Tmdb: '42', AniList: '99' },
+  });
+  const b = { ...a, Id: 'b', Name: 'Série' };
+  for (const other of [
+    { ...b, Type: 'Movie' as const },
+    { ...b, ProductionYear: 2013 },
+    { ...b, ProviderIds: { Tmdb: '42', AniList: '123' } },
+    { ...b, IndexNumber: 2 },
+    ...[
+      'Season 2',
+      '2ª Temporada',
+      'Part One',
+      'Cour 2',
+      'Saga II',
+      'OVA',
+      '第2季',
+      'Special',
+    ].map((Name) => ({ ...b, Name })),
+  ])
+    assert.equal(titleCards([a, other]).length, 2, other.Name);
+  assert.equal(titleCards([a, b]).length, 1);
+});

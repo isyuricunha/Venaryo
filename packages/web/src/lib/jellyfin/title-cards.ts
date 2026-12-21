@@ -40,17 +40,40 @@ function namesOf(item: BaseItemDto) {
 
 function providerKeys(item: BaseItemDto) {
   const ids = new Map<string, string>();
-  for (const [key, value] of Object.entries(item.ProviderIds ?? {})) {
+  for (const [raw, value] of Object.entries(item.ProviderIds ?? {})) {
+    const key = raw.toLowerCase();
     if (
-      !/^(?:Imdb|Tmdb|Tvdb|MyAnimeList|Kitsu|AniList|AniDB|Simkl|Trakt)$/.test(
+      !/^(?:imdb|tmdb|tvdb|myanimelist|kitsu|anilist|anidb|simkl|trakt)$/.test(
         key
       )
     )
       continue;
-    if (value && (key === 'Imdb' ? /^tt\d+$/ : /^[1-9]\d*$/).test(value))
-      ids.set(key, value);
+    const id = String(value ?? '').trim();
+    if ((key === 'imdb' ? /^tt\d{1,18}$/ : /^[1-9]\d{0,17}$/).test(id))
+      ids.set(key, id);
   }
   return ids;
+}
+
+// A TMDB show may also identify individual seasons, specials or split cours.
+// Those still need a matching title, even within the same premiere year.
+function separatePart(item: BaseItemDto): boolean {
+  if (
+    item.SeasonId ||
+    item.ParentIndexNumber != null ||
+    item.IndexNumber != null
+  )
+    return true;
+  return [item.Name, item.OriginalTitle].some(
+    (name) =>
+      name &&
+      (/\b(?:season|temporada|cour|part|parte|ova|oad|ona|specials?|especial|especiais|recap|s\d+|pt\s*\d+|vol(?:ume)?\s*\d+)\b|\b(?:ii|iii|iv|v|vi|vii|viii|ix|x|\d+)$/u.test(
+        normalize(name)
+      ) ||
+        /第[0-9０-９一二三四五六七八九十]+[期季部]|前編|後編|特别篇|特別編/u.test(
+          name
+        ))
+  );
 }
 
 function priority(item: BaseItemDto) {
@@ -88,11 +111,16 @@ export function titleCards(
       year && year >= 1870 && year <= 2200
         ? Array.from(namesOf(item), (name) => [item.Type, year, name].join('|'))
         : [];
-    // The same movie can have completely different localized titles.
-    // Show IDs are not sufficient to establish the identity of a cour.
-    if (item.Type === 'Movie' && year) {
+    // Localized labels need not overlap. A series requires a TMDB ID,
+    // a compatible year and no evidence of a season-specific entry.
+    if (
+      year &&
+      year >= 1870 &&
+      year <= 2200 &&
+      (item.Type === 'Movie' || !separatePart(item))
+    ) {
       for (const [key, value] of ids) {
-        if (key === 'Imdb' || key === 'Tmdb')
+        if (key === 'tmdb' || (item.Type === 'Movie' && key === 'imdb'))
           keys.push([item.Type, year, key, value].join('|'));
       }
     }
@@ -109,14 +137,15 @@ export function titleCards(
     if (matches.size === 1) {
       card = matches.values().next().value!;
       for (const [k, v] of ids) identifiers.get(card)!.set(k, v);
-      if (priority(item) > priority(card.item)) {
+      const rank = priority(item) - priority(card.item);
+      if (rank > 0 || (rank === 0 && ids.size > providerKeys(card.item).size)) {
         card.alternatives.unshift(card.item);
         card.item = item;
       } else card.alternatives.push(item);
     } else {
       card = { item, alternatives: [] };
       cards.push(card);
-      identifiers.set(card, ids);
+      identifiers.set(card, new Map(ids));
     }
     for (const key of keys) {
       const candidates = index.get(key) ?? new Set<TitleCard>();

@@ -107,6 +107,8 @@ it('keeps only bounded, unexpired public title fields for the matching alias and
     originalTitle: 'Orbit',
     releaseInfo: '2026',
     streams: ['private'],
+    _tmdbId: 276365,
+    ids: { tvdb: '454920', other: 'private', mal: 'invalid' },
   };
   index.add('mine', 'scope', [row], 1024, 100);
   const find = (query: string, scope = 'scope') =>
@@ -114,6 +116,7 @@ it('keeps only bounded, unexpired public title fields for the matching alias and
   assert.equal(find('orbita')[0].id, 'tt01');
   assert.equal(find('orbit 2026').length, 1);
   assert.equal(find('orbita')[0].streams, undefined);
+  assert.deepEqual(find('orbita')[0].ids, { tmdb: '276365', tvdb: '454920' });
   assert.equal(find('orbit', 'other').length, 0);
   index.add('mine', 'scope', [{ ...row, id: 'tt02' }], 1024, 100);
   assert.equal(find('orbita').length, 1);

@@ -71,6 +71,14 @@ async def verify(browser, combined):
             return web.json_response(
                 {"SearchHints": [{"Id": "hint", "Name": term + " hint"}]}
             )
+        if path == "/Items" and term == "Localized":
+            if req.query.get("IncludeItemTypes") != ("Movie,Series" if combined else "Series"):
+                return web.json_response(reply([]))
+            aliases = [
+                {**movie(10, "暂停！智序重组", 2024), "Type": "Series", "ProviderIds": {"Tmdb": "276365"}},
+                {**movie(11, "Pause: A War Between Humans and AI", 2024), "Type": "Series", "ProviderIds": {"Tvdb": "454920", "Tmdb": "276365"}},
+            ]
+            return web.json_response(reply(aliases))
         if path != "/Items" or not term or req.query.get("IncludeItemTypes") != mode:
             return web.json_response(reply([]))
         requests.append(term)
@@ -141,6 +149,13 @@ async def verify(browser, combined):
         cards = page.locator('[data-ui="poster-card"]')
         hints = page.locator('[data-ui="search-suggestion"]')
         url = origin + "/jellyfin/web/#/search?q="
+        await page.goto(url + "Localized")
+        await expect(cards).to_have_count(1)
+        await expect(cards.first).to_contain_text("Pause: A War")
+        await page.locator('[data-ui="title-alternatives"]').click()
+        await expect(page.locator('[data-name="open-variant"]')).to_have_count(2)
+        await page.locator('[data-name="open-variant"]').last.click()
+        await page.wait_for_url("**/#/item/" + f"{10:032x}*")
         await page.goto(url + "First")
         await expect(cards).to_have_count(1)
         await field.fill("Slow")

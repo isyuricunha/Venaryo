@@ -114,10 +114,13 @@ not validate the relevance of each result from a dedicated search provider.
 Within each home catalog row, Discover grid or search result set, the web
 app groups compatible movie or series listings by type, year and normalized
 title. Exact IMDb or TMDB movie IDs also connect translations from the same
-year. Conflicting provider IDs, missing years and distinct season labels stay
-separate. A shared series ID alone never identifies a particular anime cour.
+year. Series with different localized names can share a card when the TMDB
+show ID and premiere year match. Explicit season, part and special labels
+block this translation shortcut. Conflicting provider IDs and missing years
+stay separate. The provisional index retains validated public provider IDs
+so it can apply the same rule before the live response arrives.
 The card favors a listing with playback progress, then a favorite, a watched
-listing or one with known provider IDs. Use the count on a card or its
+listing or one with known provider IDs. More IDs break ties. Use the count on a card or its
 context menu to open an alternate listing. Each keeps its original details,
 sources and watch state. Catalog pagination, favorites, history, stock
 Jellyfin libraries and the native API response format are unchanged.

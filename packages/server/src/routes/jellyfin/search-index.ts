@@ -1,6 +1,7 @@
 import {
   config,
   defaultVideoIdOf,
+  providerIdsFrom,
   UserRepository,
   type MetaPreview,
 } from '@aiostreams/core';
@@ -67,6 +68,15 @@ export class SearchIndex {
           item.poster && item.poster.length <= 2048 ? item.poster : undefined,
         releaseInfo: String(item.releaseInfo ?? '').slice(0, 16),
       };
+      // Keep the same public identity hints on provisional and final cards.
+      // Never retain arbitrary addon fields or URLs from a provider map.
+      const ids: Record<string, string> = {};
+      for (const [provider, value] of Object.entries(providerIdsFrom(item))) {
+        if (!/^(?:tt)?[0-9]{1,18}$/.test(value)) continue;
+        ids[provider === 'MyAnimeList' ? 'mal' : provider.toLowerCase()] =
+          value;
+      }
+      if (Object.keys(ids).length) title.ids = ids;
       const original =
         typeof item.originalTitle === 'string'
           ? item.originalTitle.slice(0, 256)
