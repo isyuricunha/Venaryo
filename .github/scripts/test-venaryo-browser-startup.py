@@ -111,6 +111,7 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
     progress_release = asyncio.Event()
     progress_requests = []
     stall_manifests = []
+    hold_reopened = False
     stall_blocked = asyncio.Event()
     stall_release = asyncio.Event()
     stall_requests = []
@@ -177,7 +178,7 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
             return web.Response(text="WEBVTT\n\n00:00:00.000 --> 00:00:39.000\nSynthetic selected subtitle\n", content_type="text/vtt")
         if progress_watchdog and path == "/media/stall/index.m3u8":
             stall_manifests.append(True)
-            if len(stall_manifests) >= 2 and not persistent_stall:
+            if len(stall_manifests) >= 2 and not persistent_stall and not hold_reopened:
                 stall_release.set()
             return web.FileResponse(clip.parent / "stall.m3u8", headers={
                 "Content-Type": "application/vnd.apple.mpegurl", "Cache-Control": "no-store"})
@@ -186,6 +187,9 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
             assert name in {f"seg{i}.ts" for i in range(40)}
             stall_requests.append((len(stall_manifests),name))
             cutoff = 8 if persistent_stall and len(stall_manifests) >= 2 else 4
+            if hold_reopened and len(stall_manifests) >= 2:
+                # Metadata is available but the bookmarked segment never arrives.
+                cutoff = 1
             if int(name[3:-3]) >= cutoff and not stall_release.is_set():
                 stall_blocked.set()
                 await stall_release.wait()
@@ -1485,6 +1489,23 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                     reopened = [int(name[3:-3]) for generation,name in stall_requests if generation == 2]
                     assert reopened and reopened[0] >= 2, reopened
                     print("Recovered media clock and first new fragment:", round(after,2),reopened[0])
+                    await page.close()
+                    stall_manifests.clear()
+                    stall_blocked.clear()
+                    stall_release.clear()
+                    hold_reopened = True
+                    page = await launch(play("stall"))
+                    await page.wait_for_function("document.querySelector('video')?.currentTime > 0.3", timeout=20_000)
+                    await poll(lambda: len(stall_manifests) == 2, 32)
+                    reopened_at = asyncio.get_running_loop().time()
+                    # The actual renderer decides whether to seek and report
+                    # playing; do not synthesize events or shorten its timeout.
+                    failure = page.locator('[data-ui="player-error"]')
+                    await failure.get_by_role("button", name="Other versions").wait_for(timeout=45_000)
+                    assert not stall_release.is_set() and len(stall_manifests) == 2
+                    assert parse_qs(urlsplit(page.url).fragment.split("?", 1)[1])["source"] == [SOURCES["stall"]]
+                    print("Verified: an unfulfilled same-source reopen offered recovery controls after",
+                          round(asyncio.get_running_loop().time() - reopened_at, 2), "s.")
                     await page.close()
                     print("Verified: paused real VOD was not reopened; a genuine segment stall reopened the same source once and resumed past the stalled position.")
                 finally:

@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import {
   createProgressWatchdog,
   createOpeningWatchdog,
+  createStalledReopenBudget,
   createOpeningProgress,
   canDispatchOpening,
   nativeHlsIdleLimit,
@@ -132,6 +133,26 @@ test('a recovery that waited for authorization cannot override a new pause, seek
   assert.equal(shouldReopenStalledSource(4000, 4000, 4000, true), false);
   assert.equal(shouldReopenStalledSource(4000, 4000, NaN, false), false);
 });
+test('a running reopen has one budget, excluding deliberate pause time', () => {
+  const budget = createStalledReopenBudget(100, false);
+  assert.equal(budget.until(), 38_100);
+  budget.setPaused(true, 8_100);
+  budget.setPaused(true, 100_000);
+  assert.equal(budget.until(), undefined);
+  budget.setPaused(false, 150_000);
+  budget.setPaused(false, 150_200);
+  assert.equal(budget.until(), 180_000);
+  assert.equal(canDispatchOpening(budget.until(), 179_999), true);
+  assert.equal(canDispatchOpening(budget.until(), 180_000), false);
+});
+
+test('a reopen already paused starts its clock at the first explicit resume', () => {
+  const budget = createStalledReopenBudget(100, true);
+  assert.equal(budget.until(), undefined);
+  budget.setPaused(false, 70_000);
+  assert.equal(budget.until(), 108_000);
+});
+
 test('a stuck opening requires contiguous active time and resets on interruption', () => {
   const timer = createOpeningWatchdog(100_000);
   for (let n = 0; n < 20; n++)

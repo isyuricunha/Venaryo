@@ -162,8 +162,14 @@ export function PlayerControls({
     resume?: boolean;
   } | null>(null);
   const scrubbing = React.useRef(scrub);
-  // Until the first frame only Back works; a player in its own window is watched there.
-  const ready = state.started || state.pausedFrameReady || !!player.external;
+  // Recovery of a previously playing source keeps the viewer in control,
+  // without reporting a frame from the replacement before it is ready.
+  const ready = !!(
+    state.started ||
+    state.pausedFrameReady ||
+    state.reopeningSource ||
+    player.external
+  );
   const busy =
     menus > 0 ||
     picking !== null ||

@@ -46,6 +46,8 @@ export interface EngineFile {
   recoverOpening?: boolean;
   /** Monotonic hard limit shared by all renderers of the original opening. */
   openingUntilMs?: number;
+  /** A monitored VOD reopen must prove that its new renderer actually resumed. */
+  confirmReopened?: () => boolean;
   /** Explicit Try again, not an automatic recovery or a new prepared grant. */
   manualRetry?: true;
   startMs: number;

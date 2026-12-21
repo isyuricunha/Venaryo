@@ -36,6 +36,8 @@ export interface PlayerState {
   started: boolean;
   /** A frame at the requested position is available before a paused start plays. */
   pausedFrameReady?: boolean;
+  /** Controls remain usable during a reopen after this version already played. */
+  reopeningSource?: boolean;
   /** The file is open and its tracks known, whether or not it plays yet. */
   loaded: boolean;
   paused: boolean;

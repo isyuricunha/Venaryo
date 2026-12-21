@@ -580,6 +580,10 @@ export function videoEngine(
           next.openingUntilMs ?? performance.now() + OPENING_HARD_LIMIT_MS
         );
         const openingProgress = createOpeningProgress();
+        const reopenProgress = next.confirmReopened && createOpeningProgress();
+        reopenProgress?.arm();
+        let metadata = false;
+        let userPositioned = false;
         let openingPaused = !!next.paused;
         let observationId = 0;
         let nativeResource: string | undefined;
@@ -591,6 +595,7 @@ export function videoEngine(
         let maxBufferedMs = 0;
         const openingEligible = () =>
           !!next.recoverOpening &&
+          !next.confirmReopened &&
           !played &&
           !terminal &&
           file === next &&
@@ -613,6 +618,7 @@ export function videoEngine(
           openingIdle = false;
           openingWatch.reset();
           openingProgress.reset();
+          reopenProgress?.reset();
           watchdog.reset();
           audioWatchdog.reset();
         };
@@ -621,10 +627,44 @@ export function videoEngine(
           watchdog.rearm();
           openingProgress.cancel();
         };
-        userSeek = renewObservation;
+        userSeek = () => {
+          if (reopenProgress) userPositioned = true;
+          renewObservation();
+        };
+        const started = () => {
+          played = true;
+          deadline.close();
+          embedded?.setPlaying(true);
+          set({ started: true, paused: false, waiting: false });
+        };
+        const confirmProgress = (now: number, positionMs: number) => {
+          // A queued playing event can arrive after loadedmetadata starts a
+          // seek, before the browser has a frame at the requested position.
+          if (
+            !played &&
+            reopenProgress?.sample(
+              now,
+              positionMs,
+              el.playbackRate,
+              metadata &&
+                file === next &&
+                !terminal &&
+                !openingPaused &&
+                !el.paused &&
+                !el.seeking &&
+                !el.ended &&
+                !el.error &&
+                el.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
+                document.visibilityState === 'visible'
+            ) &&
+            next.confirmReopened?.()
+          )
+            started();
+        };
         const observeProgress = () => {
           const positionMs = el.currentTime * 1000;
           const now = performance.now();
+          confirmProgress(now, positionMs);
           const eligible = openingEligible();
           if (eligible) {
             const ahead = bufferedAhead(el) ?? 0;
@@ -763,8 +803,9 @@ export function videoEngine(
         };
         const handlers: Record<string, (event: Event) => void> = {
           loadedmetadata: () => {
+            metadata = true;
             // Growing HLS delegates the initial position to hls.js before it loads a segment.
-            if (!next.progressiveVodHls && next.startMs)
+            if (!next.progressiveVodHls && next.startMs && !userPositioned)
               el.currentTime = next.startMs / 1000;
             reportDuration();
             listTracks();
@@ -772,10 +813,8 @@ export function videoEngine(
           },
           durationchange: reportDuration,
           playing: () => {
-            played = true;
-            deadline.close();
-            embedded?.setPlaying(true);
-            set({ started: true, paused: false, waiting: false });
+            if (reopenProgress && !played) return;
+            started();
           },
           pause: () => {
             // load(), a network failure or a revoked renderer can pause a new
@@ -898,6 +937,9 @@ export function videoEngine(
         if (next.recovery) {
           el.defaultPlaybackRate = next.recovery.rate;
           el.playbackRate = next.recovery.rate;
+          // Applying the restored rate can be a DOM no-op. Synchronize the
+          // controller even when the media element emits no ratechange.
+          set({ rate: el.playbackRate });
         }
         el.autoplay = !next.paused;
         if (next.paused) set({ paused: true });

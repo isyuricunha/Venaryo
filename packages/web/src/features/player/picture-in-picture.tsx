@@ -79,7 +79,7 @@ export function PictureInPicture({
   usePlayerKeys({
     player,
     root,
-    ready: started,
+    ready: started || !!player.state.reopeningSource,
     visible: () => visible,
     wake,
     glancing: () => false,

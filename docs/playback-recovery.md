@@ -101,6 +101,15 @@ A decoded frame at the requested paused position completes opening and remains
 visible without recording a playback start. A paused opening with no ready
 frame still obeys its cutoff.
 
+If a previously playing browser VOD stalls, its same-version reopen gets up to
+38 seconds of unpaused foreground time. A `playing` event during the internal
+seek is not enough: the replacement must present playable data and an advancing
+timeline after the seek. Pause and seek remain available during recovery.
+A manually selected quality stays selected; if that version cannot resume, the
+viewer can retry it or choose another version. A slow but successful reopen
+retains playback speed and the bookmark. This is separate from the deadline on
+initial automatic playback.
+
 ## MP4 relay after a direct playback failure
 
 When a browser cannot follow a redirect, the exact-source fallback can

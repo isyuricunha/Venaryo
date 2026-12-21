@@ -19,6 +19,24 @@ export const openingTimeLeft = (until: number, now = performance.now()) =>
 export const canDispatchOpening = (until?: number, now = performance.now()) =>
   until === undefined || openingTimeLeft(until, now) > 0;
 
+/** A same-source recovery has one active budget, including across renderer changes. */
+export function createStalledReopenBudget(now: number, paused: boolean) {
+  let until = now + OPENING_HARD_LIMIT_MS;
+  let remaining: number | undefined = paused
+    ? OPENING_HARD_LIMIT_MS
+    : undefined;
+  return {
+    until: () => (remaining === undefined ? until : undefined),
+    setPaused(next: boolean, at: number) {
+      if (next) remaining ??= openingTimeLeft(until, at);
+      else if (remaining !== undefined) {
+        until = at + remaining;
+        remaining = undefined;
+      }
+    },
+  };
+}
+
 // Only count contiguous foreground time with active playback intent.
 export function createOpeningWatchdog(until: number) {
   let last: number | undefined;

@@ -21,6 +21,7 @@ import type { RecoveryPreferences } from './recovery-preferences';
 import {
   OPENING_HARD_LIMIT_MS,
   canDispatchOpening,
+  createStalledReopenBudget,
   openingTimeLeft,
   shouldReopenStalledSource,
 } from './progress-watchdog';
@@ -283,21 +284,30 @@ export function usePlayer(
   const openingRetired = React.useRef(false);
   const openingDeadline = React.useRef<
     | {
-        until: number;
-        timer: ReturnType<typeof setTimeout>;
+        until: number | undefined;
+        timer?: ReturnType<typeof setTimeout>;
         expire(): void;
+        reopening?: ReturnType<typeof createStalledReopenBudget>;
+        dispatched?: boolean;
+        userPositioned?: boolean;
+        setPaused?(paused: boolean): void;
+        detach?(): void;
       }
     | undefined
   >(undefined);
   const clearOpeningDeadline = () => {
-    if (openingDeadline.current) clearTimeout(openingDeadline.current.timer);
+    if (openingDeadline.current) {
+      clearTimeout(openingDeadline.current.timer);
+      openingDeadline.current.detach?.();
+    }
     openingDeadline.current = undefined;
   };
   const openSource = (
     renderer: PlayerEngine,
     file: EngineFile,
     afterLoad?: () => void,
-    prepare?: () => EngineFile | undefined
+    prepare?: () => EngineFile | undefined,
+    reopening?: ReturnType<typeof createStalledReopenBudget>
   ) => {
     const generation = ++openGeneration.current;
     const current = () =>
@@ -305,7 +315,7 @@ export function usePlayer(
     clearOpeningDeadline();
     openingRetired.current = false;
     mediaAccessBlocked.current = false;
-    patch({ startupSlow: false });
+    patch({ startupSlow: false, reopeningSource: false });
     const limit = hasStarted.current
       ? undefined
       : Math.min(
@@ -315,7 +325,7 @@ export function usePlayer(
     const monitorOpening =
       !manualOpening.current &&
       (!!file.recoverOpening || Number.isFinite(limit));
-    if (monitorOpening) {
+    if (monitorOpening || reopening) {
       const now = performance.now();
       const localUntil = file.recoverOpening
         ? now + OPENING_HARD_LIMIT_MS
@@ -327,7 +337,9 @@ export function usePlayer(
             limit ?? Infinity
           ));
       const expire = () => {
-        if (!current() || openingDeadline.current?.expire !== expire) return;
+        const cap = openingDeadline.current;
+        if (!current() || cap?.expire !== expire || cap.until === undefined)
+          return;
         clearOpeningDeadline();
         const evaluated = ++openGeneration.current;
         const action = interaction.current;
@@ -341,19 +353,51 @@ export function usePlayer(
         // Stop this exact renderer and revoke its managed lease before an
         // alternate lookup. No late frame can override the terminal ruling.
         renderer.close();
-        patch({ waiting: false, reconnecting: false, startupSlow: false });
+        patch({
+          waiting: false,
+          reconnecting: false,
+          startupSlow: false,
+          reopeningSource: false,
+        });
         failover.openingExpired(
           at,
-          !pausedIntent.current && document.visibilityState === 'visible',
+          !pausedIntent.current &&
+            !manualOpening.current &&
+            !cap.userPositioned &&
+            document.visibilityState === 'visible',
           callback
         );
       };
-      openingDeadline.current = {
-        until,
-        timer: setTimeout(expire, Math.ceil(openingTimeLeft(until, now))),
+      const cap: NonNullable<typeof openingDeadline.current> = {
+        until: reopening ? reopening.until() : until,
         expire,
+        reopening,
       };
-      if (!canDispatchOpening(until)) return expire();
+      const schedule = () => {
+        clearTimeout(cap.timer);
+        if (cap.until !== undefined)
+          cap.timer = setTimeout(expire, Math.ceil(openingTimeLeft(cap.until)));
+      };
+      if (reopening) {
+        // A background tab may throttle the progress samples needed to prove
+        // recovery, including when video is in picture-in-picture.
+        cap.setPaused = (paused) => {
+          reopening.setPaused(
+            paused || document.visibilityState !== 'visible',
+            performance.now()
+          );
+          cap.until = reopening.until();
+          schedule();
+        };
+        const visibility = () => cap.setPaused?.(pausedIntent.current);
+        document.addEventListener('visibilitychange', visibility);
+        cap.detach = () =>
+          document.removeEventListener('visibilitychange', visibility);
+        visibility();
+      }
+      openingDeadline.current = cap;
+      if (!canDispatchOpening(cap.until)) return expire();
+      schedule();
     }
     withDirectMediaAccess(
       latest.current.client,
@@ -362,7 +406,12 @@ export function usePlayer(
         if (!current()) return;
         const cap = openingDeadline.current;
         if (cap && !canDispatchOpening(cap.until)) return cap.expire();
-        const ready = prepare ? prepare() : file;
+        const ready =
+          cap?.reopening && cap.userPositioned && !cap.dispatched && prepare
+            ? undefined
+            : prepare
+              ? prepare()
+              : file;
         if (!ready) {
           clearOpeningDeadline();
           return;
@@ -371,10 +420,30 @@ export function usePlayer(
         endIncident('cancelled');
         startupReport.current?.closed();
         startupReport.current = latest.current.startDiagnostics?.();
+        if (cap?.reopening) {
+          cap.dispatched = true;
+          patch({ reopeningSource: true });
+        }
         renderer.load({
           ...ready,
           recoverOpening: manualOpening.current ? false : ready.recoverOpening,
-          openingUntilMs: cap?.until,
+          // The player owns the pausable reopen deadline, including time
+          // spent before a converted stream reaches the browser renderer.
+          openingUntilMs: reopening ? undefined : cap?.until,
+          ...(reopening && {
+            confirmReopened: () => {
+              if (!current()) return false;
+              const held = openingDeadline.current;
+              if (held?.reopening === reopening) {
+                if (!canDispatchOpening(held.until)) {
+                  held.expire();
+                  return false;
+                }
+                clearOpeningDeadline();
+              }
+              return true;
+            },
+          }),
           ...(manualOpening.current && { manualRetry: true as const }),
         });
         afterLoad?.();
@@ -391,6 +460,7 @@ export function usePlayer(
         patch({
           waiting: false,
           reconnecting: false,
+          reopeningSource: false,
           error:
             failure === 'signed-out'
               ? t`Sign out and sign in again to play this video.`
@@ -511,7 +581,9 @@ export function usePlayer(
 
   const snapshotRecovery = () =>
     captureRecovery(
-      live.current.rate,
+      // Native resources can reset their reported rate when replacing their
+      // media. The last chosen recovery rate survives that transient reset.
+      recovering.current?.rate ?? live.current.rate,
       live.current.audio,
       live.current.subtitle === null && !manualSubtitle.current
         ? undefined
@@ -588,6 +660,12 @@ export function usePlayer(
         requestedPosition.current = at;
         const observed = incident.current;
         const renderer = active.current;
+        const reopening =
+          hasStarted.current &&
+          latest.current.monitorProgress &&
+          renderer.monitorsProgress
+            ? createStalledReopenBudget(performance.now(), pausedIntent.current)
+            : undefined;
         let rate = 1;
         openSource(
           renderer,
@@ -611,20 +689,21 @@ export function usePlayer(
             if (stall === 'automatic' && observed)
               endIncident('reopen', observed);
             recovering.current = snapshotRecovery();
-            rate = now.rate;
+            rate = recovering.current.rate;
             restart();
             return {
               ...latestFile.current(requestedPosition.current),
               paused,
               recovery: recovering.current,
             };
-          }
+          },
+          reopening
         );
       },
       failed: (error, retry) => {
         if (mediaAccessBlocked.current) return;
         endIncident('exhausted');
-        patch({ error });
+        patch({ error, reopeningSource: false });
         setRetry({
           label: retry.label,
           run: () => {
@@ -753,6 +832,7 @@ export function usePlayer(
     switch (event.type) {
       case 'autoplay-blocked':
         pausedIntent.current = true;
+        openingDeadline.current?.setPaused?.(true);
         endIncident('cancelled');
         automaticTerminal.cancel();
         failover.cancelObserved();
@@ -765,11 +845,22 @@ export function usePlayer(
         return;
       case 'state': {
         const cap = openingDeadline.current;
+        // An old renderer may still report while its replacement is being
+        // resolved. Only the new browser renderer can confirm this reopen.
+        if (
+          cap?.reopening &&
+          event.state.started &&
+          (!cap.dispatched || active.current.monitorsProgress)
+        )
+          return;
         // A decoder-ready frame at the intended paused position completes
         // opening without pretending this renderer played.
         if (
           event.state.started ||
-          (cap && pausedIntent.current && event.state.pausedFrameReady)
+          (cap &&
+            !cap.reopening &&
+            pausedIntent.current &&
+            event.state.pausedFrameReady)
         ) {
           if (cap && !canDispatchOpening(cap.until)) return cap.expire();
           clearOpeningDeadline();
@@ -779,14 +870,19 @@ export function usePlayer(
             manualOpening.current = false;
             startupReport.current?.started();
           }
-          patch({ startupSlow: false });
+          patch({ startupSlow: false, reopeningSource: false });
           automaticTerminal.cancel();
           namedStartup.cancel();
         }
         return patch(event.state);
       }
       case 'position':
-        return playhead.set(event);
+        // Keep the last position while the replacement's internal seek runs.
+        return playhead.set(
+          openingDeadline.current?.dispatched
+            ? { buffered: event.buffered }
+            : event
+        );
       case 'tracks':
         live.current.tracks = event.tracks;
         return setTracks(event.tracks);
@@ -812,6 +908,7 @@ export function usePlayer(
       case 'playback-stalled':
         if (
           latest.current.monitorProgress &&
+          !openingDeadline.current?.reopening &&
           !pausedIntent.current &&
           !live.current.paused &&
           !live.current.error
@@ -951,7 +1048,9 @@ export function usePlayer(
             { ...file, paused: pausedIntent.current, recovery: saved },
             () => {
               if (saved && saved.rate !== 1) next.setRate?.(saved.rate);
-            }
+            },
+            undefined,
+            openingDeadline.current?.reopening
           );
         };
         if (!hasStarted.current || !retryNamedStartup(event, nextRenderer))
@@ -1190,6 +1289,7 @@ export function usePlayer(
       ++interaction.current;
       failover.cancelObserved();
       pausedIntent.current = !live.current.paused;
+      openingDeadline.current?.setPaused?.(pausedIntent.current);
       if (pausedIntent.current) recovery?.suspend();
       automaticTerminal.cancel();
       engine.setPaused(pausedIntent.current);
@@ -1199,6 +1299,7 @@ export function usePlayer(
       ++interaction.current;
       failover.cancelObserved();
       pausedIntent.current = paused;
+      openingDeadline.current?.setPaused?.(paused);
       if (paused) recovery?.suspend();
       automaticTerminal.cancel();
       engine.setPaused(paused);
@@ -1208,6 +1309,10 @@ export function usePlayer(
       ++interaction.current;
       failover.cancelObserved();
       requestedPosition.current = ms;
+      // Keep a new user seek authoritative. It neither grants a new budget
+      // nor authorizes an automatic switch to a different version.
+      const cap = openingDeadline.current;
+      if (cap?.reopening) cap.userPositioned = true;
       automaticTerminal.cancel();
       engine.seek(ms, snapMs);
       playhead.set({ positionMs: ms });
