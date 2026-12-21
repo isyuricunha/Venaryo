@@ -236,7 +236,7 @@ it('accepts the invite with a username and password and inherits the sources', a
     {
       method: 'POST',
       body: JSON.stringify({
-        username: inviteUsername,
+        username: ' ' + inviteUsername.toUpperCase() + ' ',
         password: invitePassword,
       }),
     }

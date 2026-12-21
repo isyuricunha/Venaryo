@@ -122,6 +122,7 @@ export const PasswordInput = React.forwardRef<
               ref={ref}
             />
             <PasswordToggleField.Toggle
+              id={undefined}
               className={cn(
                 'absolute end-0 top-0 h-full px-3',
                 'text-muted-foreground hover:text-foreground',

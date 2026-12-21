@@ -40,7 +40,7 @@ export function ResetPage() {
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
-    if (!password) return;
+    if (!password || reset.isPending || reset.isSuccess) return;
     if (password !== confirm) {
       toast.error('Passwords do not match');
       return;
@@ -50,7 +50,10 @@ export function ResetPage() {
 
   if (done) {
     return (
-      <main className="min-h-screen flex items-center justify-center px-6">
+      <main
+        translate="no"
+        className="min-h-screen flex items-center justify-center px-6"
+      >
         <Card className="w-full max-w-sm p-6">
           <h1 className="text-lg font-semibold mb-2">Password updated</h1>
           <p className="text-sm text-[--muted]">
@@ -69,7 +72,10 @@ export function ResetPage() {
         : null;
 
   return (
-    <main className="min-h-screen flex items-center justify-center px-6">
+    <main
+      translate="no"
+      className="min-h-screen flex items-center justify-center px-6"
+    >
       <Card className="w-full max-w-sm p-6">
         <div className="flex flex-col items-center gap-2 mb-6">
           <img
@@ -87,6 +93,9 @@ export function ResetPage() {
             label="New password"
             id="password"
             name="password"
+            minLength={6}
+            maxLength={255}
+            autoComplete="new-password"
             value={password}
             required
             placeholder="At least 6 characters"
@@ -96,6 +105,7 @@ export function ResetPage() {
             label="Confirm password"
             id="confirm"
             name="confirm"
+            autoComplete="new-password"
             value={confirm}
             required
             placeholder="Repeat the new password"
@@ -109,7 +119,7 @@ export function ResetPage() {
             disabled={reset.isPending}
             className="w-full"
           >
-            Reset password
+            <span>Reset password</span>
           </Button>
         </form>
       </Card>

@@ -22,6 +22,8 @@ const APIError = constants.APIError;
 const credentials = z.object({
   username: z
     .string()
+    .trim()
+    .toLowerCase()
     .min(2)
     .max(64)
     .regex(
@@ -41,12 +43,15 @@ router.get('/invite/:token', userCreateRateLimiter, async (req, res, next) => {
       next(new APIError(constants.ErrorCode.INVALID_TOKEN));
       return;
     }
-    res.status(200).json(
-      createResponse({
-        success: true,
-        data: { email: row.email, expiresAt: row.expires_at },
-      })
-    );
+    res
+      .set('Cache-Control', 'no-store')
+      .status(200)
+      .json(
+        createResponse({
+          success: true,
+          data: { email: row.email, expiresAt: row.expires_at },
+        })
+      );
   } catch (error) {
     logger.error(error);
     next(new APIError(constants.ErrorCode.INTERNAL_SERVER_ERROR));
