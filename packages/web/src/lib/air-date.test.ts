@@ -1,3 +1,4 @@
+/* eslint-disable lingui/no-unlocalized-strings -- test names */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { airDay, dateOnly, premiereTime } from './air-date';
