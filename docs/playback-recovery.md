@@ -107,8 +107,11 @@ seek is not enough: the replacement must present playable data and an advancing
 timeline after the seek. Pause and seek remain available during recovery.
 A manually selected quality stays selected; if that version cannot resume, the
 viewer can retry it or choose another version. A slow but successful reopen
-retains playback speed and the bookmark. This is separate from the deadline on
-initial automatic playback.
+retains playback speed and the bookmark. A Jellyfin conversion of the same
+version inherits the existing deadline. If the viewer seeks during recovery,
+a timeout offers a retry rather than switching versions. Changes to the position,
+pause state or speed while the server prepares that conversion take effect
+when the replacement opens. Initial automatic playback has a separate deadline.
 
 ## MP4 relay after a direct playback failure
 

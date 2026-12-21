@@ -155,6 +155,10 @@ export function transcodingEngine(
     // A text subtitle to show once the next conversion opens.
     let wanted: string | null | undefined;
     let generation = 0;
+    // The server can issue a conversion after the user has changed its target.
+    // Keep explicit intent with the still-pending generation, not the old video.
+    type PendingIntent = { seekMs?: number; paused?: boolean; rate?: number };
+    let pending: PendingIntent | undefined;
 
     const engine: PlayerEngine = inner((event) => {
       switch (event.type) {
@@ -172,7 +176,12 @@ export function transcodingEngine(
           const state = { ...event.state };
           delete state.audio;
           if ('subtitle' in state) state.subtitle = burned ?? state.subtitle;
-          if (state.paused !== undefined) paused = state.paused;
+          if (state.paused !== undefined) {
+            state.paused = pending?.paused ?? state.paused;
+            paused = state.paused;
+          }
+          if (state.rate !== undefined && pending?.rate !== undefined)
+            state.rate = pending.rate;
           // Reports name it once it plays, as a server takes a conversion it
           // hasn't started for the file itself.
           if (state.started && current && !current.played) {
@@ -185,7 +194,10 @@ export function transcodingEngine(
           return emit({ type: 'state', state });
         }
         case 'position':
-          if (event.positionMs !== undefined) positionMs = event.positionMs;
+          if (event.positionMs !== undefined) {
+            positionMs = pending?.seekMs ?? event.positionMs;
+            return emit({ ...event, positionMs });
+          }
           return emit(event);
         case 'loaded':
           if (wanted !== undefined) engine.setSubtitle(wanted);
@@ -203,6 +215,8 @@ export function transcodingEngine(
     const open = async (from: number) => {
       if (!file) return;
       const at = ++generation;
+      const intent: PendingIntent = { ...pending };
+      pending = intent;
       try {
         const next = await server.open(
           file.source,
@@ -213,17 +227,24 @@ export function transcodingEngine(
         if (current) server.close(current);
         current = next;
         emit({ type: 'state', state: { audio, subtitle: burned } });
+        if (at !== generation) return;
+        pending = undefined;
         engine.load({
           ...file,
           url: next.url,
-          startMs: from,
-          paused,
+          startMs: intent.seekMs ?? from,
+          paused: intent.paused ?? paused,
+          ...(intent.rate !== undefined && {
+            recovery: { ...file.recovery, rate: intent.rate },
+          }),
           // A conversion has no subtitles of its own to read.
           source: {
             ...next.source,
             Container: next.source.TranscodingContainer ?? 'ts',
           },
         });
+        if (at === generation && intent.rate !== undefined)
+          engine.setRate?.(intent.rate);
       } catch (error) {
         if (at !== generation) return;
         appLog('warn', `player: no conversion: ${String(error)}`);
@@ -233,7 +254,12 @@ export function transcodingEngine(
             comment: 'Follows "Playback failed:"',
             message: 'the server could not convert this version',
           }),
-          retry: { label: t`Try again`, run: () => void open(from) },
+          retry: {
+            label: t`Try again`,
+            run: () => {
+              if (at === generation) void open(intent.seekMs ?? from);
+            },
+          },
         });
       }
     };
@@ -245,6 +271,7 @@ export function transcodingEngine(
     return {
       ...engine,
       load(next) {
+        pending = undefined;
         file = next;
         opened = false;
         wanted = undefined;
@@ -274,10 +301,34 @@ export function transcodingEngine(
       },
       close() {
         generation++;
+        pending = undefined;
         engine.close();
         if (current) server.close(current);
         current = null;
       },
+      seek(ms, snapMs) {
+        if (pending) {
+          pending.seekMs = ms;
+          positionMs = ms;
+        }
+        if (!pending || current) engine.seek(ms, snapMs);
+      },
+      setPaused(value) {
+        if (pending) {
+          pending.paused = paused = value;
+          emit({ type: 'state', state: { paused: value } });
+        }
+        if (!pending || current) engine.setPaused(value);
+      },
+      setRate:
+        engine.setRate &&
+        ((rate) => {
+          if (pending) {
+            pending.rate = rate;
+            emit({ type: 'state', state: { rate } });
+          }
+          if (!pending || current) engine.setRate?.(rate);
+        }),
       setAudio(id) {
         if (id === audio || !tracks.some((t) => t.id === id)) return;
         audio = id;
