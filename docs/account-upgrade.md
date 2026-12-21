@@ -70,24 +70,64 @@ Settings → About offers upstream stable packages for desktop, Android,
 webOS and Tizen. The default of 50 additional profiles per configuration
 does not override explicit limits or the independent Discord signup quota.
 
+### Email invitation and password reset
+
+Open the latest invitation in a browser. The username accepts 2–64 ASCII
+letters, digits, dots, underscores and dashes, with a letter or digit at
+each end. It is stored in lowercase. A rejected username can be corrected
+without leaving the page. A link that has already been used, revoked or
+expired requires a new invitation.
+
+If the mailbox received a message but the browser reports a DOM error,
+check the invitation page separately from SMTP delivery. The form keeps
+its changing button text inside elements so translation tools can replace
+text nodes during a pending request. To reproduce this case, run
+`pnpm -F frontend build`, install the locked demo dependencies with
+`npm ci --prefix demo --ignore-scripts`, install the test browser with
+`node demo/node_modules/playwright-core/cli.js install chromium --only-shell`
+and run `node packages/frontend/scripts/invite-regression.mjs` from the
+repository root. The browser uses intercepted requests. The server mail
+suite exercises SMTP separately with a local Mailpit instance.
+
+### Upcoming anime
+
+Upcoming selects the nearest dated future episode of a followed anime,
+including watchlisted titles and shows with unfinished episodes. It
+recognizes anime metadata, anime-specific identifiers and the anime genre.
+Providers using only season zero retain their original IDs in Upcoming
+and the calendar. A mixed season list still treats season zero as specials.
+The player does not infer a release date from a weekly cadence. The
+configured horizon and the viewer's own history and watchlist still apply.
+
 ### Catalog notifications
 
-In Dashboard → Users, enter a Discord incoming webhook and choose Save
-and enable. Delivery is off by default. The encrypted webhook is never
-returned by the controls API. Use a dedicated channel. Disable or remove
-the hook here and revoke it in Discord if exposed.
+In Dashboard → Users, expand Discord catalog notifications. Paste one
+Discord webhook and choose Add and enable. Repeat for up to ten distinct
+destinations. A saved legacy URL remains valid. Only a short fingerprint
+is displayed. Disable pauses all destinations. Remove deletes the selected
+destination and removing the last one disables delivery. Revoke exposed
+tokens in Discord as well.
 
-The single-instance poller checks recent and release shelves of the source
-account every 15 minutes. Each run inspects up to 12 first pages (30 items
-each) and 12 series or anime metadata records, rotating candidates. Shelf
-names must indicate recent additions or releases in English or Portuguese.
-Episodes require an elapsed release date or explicit availability. The first
-observation of each shelf or show is silent. Changes are relative to observed
-catalog metadata, not guaranteed broadcast times or playable availability.
-Gaps in upstream data, caching or items leaving the first page can delay or
-omit updates. Digests list up to ten changes and count the rest. Delivery
-failures retry on the next scan. Bounded hashes persist beside the database
-in venaryo-catalog-alerts.json. No viewing history or stream links are sent.
+Every five minutes, the single-instance poller checks up to 12 first pages
+of 30 entries and rotates through 12 shows from the source account.
+The first scan establishes a silent baseline. Movies follow additions to
+the catalog. Series, anime and episode alerts require an elapsed release
+timestamp within the last 24 hours. Episode shelves never announce a parent
+title as a premiere. The digest prefers an episode over its parent. For
+anime using only season zero, an episode shares a deduplication key with
+the equivalent first-season entry but links to the original provider ID.
+Undated entries, future episodes, explicit unavailable episodes and
+specials mixed with normal seasons are excluded from episode alerts.
+The metadata does not guarantee playback availability.
+
+The controls accept an individual URL with `append: true` or a destination
+fingerprint with `removeId`. Legacy URL replacement is supported. URLs
+are encrypted together. The local snapshot keeps bounded hashes of seen
+items and successful per-destination deliveries. On a partial Discord
+failure, successful destinations skip acknowledged items on retry. A
+failed item must still be discoverable within its release window. A
+network timeout after Discord accepts a request can still cause duplicates.
+No viewing history or stream links are sent.
 
 ### Managing users from Profiles
 
@@ -101,6 +141,6 @@ player PIN alone does not grant administrative access.
 
 ## Discord catalog notifications
 
-Delivery uses the configured Discord webhook with mentions disabled. Keep the webhook private. The player links open item details in the web client and require a signed-in account. No playback URL or session credential is included. Artwork is restricted to public HTTPS image paths on supported metadata hosts.
+Delivery uses all configured Discord webhooks with mentions disabled. Keep the webhook private. The player links open item details in the web client and require a signed-in account. No playback URL or session credential is included. Artwork is restricted to public HTTPS image paths on supported metadata hosts.
 
 The optional operator recap (`checkCatalogs(true)` in the initialized server runtime) is a one-time delivery. It checks recent-release shelves and eligible episodes with a release timestamp in the preceding 24 hours. It skips undated, future and explicitly unavailable episodes, fails closed on incomplete scans, and leaves the incremental notification snapshot untouched. It does not verify playback availability. Do not repeat a delivery without checking the channel first. Normal five-minute checks continue independently.
