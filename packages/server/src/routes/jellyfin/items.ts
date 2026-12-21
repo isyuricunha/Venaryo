@@ -1,4 +1,5 @@
 import type { Request } from 'express';
+import { animeSchedule, nearestPremiere } from './anime-schedule.js';
 import {
   buildBoxSetChild,
   buildContentItem,
@@ -835,7 +836,8 @@ function slotResumable(slot: EpisodeSlot): boolean {
 async function watchingPosition(
   ctx: JellyfinRequestContext,
   d: { t: string; i: string },
-  last?: WatchStateRow
+  last?: WatchStateRow,
+  includeZero = false
 ): Promise<{
   eps: EpisodeSlot[];
   from: number;
@@ -845,7 +847,7 @@ async function watchingPosition(
   const meta = await getMeta(ctx, d.t, d.i);
   if (!meta) return null;
   const pairs = groupSeasons(meta, true)
-    .filter((g) => g.season !== 0)
+    .filter((g) => includeZero || g.season !== 0)
     .flatMap((g) => g.videos.map((v) => ({ g, v })));
   const refs = pairs.map(({ g, v }) => episodeRef(meta, g, v));
   const { rows, airTimes } = await watchRowsAndAirTimesFor(ctx.watch, refs);
@@ -916,14 +918,28 @@ export async function nextUpForSeries(
   return next;
 }
 
-/** The next episode to air, or null while the show has a Next Up. */
+/** Follow anime release dates independently of the Next Up queue. */
 export async function nextToAir(
   ctx: JellyfinRequestContext,
   d: { t: string; i: string },
   last: WatchStateRow
 ): Promise<JellyfinItem | null> {
-  const at = await watchingPosition(ctx, d, last);
-  if (!at || at.resume) return null;
+  const meta = await getMeta(ctx, d.t, d.i);
+  if (!meta) return null;
+  const schedule = animeSchedule(d.t, meta);
+  const at = await watchingPosition(ctx, d, last, schedule.zeroOnly);
+  if (!at) return null;
+  // A followed anime can have a scheduled release and a backlog at once.
+  // This only changes Upcoming. Continue Watching and Next Up keep their rules.
+  if (schedule.anime) {
+    const next = nearestPremiere(
+      at.eps.filter((slot) => !slotPlayed(slot)),
+      (slot) => slot.video.released,
+      Date.now()
+    );
+    return next ? at.build(next) : null;
+  }
+  if (at.resume) return null;
   const ahead = at.eps.slice(at.from + 1).filter((e) => !slotPlayed(e));
   if (ahead.some((e) => !isUnairedVideo(e.video))) return null;
   return ahead[0] ? at.build(ahead[0]) : null;

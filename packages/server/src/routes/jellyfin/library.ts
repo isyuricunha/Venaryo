@@ -82,6 +82,7 @@ import {
 } from './items.js';
 import { metahubPoster } from './images.js';
 import { getMeta } from './resolve.js';
+import { animeSchedule } from './anime-schedule.js';
 
 const router: Router = Router({ mergeParams: true });
 
@@ -1175,7 +1176,7 @@ const DATED_TTL = 6 * 60 * 60;
 
 /* One show's episodes that air near now, so a range reads no meta while it lasts. */
 const datedEpisodes = Cache.getInstance<string, JellyfinItem[]>(
-  'jellyfin-dated-episodes',
+  'jellyfin-dated-episodes-v2',
   20_000
 );
 
@@ -1200,11 +1201,14 @@ async function datedForSeries(
   if (!res) return [];
   const from = now - DATED_PAST_DAYS * DAY_MS;
   const to = now + DATED_FUTURE_DAYS * DAY_MS;
+  const { zeroOnly } = animeSchedule(d.t, res.meta);
   const dated = res.episodes.filter((e) => {
     const at = premiereOf(e);
-    return e.ParentIndexNumber !== 0 && at >= from && at <= to;
+    return (zeroOnly || e.ParentIndexNumber !== 0) && at >= from && at <= to;
   });
-  void datedEpisodes.set(key, dated, DATED_TTL).catch(() => undefined);
+  void datedEpisodes
+    .set(key, dated, dated.length ? DATED_TTL : 900)
+    .catch(() => undefined);
   return dated;
 }
 
@@ -1300,7 +1304,7 @@ async function airingItems(
 }
 
 /**
- * The next episode of each show caught up on, watched or watchlisted, where it
+ * The next episode of each followed anime or caught-up show, where it
  * airs before `to`, and watchlisted films that premiere by then, soonest first.
  */
 async function upcomingItems(
