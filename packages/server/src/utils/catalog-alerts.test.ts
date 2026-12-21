@@ -1,5 +1,11 @@
 import { expect, it, vi } from 'vitest';
-import { updates, sendDigest, validWebhook } from './catalog-digest.js';
+import {
+  updates,
+  sendDigest,
+  validWebhook,
+  webhookList,
+  selectReleases,
+} from './catalog-digest.js';
 const url =
   'https://discord.com/api/webhooks/123456789012345678/' + 'x'.repeat(60);
 it('baselines each shelf, deduplicates and detects a new episode', () => {
@@ -122,4 +128,45 @@ it('keeps a busy day under Discord limits and ignores untrusted links', () => {
     )
   ).toBeLessThanOrEqual(6000);
   expect(cards.at(-1)?.footer?.text).toContain('Mais');
+});
+
+it('keeps one episode across duplicate feeds and suppresses its parent and stale rows', () => {
+  const now = Date.now();
+  const title = {
+    id: 'title',
+    line: 'Show',
+    show: 'show',
+    released: now - 1000,
+  };
+  const ep = {
+    ...title,
+    episode: 12,
+    id: 'ep',
+    line: 'Show S1E12',
+    aliases: ['same-slot'],
+  };
+  const rows = [
+    title,
+    ep,
+    { ...ep, id: 'second' },
+    { ...ep, id: 'old', aliases: [], released: now - 86400000 },
+    { ...ep, id: 'unknown', aliases: [], released: undefined },
+  ];
+  expect(selectReleases(rows, now)).toEqual([ep]);
+  const initial = { scope: 's', seen: [], initialized: ['shelf'] };
+  const result = updates(initial, new Map([['shelf', rows]]), now);
+  expect(result.lines).toEqual([ep.line]);
+  expect(
+    updates(result.state, new Map([['shelf', [{ ...ep, id: 'third' }]]]), now)
+      .entries
+  ).toEqual([]);
+  expect(selectReleases([title], now)).toEqual([title]);
+});
+it('reads a legacy webhook, deduplicates URLs and rejects an unsafe destination', () => {
+  expect(webhookList(url)).toEqual([url]);
+  expect(webhookList([url, url].join('\n'))).toEqual([url]);
+  expect(() => webhookList(url + '\nhttp://localhost')).toThrow();
+  expect(() =>
+    webhookList(Array.from({ length: 11 }, (_, i) => url + i).join('\n'))
+  ).toThrow();
 });

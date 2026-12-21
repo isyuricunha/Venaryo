@@ -371,6 +371,25 @@ describe('Discord callback gates (mocked Discord API)', () => {
         })
       ).status
     ).toBe(400);
+    const alert = { action: 'alerts', value: false };
+    const hook =
+      'https://discord.com/api/webhooks/123456789012345678/' + 'x'.repeat(60);
+    const second = hook.replace('678/', '679/');
+    expect((await set({ ...alert, url: hook })).status).toBe(204);
+    for (const url of [second, second]) {
+      expect((await set({ ...alert, url, append: true })).status).toBe(204);
+    }
+    const readHooks = async () =>
+      (await request(controls, { headers: admin })).body.data;
+    const saved = await readHooks();
+    expect(saved.destinations).toHaveLength(2);
+    expect(JSON.stringify(saved)).not.toContain('x'.repeat(60));
+    expect(
+      (await set({ ...alert, removeId: saved.destinations[0] })).status
+    ).toBe(204);
+    expect((await readHooks()).destinations).toEqual([saved.destinations[1]]);
+    expect((await set({ ...alert, remove: true })).status).toBe(204);
+    expect((await readHooks()).configured).toBe(false);
     for (const path of ['/Users', '/AIOStreams/Users']) {
       const list = await request(base + path, { headers });
       expect(list.status).toBe(200);

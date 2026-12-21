@@ -4,6 +4,7 @@ import {
   config,
   settingsStore,
   encryptString,
+  decryptString,
   ConfigProfileRepository,
   profilesOf,
   getDb,
@@ -11,10 +12,25 @@ import {
 } from '@aiostreams/core';
 import { resolveConfig } from '../../jellyfin/context.js';
 import { createResponse } from '../../../utils/responses.js';
-import { validWebhook } from '../../../utils/catalog-digest.js';
+import {
+  validWebhook,
+  hash,
+  webhookList,
+} from '../../../utils/catalog-digest.js';
 import { notificationStatus } from '../../../utils/catalog-alerts.js';
 
 const router: Router = Router();
+function savedHooks() {
+  if (!config.jellyfin.catalogHook) return [];
+  const saved = decryptString(config.jellyfin.catalogHook);
+  if (!saved.success || !saved.data) return null;
+  try {
+    return webhookList(saved.data);
+  } catch {
+    return null;
+  }
+}
+const hookId = (url: string) => hash(url).slice(0, 16);
 async function sourceProfiles() {
   const uuid = config.mail.inheritFromUuid;
   if (!uuid) return [];
@@ -39,6 +55,7 @@ router.get('/', async (_req, res) => {
         maintenance: j.maintenance,
         enabled: j.notifyCatalogs,
         configured: !!j.catalogHook,
+        destinations: savedHooks()?.map(hookId) ?? [],
         status: notificationStatus(),
         limit: j.maxProfiles,
       },
@@ -58,6 +75,11 @@ const change = z.discriminatedUnion('action', [
     value: z.boolean(),
     url: z.string().max(300).optional(),
     remove: z.boolean().optional(),
+    append: z.boolean().optional(),
+    removeId: z
+      .string()
+      .regex(/^[a-f0-9]{16}$/)
+      .optional(),
   }),
 ]);
 let updating = false;
@@ -107,29 +129,46 @@ router.put('/', async (req, res) => {
       }
       await settingsStore.set('jellyfin.maintenance', input.value, actor);
     } else {
+      const saved = savedHooks();
       if (
         (input.url && !validWebhook(input.url)) ||
-        (input.value &&
-          (!source ||
+        (input.append && (!input.url || !saved)) ||
+        (input.removeId &&
+          (input.url ||
             input.remove ||
-            (!input.url && !config.jellyfin.catalogHook)))
+            !saved?.some((u) => hookId(u) === input.removeId))) ||
+        (input.remove && (input.url || input.value))
       ) {
         res.sendStatus(400);
         return;
       }
-      if (!input.value)
-        await settingsStore.set('jellyfin.notifyCatalogs', false, actor);
-      if (input.remove)
-        await settingsStore.set('jellyfin.catalogHook', '', actor);
-      else if (input.url) {
-        const encrypted = encryptString(input.url);
-        if (!encrypted.success) {
-          res.sendStatus(500);
-          return;
-        }
-        await settingsStore.set('jellyfin.catalogHook', encrypted.data, actor);
+      const urls = input.remove
+        ? []
+        : input.url
+          ? input.append
+            ? [...new Set([...(saved ?? []), input.url])]
+            : [input.url]
+          : (saved ?? []).filter((u) => hookId(u) !== input.removeId);
+      const enabled = input.value && !(input.removeId && !urls.length);
+      if (urls.length > 10 || (enabled && (!source || !urls.length))) {
+        res.sendStatus(400);
+        return;
       }
-      if (input.value)
+      if (!enabled)
+        await settingsStore.set('jellyfin.notifyCatalogs', false, actor);
+      if (input.remove || input.url || input.removeId) {
+        let value = '';
+        if (urls.length) {
+          const encrypted = encryptString(urls.join('\n'));
+          if (!encrypted.success) {
+            res.sendStatus(500);
+            return;
+          }
+          value = encrypted.data;
+        }
+        await settingsStore.set('jellyfin.catalogHook', value, actor);
+      }
+      if (enabled)
         await settingsStore.set('jellyfin.notifyCatalogs', true, actor);
     }
     res.sendStatus(204);

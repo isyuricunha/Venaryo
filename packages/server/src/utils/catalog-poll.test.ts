@@ -7,6 +7,7 @@ const state = vi.hoisted(() => ({
   round: 1,
   enabled: true,
   extraShelves: 0,
+  multi: false,
 }));
 vi.mock('@aiostreams/core', () => ({
   config: {
@@ -20,11 +21,17 @@ vi.mock('@aiostreams/core', () => ({
       maintenance: false,
     },
   },
+  flushPendingIds: async () => {},
   encodeItemId: () => 'a1' + '1'.repeat(30),
-  decryptString: () => ({
+  decryptString: (token: string) => ({
     success: true,
     data:
-      'https://discord.com/api/webhooks/123456789012345678/' + 'x'.repeat(60),
+      'https://discord.com/api/webhooks/123456789012345678/' +
+      'x'.repeat(60) +
+      (token === 'encrypted' && state.multi
+        ? '\nhttps://discord.com/api/webhooks/123456789012345679/' +
+          'y'.repeat(60)
+        : ''),
   }),
   ConfigProfileRepository: {
     secretForUuid: async () => ({ encryptedPassword: 'opaque' }),
@@ -36,11 +43,41 @@ vi.mock('@aiostreams/core', () => ({
     async initialise() {
       return this;
     }
-    async getMeta() {
+    async getMeta(_type: string, id: string) {
+      if (id === 'alias' && state.round === 2)
+        return {
+          data: {
+            videos: [
+              {
+                season: 0,
+                episode: 2,
+                released: new Date(Date.now() - 1000).toISOString(),
+              },
+            ],
+          },
+        };
       return {
         data: {
           videos: [
-            { season: 1, episode: state.round, released: '2025-01-01' },
+            {
+              season: 1,
+              episode: state.round,
+              released:
+                state.round === 2 && id === 'show'
+                  ? new Date(Date.now() - 1000).toISOString()
+                  : '2025-01-01',
+            },
+            ...(state.round === 2
+              ? [
+                  {
+                    season: 0,
+                    episode: 136,
+                    released: new Date().toISOString(),
+                  },
+                  { season: 1, episode: 129, released: '2025-01-02' },
+                  { season: 1, episode: 132, available: true },
+                ]
+              : []),
             { season: 1, episode: 3, released: '2099-01-01' },
           ],
         },
@@ -66,6 +103,10 @@ vi.mock('@aiostreams/core', () => ({
               id: 'new' + state.round,
               type: 'series',
               name: 'Series ' + state.round,
+              released:
+                state.round === 2
+                  ? new Date(Date.now() - 1000).toISOString()
+                  : undefined,
             },
             {
               id: 'filmMix' + state.round,
@@ -83,6 +124,7 @@ vi.mock('@aiostreams/core', () => ({
             ]
           : [
               { id: 'show', type: 'anime', name: 'Show' },
+              { id: 'alias', type: 'anime', name: 'Show' },
               {
                 id: 'anime' + state.round,
                 type: 'series',
@@ -115,8 +157,12 @@ it('baselines, retries a failed delivery, then persists only delivered updates',
     expect(body).toContain('Movie 2');
     expect(body).toContain('Mixed film 2');
     expect(body).toContain('Series 2');
-    expect(body).toContain('Animes');
-    expect(body).toContain('Anime 2');
+    expect(body).toContain('Episódios de anime');
+    expect(body).not.toContain('Anime 2');
+    expect(body).not.toContain('S0E136');
+    expect(body).not.toContain('Show · EP 2');
+    expect(body).not.toContain('S1E129');
+    expect(body).not.toContain('S1E132');
     expect(body).toContain('/jellyfin/web/#/item/');
     expect(body).toContain('embeds');
     expect(body).not.toContain('Movie 1');
@@ -159,6 +205,7 @@ it('scans every shelf for a recap without consuming the next scheduled batch', a
   state.folder = await mkdtemp(join(tmpdir(), 'venaryo-alert-rotation-'));
   state.enabled = true;
   state.extraShelves = 21;
+  state.round = 1;
   const page = vi.spyOn(await import('@aiostreams/core'), 'getCatalogPage');
   const readIds = () => page.mock.calls.map(([, shelf]) => shelf.id);
   const send = vi.fn(() => {
@@ -186,5 +233,37 @@ it('scans every shelf for a recap without consuming the next scheduled batch', a
     const folder = state.folder;
     Object.assign(state, previous);
     await rm(folder, { recursive: true, force: true });
+  }
+});
+
+it('retries only the destination which rejected a delivery', async () => {
+  const prev = { ...state };
+  state.folder = await mkdtemp(join(tmpdir(), 'venaryo-destinations-'));
+  Object.assign(state, {
+    enabled: true,
+    round: 1,
+    multi: true,
+    extraShelves: 0,
+  });
+  const send = vi
+    .fn(async (_url: string) => new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(new Response(null, { status: 429 }));
+  vi.stubGlobal('fetch', send);
+  try {
+    await checkCatalogs();
+    state.round = 2;
+    await checkCatalogs();
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(notificationStatus()).toContain('429');
+    await checkCatalogs();
+    await checkCatalogs();
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(send.mock.calls[0][0]).not.toEqual(send.mock.calls[1][0]);
+    expect(send.mock.calls[2][0]).toEqual(send.mock.calls[1][0]);
+  } finally {
+    vi.unstubAllGlobals();
+    await rm(state.folder, { recursive: true, force: true });
+    Object.assign(state, prev);
   }
 });

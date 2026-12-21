@@ -27,6 +27,7 @@ interface ViewerControls {
   maintenance: boolean;
   enabled: boolean;
   configured: boolean;
+  destinations?: string[];
   status: string;
   limit: number;
 }
@@ -364,13 +365,37 @@ export function UserManagement({ embedded = false }: { embedded?: boolean }) {
             </summary>
             <p className="text-sm text-[--muted] my-2">
               Checks release shelves every 5 minutes. The first scan records
-              existing titles silently. Movies, series and anime are announced
-              when added. Episode checks rotate through shows and depend on
-              release dates or availability from the addon.
+              existing titles silently. Series, anime and episodes need a
+              release date within the last 24 hours. Add up to 10 Discord
+              destinations.
             </p>
             <p className="text-sm my-2" role="status">
               {access.status}
             </p>
+            {access.destinations?.map((id, index) => (
+              <div
+                className="flex gap-3 items-center justify-between mb-2"
+                key={id}
+              >
+                <span>
+                  Webhook {index + 1} · {id.slice(0, 8)}
+                </span>
+                <Button
+                  intent="gray-outline"
+                  disabled={update.isPending}
+                  onClick={() => {
+                    if (window.confirm('Remove this destination?'))
+                      update.mutate({
+                        action: 'alerts',
+                        value: access.enabled,
+                        removeId: id,
+                      });
+                  }}
+                >
+                  Remove
+                </Button>
+              </div>
+            ))}
             <input
               className="w-full rounded-lg bg-black/30 px-3 py-2"
               type="password"
@@ -378,7 +403,7 @@ export function UserManagement({ embedded = false }: { embedded?: boolean }) {
               aria-label="Discord webhook URL"
               placeholder={
                 access.configured
-                  ? 'Webhook saved · paste to replace'
+                  ? 'Paste another webhook URL'
                   : 'https://discord.com/api/webhooks/…'
               }
               value={url}
@@ -395,13 +420,18 @@ export function UserManagement({ embedded = false }: { embedded?: boolean }) {
                 onClick={() => {
                   if (
                     window.confirm(
-                      'Send catalog updates to this Discord channel?'
+                      'Enable catalog notifications for the saved Discord channels?'
                     )
                   )
-                    update.mutate({ action: 'alerts', value: true, url });
+                    update.mutate({
+                      action: 'alerts',
+                      value: true,
+                      url,
+                      append: !!url,
+                    });
                 }}
               >
-                Save and enable
+                {url ? 'Add and enable' : 'Enable notifications'}
               </Button>
               {access.enabled && (
                 <Button
@@ -414,7 +444,7 @@ export function UserManagement({ embedded = false }: { embedded?: boolean }) {
                   Disable
                 </Button>
               )}
-              {access.configured && (
+              {access.configured && !access.destinations?.length && (
                 <Button
                   intent="gray-outline"
                   disabled={update.isPending}

@@ -13,14 +13,56 @@ export type Snapshot = {
   started?: number;
   checked?: Record<string, number>;
   delivered?: number;
+  acknowledged?: Record<string, string[]>;
 };
 export type Entry = {
   id: string;
   line: string;
   released?: number;
   card?: () => Card;
+  show?: string;
+  episode?: number;
+  aliases?: string[];
 };
-export function updates(old: Snapshot, groups: Map<string, Entry[]>) {
+export function webhookList(value: string) {
+  const urls = [...new Set(value.split('\n').map((url) => url.trim()))];
+  if (urls.length > 10 || !urls.every(validWebhook))
+    throw Error('Invalid Discord webhook list');
+  return urls;
+}
+export function selectReleases(entries: Entry[], now: number) {
+  const episodes = new Set(
+    entries
+      .filter(
+        (e) =>
+          e.episode &&
+          e.released !== undefined &&
+          e.released > now - 86400000 &&
+          e.released <= now
+      )
+      .map((e) => e.show)
+  );
+  const used = new Set<string>();
+  return entries.filter((e) => {
+    // A catalog refresh is not a premiere or an air date.
+    if (
+      e.show &&
+      (e.released === undefined ||
+        !(e.released > now - 86400000 && e.released <= now) ||
+        (!e.episode && episodes.has(e.show)))
+    )
+      return false;
+    const keys = [e.id, ...(e.aliases ?? [])];
+    if (keys.some((key) => used.has(key))) return false;
+    for (const key of keys) used.add(key);
+    return true;
+  });
+}
+export function updates(
+  old: Snapshot,
+  groups: Map<string, Entry[]>,
+  now = Date.now()
+) {
   const initialized = new Set(old.initialized);
   const oldSeen = new Set(old.seen);
   const seen = new Set(old.seen);
@@ -32,22 +74,39 @@ export function updates(old: Snapshot, groups: Map<string, Entry[]>) {
         old.started !== undefined &&
         item.released !== undefined &&
         item.released > old.started;
-      if ((known || recent) && !oldSeen.has(item.id) && !lines.has(item.id))
+      const keys = [item.id, ...(item.aliases ?? [])];
+      if (
+        (known || recent) &&
+        !keys.some((key) => oldSeen.has(key)) &&
+        !(item.show && !item.episode && oldSeen.has(item.show)) &&
+        !lines.has(item.id)
+      )
         lines.set(item.id, item);
-      seen.delete(item.id);
-      seen.add(item.id);
+      for (const key of keys) {
+        seen.delete(key);
+        seen.add(key);
+      }
+      if (
+        item.show &&
+        item.episode &&
+        item.released !== undefined &&
+        item.released > now - 86400000 &&
+        item.released <= now
+      )
+        seen.add(item.show);
     }
     initialized.delete(group);
     initialized.add(group);
   }
+  const entries = selectReleases([...lines.values()], now);
   return {
     state: {
       ...old,
       seen: [...seen].slice(-10000),
       initialized: [...initialized].slice(-3000),
     },
-    entries: [...lines.values()],
-    lines: [...new Set([...lines.values()].map((x) => x.line))],
+    entries,
+    lines: [...new Set(entries.map((x) => x.line))],
   };
 }
 export async function sendDigest(

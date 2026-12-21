@@ -3,7 +3,8 @@ import {
   type Entry,
   type Snapshot,
   sendDigest,
-  validWebhook,
+  webhookList,
+  selectReleases,
   updates,
 } from './catalog-digest.js';
 import { readFile, writeFile, rename } from 'node:fs/promises';
@@ -25,6 +26,15 @@ import {
   type MetaPreview,
 } from '@aiostreams/core';
 
+// Materialize links once before sending to any channel so the mapping is
+// available to a viewer opening an embed immediately.
+async function prepareCards(entries: Entry[]) {
+  for (const entry of entries) {
+    const card = entry.card?.();
+    if (card) entry.card = () => card;
+  }
+  await flushPendingIds();
+}
 let status = 'Waiting for first check.';
 export const notificationStatus = () => status;
 let busy = false;
@@ -51,7 +61,7 @@ export function recentReleases(groups: Map<string, Entry[]>, now: number) {
       )
         found.set(e.id, e);
     }
-  return [...found.values()];
+  return selectReleases([...found.values()], now);
 }
 export async function checkCatalogs(recap = false) {
   const uuid = config.mail.inheritFromUuid;
@@ -67,7 +77,8 @@ export async function checkCatalogs(recap = false) {
   const stamp = () => new Date().toISOString();
   try {
     const url = decryptString(hook);
-    if (!url.success || !url.data || !validWebhook(url.data)) throw Error();
+    if (!url.success || !url.data) throw Error();
+    const urls = webhookList(url.data);
     const stored = await ConfigProfileRepository.secretForUuid(uuid);
     if (!stored) throw Error();
     const pw = decryptString(stored.encryptedPassword);
@@ -76,7 +87,7 @@ export async function checkCatalogs(recap = false) {
     if (!data) throw Error();
     assertConfigAccessKey(data);
     const file = join(getDataFolder(), 'venaryo-catalog-alerts.json');
-    const scope = hash(uuid + ':' + hook);
+    const scope = hash('destinations:' + uuid);
     stage = 'snapshot';
     const raw = await readFile(file, 'utf8').catch((e) => {
       if (e.code === 'ENOENT') return '';
@@ -84,7 +95,14 @@ export async function checkCatalogs(recap = false) {
     });
     const prior: Snapshot | null = raw ? JSON.parse(raw) : null;
     const old: Snapshot =
-      prior?.scope === scope ? prior : { scope, seen: [], initialized: [] };
+      prior &&
+      (prior.scope === scope || prior.scope === hash(uuid + ':' + hook))
+        ? { ...prior, scope }
+        : { scope, seen: [], initialized: [] };
+    const save = async (snapshot: Snapshot) => {
+      await writeFile(file + '.tmp', JSON.stringify(snapshot), { mode: 0o600 });
+      await rename(file + '.tmp', file);
+    };
     const started = old.started ?? Date.now();
     const checked = { ...old.checked };
     const seen = new Set(old.seen);
@@ -113,6 +131,7 @@ export async function checkCatalogs(recap = false) {
     const groups = new Map<string, Entry[]>();
     const animeIds = new Set<string>();
     const shows = new Map<string, MetaPreview>();
+    const episodeTitles = new Set<string>();
     const signal = AbortSignal.timeout(recap ? 300000 : 90000);
     const clean = (name: string) =>
       name
@@ -203,10 +222,16 @@ export async function checkCatalogs(recap = false) {
                 ? '🆕 Novo título'
                 : '📺 Série';
           if (anime || item.type === 'anime') animeIds.add(item.id);
+          if (episodeFeed) episodeTitles.add(id);
+          // Episode shelves refresh existing shows. Keep discovery and
+          // rotation, but only a dated title shelf can announce a premiere.
           titles.push({
             id,
+            show: hash(
+              'series:' + clean(item.name).normalize('NFKC').toLowerCase()
+            ),
             line: label + ' · ' + clean(item.name),
-            released,
+            released: episodeFeed ? undefined : released,
             card: titleCard,
           });
           if (!shows.has(key) || episodeFeed) shows.set(key, item);
@@ -231,8 +256,10 @@ export async function checkCatalogs(recap = false) {
           preferred.set(entry.id, entry.line);
       }
     for (const group of groups.values())
-      for (const entry of group)
+      for (const entry of group) {
         entry.line = preferred.get(entry.id) ?? entry.line;
+        if (episodeTitles.has(entry.id)) entry.released = undefined;
+      }
     stage = 'episode metadata';
     // Reserve most slots for the least recently checked shows, even when a
     // release shelf changes on every poll. Keep the rotation across restarts.
@@ -263,26 +290,42 @@ export async function checkCatalogs(recap = false) {
       }
       episodes++;
       const entries: Entry[] = [];
+      const seriesKey = hash(
+        'series:' + clean(show.name!).normalize('NFKC').toLowerCase()
+      );
+      const zeroOnly =
+        animeIds.has(show.id) && videos.every((v) => v.season === 0);
       for (const v of videos) {
         if (
+          (!zeroOnly && (v.season ?? 1) < 1) ||
           v.available === false ||
-          (!v.released && v.available !== true) ||
+          !v.released ||
           !v.episode ||
+          v.episode < 1 ||
           !Number.isInteger(v.episode) ||
           !Number.isInteger(v.season ?? 1)
         )
           continue;
-        if (v.released && !(Date.parse(v.released) <= Date.now())) continue;
+        const released = Date.parse(v.released);
+        if (!(released <= Date.now() && released > Date.now() - 86400000))
+          continue;
         const ep = 'S' + (v.season ?? 1) + 'E' + v.episode;
+        const display = zeroOnly ? 'EP ' + v.episode : ep;
+        const slot = zeroOnly ? 'S1E' + v.episode : ep;
         entries.push({
           id: hash(show.id + ':' + ep),
-          line: '▶️ ' + clean(show.name!) + ' · ' + ep,
-          released: v.released ? Date.parse(v.released) : undefined,
+          show: seriesKey,
+          episode: v.episode,
+          aliases: [hash(seriesKey + ':' + slot)],
+          line: '▶️ ' + clean(show.name!) + ' · ' + display,
+          released,
           card: () => ({
-            title: clean(show.name!) + ' · ' + ep,
-            category: animeIds.has(show.id) ? 'Animes' : 'Episódios',
+            title: clean(show.name!) + ' · ' + display,
+            category: animeIds.has(show.id)
+              ? 'Episódios de anime'
+              : 'Episódios',
             subtitle: v.title ?? v.name ?? undefined,
-            released: v.released ? Date.parse(v.released) : undefined,
+            released,
             poster: meta?.data?.poster ?? show.poster,
             backdrop: v.thumbnail ?? meta?.data?.background ?? show.background,
             link: playerLink(
@@ -337,9 +380,20 @@ export async function checkCatalogs(recap = false) {
         throw Error('Incomplete recap');
       const entries = recentReleases(groups, Date.now());
       if (!entries.length) return { count: 0, summary };
-      const receipt = await sendDigest(url.data, entries, fetch, true);
-      await flushPendingIds();
-      return { count: entries.length, summary, receipt };
+      await prepareCards(entries);
+      const receipts = await Promise.allSettled(
+        urls.map((u) => sendDigest(u, entries, fetch, true))
+      );
+      const receipt = receipts.map((r) =>
+        r.status === 'fulfilled' ? r.value : undefined
+      );
+      if (receipts.some((r) => r.status === 'rejected'))
+        throw Error('Partial recap');
+      return {
+        count: entries.length,
+        summary,
+        receipt: urls.length === 1 ? receipt[0] : receipt,
+      };
     }
     const { state, lines, entries } = updates(old, groups);
     state.started = started;
@@ -350,12 +404,41 @@ export async function checkCatalogs(recap = false) {
     );
     stage = 'Discord delivery';
     if (lines.length) {
-      await sendDigest(url.data, entries);
+      await prepareCards(entries);
+      const acknowledged: Record<string, string[]> = {};
+      let failure: unknown;
+      for (const destination of urls) {
+        if (!active()) return;
+        const key = hash(destination);
+        const sent = new Set(old.acknowledged?.[key] ?? []);
+        const pending = entries.filter((e) => !sent.has(e.id));
+        if (pending.length) {
+          try {
+            await sendDigest(destination, pending);
+            for (const e of pending) sent.add(e.id);
+          } catch (error) {
+            failure = error;
+          }
+        }
+        acknowledged[key] = [...sent].slice(-10000);
+        if (urls.length > 1)
+          await save({
+            ...old,
+            acknowledged: { ...old.acknowledged, ...acknowledged },
+          });
+      }
+      if (failure) throw failure;
+      const committed = new Set(state.seen);
+      state.acknowledged = Object.fromEntries(
+        Object.entries(acknowledged).map(([key, ids]) => [
+          key,
+          ids.filter((id) => !committed.has(id)),
+        ])
+      );
       state.delivered = Date.now();
     }
     stage = 'saving snapshot';
-    await writeFile(file + '.tmp', JSON.stringify(state), { mode: 0o600 });
-    await rename(file + '.tmp', file);
+    await save(state);
     status =
       stamp() +
       ' · ' +

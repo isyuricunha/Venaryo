@@ -1,5 +1,5 @@
 export type Card = {
-  category: 'Filmes' | 'Séries' | 'Animes' | 'Episódios';
+  category: 'Filmes' | 'Séries' | 'Animes' | 'Episódios' | 'Episódios de anime';
   title: string;
   link?: string;
   poster?: unknown;
@@ -13,6 +13,7 @@ const colors = {
   Séries: 0x56bafc,
   Animes: 0xff759d,
   Episódios: 0x9c89ff,
+  'Episódios de anime': 0xff759d,
 };
 
 function artwork(value: unknown) {
@@ -85,7 +86,9 @@ export function buildEmbeds(cards: Card[], recap: boolean, now = Date.now()) {
   const url = link(hero);
   const subtitle = safe(hero.subtitle ?? '', 130);
   const action =
-    hero.category === 'Episódios' || /S\d+E\d+/.test(title)
+    hero.category === 'Episódios' ||
+    hero.category === 'Episódios de anime' ||
+    /S\d+E\d+/.test(title)
       ? 'Abrir episódio'
       : 'Ver no Venaryo';
   embeds.push({
@@ -101,7 +104,13 @@ export function buildEmbeds(cards: Card[], recap: boolean, now = Date.now()) {
     title,
     url,
     description:
-      [subtitle, url ? '[▶  ' + action + '](' + url + ')' : '']
+      [
+        hero.category === 'Episódios de anime'
+          ? '**Episódios de anime**'
+          : undefined,
+        subtitle,
+        url ? '[▶  ' + action + '](' + url + ')' : '',
+      ]
         .filter(Boolean)
         .join('\n\n') || undefined,
     thumbnail: artwork(hero.poster),
