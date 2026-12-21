@@ -3530,6 +3530,7 @@ msgid "Other profile"
 msgstr "Other profile"
 
 #: src/app/player/page.tsx
+#: src/features/player/mini-player.tsx
 msgid "Other versions"
 msgstr "Other versions"
 
@@ -5876,6 +5877,7 @@ msgid "this version could not be played with the available playback methods. Try
 msgstr "this version could not be played with the available playback methods. Try another version or player."
 
 #: src/app/player/page.tsx
+#: src/lib/playback/failover.ts
 msgid "This version didn't start."
 msgstr "This version didn't start."
 
