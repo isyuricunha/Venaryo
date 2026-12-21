@@ -248,9 +248,7 @@ export async function applyStoredMediaInfo(
       },
       { timeoutMs: opts.waitMs, clientIp: opts.clientIp, ids: opts.ids }
     );
-    info = measured
-      ? { record: measured, exactLocalFile: true }
-      : await stored();
+    info = measured ?? (await stored());
   }
   if (!info) return false;
   const target = {

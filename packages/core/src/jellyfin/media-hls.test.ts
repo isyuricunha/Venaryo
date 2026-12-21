@@ -252,6 +252,26 @@ test('extra cached versions receive the memo playback mode without changing thei
           origin: 'local',
         },
       ]);
+      const displayNameOnly = sourceRecordFrom(
+        'fixture-profile',
+        'fixture-clip',
+        { ...stream, url: 'https://media.example.test/clip.mp4' },
+        formatted,
+        formatted.name,
+        [],
+        false
+      );
+      displayNameOnly.mediaInfo = {
+        releaseKeys: [localKey],
+        filename: clip.file,
+      };
+      assert.equal(
+        await applyStoredMediaInfo(displayNameOnly, undefined),
+        true
+      );
+      assert.equal(displayNameOnly.durationMs, 300_000);
+      assert.equal(displayNameOnly.verifiedDurationMs, undefined);
+
       for (const [key, file, verified] of [
         [localKey, clip.file, 300_000],
         [localKey, 'elsewhere/clip.mp4', undefined],

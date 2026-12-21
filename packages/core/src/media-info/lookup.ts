@@ -134,7 +134,12 @@ async function pickFile(
   const named = namedRow(identity, rows);
   if (named) {
     const exact =
-      (named.file === identity.file || named.file === identity.filename) &&
+      (named.file === identity.file ||
+        // A display name does not identify one member of a pack. Another
+        // episode may be served as the same name, even if we have only seen one.
+        (named.file === identity.filename &&
+          named.releaseFiles === 1 &&
+          rows.length === 1)) &&
       // A bare filename shared by different pack members is not a file address.
       (named.file.includes('/') ||
         !rows.some(

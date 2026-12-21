@@ -432,11 +432,14 @@ are not transferred across versions.
 The normal Jellyfin `RunTimeTicks` field is still populated as before, including
 title estimates for versions without their own duration. First-party
 `PlaybackInfo` can return `VenaryoSourceRuntimeVerified: true` only when those
-ticks agree with a local measurement for that file. A title estimate, a duration
-from an addon description, or metadata shared across a pack does not provide
-this evidence. The server uses existing scoped probes and matching local file
-records, not new probes of every version in a list. The opaque version projection
-preserves this flag without exposing request headers or the source URL.
+ticks agree with a local measurement for that file. Concurrent HTTP probes
+share work only for the same request; native probes distinguish the selected
+file index or archive member. A shared pack name is not proof of duration.
+A title estimate, a duration from an addon description, or metadata shared
+across a pack does not provide this evidence. The server uses existing scoped
+probes and matching local file records, not new probes of every version in a list.
+The opaque version projection preserves this flag without exposing request headers
+or the source URL.
 Automatic remux reports the duration of its already opened input.
 
 ### Reproduce the browser checks

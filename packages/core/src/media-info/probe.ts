@@ -37,7 +37,7 @@ export interface ProbeTarget {
   path: ProbePath;
   kind: ProbeKind;
   reader: ProbeReader;
-  /** Dedupes the probe when its release key or file is not known yet. */
+  /** Identity of the actual reader; it takes precedence over catalog file hints. */
   dedupeKey?: string;
   delayMs?: number;
   open(signal: AbortSignal): Promise<OpenedFile>;
@@ -135,9 +135,10 @@ class MediaInfoProber extends EventEmitter {
     if (!appConfig.mediaInfo.probe || this.missing) return undefined;
     const [releaseKey] = target.releaseKeys;
     const dedupeKey =
-      releaseKey && target.file
+      target.dedupeKey ??
+      (releaseKey && target.file
         ? probeKey(releaseKey, target.file)
-        : target.dedupeKey;
+        : undefined);
     if (!dedupeKey) return undefined;
     if (this.live.has(dedupeKey)) return dedupeKey;
     if (!this.claim(dedupeKey)) return undefined;

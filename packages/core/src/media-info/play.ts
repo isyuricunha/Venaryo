@@ -83,7 +83,13 @@ export async function probeLibraryFiles<T>(
   }
 }
 
-const md5 = (value: string) => createHash('md5').update(value).digest('hex');
+// Identifies the bytes a job will open without retaining URLs or headers in
+// the in-flight/debounce maps. A release or display filename is not a reader.
+function readerKey(...parts: unknown[]): string {
+  return (
+    'reader:' + createHash('sha256').update(JSON.stringify(parts)).digest('hex')
+  );
+}
 
 function within<T>(work: Promise<T>, ms: number): Promise<T | undefined> {
   return new Promise((resolve) => {
@@ -139,6 +145,13 @@ async function queueQbittorrentProbe(
   if (!key) return undefined;
   return mediaInfoProber.queue({
     releaseKeys: [key],
+    dedupeKey: readerKey(
+      'qbittorrent',
+      key,
+      decoded.fileIndex,
+      decoded.credential,
+      !!decoded.private
+    ),
     file: decoded.filename,
     releaseFiles: 0,
     path,
@@ -169,6 +182,11 @@ export async function queueUsenetProbe(
   );
   return mediaInfoProber.queue({
     releaseKeys: [exact, ...usenetKeys(decoded.releaseKey, decoded.nzb)],
+    dedupeKey: readerKey(
+      'usenet',
+      exact,
+      decoded.innerPath || decoded.fileIndex
+    ),
     file,
     // Unknown counts as a pack, which never stands in for every request.
     releaseFiles: entry ? featureFiles(entry.files).length : 0,
@@ -208,6 +226,7 @@ export async function queueTorrentProbe(
   const files = entry ? torrentFiles(entry.files) : [];
   return mediaInfoProber.queue({
     releaseKeys: [key],
+    dedupeKey: readerKey('torrent', key, decoded.fileIndex),
     file:
       files.find((f) => f.index === decoded.fileIndex)?.path ??
       decoded.filename,
@@ -235,8 +254,6 @@ interface RemoteProbe {
   /** The file, when known before reading; else the response names it. */
   file?: string;
   title?: string;
-  /** Stands in for the file while it is unknown, so a replay is not re-read. */
-  pendingName: string;
   path: ProbePath;
   source?: ContributedSource;
   ids?: ContributionIds;
@@ -255,7 +272,15 @@ function queueRemoteProbe(probe: RemoteProbe): string | undefined {
     path: probe.path,
     kind: probe.kind,
     reader: 'http',
-    dedupeKey: `${releaseKey ?? 'url'}:~${probe.pendingName}`,
+    dedupeKey: readerKey(
+      'http',
+      probe.releaseKeys,
+      probe.file,
+      probe.url,
+      Object.entries(probe.headers ?? {}).sort(([a], [b]) =>
+        a < b ? -1 : a > b ? 1 : 0
+      )
+    ),
     onStored: async (record, file) => {
       if (probe.source) {
         contribute({ source: probe.source, file, record, ...probe.ids });
@@ -287,7 +312,6 @@ function queueDebridProbe(input: {
       kind: 'usenet',
       file,
       title: fileInfo.title,
-      pendingName: input.filename,
       path: input.path,
       source: fileInfo.nzb
         ? { kind: 'nzb', nzbUrl: fileInfo.nzb, infoUrl: fileInfo.infoUrl }
@@ -303,7 +327,6 @@ function queueDebridProbe(input: {
     kind: 'torrent',
     file,
     title: fileInfo.title,
-    pendingName: input.filename,
     path: input.path,
     source:
       key && fileInfo.hash
@@ -380,7 +403,6 @@ export function onPreloadRedirect(
     kind: 'torrent',
     file: identity.file,
     title: identity.title,
-    pendingName: identity.filename ?? '',
     path,
     source: { kind: 'torrent', infoHash },
     ids,
@@ -418,7 +440,6 @@ export function onProxiedPlay(play: {
     releaseKeys,
     kind: first.startsWith('btih:') ? 'torrent' : 'usenet',
     file: play.mediaInfo.file,
-    pendingName: play.mediaInfo.file ?? play.filename ?? '',
     path: play.path,
   });
 }
@@ -431,12 +452,24 @@ export interface PrePlayVersion {
   proxied?: boolean;
 }
 
+interface PrePlayTicket {
+  key: string;
+  exactLocalFile: boolean;
+}
+
+function ticket(
+  key: string | undefined,
+  exactLocalFile: boolean
+): PrePlayTicket | undefined {
+  return key ? { key, exactLocalFile } : undefined;
+}
+
 async function queuePrePlay(
   version: PrePlayVersion,
   clientIp: string | undefined,
   remaining: () => number,
   ids: ContributionIds | undefined
-): Promise<string | undefined> {
+): Promise<PrePlayTicket | undefined> {
   const owned = parsePlaybackUrl(unwrapProxyUrl(version.url));
   if (owned) {
     const storeAuth = decodeStoreAuth(owned);
@@ -450,9 +483,19 @@ async function queuePrePlay(
       const engineStream = resolved
         ? decodeEngineStreamUrl(resolved)
         : undefined;
-      return engineStream
-        ? queueEngineProbe(engineStream, 'jellyfin')
-        : undefined;
+      if (!engineStream) return undefined;
+      const token = engineStream.token;
+      // In particular, older Usenet tokens can let the library pick a
+      // default file. Its tracks remain useful, but the member was not fixed.
+      const exactMember =
+        (token.fileIndex !== undefined &&
+          Number.isSafeInteger(token.fileIndex) &&
+          token.fileIndex >= 0) ||
+        (engineStream.kind === 'usenet' && !!engineStream.token.innerPath);
+      return ticket(
+        await queueEngineProbe(engineStream, 'jellyfin'),
+        exactMember
+      );
     }
     // Our proxy reads from this server, so a link resolved here is the same IP.
     const viaOurProxy =
@@ -467,14 +510,17 @@ async function queuePrePlay(
       remaining()
     );
     return resolved
-      ? queueDebridProbe({
-          url: resolved,
-          fileInfo,
-          filename: owned.filename,
-          path: 'jellyfin',
-          ids,
-          waited: true,
-        })
+      ? ticket(
+          queueDebridProbe({
+            url: resolved,
+            fileInfo,
+            filename: owned.filename,
+            path: 'jellyfin',
+            ids,
+            waited: true,
+          }),
+          true
+        )
       : undefined;
   }
 
@@ -484,18 +530,20 @@ async function queuePrePlay(
     .find((k) => k.startsWith('btih:'))
     ?.slice('btih:'.length);
   const remote = (url: string) =>
-    queueRemoteProbe({
-      url,
-      releaseKeys,
-      kind: infoHash ? 'torrent' : 'usenet',
-      file: identity?.file,
-      title: identity?.title,
-      pendingName: identity ? (identity.filename ?? '') : md5(version.url),
-      path: 'jellyfin',
-      source: infoHash ? { kind: 'torrent', infoHash } : undefined,
-      ids,
-      waited: true,
-    });
+    ticket(
+      queueRemoteProbe({
+        url,
+        releaseKeys,
+        kind: infoHash ? 'torrent' : 'usenet',
+        file: identity?.file,
+        title: identity?.title,
+        path: 'jellyfin',
+        source: infoHash ? { kind: 'torrent', infoHash } : undefined,
+        ids,
+        waited: true,
+      }),
+      true
+    );
   // An external proxy's IP is the one the player reads through too.
   if (version.proxied) return remote(version.url);
   if (version.service === constants.TORBOX_SERVICE && infoHash) {
@@ -515,13 +563,25 @@ async function queuePrePlay(
 export async function probeBeforePlay(
   version: PrePlayVersion,
   opts: { timeoutMs: number; clientIp?: string; ids?: ContributionIds }
-): Promise<MediaInfoRecord | undefined> {
+): Promise<{ record: MediaInfoRecord; exactLocalFile?: true } | undefined> {
   if (!probesOn('jellyfin') || opts.timeoutMs <= 0) return undefined;
   const deadline = Date.now() + opts.timeoutMs;
   const remaining = () => deadline - Date.now();
   try {
-    const key = await queuePrePlay(version, opts.clientIp, remaining, opts.ids);
-    return key ? await mediaInfoProber.waitFor(key, remaining()) : undefined;
+    const pending = await queuePrePlay(
+      version,
+      opts.clientIp,
+      remaining,
+      opts.ids
+    );
+    if (!pending) return undefined;
+    const record = await mediaInfoProber.waitFor(pending.key, remaining());
+    return (
+      record && {
+        record,
+        ...(pending.exactLocalFile && { exactLocalFile: true }),
+      }
+    );
   } catch (err) {
     logger.debug(
       { err: (err as Error)?.message },
