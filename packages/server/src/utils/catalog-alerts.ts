@@ -128,7 +128,8 @@ export async function checkCatalogs(recap = false) {
             0,
             12
           );
-    shelfCursor = all.length > 12 ? (shelfCursor + 12) % all.length : 0;
+    if (!recap)
+      shelfCursor = all.length > 12 ? (shelfCursor + 12) % all.length : 0;
     stage = 'catalog pages';
     for (const c of shelves) {
       if (!active()) return;
