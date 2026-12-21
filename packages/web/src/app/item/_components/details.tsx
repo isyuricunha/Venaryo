@@ -1,7 +1,7 @@
 import React from 'react';
 import { t } from '@lingui/core/macro';
 import { formatLocale } from '@/lib/i18n';
-import { dateFormat } from '@/lib/format';
+import { airDay, dateFormat } from '@/lib/format';
 import type { BaseItemDto } from '@/lib/jellyfin/types';
 import { Section } from './section';
 
@@ -37,7 +37,7 @@ export function Details({ item }: { item: BaseItemDto }) {
   const airs = airsLine(item.AirDays, item.AirTime);
   const released = item.PremiereDate
     ? dateFormat({ day: 'numeric', month: 'long', year: 'numeric' }).format(
-        new Date(item.PremiereDate)
+        airDay(item.PremiereDate)
       )
     : null;
   const rows: [string, string, React.ReactNode][] = (

@@ -15,7 +15,7 @@ export interface ShowEpisodes {
 
 /* Kept so a list can mark a show without fetching every meta on the page. */
 const shows = Cache.getInstance<string, ShowEpisodes>(
-  'jellyfin-show-episodes',
+  'jellyfin-show-episodes-v2',
   10_000
 );
 const SHOW_EPISODES_TTL = 24 * 60 * 60;

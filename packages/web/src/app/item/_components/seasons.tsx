@@ -10,7 +10,7 @@ import { currentHost } from '@/lib/hosts';
 import { useSession } from '@/lib/jellyfin/session';
 import { useEpisodes, useSeasons, openingSeason } from '@/lib/jellyfin/queries';
 import { posterUrl } from '@/lib/artwork/urls';
-import { isUnaired } from '@/lib/format';
+import { airDay, isUnaired } from '@/lib/format';
 import { navigate, to } from '@/lib/paths';
 import { settings, useSetting } from '@/lib/settings';
 import { MediaRow } from '@/components/media/media-row';
@@ -338,7 +338,7 @@ function seasonSummary(
   if (!season || !episodes.length) return null;
   const first = episodes.find((e) => e.PremiereDate)?.PremiereDate;
   // A season without its own year carries the show's.
-  const year = first ? new Date(first).getFullYear() : season.ProductionYear;
+  const year = first ? airDay(first).getFullYear() : season.ProductionYear;
   const episodeCount = episodes.length;
   const unairedCount = episodes.filter(isUnaired).length;
   return [

@@ -1,5 +1,6 @@
 import { Router, type Request, type Response } from 'express';
 import {
+  releaseTime,
   buildContentItem,
   buildGenre,
   buildPerson,
@@ -1066,7 +1067,7 @@ function withShowWatchedAt(
 
 function availableAt(item: JellyfinItem, row: WatchStateRow): number {
   const aired =
-    typeof item.PremiereDate === 'string' ? Date.parse(item.PremiereDate) : 0;
+    typeof item.PremiereDate === 'string' ? releaseTime(item.PremiereDate) : 0;
   return Math.max(row.sortAt, Math.min(aired || 0, Date.now()));
 }
 
@@ -1176,12 +1177,12 @@ const DATED_TTL = 6 * 60 * 60;
 
 /* One show's episodes that air near now, so a range reads no meta while it lasts. */
 const datedEpisodes = Cache.getInstance<string, JellyfinItem[]>(
-  'jellyfin-dated-episodes-v2',
+  'jellyfin-dated-episodes-v3',
   20_000
 );
 
 function premiereOf(item: JellyfinItem): number {
-  const at = Date.parse(String(item.PremiereDate ?? ''));
+  const at = releaseTime(String(item.PremiereDate ?? ''));
   return Number.isFinite(at) ? at : Number.MAX_SAFE_INTEGER;
 }
 
@@ -1214,7 +1215,7 @@ async function datedForSeries(
 
 /* A film that premieres near now, so a range reads no meta while it lasts. */
 const datedFilms = Cache.getInstance<string, JellyfinItem[]>(
-  'jellyfin-dated-films',
+  'jellyfin-dated-films-v2',
   20_000
 );
 

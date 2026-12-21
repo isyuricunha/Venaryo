@@ -29,6 +29,7 @@ import {
 import {
   clock,
   dayLabel,
+  premiereTime,
   duration,
   episodeCode,
   ticksToMs,
@@ -460,9 +461,11 @@ function NextAiring({ series }: { series: BaseItemDto }) {
   );
   const episodes = useEpisodes(series.Id!, latest?.Id ?? undefined);
   const next = episodes.data?.Items?.find(
-    (e) => e.PremiereDate && Date.parse(e.PremiereDate) > Date.now()
+    (e) => e.PremiereDate && premiereTime(e.PremiereDate) > Date.now()
   );
   if (!next?.PremiereDate) return null;
+  const day = dayLabel(next.PremiereDate);
+  const until = untilLabel(next.PremiereDate);
   return (
     <p
       data-ui="item-next-airing"
@@ -472,8 +475,7 @@ function NextAiring({ series }: { series: BaseItemDto }) {
       <span className="font-semibold">
         {episodeCode(next.ParentIndexNumber, next.IndexNumber)}
       </span>
-      <span>airs {untilLabel(next.PremiereDate)}</span>
-      <span className="text-[--muted]">{dayLabel(next.PremiereDate)}</span>
+      <span>{t`Airs ${day} · ${until}`}</span>
     </p>
   );
 }

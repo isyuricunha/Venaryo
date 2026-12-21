@@ -5,7 +5,7 @@ import { LuffyError } from '@aiostreams/ui/shared/luffy-error';
 import { useSession } from '@/lib/jellyfin/session';
 import { useItem, usePersonItems } from '@/lib/jellyfin/queries';
 import { posterUrl } from '@/lib/artwork/urls';
-import { dateFormat, yearsBetween } from '@/lib/format';
+import { airDay, dateFormat, yearsBetween } from '@/lib/format';
 import { useInView } from '@/hooks/use-in-view';
 import { PageBody, PageMessage } from '@/components/shell/page';
 import { MixedGrid } from '@/components/media/mixed-grid';
@@ -17,7 +17,7 @@ import { CachedImage } from '@/components/cached-image';
 
 function longDate(iso: string): string {
   return dateFormat({ day: 'numeric', month: 'long', year: 'numeric' }).format(
-    new Date(iso)
+    airDay(iso)
   );
 }
 

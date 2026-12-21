@@ -1,3 +1,4 @@
+import { releaseIso } from './release-date.js';
 import type {
   Meta,
   MetaPerson,
@@ -153,9 +154,7 @@ export function parseYear(value: unknown): number | undefined {
 }
 
 export function toIso(date: unknown): string | undefined {
-  if (!date) return undefined;
-  const d = new Date(String(date));
-  return isNaN(d.getTime()) ? undefined : d.toISOString();
+  return releaseIso(date);
 }
 
 const PROVIDER_KEYS: Record<string, string> = {
@@ -382,7 +381,7 @@ function seasonsFrom(
       name: str(s.name),
       overview: str(s.overview),
       poster: str(s.poster),
-      premiere: toIso(s.released),
+      premiere: releaseIso(s.released, meta.id, s.season),
     });
 
   // `app_extras` posters: keyed by number, or a list in season order.
@@ -512,7 +511,7 @@ export function readEnrichment(input: MetaPreview | Meta): Enrichment {
       parseYear(meta.year) ??
       parseYear(meta.releaseInfo) ??
       parseYear(meta.released),
-    premiere: toIso(meta.released),
+    premiere: releaseIso(meta.released, meta.id),
     runtimeMs: parseRuntimeMs(meta.runtime),
     genreTargets: genreTargetsFrom(meta),
   };

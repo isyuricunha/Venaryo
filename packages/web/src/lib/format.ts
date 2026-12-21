@@ -1,3 +1,5 @@
+import { airDay, dateOnly, premiereTime } from './air-date';
+export { airDay, premiereTime } from './air-date';
 import { t } from '@lingui/core/macro';
 import { formatLocale } from './i18n';
 import { settings } from './settings';
@@ -149,7 +151,7 @@ export function unavailableKind(
   item: BaseItemDto
 ): 'unaired' | 'missing' | null {
   if (item.LocationType !== 'Virtual') return null;
-  const at = item.PremiereDate ? Date.parse(item.PremiereDate) : NaN;
+  const at = item.PremiereDate ? premiereTime(item.PremiereDate) : NaN;
   return Number.isNaN(at) || at > Date.now() ? 'unaired' : 'missing';
 }
 
@@ -159,7 +161,7 @@ export const airsLater = (item: BaseItemDto) =>
   item.Type === 'Episode' &&
   item.LocationType !== 'Virtual' &&
   !!item.PremiereDate &&
-  Date.parse(item.PremiereDate) > Date.now();
+  premiereTime(item.PremiereDate) > Date.now();
 
 export const isUnaired = (item: BaseItemDto) =>
   unavailableKind(item) === 'unaired' || airsLater(item);
@@ -200,22 +202,6 @@ export function shortDate(iso: string): string {
   return dateFormat({ day: 'numeric', month: 'short', year: 'numeric' }).format(
     airDay(iso)
   );
-}
-
-/**
- * Jellyfin stores a date without a time as midnight UTC, written with seven
- * zeroes; a time from a JavaScript server has three, so its midnight is real.
- */
-function dateOnly(iso: string): boolean {
-  return !iso.includes('T') || /T00:00:00(\.0{7})?Z$/.test(iso);
-}
-
-/** The local day something airs; a date without a time keeps its own day. */
-export function airDay(iso: string): Date {
-  const at = new Date(iso);
-  return dateOnly(iso)
-    ? new Date(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate())
-    : new Date(at.getFullYear(), at.getMonth(), at.getDate());
 }
 
 export function airTime(iso: string): string | null {
@@ -272,8 +258,8 @@ export function airedLabel(item: BaseItemDto): string {
 
 /** Whole years from one date to another, or to today. */
 export function yearsBetween(fromIso: string, toIso?: string | null): number {
-  const from = new Date(fromIso);
-  const to = toIso ? new Date(toIso) : new Date();
+  const from = airDay(fromIso);
+  const to = toIso ? airDay(toIso) : new Date();
   let years = to.getFullYear() - from.getFullYear();
   if (
     to.getMonth() < from.getMonth() ||

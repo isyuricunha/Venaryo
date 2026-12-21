@@ -1,3 +1,4 @@
+import { premiereTime } from '../air-date';
 import { t } from '@lingui/core/macro';
 import React from 'react';
 import {
@@ -126,7 +127,7 @@ export function watchedAt(item: BaseItemDto): number {
 
 export function upNextAt(item: BaseItemDto): number {
   const watched = watchedAt(item);
-  const aired = Date.parse(item.PremiereDate ?? '') || 0;
+  const aired = premiereTime(item.PremiereDate ?? '') || 0;
   return watched && Math.max(watched, Math.min(aired, Date.now()));
 }
 

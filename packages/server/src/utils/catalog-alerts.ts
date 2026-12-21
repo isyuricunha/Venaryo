@@ -11,6 +11,8 @@ import { readFile, writeFile, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   AIOStreams,
+  releaseTime,
+  releaseIso,
   config,
   ConfigProfileRepository,
   decryptString,
@@ -184,7 +186,7 @@ export async function checkCatalogs(recap = false) {
           continue;
         const released =
           typeof item.released === 'string'
-            ? Date.parse(item.released)
+            ? releaseTime(releaseIso(item.released, item.id))
             : undefined;
         const titleCard = () => ({
           category:
@@ -306,7 +308,7 @@ export async function checkCatalogs(recap = false) {
           !Number.isInteger(v.season ?? 1)
         )
           continue;
-        const released = Date.parse(v.released);
+        const released = releaseTime(releaseIso(v.released, show.id, v.season));
         if (!(released <= Date.now() && released > Date.now() - 86400000))
           continue;
         const ep = 'S' + (v.season ?? 1) + 'E' + v.episode;

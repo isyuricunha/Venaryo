@@ -9,7 +9,8 @@ const state = vi.hoisted(() => ({
   extraShelves: 0,
   multi: false,
 }));
-vi.mock('@aiostreams/core', () => ({
+vi.mock('@aiostreams/core', async () => ({
+  ...(await import('@aiostreams/core/dist/jellyfin/release-date.js')),
   config: {
     bootstrap: { baseUrl: 'https://example.com' },
     mail: { inheritFromUuid: 'fixture' },

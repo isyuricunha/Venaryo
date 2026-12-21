@@ -18,6 +18,7 @@ vi.mock('@aiostreams/core', () => ({
     airTimes: new Map(),
   }),
   itemKeyFor: (ref: { videoId: string }) => ref.videoId,
+  airTimeOf: (v: { released: string }) => Date.parse(v.released),
   withTrackerAirTime: (v: object, at: number) => ({
     ...v,
     released: new Date(at).toISOString(),

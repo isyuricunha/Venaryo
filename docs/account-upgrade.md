@@ -103,6 +103,21 @@ Mixed season lists still treat season zero as specials. No release date
 is inferred from a weekly cadence. An episode needs a date from the
 provider or a linked tracker.
 
+### Release dates and time zones
+
+Calendar dates retain their day in the web app, including TMDB midnight
+values with a season number encoded in milliseconds. The Jellyfin API
+represents these as midnight UTC with seven fractional zeros. Other timed
+releases use the actual instant. A calendar date does not promise a specific
+stream availability time.
+
+Set `VENARYO_RELEASE_TIME_ZONE` to an IANA zone such as
+`America/Sao_Paulo` on the server to choose when a date-only release
+becomes eligible for Upcoming removal, watched state and catalog alerts.
+The default is UTC. Restart the app after changing the variable.
+The web app displays date-only entries on the same day in every locale
+and converts timed entries to the viewer's local zone.
+
 ### Catalog notifications
 
 In Dashboard → Users, expand Discord catalog notifications. Paste one

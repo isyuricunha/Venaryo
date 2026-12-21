@@ -1,3 +1,4 @@
+import { premiereTime } from '../air-date';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useSession } from './session';
 import { useFeature } from './server-info';
@@ -84,7 +85,7 @@ export function useSetPlayedUpTo() {
         return s === ts ? e.IndexNumber <= te : ts > 0 && s > 0 && s < ts;
       };
       const aired = (e: BaseItemDto) =>
-        !e.PremiereDate || Date.parse(e.PremiereDate) <= Date.now();
+        !e.PremiereDate || premiereTime(e.PremiereDate) <= Date.now();
       const bySeason = new Map<string, BaseItemDto[]>();
       for (const e of all) {
         const key = e.SeasonId ?? '';

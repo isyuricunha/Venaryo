@@ -24,13 +24,13 @@ export function animeSchedule(type: string, meta: ScheduleMeta) {
 
 export function nearestPremiere<T>(
   slots: readonly T[],
-  date: (slot: T) => string | null | undefined,
+  date: (slot: T) => number,
   now: number
 ): T | undefined {
   let first: T | undefined;
   let earliest = Infinity;
   for (const slot of slots) {
-    const at = Date.parse(date(slot) ?? '');
+    const at = date(slot);
     if (at > now && at < earliest) {
       earliest = at;
       first = slot;

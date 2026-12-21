@@ -1,3 +1,4 @@
+import { releaseIso, releaseTime } from './release-date.js';
 import type { Manifest, Meta, MetaPreview, ParsedMeta } from '../db/schemas.js';
 import type { WatchStateRow } from '../db/repositories/watch-state.js';
 import { IdParser } from '../utils/id-parser.js';
@@ -9,7 +10,6 @@ import {
   readEnrichment,
   readVideoEnrichment,
   scoreOutOf,
-  toIso,
   type EnrichedPerson,
   type Enrichment,
 } from './enrichment.js';
@@ -97,7 +97,7 @@ export function airTimeOf(video: {
   released?: string | null;
   airsAfter?: number;
 }): number {
-  const at = video.released ? Date.parse(video.released) : NaN;
+  const at = releaseTime(video.released);
   return Number.isFinite(at) ? at : (video.airsAfter ?? NaN);
 }
 
@@ -117,10 +117,13 @@ export function withTrackerAirTime<V extends SeasonGroup['videos'][number]>(
   video: V,
   trackerAt: number
 ): V {
-  const own = video.released ? Date.parse(video.released) : NaN;
+  const own = releaseTime(video.released);
   const at = Number.isFinite(own) ? Math.max(own, trackerAt) : trackerAt;
   const { available: _, ...rest } = video as V & { available?: unknown };
-  return { ...rest, released: new Date(at).toISOString() } as V;
+  return {
+    ...rest,
+    released: own === at ? video.released : new Date(at).toISOString(),
+  } as V;
 }
 
 export function defaultUserData(itemId: string): UserItemDataDto {
@@ -567,7 +570,7 @@ export function buildContentItem(
     enrichment
   );
   const runtimeMs = enrichment.runtimeMs ?? parseRuntimeMs(meta.runtime);
-  const premiere = enrichment.premiere ?? toIso(meta.released);
+  const premiere = enrichment.premiere ?? releaseIso(meta.released, meta.id);
   const year = enrichment.year ?? parseYear(meta.releaseInfo);
 
   const images: ItemImages = {};
@@ -689,7 +692,12 @@ export function groupSeasons(
     const season = typeof v.season === 'number' ? v.season : 1;
     const episode =
       typeof v.episode === 'number' && numbered ? v.episode : idx + 1;
-    const copy = { ...v, season, episode };
+    const copy = {
+      ...v,
+      season,
+      episode,
+      released: releaseIso(v.released, meta.id, season),
+    };
     let g = groups.get(season);
     if (!g) {
       g = {
@@ -712,7 +720,7 @@ export function groupSeasons(
   for (const g of sorted) {
     if (g.season === 0) continue;
     for (const v of g.videos) {
-      const at = v.released ? Date.parse(v.released) : NaN;
+      const at = releaseTime(v.released);
       if (Number.isFinite(at)) latest = Math.max(latest ?? at, at);
       else if (latest !== undefined) v.airsAfter = latest;
     }
@@ -835,7 +843,8 @@ export function buildEpisode(
   const extra = readVideoEnrichment(video);
   const sharedId = sharedEpisodeId(descriptor);
   const runtimeMs = extra.runtimeMs ?? parseRuntimeMs(meta.runtime);
-  const premiere = toIso(video.released);
+  // groupSeasons already normalized provider dates. A tracker may have supplied a real midnight since then.
+  const premiere = releaseIso(video.released);
   const unaired = isUnairedVideo(video);
   const missing = unaired && ctx.markUnaired;
   const title = video.title ?? video.name ?? `Episode ${video.episode}`;
@@ -923,7 +932,7 @@ export function buildBoxSetChild(
   if (typeof video.thumbnail === 'string') images.Primary = video.thumbnail;
   rememberImages(id, images);
   const title = video.title ?? video.name ?? `Part ${index + 1}`;
-  const premiere = toIso(video.released);
+  const premiere = releaseIso(video.released, meta.id, video.season);
   const runtimeMs = parseRuntimeMs(v.runtime);
   const providerIds = providerIdsFor({ id: video.id, type: meta.type });
   const path = `/aiostreams/${meta.type}/${video.id}/${title}${PLAYABLE_EXT}`;

@@ -28,10 +28,10 @@ it('finds the earliest future date despite a backlog, unsorted metadata or missi
     '2025-04-21',
     '2025-04-20',
   ];
-  expect(nearestPremiere(dates, (x) => x, Date.parse('2025-04-20'))).toBe(
-    '2025-04-21'
-  );
   expect(
-    nearestPremiere(dates, (x) => x, Date.parse('2025-04-22'))
+    nearestPremiere(dates, (x) => Date.parse(x ?? ''), Date.parse('2025-04-20'))
+  ).toBe('2025-04-21');
+  expect(
+    nearestPremiere(dates, (x) => Date.parse(x ?? ''), Date.parse('2025-04-22'))
   ).toBeUndefined();
 });

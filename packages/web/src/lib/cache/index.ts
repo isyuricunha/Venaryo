@@ -134,12 +134,17 @@ export async function persister(
 ): Promise<unknown> {
   const category = query.meta?.cache;
   const scope = scopeOf(query.queryKey);
+  // Old cached media DTOs lost the distinction between dates and timestamps.
+  const storageId =
+    category === 'home' || category === 'titles' || category === 'search'
+      ? 'air-dates-v2:' + query.queryHash
+      : query.queryHash;
   if (!category || !saving(category) || signedOut.has(scope))
     return queryFn(context);
   const shown = query.state;
   const save = (data: unknown) => {
     if (query.meta?.keep?.(data) === false) return;
-    void writeQuery({ id: query.queryHash, category, scope }, Date.now(), data)
+    void writeQuery({ id: storageId, category, scope }, Date.now(), data)
       .then(schedulePrune)
       .catch(() => undefined);
   };
@@ -156,7 +161,7 @@ export async function persister(
       if (!(error instanceof ConnectionError) || signal.aborted) throw error;
       const cached =
         shown.data === undefined
-          ? await readQuery(query.queryHash).catch(() => null)
+          ? await readQuery(storageId).catch(() => null)
           : { data: shown.data, savedAt: shown.dataUpdatedAt };
       signal.throwIfAborted();
       if (
@@ -190,7 +195,7 @@ export async function persister(
   else stop();
   const saved =
     shown.data === undefined
-      ? await readQuery(query.queryHash).catch(() => null)
+      ? await readQuery(storageId).catch(() => null)
       : null;
   if (saved && recent(saved)) {
     stampLater(query, saved.savedAt);

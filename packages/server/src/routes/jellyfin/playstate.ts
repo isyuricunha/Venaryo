@@ -1,5 +1,6 @@
 import { Router, type Request } from 'express';
 import {
+  releaseTime,
   channelOf,
   checkInWatchSession,
   closeWatchSession,
@@ -627,7 +628,7 @@ async function setPlayedUpTo(
     const before =
       epd.s === d.s ? epd.e <= d.e : d.s > 0 && epd.s > 0 && epd.s < d.s;
     if (!before) continue;
-    if (Date.parse(String(ep.PremiereDate ?? '')) > now) continue;
+    if (releaseTime(String(ep.PremiereDate ?? '')) > now) continue;
     const epRef = contentRefOf(epd);
     await provider.record(ctx.watch, {
       type: 'played',

@@ -68,6 +68,7 @@ import {
   watchRowsAndAirTimesFor,
   watchRowsFor,
   withTrackerAirTime,
+  airTimeOf,
   writeMemoPointer,
   type ContentDescriptor,
   type ContentRef,
@@ -932,7 +933,7 @@ export async function nextToAir(
   if (!at) return null;
   const next = nearestPremiere(
     at.eps.filter((slot) => !slotPlayed(slot)),
-    (slot) => slot.video.released,
+    (slot) => (slot.video.released ? airTimeOf(slot.video) : NaN),
     now
   );
   return next ? at.build(next) : null;
