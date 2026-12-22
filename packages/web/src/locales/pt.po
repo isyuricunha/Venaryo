@@ -583,6 +583,7 @@ msgstr "O AIOStreams é um projeto individual criado e mantido por mim no meu te
 msgid "Airs"
 msgstr "Estreia"
 
+#: src/app/item/_components/header.tsx
 #: src/lib/format.ts
 msgid "Airs {day} · {until}"
 msgstr "Estreia {day} · {until}"

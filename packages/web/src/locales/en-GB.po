@@ -574,6 +574,7 @@ msgstr "AIOStreams is a solo project built and maintained by me in my free time.
 msgid "Airs"
 msgstr "Airs"
 
+#: src/app/item/_components/header.tsx
 #: src/lib/format.ts
 msgid "Airs {day} · {until}"
 msgstr "Airs {day} · {until}"

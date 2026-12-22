@@ -573,6 +573,7 @@ msgstr ""
 msgid "Airs"
 msgstr ""
 
+#: src/app/item/_components/header.tsx
 #: src/lib/format.ts
 msgid "Airs {day} · {until}"
 msgstr ""

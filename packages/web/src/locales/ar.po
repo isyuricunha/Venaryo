@@ -581,6 +581,7 @@ msgstr "AIOStreams مشروع فردي أبنيه وأصونه بنفسي في �
 msgid "Airs"
 msgstr "موعد العرض"
 
+#: src/app/item/_components/header.tsx
 #: src/lib/format.ts
 msgid "Airs {day} · {until}"
 msgstr "يُعرض {day} · {until}"
@@ -1200,6 +1201,10 @@ msgstr "التعليق"
 msgid "Compatibility"
 msgstr "التوافق"
 
+#: src/app/sign-in/page.tsx
+msgid "Complete the membership screening on Discord and try again."
+msgstr ""
+
 #: src/components/media/people.tsx
 msgid "Composer"
 msgstr "المؤلف الموسيقي"
@@ -1421,6 +1426,10 @@ msgstr "تعذّر تحميل كتالوجاتك"
 #: src/app/favourites/page.tsx
 msgid "Could not load your favourites"
 msgstr "تعذّر تحميل مفضلتك"
+
+#: src/app/sign-in/page.tsx
+msgid "Could not open your session. Sign in with Discord again."
+msgstr ""
 
 #: src/components/media/random-pick.tsx
 msgid "Could not pick one."
@@ -1668,6 +1677,14 @@ msgstr "ديسكورد غير قيد التشغيل على هذا الحاسوب
 msgid "Discord refused the status: {message}"
 msgstr "رفض ديسكورد الحالة: {message}"
 
+#: src/app/sign-in/page.tsx
+msgid "Discord sign-in is unavailable. Try again shortly."
+msgstr ""
+
+#: src/app/sign-in/page.tsx
+msgid "Discord sign-in was cancelled."
+msgstr ""
+
 #: src/app/discover/page.tsx
 #: src/app/settings/apps.tsx
 #: src/app/settings/interface.tsx
@@ -1741,6 +1758,10 @@ msgstr "أسفل"
 #: src/lib/streams/index.ts
 msgid "Download"
 msgstr "تنزيل"
+
+#: src/app/settings/about.tsx
+msgid "Download AIOStreams"
+msgstr ""
 
 #: src/features/versions/unaired-question.tsx
 msgid "Download anyway"
@@ -2467,6 +2488,10 @@ msgstr "انضمام"
 msgid "Join a party"
 msgstr "الانضمام إلى جلسة مشاهدة"
 
+#: src/app/sign-in/page.tsx
+msgid "Join the Discord server before signing in."
+msgstr ""
+
 #: src/features/party/not-in-party.tsx
 msgid "Joining leaves the party you're in."
 msgstr "الانضمام يُخرجك من جلسة المشاهدة التي أنت فيها."
@@ -2713,6 +2738,11 @@ msgstr "أرجواني"
 #: src/app/settings/audio.tsx
 msgid "Main"
 msgstr "الرئيسي"
+
+#: src/app.tsx
+#: src/app/sign-in/page.tsx
+msgid "Maintenance in progress. Try again later."
+msgstr ""
 
 #: src/app.tsx
 #, fuzzy
@@ -3537,6 +3567,7 @@ msgid "Other profile"
 msgstr "تطبيق آخر"
 
 #: src/app/player/page.tsx
+#: src/features/player/mini-player.tsx
 msgid "Other versions"
 msgstr "نسخ أخرى"
 
@@ -4342,6 +4373,10 @@ msgstr "الإبلاغ عن مشكلة"
 msgid "Report copied"
 msgstr "تم نسخ التقرير"
 
+#: src/app/settings/account.tsx
+msgid "Request a reset link using your registered email address."
+msgstr ""
+
 #: src/lib/jellyfin/client.ts
 msgid "Request failed ({status})"
 msgstr "فشل الطلب ({status})"
@@ -4375,6 +4410,10 @@ msgstr "إعادة ضبط التأخير"
 #: src/app/history/page.tsx
 msgid "Reset history"
 msgstr "إعادة ضبط السجل"
+
+#: src/app/settings/account.tsx
+msgid "Reset password"
+msgstr ""
 
 #: src/app/settings/theme.tsx
 msgid "Reset theme"
@@ -4893,6 +4932,7 @@ msgstr "فشل تسجيل الدخول"
 msgid "Sign in with Discord"
 msgstr ""
 
+#: src/app.tsx
 #: src/app/servers/page.tsx
 #: src/app/settings/account.tsx
 msgid "Sign out"
@@ -5525,6 +5565,10 @@ msgstr ""
 msgid "The device is signed in"
 msgstr "تم تسجيل دخول الجهاز"
 
+#: src/app/sign-in/page.tsx
+msgid "The Discord account limit has been reached. Contact the administrator."
+msgstr ""
+
 #: src/lib/party/party.ts
 msgid "The host removed you from the party."
 msgstr "أزالك المضيف من جلسة المشاهدة."
@@ -5800,6 +5844,10 @@ msgstr "لا يمكن تشغيل هذا الإعلان التشويقي في ا�
 msgid "This device couldn't read what the party is playing."
 msgstr "تعذّر على هذا الجهاز قراءة ما تشغّله جلسة المشاهدة."
 
+#: src/app/sign-in/page.tsx
+msgid "This Discord sign-in link is invalid or expired. Start again."
+msgstr ""
+
 #: src/lib/playback/shaders.ts
 msgid "This is a GLSL shader. Convert it to a .wgsl pass file first."
 msgstr "هذا شيدر GLSL. حوّله أولًا إلى ملف تمريرة .wgsl."
@@ -5897,6 +5945,7 @@ msgid "this version could not be played with the available playback methods. Try
 msgstr ""
 
 #: src/app/player/page.tsx
+#: src/lib/playback/failover.ts
 #, fuzzy
 msgid "This version didn't start."
 msgstr "لم يُحمَّل هذا الفيديو."
@@ -5909,10 +5958,6 @@ msgstr "هذه النسخة لم تعد متاحة."
 #: src/app/player/page.tsx
 msgid "This video didn't load."
 msgstr "لم يُحمَّل هذا الفيديو."
-
-#: src/app/settings/about.tsx
-msgid "This web app with a player of its own, which plays what a browser can't, on Windows, Mac and Linux."
-msgstr "تطبيق الويب هذا مع مشغّل خاص به، يشغّل ما لا يستطيعه المتصفح، على ويندوز وماك ولينكس."
 
 #: src/features/player/subtitle-sync.tsx
 msgid "Those were too far apart to be one line. Try another line."
@@ -6241,6 +6286,10 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/lib/i18n.ts
 msgid "venaryo.brand"
+msgstr ""
+
+#: src/app/sign-in/page.tsx
+msgid "Verify your email on Discord and try again."
 msgstr ""
 
 #: src/lib/downloads/index.ts
@@ -6671,6 +6720,10 @@ msgstr "أنت"
 msgid "You can change this later in Settings, under About."
 msgstr "يمكنك تغيير هذا لاحقًا في الإعدادات، تحت «حول»."
 
+#: src/app/sign-in/page.tsx
+msgid "You don’t have the required Discord role. Check your supporter status or try another account."
+msgstr ""
+
 #: src/lib/party/party.ts
 msgid "You left the party."
 msgstr "غادرت جلسة المشاهدة."
@@ -6682,6 +6735,15 @@ msgstr "سنذكّرك عند {time}"
 #: src/app/settings/player.tsx
 msgid "Your {name}"
 msgstr "{name} الخاص بك"
+
+#: src/app.tsx
+#: src/app/sign-in/page.tsx
+msgid "Your access is blocked. Contact the administrator."
+msgstr ""
+
+#: src/app/settings/playback.tsx
+msgid "Your administrator controls automatic playback and version lookup."
+msgstr ""
 
 #: src/app/settings/_components/version-settings.tsx
 msgid "Your badges"

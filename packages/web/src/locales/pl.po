@@ -580,6 +580,7 @@ msgstr "AIOStreams to projekt tworzony i rozwijany przeze mnie w wolnym czasie. 
 msgid "Airs"
 msgstr "Premiera"
 
+#: src/app/item/_components/header.tsx
 #: src/lib/format.ts
 msgid "Airs {day} · {until}"
 msgstr "Premiera: {day} · {until}"
@@ -1197,6 +1198,10 @@ msgstr "Ścieżka z komentarzem"
 msgid "Compatibility"
 msgstr "Kompatybilność"
 
+#: src/app/sign-in/page.tsx
+msgid "Complete the membership screening on Discord and try again."
+msgstr ""
+
 #: src/components/media/people.tsx
 msgid "Composer"
 msgstr "Kompozytor"
@@ -1418,6 +1423,10 @@ msgstr "Nie udało się wczytać Twoich katalogów"
 #: src/app/favourites/page.tsx
 msgid "Could not load your favourites"
 msgstr "Nie udało się wczytać Twoich ulubionych"
+
+#: src/app/sign-in/page.tsx
+msgid "Could not open your session. Sign in with Discord again."
+msgstr ""
 
 #: src/components/media/random-pick.tsx
 msgid "Could not pick one."
@@ -1664,6 +1673,14 @@ msgstr "Discord nie jest uruchomiony na tym komputerze."
 msgid "Discord refused the status: {message}"
 msgstr "Discord odrzucił status: {message}"
 
+#: src/app/sign-in/page.tsx
+msgid "Discord sign-in is unavailable. Try again shortly."
+msgstr ""
+
+#: src/app/sign-in/page.tsx
+msgid "Discord sign-in was cancelled."
+msgstr ""
+
 #: src/app/discover/page.tsx
 #: src/app/settings/apps.tsx
 #: src/app/settings/interface.tsx
@@ -1737,6 +1754,10 @@ msgstr "W dół"
 #: src/lib/streams/index.ts
 msgid "Download"
 msgstr "Pobierz"
+
+#: src/app/settings/about.tsx
+msgid "Download AIOStreams"
+msgstr ""
 
 #: src/features/versions/unaired-question.tsx
 msgid "Download anyway"
@@ -2461,6 +2482,10 @@ msgstr "Dołącz"
 msgid "Join a party"
 msgstr "Dołącz do wspólnego oglądania"
 
+#: src/app/sign-in/page.tsx
+msgid "Join the Discord server before signing in."
+msgstr ""
+
 #: src/features/party/not-in-party.tsx
 msgid "Joining leaves the party you're in."
 msgstr "Dołączenie spowoduje opuszczenie obecnego wspólnego oglądania."
@@ -2706,6 +2731,11 @@ msgstr "Magenta"
 #: src/app/settings/audio.tsx
 msgid "Main"
 msgstr "Ścieżka główna"
+
+#: src/app.tsx
+#: src/app/sign-in/page.tsx
+msgid "Maintenance in progress. Try again later."
+msgstr ""
 
 #: src/app.tsx
 msgid "Manage servers"
@@ -3524,6 +3554,7 @@ msgid "Other profile"
 msgstr "Inny profil"
 
 #: src/app/player/page.tsx
+#: src/features/player/mini-player.tsx
 msgid "Other versions"
 msgstr "Inne wersje"
 
@@ -4326,6 +4357,10 @@ msgstr "Zgłoś problem"
 msgid "Report copied"
 msgstr "Skopiowano raport"
 
+#: src/app/settings/account.tsx
+msgid "Request a reset link using your registered email address."
+msgstr ""
+
 #: src/lib/jellyfin/client.ts
 msgid "Request failed ({status})"
 msgstr "Żądanie nie powiodło się ({status})"
@@ -4359,6 +4394,10 @@ msgstr "Zresetuj opóźnienie"
 #: src/app/history/page.tsx
 msgid "Reset history"
 msgstr "Zresetuj historię"
+
+#: src/app/settings/account.tsx
+msgid "Reset password"
+msgstr ""
 
 #: src/app/settings/theme.tsx
 msgid "Reset theme"
@@ -4874,6 +4913,7 @@ msgstr "Logowanie nie powiodło się"
 msgid "Sign in with Discord"
 msgstr ""
 
+#: src/app.tsx
 #: src/app/servers/page.tsx
 #: src/app/settings/account.tsx
 msgid "Sign out"
@@ -5503,6 +5543,10 @@ msgstr "Domyślne ustawienie dla każdego profilu. Profil, który je zmienia, za
 msgid "The device is signed in"
 msgstr "Urządzenie zostało zalogowane"
 
+#: src/app/sign-in/page.tsx
+msgid "The Discord account limit has been reached. Contact the administrator."
+msgstr ""
+
 #: src/lib/party/party.ts
 msgid "The host removed you from the party."
 msgstr "Gospodarz usunął Cię ze wspólnego oglądania."
@@ -5778,6 +5822,10 @@ msgstr "Tego zwiastuna nie można odtworzyć w aplikacji."
 msgid "This device couldn't read what the party is playing."
 msgstr "To urządzenie nie mogło odczytać tego, co jest odtwarzane na wspólnym oglądaniu."
 
+#: src/app/sign-in/page.tsx
+msgid "This Discord sign-in link is invalid or expired. Start again."
+msgstr ""
+
 #: src/lib/playback/shaders.ts
 msgid "This is a GLSL shader. Convert it to a .wgsl pass file first."
 msgstr "To jest shader GLSL. Najpierw przekonwertuj go na plik .wgsl."
@@ -5874,6 +5922,7 @@ msgid "this version could not be played with the available playback methods. Try
 msgstr ""
 
 #: src/app/player/page.tsx
+#: src/lib/playback/failover.ts
 #, fuzzy
 msgid "This version didn't start."
 msgstr "To wideo się nie wczytało."
@@ -5886,10 +5935,6 @@ msgstr "Ta wersja nie jest już dostępna."
 #: src/app/player/page.tsx
 msgid "This video didn't load."
 msgstr "To wideo się nie wczytało."
-
-#: src/app/settings/about.tsx
-msgid "This web app with a player of its own, which plays what a browser can't, on Windows, Mac and Linux."
-msgstr "Ta aplikacja internetowa z własnym odtwarzaczem, który radzi sobie z tym, czego nie potrafi przeglądarka – na systemy Windows, Mac i Linux."
 
 #: src/features/player/subtitle-sync.tsx
 msgid "Those were too far apart to be one line. Try another line."
@@ -6216,6 +6261,10 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/lib/i18n.ts
 msgid "venaryo.brand"
+msgstr ""
+
+#: src/app/sign-in/page.tsx
+msgid "Verify your email on Discord and try again."
 msgstr ""
 
 #: src/lib/downloads/index.ts
@@ -6644,6 +6693,10 @@ msgstr "Ty"
 msgid "You can change this later in Settings, under About."
 msgstr "Możesz to zmienić później w Ustawieniach, w sekcji O programie."
 
+#: src/app/sign-in/page.tsx
+msgid "You don’t have the required Discord role. Check your supporter status or try another account."
+msgstr ""
+
 #: src/lib/party/party.ts
 msgid "You left the party."
 msgstr "Opuściłeś wspólne oglądanie."
@@ -6655,6 +6708,15 @@ msgstr "Otrzymasz przypomnienie o {time}"
 #: src/app/settings/player.tsx
 msgid "Your {name}"
 msgstr "Twój {name}"
+
+#: src/app.tsx
+#: src/app/sign-in/page.tsx
+msgid "Your access is blocked. Contact the administrator."
+msgstr ""
+
+#: src/app/settings/playback.tsx
+msgid "Your administrator controls automatic playback and version lookup."
+msgstr ""
 
 #: src/app/settings/_components/version-settings.tsx
 msgid "Your badges"
