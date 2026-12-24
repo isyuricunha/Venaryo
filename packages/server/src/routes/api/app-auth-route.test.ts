@@ -215,7 +215,10 @@ describe('app sign-in exchange (mocked Discord API)', () => {
     expect(exchange.status).toBe(200);
     expect(exchange.headers.get('cache-control')).toBe('no-store');
     expect(exchange.body.token).toBeTruthy();
-    expect(exchange.body.base).toContain('/jellyfin');
+    // Pins the mount: the unscoped /jellyfin also accepts this token, so only
+    // an exact base proves the alias was resolved (and normalised to lowercase).
+    expect(exchange.body.alias).toBe('testnoble');
+    expect(exchange.body.base).toBe(`${origin}/jellyfin/u/testnoble`);
 
     // The token it handed out works where the response points the app.
     const me = await fetch(`${exchange.body.base}/Users/Me`, {
