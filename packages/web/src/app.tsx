@@ -220,21 +220,24 @@ function Standalone() {
           if (!response.ok) throw new Error(String(response.status));
           const result = (await response.json()) as {
             server?: string;
+            base?: string;
             serverId: string;
             token: string;
             userId: string;
             alias?: string;
           };
-          const target = result.server || link.server;
-          saveCredentials(target, {
+          // The base the token was issued for, so the credentials are found again.
+          const target = result.base || result.server || link.server;
+          const known = savedServers().find((s) => sameServer(s.base, target));
+          const base = known?.base ?? target;
+          saveCredentials(base, {
             serverId: result.serverId,
             token: result.token,
             userId: result.userId,
             discordAlias: result.alias ?? link.alias,
           });
-          const saved = savedServers().find((s) => sameServer(s.base, target));
-          if (saved) return choose(saved);
-          setLinked(target);
+          if (known) return choose(known);
+          setLinked(base);
         } catch {
           toast.error(t`Signing in from the browser did not finish`);
         }

@@ -42,6 +42,16 @@ function param(query: string, name: string): string | null {
 const isAddress = (value: string | null): value is string =>
   !!value && /^https?:\/\//i.test(value);
 
+/** A server's own address, not a page inside it. */
+function isOrigin(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.pathname === '/' && !url.search && !url.hash;
+  } catch {
+    return false;
+  }
+}
+
 export function parseAppLink(raw: string): AppLink | null {
   const match = LINK.exec(raw.trim());
   if (!match) return null;
@@ -58,7 +68,8 @@ export function parseAppLink(raw: string): AppLink | null {
       const code = param(query, 'code');
       const server = param(query, 'server');
       if (!code || !/^[0-9a-f]{64}$/.test(code)) return null;
-      if (!isAddress(server)) return null;
+      // The handoff names the server itself, which the exchange is addressed to.
+      if (!isAddress(server) || !isOrigin(server)) return null;
       return { kind: 'auth', code, server, alias: param(query, 'alias') ?? undefined };
     }
     case 'server': {

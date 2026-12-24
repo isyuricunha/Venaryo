@@ -40,6 +40,9 @@ interface PendingCode {
 
 const pending = new Map<string, PendingCode>();
 
+/** A ceiling, so abandoned sign-ins cannot grow the map without end. */
+const MAX_PENDING = 1_000;
+
 function sweep(now: number): void {
   for (const [code, entry] of pending) {
     if (entry.expires <= now) pending.delete(code);
@@ -68,6 +71,11 @@ export function issueAppCode(
 ): string {
   const now = Date.now();
   sweep(now);
+  while (pending.size >= MAX_PENDING) {
+    const oldest = pending.keys().next().value;
+    if (oldest === undefined) break;
+    pending.delete(oldest);
+  }
   const code = randomBytes(32).toString('hex');
   pending.set(code, { ...entry, expires: now + CODE_TTL_MS });
   return code;
