@@ -25,7 +25,9 @@ export type Feature =
   | 'parties'
   | 'reports'
   | 'clientHints'
-  | 'discordSignIn';
+  | 'discordSignIn'
+  /** A bundled app can trade a one-time code for a token. */
+  | 'appAuth';
 
 /** What a server's public info says about it. */
 export interface ServerInfo extends Branding {

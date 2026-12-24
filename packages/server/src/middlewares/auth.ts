@@ -168,6 +168,10 @@ export interface DiscordStateBlob {
   n: string;
   /** player path the callback redirects back to (sanitised relative path) */
   p: string;
+  /** set when a bundled app started the sign-in; the callback hands back a code */
+  c?: 'android' | 'desktop';
+  /** PKCE S256 challenge the app registered before the sign-in started */
+  v?: string;
   exp: number;
 }
 

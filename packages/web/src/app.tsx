@@ -42,6 +42,8 @@ import { currentHost } from './lib/hosts';
 import { isRtl, useVenaryoTitle } from './lib/i18n';
 import { ShellSetup, shellHost, useShellLinks } from './lib/hosts/shell';
 import { parseAppLink } from './lib/app-links';
+import { saveCredentials } from './lib/jellyfin/credentials';
+import { takeAppVerifier } from './lib/jellyfin/app-auth';
 import { playInPlace } from './lib/playback/session';
 import { party } from './lib/party/party';
 import { toast } from 'sonner';
@@ -199,6 +201,46 @@ function Standalone() {
   useShellLinks((raw) => {
     const link = parseAppLink(raw);
     if (!link) return void toast.error(t`The app cannot open that link`);
+    if (link.kind === 'auth') {
+      // The browser finished a Discord sign-in; the code redeems once, here.
+      void (async () => {
+        const verifier = takeAppVerifier(link.server);
+        if (!verifier) {
+          return void toast.error(t`The sign-in link has expired. Try again.`);
+        }
+        try {
+          const response = await fetch(
+            `${link.server.replace(/\/+$/, '')}/api/v1/auth/app/exchange`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ code: link.code, verifier }),
+            }
+          );
+          if (!response.ok) throw new Error(String(response.status));
+          const result = (await response.json()) as {
+            server?: string;
+            serverId: string;
+            token: string;
+            userId: string;
+            alias?: string;
+          };
+          const target = result.server || link.server;
+          saveCredentials(target, {
+            serverId: result.serverId,
+            token: result.token,
+            userId: result.userId,
+            discordAlias: result.alias ?? link.alias,
+          });
+          const saved = savedServers().find((s) => sameServer(s.base, target));
+          if (saved) return choose(saved);
+          setLinked(target);
+        } catch {
+          toast.error(t`Signing in from the browser did not finish`);
+        }
+      })();
+      return;
+    }
     if (link.kind === 'route') return navigate(link.path);
     if (link.kind === 'open') return playInPlace(link.path);
     if (link.kind === 'party') return party.hold(link.invite);

@@ -13,7 +13,9 @@ export type AppLink =
   | { kind: 'open'; path: string }
   | { kind: 'party'; invite: Invite }
   /** Item ids belong to one server, which `server` names. */
-  | { kind: 'remote'; command: RemoteCommand; server?: string };
+  | { kind: 'remote'; command: RemoteCommand; server?: string }
+  /** A Discord sign-in finished in the browser; the code redeems once, here. */
+  | { kind: 'auth'; code: string; server: string; alias?: string };
 
 const LINK = /^aiostreams:\/\/([^/?#]+)(\/[^?#]*)?(?:\?([^#]*))?/i;
 
@@ -51,6 +53,14 @@ export function parseAppLink(raw: string): AppLink | null {
     return { kind: 'remote', command, server: server ?? undefined };
   };
   switch (route.toLowerCase()) {
+    case 'auth': {
+      // 32 random bytes, hex, minted by the callback and good for two minutes.
+      const code = param(query, 'code');
+      const server = param(query, 'server');
+      if (!code || !/^[0-9a-f]{64}$/.test(code)) return null;
+      if (!isAddress(server)) return null;
+      return { kind: 'auth', code, server, alias: param(query, 'alias') ?? undefined };
+    }
     case 'server': {
       const address = param(query, 'url');
       return isAddress(address) ? { kind: 'server', address } : null;

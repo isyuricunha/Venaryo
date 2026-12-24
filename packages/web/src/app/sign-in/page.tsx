@@ -10,6 +10,7 @@ import { PasswordInput } from '@aiostreams/ui/password-input';
 import { cn } from '@aiostreams/ui/core/styling';
 import { LoadingOverlay, LoadingSpinner } from '@aiostreams/ui/loading-spinner';
 import { UserAvatar } from '@/components/user-avatar';
+import { beginAppSignIn } from '@/lib/jellyfin/app-auth';
 import { BrandLogo } from '@/components/brand-logo';
 import {
   ConnectionError,
@@ -224,6 +225,7 @@ function discordMessage(reason?: string): string | null {
 
 export function SignInPage({
   discordError,
+  base,
   onSignIn,
   defaultUsername = '',
   user,
@@ -232,6 +234,8 @@ export function SignInPage({
   onChangeServer,
 }: {
   discordError?: string;
+  /** The server this sign-in is for, which a Discord link must address. */
+  base: string;
   onSignIn: (username: string, password: string) => Promise<void>;
   defaultUsername?: string;
   /** Picked from the server's list, so only their secret is asked for. */
@@ -251,6 +255,30 @@ export function SignInPage({
   const [busy, setBusy] = React.useState(false);
   // Set once the server has taken the password and wants a PIN as well.
   const [pin, setPin] = React.useState<string | null>(null);
+  // The Discord sign-in goes to the server, not to this page's own origin,
+  // and an app adds the PKCE challenge its link will answer.
+  const [discordHref, setDiscordHref] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    let alive = true;
+    void (async () => {
+      const handoff = await beginAppSignIn(base);
+      if (!alive) return;
+      const origin = new URL(base, window.location.href).origin;
+      const params = new URLSearchParams({
+        next: window.location.pathname,
+      });
+      if (handoff) {
+        params.set('client', handoff.client);
+        params.set('code_challenge', handoff.challenge);
+      }
+      setDiscordHref(
+        `${origin}/api/v1/auth/discord/start?${params.toString()}`
+      );
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [base]);
   const [scope, shake] = useShake<HTMLFormElement>();
 
   const submit = async (e: React.FormEvent) => {
@@ -355,7 +383,7 @@ export function SignInPage({
               lands back on this address with the token in the fragment. */}
           {info.features.discordSignIn ? (
             <a
-              href={`/api/v1/auth/discord/start?next=${encodeURIComponent(window.location.pathname)}`}
+              href={discordHref ?? undefined}
               data-ui="discord-sign-in"
               className="flex w-full items-center justify-center gap-2 rounded-full border border-[--muted] px-4 py-2 text-sm"
             >
@@ -662,6 +690,7 @@ export function SignInScreen({
   return (
     <SignInPage
       discordError={discordError}
+      base={client.base}
       key={user?.Id ?? 'typed'}
       onSignIn={onSignIn}
       defaultUsername={defaultUsername}

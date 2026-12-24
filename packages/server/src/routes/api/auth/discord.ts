@@ -18,6 +18,12 @@ import {
 import { authenticationResult, resolveSignIn } from '../../jellyfin/users.js';
 import { resolveConfig, requestOrigin } from '../../jellyfin/context.js';
 import { createResponse } from '../../../utils/responses.js';
+import {
+  issueAppCode,
+  isAppClient,
+  isPkceChallenge,
+  type AppClient,
+} from '../../../utils/app-auth.js';
 
 const router: Router = Router();
 const logger = createLogger('server');
@@ -26,6 +32,12 @@ const logger = createLogger('server');
 // for its own configuration. Use the unscoped document directly since a
 // gateway may redirect /web/ to the default alias.
 const player = '/jellyfin/web/index.html';
+
+/** What a bundled app registered before the sign-in started. */
+interface AppHandoff {
+  client: AppClient;
+  challenge: string;
+}
 
 type DiscordFailure =
   | 'unavailable'
@@ -157,8 +169,24 @@ router.get('/discord/start', loginRateLimiter, (req, res) => {
   }
 
   const playerPath = resolvePlayerPath(req);
+  // A bundled app asks for the code handoff and proves it holds a PKCE verifier.
+  const client = isAppClient(req.query.client) ? req.query.client : undefined;
+  const challenge = isPkceChallenge(req.query.code_challenge)
+    ? req.query.code_challenge
+    : undefined;
+  if (req.query.client !== undefined && (!client || !challenge)) {
+    logger.warn(
+      'Discord sign-in for an app arrived without a valid PKCE challenge'
+    );
+    return failToPlayer(res, playerPath);
+  }
   const nonce = crypto.randomUUID().replace(/-/g, '');
-  setDiscordStateCookie(req, res, { n: nonce, p: playerPath });
+  setDiscordStateCookie(req, res, {
+    n: nonce,
+    p: playerPath,
+    ...(client ? { c: client } : {}),
+    ...(challenge ? { v: challenge } : {}),
+  });
 
   const params = new URLSearchParams({
     client_id: appConfig.discord.clientId,
@@ -178,6 +206,9 @@ router.get('/discord/callback', loginRateLimiter, async (req, res) => {
   const blob = readDiscordStateCookie(req);
   clearDiscordStateCookie(res);
   const playerPath = blob?.p ?? player;
+  // Only a state blob that carried both fields can hand a code back to an app.
+  const handoff: AppHandoff | undefined =
+    blob?.c && blob.v ? { client: blob.c, challenge: blob.v } : undefined;
 
   try {
     // Issuer identification (RFC 9207): only accept Discord's own responses.
@@ -247,7 +278,8 @@ router.get('/discord/callback', loginRateLimiter, async (req, res) => {
         res,
         playerPath,
         existing.uuid,
-        existing.encryptedPassword
+        existing.encryptedPassword,
+        handoff
       );
     }
 
@@ -313,7 +345,8 @@ router.get('/discord/callback', loginRateLimiter, async (req, res) => {
           res,
           playerPath,
           winner.uuid,
-          winner.encryptedPassword
+          winner.encryptedPassword,
+          handoff
         );
       }
       throw error;
@@ -364,7 +397,14 @@ router.get('/discord/callback', loginRateLimiter, async (req, res) => {
       }
     }
 
-    return completeSignIn(req, res, playerPath, uuid, encryptedPassword);
+    return completeSignIn(
+      req,
+      res,
+      playerPath,
+      uuid,
+      encryptedPassword,
+      handoff
+    );
   } catch (error) {
     logger.error(
       { err: error instanceof Error ? error.message : String(error) },
@@ -379,7 +419,8 @@ async function completeSignIn(
   res: Response,
   playerPath: string,
   uuid: string,
-  encryptedPassword: string
+  encryptedPassword: string,
+  app?: AppHandoff
 ): Promise<void> {
   const reason = viewerDenial(uuid, '');
   if (reason) return failToPlayer(res, playerPath, reason);
@@ -406,13 +447,32 @@ async function completeSignIn(
     logger.error({ uuid }, 'Discord sign-in produced no access token');
     return failToPlayer(res, playerPath, 'session');
   }
-  // Fragment, not query: the token never reaches any server log.
-  const fragment = new URLSearchParams({ 'discord-token': token });
   // Remember only a public alias. Personal addresses may contain credentials.
   const alias =
     /^\/jellyfin\/u\/([a-zA-Z0-9_-]+)\/web(?:\/(?:index\.html)?)?$/.exec(
       playerPath
     )?.[1];
+  const publicAlias = alias ?? auth.User?.Name;
+  if (app) {
+    // The app runs its interface from its own origin and never sees this
+    // cookie, so it redeems a one-time code bound to its PKCE verifier.
+    const code = issueAppCode({
+      uuid,
+      encryptedPassword,
+      alias: publicAlias,
+      challenge: app.challenge,
+      client: app.client,
+    });
+    const handoff = new URLSearchParams({
+      code,
+      server: requestOrigin(req),
+    });
+    if (publicAlias) handoff.set('alias', publicAlias);
+    logger.info({ client: app.client }, 'Discord sign-in handed to an app');
+    return res.redirect(302, `aiostreams://auth?${handoff.toString()}`);
+  }
+  // Fragment, not query: the token never reaches any server log.
+  const fragment = new URLSearchParams({ 'discord-token': token });
   if (alias) fragment.set('from', alias);
   res.redirect(302, `${player}#${fragment}`);
 }

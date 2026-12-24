@@ -97,6 +97,8 @@ export async function publicInfo(req: Request) {
         ...FEATURES,
         ...(publicTitlesEnabled() && { publicTitlePages: 1 }),
         ...(appConfig.discord.enabled && { discordSignIn: 1 }),
+        /** A bundled app can trade a one-time code for a token. */
+        appAuth: 1,
       },
       ...(publicTitlesEnabled() && { publicTitleOrigin: publicTitleOrigin() }),
       // Not Branding's CustomCss, which stock clients apply too.
