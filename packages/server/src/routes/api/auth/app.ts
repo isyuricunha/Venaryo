@@ -1,5 +1,5 @@
 import { Router, type Request, type Response } from 'express';
-import { createLogger } from '@aiostreams/core';
+import { ConfigProfileRepository, createLogger } from '@aiostreams/core';
 import { loginRateLimiter } from '../../../middlewares/ratelimit.js';
 import { consumeAppCode } from '../../../utils/app-auth.js';
 import { viewerDenial } from '../../../viewer-access.js';
@@ -62,14 +62,24 @@ router.post('/app/exchange', loginRateLimiter, async (req, res) => {
     }
     res.set('Cache-Control', 'no-store');
     const origin = requestOrigin(req);
-    // The mount must be the profile's own: a sign-in may have started from
-    // another mount's page, and a token is refused anywhere but its profile's.
-    const alias = [auth.User?.Name, entry.alias].find(
-      (value): value is string =>
-        !!value && /^[a-zA-Z0-9_-]+$/.test(value)
-    );
-    // A Discord profile is served from its own mount; anything else falls back
-    // to the unscoped one. The app stores credentials under this exact base.
+    // The mount must resolve to this configuration. Any of its aliases does;
+    // neither the display name (a raw Discord username) nor the page the
+    // sign-in started from is guaranteed to. Without one, the unscoped mount
+    // still accepts the token.
+    let alias: string | undefined;
+    try {
+      for (const [name, target] of await ConfigProfileRepository.aliasMap()) {
+        if (target.uuid === entry.uuid) {
+          alias = name;
+          break;
+        }
+      }
+    } catch (error) {
+      logger.warn(
+        { err: error instanceof Error ? error.message : String(error) },
+        'Could not resolve an alias for an app sign-in'
+      );
+    }
     const base = alias ? `${origin}/jellyfin/u/${alias}` : `${origin}/jellyfin`;
     res.json({
       server: origin,
