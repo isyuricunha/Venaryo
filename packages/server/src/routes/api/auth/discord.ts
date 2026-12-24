@@ -8,6 +8,7 @@ import {
   UserRepository,
   ConfigProfileRepository,
   sanitiseNextPath,
+  normaliseAlias,
 } from '@aiostreams/core';
 import { loginRateLimiter } from '../../../middlewares/ratelimit.js';
 import {
@@ -357,9 +358,10 @@ router.get('/discord/callback', loginRateLimiter, async (req, res) => {
     // short discord_id, keeping one recognizable name per account. A losing
     // alias race only costs the alias: the profile still signs in via
     // completeSignIn below.
-    const aliasCandidate = user.username
-      .slice(0, 24)
-      .replace(/[^a-zA-Z0-9_-]/g, '_');
+    // Aliases are lowercase wherever a mount is matched, so save it that way.
+    const aliasCandidate = normaliseAlias(
+      user.username.slice(0, 24).replace(/[^a-zA-Z0-9_-]/g, '_')
+    );
     try {
       const profile = await ConfigProfileRepository.save(aliasCandidate, {
         uuid,

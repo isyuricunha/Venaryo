@@ -1,5 +1,9 @@
 import { Router, type Request, type Response } from 'express';
-import { ConfigProfileRepository, createLogger } from '@aiostreams/core';
+import {
+  ConfigProfileRepository,
+  createLogger,
+  resolveConfigAlias,
+} from '@aiostreams/core';
 import { loginRateLimiter } from '../../../middlewares/ratelimit.js';
 import { consumeAppCode } from '../../../utils/app-auth.js';
 import { viewerDenial } from '../../../viewer-access.js';
@@ -69,7 +73,11 @@ router.post('/app/exchange', loginRateLimiter, async (req, res) => {
     let alias: string | undefined;
     try {
       for (const [name, target] of await ConfigProfileRepository.aliasMap()) {
-        if (target.uuid === entry.uuid) {
+        if (target.uuid !== entry.uuid) continue;
+        // The mount resolves configured aliases before stored ones, so confirm
+        // this name still leads back here before handing it to the app.
+        const resolved = await resolveConfigAlias(name);
+        if (resolved?.uuid === entry.uuid) {
           alias = name;
           break;
         }
