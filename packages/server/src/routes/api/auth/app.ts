@@ -62,19 +62,21 @@ router.post('/app/exchange', loginRateLimiter, async (req, res) => {
     }
     res.set('Cache-Control', 'no-store');
     const origin = requestOrigin(req);
-    const alias = entry.alias ?? auth.User?.Name;
+    // The mount must be the profile's own: a sign-in may have started from
+    // another mount's page, and a token is refused anywhere but its profile's.
+    const alias = [auth.User?.Name, entry.alias].find(
+      (value): value is string =>
+        !!value && /^[a-zA-Z0-9_-]+$/.test(value)
+    );
     // A Discord profile is served from its own mount; anything else falls back
     // to the unscoped one. The app stores credentials under this exact base.
-    const base =
-      alias && /^[a-zA-Z0-9_-]+$/.test(alias)
-        ? `${origin}/jellyfin/u/${alias}`
-        : `${origin}/jellyfin`;
+    const base = alias ? `${origin}/jellyfin/u/${alias}` : `${origin}/jellyfin`;
     res.json({
       server: origin,
       base,
       serverId: auth.ServerId,
       token,
-      userId: auth.User?.Id,
+      userId: auth.User?.Id ?? '',
       name: auth.User?.Name,
       alias,
       client: entry.client,
