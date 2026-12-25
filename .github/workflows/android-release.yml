@@ -1,28 +1,52 @@
 name: Android Release
 
-# Builds the APK a versioned release carries. Dispatched by hand with the tag
-# this repository gave the release, for example android-v1.4.0.
+# Builds and publishes the APK the app updates from. It runs when something the
+# app ships changes, and on demand for a versioned tag. The build lands on the
+# rolling release this repository's app reads, never on the upstream's.
 on:
+  push:
+    branches: [Venaryo]
+    paths:
+      - 'packages/android/**'
+      - 'packages/web/**'
+      - 'packages/core/**'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/android-build.yml'
+      - '.github/workflows/android-release.yml'
   workflow_dispatch:
     inputs:
       tag:
         description: The android-v* tag to build
-        required: true
+        required: false
         type: string
 
 permissions:
   contents: write
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
 
 jobs:
   version:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
+      release: ${{ steps.version.outputs.release }}
     steps:
       - id: version
         env:
           TAG: ${{ inputs.tag }}
-        run: echo "version=${TAG#android-v}" >> "$GITHUB_OUTPUT"
+          RUN: ${{ github.run_number }}
+        run: |
+          if [ -n "$TAG" ]; then
+            echo "version=${TAG#android-v}" >> "$GITHUB_OUTPUT"
+            echo "release=$TAG" >> "$GITHUB_OUTPUT"
+          else
+            # Every push that touches the app's own files makes a build it takes.
+            echo "version=0.1.$RUN" >> "$GITHUB_OUTPUT"
+            echo "release=" >> "$GITHUB_OUTPUT"
+          fi
 
   build:
     needs: version
@@ -31,4 +55,4 @@ jobs:
     with:
       version: ${{ needs.version.outputs.version }}
       channel: stable
-      release: ${{ inputs.tag }}
+      release: ${{ needs.version.outputs.release }}
