@@ -72,7 +72,7 @@ export async function beginAppSignIn(
   return { client, challenge };
 }
 
-/** Takes the verifier for the sign-in this link answers; one use only. */
+/** The verifier for the sign-in this link answers, if it is still fresh. */
 export function takeAppVerifier(server: string): string | null {
   const pending = storage.get<Pending>(KEY);
   if (!pending || typeof pending.verifier !== 'string') return null;
@@ -81,6 +81,11 @@ export function takeAppVerifier(server: string): string | null {
     storage.remove(KEY);
     return null;
   }
-  storage.remove(KEY);
+  // Kept until the exchange succeeds: a failed attempt must not burn it.
   return pending.verifier;
+}
+
+/** Forgets the verifier once the exchange has succeeded. */
+export function clearAppVerifier(): void {
+  storage.remove(KEY);
 }

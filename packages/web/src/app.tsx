@@ -43,7 +43,7 @@ import { isRtl, useVenaryoTitle } from './lib/i18n';
 import { ShellSetup, shellHost, useShellLinks } from './lib/hosts/shell';
 import { parseAppLink } from './lib/app-links';
 import { saveCredentials } from './lib/jellyfin/credentials';
-import { takeAppVerifier } from './lib/jellyfin/app-auth';
+import { clearAppVerifier, takeAppVerifier } from './lib/jellyfin/app-auth';
 import { playInPlace } from './lib/playback/session';
 import { party } from './lib/party/party';
 import { toast } from 'sonner';
@@ -236,6 +236,7 @@ function Standalone() {
             userId: result.userId,
             discordAlias: result.alias ?? link.alias,
           });
+          clearAppVerifier();
           if (known) return choose(known);
           setLinked(base);
         } catch {
