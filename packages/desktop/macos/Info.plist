@@ -13,9 +13,9 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>AIOStreams</string>
+	<string>Venaryo</string>
 	<key>CFBundleDisplayName</key>
-	<string>AIOStreams</string>
+	<string>Venaryo</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -39,7 +39,7 @@
 		<true/>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>AIOStreams connects to media servers on your local network.</string>
+	<string>Venaryo connects to media servers on your local network.</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

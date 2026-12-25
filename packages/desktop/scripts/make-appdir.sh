@@ -28,7 +28,7 @@ install -Dm755 "$desktop/target/release/aiostreams-desktop" /usr/bin/aiostreams-
 rm -rf /usr/lib/aiostreams-desktop
 install -Dm755 "$libs"/*.so.* -t /usr/lib/aiostreams-desktop
 install -Dm644 "$desktop/linux/$id.desktop" -t /usr/share/applications
-install -Dm644 "$desktop/app/icons/aiostreams.png" "/usr/share/icons/hicolor/512x512/apps/$id.png"
+install -Dm644 "$desktop/app/icons/venaryo.png" "/usr/share/icons/hicolor/512x512/apps/$id.png"
 
 rm -rf "$out"
 # Under usr, so the app runs from usr/bin, where Velopack finds itself.

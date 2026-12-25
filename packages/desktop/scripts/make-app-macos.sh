@@ -58,7 +58,7 @@ min_macos=$(
 )
 echo "minimum macOS: $min_macos"
 
-cp "$desktop/app/icons/aiostreams.icns" "$app/Contents/Resources/AppIcon.icns"
+cp "$desktop/app/icons/venaryo.icns" "$app/Contents/Resources/AppIcon.icns"
 
 sed -e "s/@VERSION@/$version/" -e "s/@SHORT_VERSION@/${version%%-*}/" -e "s/@MIN_MACOS@/$min_macos/" \
   "$desktop/macos/Info.plist" >"$app/Contents/Info.plist"

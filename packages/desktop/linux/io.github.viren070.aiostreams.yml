@@ -164,7 +164,7 @@ modules:
       - install -Dm644 desktop/linux/io.github.viren070.aiostreams.desktop -t /app/share/applications
       - python3 desktop/linux/metainfo-releases.py desktop/linux/io.github.viren070.aiostreams.metainfo.xml desktop/CHANGELOG.md desktop/Cargo.toml
       - install -Dm644 desktop/linux/io.github.viren070.aiostreams.metainfo.xml -t /app/share/metainfo
-      - install -Dm644 desktop/app/icons/aiostreams.png /app/share/icons/hicolor/512x512/apps/io.github.viren070.aiostreams.png
+      - install -Dm644 desktop/app/icons/venaryo.png /app/share/icons/hicolor/512x512/apps/io.github.viren070.aiostreams.png
       - install -Dm644 LICENSE desktop/THIRD-PARTY.md -t /app/share/licenses/io.github.viren070.aiostreams
       - python3 desktop/linux/license-index.py /app/lib/aiostreams-desktop/licenses
       # The crates' licences, which CI makes beforehand.

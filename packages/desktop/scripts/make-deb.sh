@@ -26,7 +26,7 @@ mkdir -p "$root/usr/bin"
 ln -s ../lib/aiostreams-desktop/aiostreams-desktop "$root/usr/bin/aiostreams-desktop"
 install -Dm644 "$desktop/linux/$id.desktop" -t "$root/usr/share/applications"
 install -Dm644 "$desktop/linux/$id.metainfo.xml" -t "$root/usr/share/metainfo"
-install -Dm644 "$desktop/app/icons/aiostreams.png" "$root/usr/share/icons/hicolor/512x512/apps/$id.png"
+install -Dm644 "$desktop/app/icons/venaryo.png" "$root/usr/share/icons/hicolor/512x512/apps/$id.png"
 doc=$root/usr/share/doc/aiostreams-desktop
 install -Dm644 "$desktop/THIRD-PARTY.md" -t "$doc"
 cat >"$doc/copyright" <<EOF
@@ -87,8 +87,8 @@ Depends: $depends, ca-certificates
 Section: video
 Priority: optional
 Homepage: https://github.com/Viren070/AIOStreams
-Description: AIOStreams in a native window, playing through mpv
- The AIOStreams app as a desktop app: browse your servers and libraries and
+Description: Venaryo in a native window, playing through mpv
+ The Venaryo app as a desktop app: browse your servers and libraries and
  play them with libmpv, with hardware decoding through VA-API or NVDEC.
 EOF
 mkdir -p "$(dirname "$out")"
