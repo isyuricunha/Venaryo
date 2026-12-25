@@ -27,7 +27,8 @@ const discordMock: Server = createServer((req, res) => {
     res.writeHead(status, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify(body));
   };
-  if (url.includes('/oauth2/token')) return reply(200, { access_token: 'mock' });
+  if (url.includes('/oauth2/token'))
+    return reply(200, { access_token: 'mock' });
   if (url.includes('/users/@me/guilds/')) return reply(200, gateState.member);
   if (url.includes('/users/@me')) return reply(200, gateState.user);
   return reply(404, { message: 'not found' });
@@ -69,7 +70,15 @@ function startFixture(discordUrl: string) {
   });
   const exit = once(child, 'exit');
   const ready = Promise.race([
-    once(child, 'message').then(([value]) => value as { origin: string; uuid: string; password: string; ownerPin: string }),
+    once(child, 'message').then(
+      ([value]) =>
+        value as {
+          origin: string;
+          uuid: string;
+          password: string;
+          ownerPin: string;
+        }
+    ),
     exit.then(() => {
       throw new Error(`fixture exited:\n${logs}`);
     }),
@@ -93,7 +102,12 @@ let adminCookie = '';
 async function request(
   path: string,
   init: RequestInit = {}
-): Promise<{ status: number; body: any; setCookie: string[]; headers: Headers }> {
+): Promise<{
+  status: number;
+  body: any;
+  setCookie: string[];
+  headers: Headers;
+}> {
   const response = await fetch(`${origin}${path}`, {
     ...init,
     headers: { 'Content-Type': 'application/json', ...(init.headers ?? {}) },
@@ -255,7 +269,10 @@ describe('app sign-in exchange (mocked Discord API)', () => {
 
     const wrong = await request('/api/v1/auth/app/exchange', {
       method: 'POST',
-      body: JSON.stringify({ code, verifier: randomBytes(32).toString('base64url') }),
+      body: JSON.stringify({
+        code,
+        verifier: randomBytes(32).toString('base64url'),
+      }),
     });
     expect(wrong.status).toBe(401);
 

@@ -66,9 +66,7 @@ export function isPkceVerifier(value: unknown): value is string {
 }
 
 /** Mints a code the app will redeem for a token. Never logged, never reused. */
-export function issueAppCode(
-  entry: Omit<PendingCode, 'expires'>
-): string {
+export function issueAppCode(entry: Omit<PendingCode, 'expires'>): string {
   const now = Date.now();
   sweep(now);
   while (pending.size >= MAX_PENDING) {

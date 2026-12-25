@@ -57,7 +57,9 @@ describe('app sign-in codes', () => {
   });
 
   it('refuses a code that was never issued', () => {
-    expect(consumeAppCode(randomBytes(32).toString('hex'), verifier())).toBeNull();
+    expect(
+      consumeAppCode(randomBytes(32).toString('hex'), verifier())
+    ).toBeNull();
   });
 
   it('expires after two minutes', () => {

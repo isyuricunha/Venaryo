@@ -40,7 +40,6 @@ function seedDefaultServer(): void {
 
 seedDefaultServer();
 
-
 export function savedServers(): SavedServer[] {
   return [...(storage.get<SavedServer[]>(SERVERS_KEY) ?? [])].sort(
     (a, b) => b.lastUsed - a.lastUsed

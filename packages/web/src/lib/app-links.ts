@@ -70,7 +70,12 @@ export function parseAppLink(raw: string): AppLink | null {
       if (!code || !/^[0-9a-f]{64}$/.test(code)) return null;
       // The handoff names the server itself, which the exchange is addressed to.
       if (!isAddress(server) || !isOrigin(server)) return null;
-      return { kind: 'auth', code, server, alias: param(query, 'alias') ?? undefined };
+      return {
+        kind: 'auth',
+        code,
+        server,
+        alias: param(query, 'alias') ?? undefined,
+      };
     }
     case 'server': {
       const address = param(query, 'url');

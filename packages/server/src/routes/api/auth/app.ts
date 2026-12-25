@@ -43,7 +43,10 @@ router.post('/app/exchange', loginRateLimiter, async (req, res) => {
     if (reason) return refuse(res, 403, reason);
     const userData = await resolveConfig(entry.uuid, entry.encryptedPassword);
     if (!userData) {
-      logger.error({ uuid: entry.uuid }, 'App sign-in config failed to resolve');
+      logger.error(
+        { uuid: entry.uuid },
+        'App sign-in config failed to resolve'
+      );
       return refuse(res, 401, 'session');
     }
     // Empty name = the owner profile of that config.
@@ -61,7 +64,10 @@ router.post('/app/exchange', loginRateLimiter, async (req, res) => {
     );
     const token = auth.AccessToken ?? '';
     if (!token) {
-      logger.error({ uuid: entry.uuid }, 'App sign-in produced no access token');
+      logger.error(
+        { uuid: entry.uuid },
+        'App sign-in produced no access token'
+      );
       return refuse(res, 401, 'session');
     }
     res.set('Cache-Control', 'no-store');
