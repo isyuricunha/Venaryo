@@ -1067,7 +1067,7 @@ pub fn choose_folder(_window: &Window, title: &str) -> Option<PathBuf> {
 
 pub fn fatal(message: &str) -> ! {
     log::error!("{message}");
-    eprintln!("AIOStreams: {message}");
+    eprintln!("Venaryo: {message}");
     let script = format!(
         "display alert \"Venaryo could not start\" message {} as critical",
         applescript_string(message)
