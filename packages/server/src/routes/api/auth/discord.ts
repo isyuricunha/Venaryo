@@ -183,6 +183,10 @@ router.get('/discord/start', loginRateLimiter, (req, res) => {
     return failToPlayer(res, playerPath);
   }
   const nonce = crypto.randomUUID().replace(/-/g, '');
+  logger.info(
+    { client: client ?? null, challenge: Boolean(challenge), next: playerPath },
+    'Discord sign-in started'
+  );
   setDiscordStateCookie(req, res, {
     n: nonce,
     p: playerPath,
@@ -211,6 +215,10 @@ router.get('/discord/callback', loginRateLimiter, async (req, res) => {
   // Only a state blob that carried both fields can hand a code back to an app.
   const handoff: AppHandoff | undefined =
     blob?.c && blob.v ? { client: blob.c, challenge: blob.v } : undefined;
+  logger.info(
+    { state: Boolean(blob), app: handoff?.client ?? null },
+    'Discord callback arrived'
+  );
 
   try {
     // Issuer identification (RFC 9207): only accept Discord's own responses.
