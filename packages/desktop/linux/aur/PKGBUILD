@@ -3,7 +3,7 @@
 pkgname=aiostreams-desktop-bin
 pkgver=@VERSION@
 pkgrel=1
-pkgdesc='AIOStreams in a native window, playing through mpv'
+pkgdesc='Venaryo in a native window, playing through mpv'
 arch=('x86_64' 'aarch64')
 url='https://github.com/Viren070/AIOStreams'
 license=('AGPL-3.0-only')

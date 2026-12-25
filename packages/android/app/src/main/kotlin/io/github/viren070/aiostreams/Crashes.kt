@@ -247,7 +247,7 @@ object Crashes {
         val build = if (BuildConfig.DEBUG) ", debug" else ""
         val memory = memory(context)
         return listOf(
-            "AIOStreams Android ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}$build), " +
+            "Venaryo Android ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}$build), " +
                 "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} " +
                 "(API ${Build.VERSION.SDK_INT}, ${Build.SUPPORTED_ABIS.firstOrNull().orEmpty()}), " +
                 String.format(Locale.ROOT, "%.1f GB RAM", memory.totalMem / 1e9),
