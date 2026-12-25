@@ -25,9 +25,11 @@ interface Pending {
 
 /** The bundled app this page runs in, if any. */
 export function appClient(): 'android' | 'desktop' | null {
+  // The host a native player brings is named after it, not after the app, so
+  // match the family rather than one exact name.
   const name = currentHost().name;
-  if (name === 'android') return 'android';
-  if (name === 'jellyfin-desktop') return 'desktop';
+  if (name.startsWith('android')) return 'android';
+  if (name.includes('desktop')) return 'desktop';
   return null;
 }
 

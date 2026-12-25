@@ -10,7 +10,8 @@ import { PasswordInput } from '@aiostreams/ui/password-input';
 import { cn } from '@aiostreams/ui/core/styling';
 import { LoadingOverlay, LoadingSpinner } from '@aiostreams/ui/loading-spinner';
 import { UserAvatar } from '@/components/user-avatar';
-import { beginAppSignIn } from '@/lib/jellyfin/app-auth';
+import { appClient, beginAppSignIn } from '@/lib/jellyfin/app-auth';
+import { currentHost } from '@/lib/hosts';
 import { BrandLogo } from '@/components/brand-logo';
 import {
   ConnectionError,
@@ -390,6 +391,14 @@ export function SignInPage({
               <Trans>Sign in with Discord</Trans>
             </a>
           ) : null}
+          {/* Diagnostic for the app handoff: removed once it is proven. */}
+          <p
+            className="text-center text-[11px] opacity-60"
+            data-ui="app-auth-debug"
+          >
+            host={currentHost().name} subtle=
+            {String(!!globalThis.crypto?.subtle)} app={String(appClient())}
+          </p>
           <LinkRow
             links={[
               ...links,
