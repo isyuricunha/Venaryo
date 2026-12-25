@@ -9,6 +9,7 @@ import {
   ConfigProfileRepository,
   sanitiseNextPath,
   normaliseAlias,
+  resolveConfigAlias,
 } from '@aiostreams/core';
 import { loginRateLimiter } from '../../../middlewares/ratelimit.js';
 import {
@@ -476,7 +477,28 @@ async function completeSignIn(
   // Fragment, not query: the token never reaches any server log.
   const fragment = new URLSearchParams({ 'discord-token': token });
   if (alias) fragment.set('from', alias);
-  res.redirect(302, `${player}#${fragment}`);
+  // A token is refused at any mount but its own, so land on the profile's
+  // mount instead of the one the sign-in happened to start from.
+  const own = await ownMountAlias(uuid);
+  const target = own ? `/jellyfin/u/${own}/web/index.html` : player;
+  res.redirect(302, `${target}#${fragment}`);
+}
+
+/** The alias whose mount resolves to this configuration, if it has one. */
+async function ownMountAlias(uuid: string): Promise<string | null> {
+  try {
+    for (const [name, target] of await ConfigProfileRepository.aliasMap()) {
+      if (target.uuid !== uuid) continue;
+      const resolved = await resolveConfigAlias(name);
+      if (resolved?.uuid === uuid) return name;
+    }
+  } catch (error) {
+    logger.warn(
+      { err: error instanceof Error ? error.message : String(error) },
+      'Could not resolve the mount alias for a Discord sign-in'
+    );
+  }
+  return null;
 }
 
 export default router;
