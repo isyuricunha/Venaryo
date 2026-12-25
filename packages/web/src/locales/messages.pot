@@ -4912,6 +4912,10 @@ msgstr ""
 msgid "Signed out on this device. Server sign-out could not be confirmed."
 msgstr ""
 
+#: src/app.tsx
+msgid "Signing in from the browser did not finish"
+msgstr ""
+
 #: src/app/settings/subtitles.tsx
 #: src/lib/playback/controller.ts
 msgid "Signs and songs"
@@ -5637,6 +5641,10 @@ msgstr ""
 
 #: src/app/sign-in/page.tsx
 msgid "The server is busy. Try again shortly."
+msgstr ""
+
+#: src/app.tsx
+msgid "The sign-in link has expired. Try again."
 msgstr ""
 
 #. Follows "Playback failed:"
