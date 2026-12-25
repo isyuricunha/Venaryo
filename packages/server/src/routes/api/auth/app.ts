@@ -25,6 +25,16 @@ function refuse(res: Response, status: number, error: string): void {
 }
 
 // POST /auth/app/exchange — redeem a code for a token, once, with the verifier.
+// The app's interface runs from its own origin, so this endpoint answers its
+// preflight; the code is single-use and useless without the verifier.
+router.use('/app/exchange', (req, res, next) => {
+  res.set('Access-Control-Allow-Origin', '*');
+  res.set('Access-Control-Allow-Headers', 'Content-Type');
+  res.set('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.set('Access-Control-Max-Age', '600');
+  if (req.method === 'OPTIONS') return void res.status(204).end();
+  next();
+});
 router.post('/app/exchange', loginRateLimiter, async (req, res) => {
   const body = (req.body ?? {}) as { code?: unknown; verifier?: unknown };
   const code = typeof body.code === 'string' ? body.code : '';
