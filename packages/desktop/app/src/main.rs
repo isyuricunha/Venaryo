@@ -766,7 +766,7 @@ pub fn handle(
         Inbound::Diagnostics { web, server } => {
             let (mpv, ffmpeg) = player.as_ref().map(Player::versions).unwrap_or_default();
             let text = format!(
-                "AIOStreams Desktop {}\nweb=\"{}\" server=\"{}\"\nmpv=\"{}\" ffmpeg={}\nlog={}\n\n{}",
+                "Venaryo Desktop {}\nweb=\"{}\" server=\"{}\"\nmpv=\"{}\" ffmpeg={}\nlog={}\n\n{}",
                 about(),
                 web.unwrap_or_default(),
                 server.unwrap_or_default(),

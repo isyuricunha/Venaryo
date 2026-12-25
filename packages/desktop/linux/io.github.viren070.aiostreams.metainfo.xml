@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
   <id>io.github.viren070.aiostreams</id>
-  <name>AIOStreams</name>
+  <name>Venaryo</name>
   <summary>Browse and play your libraries</summary>
   <developer id="io.github.viren070">
     <name>Viren070</name>
@@ -10,7 +10,7 @@
   <project_license>AGPL-3.0-only</project_license>
   <description>
     <p>
-      The AIOStreams app for your desktop. Sign in to your AIOStreams
+      The Venaryo app for your desktop. Sign in to your Venaryo
       configuration, browse its catalogs and play titles with mpv. It also
       signs in to Jellyfin servers.
     </p>
