@@ -1,0 +1,34 @@
+name: Android Release
+
+# Builds the APK a versioned release carries. Dispatched by hand with the tag
+# this repository gave the release, for example android-v1.4.0.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The android-v* tag to build
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - id: version
+        env:
+          TAG: ${{ inputs.tag }}
+        run: echo "version=${TAG#android-v}" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
+    uses: ./.github/workflows/android-build.yml
+    secrets: inherit
+    with:
+      version: ${{ needs.version.outputs.version }}
+      channel: stable
+      release: ${{ inputs.tag }}
