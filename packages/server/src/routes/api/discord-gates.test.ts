@@ -265,7 +265,8 @@ describe('Discord callback gates (mocked Discord API)', () => {
     expect(result.status).toBe(302);
     expect(result.location).toContain('#discord-token=');
     const landing = new URL(result.location, origin);
-    expect(landing.pathname).toBe('/jellyfin/web/index.html');
+    // A token is refused anywhere but its own mount, so the player is that one.
+    expect(landing.pathname).toBe('/jellyfin/u/testnoble/web/index.html');
     expect(landing.search).toBe('');
     expect(new URLSearchParams(landing.hash.slice(1)).get('from')).toBe(
       'stream'
@@ -350,7 +351,7 @@ describe('Discord callback gates (mocked Discord API)', () => {
     try {
       expect((await request(base + '/Users/Me', { headers })).status).toBe(403);
       expect(
-        (await request(base + '/Users/Me', { headers: owner })).status
+        (await request('/jellyfin/Users/Me', { headers: owner })).status
       ).toBe(200);
       expect((await request('/forgot-password')).status).toBe(503);
       expect(
@@ -511,7 +512,7 @@ describe('Discord callback gates (mocked Discord API)', () => {
     const result = await discordCallback('/dashboard/?next=untrusted');
     const url = new URL(result.location, origin);
     expect(url.origin).toBe(origin);
-    expect(url.pathname).toBe('/jellyfin/web/index.html');
+    expect(url.pathname).toBe('/jellyfin/u/testnoble/web/index.html');
     expect(url.search).toBe('');
     expect(new URLSearchParams(url.hash.slice(1)).has('from')).toBe(false);
   });

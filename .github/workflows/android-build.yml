@@ -94,7 +94,7 @@ jobs:
           # For updates, packed whole: sha256 is of the APK inside.
           build
           for abi in $abis; do
-            name="aiostreams-android-$abi$SUFFIX.apk.xz"
+            name="venaryo-android-$abi$SUFFIX.apk.xz"
             xz --stdout --lzma2=preset=9,dict=8MiB "$built/app-$abi-release.apk" >"out/$name"
             apks=$(jq --arg abi "$abi" --arg name "$name" \
               --arg sha256 "$(sum "$built/app-$abi-release.apk")" \
@@ -104,7 +104,7 @@ jobs:
           # To download by hand.
           build -Paiostreams.compressLibs=true
           for abi in $abis; do
-            name="aiostreams-android-$abi$SUFFIX.apk"
+            name="venaryo-android-$abi$SUFFIX.apk"
             cp "$built/app-$abi-release.apk" "out/$name"
             apks=$(jq --arg abi "$abi" --arg name "$name" \
               --arg sha256 "$(sum "out/$name")" \
@@ -116,7 +116,7 @@ jobs:
           cat out/update.json
       - uses: actions/upload-artifact@v7
         with:
-          name: aiostreams-android-${{ inputs.version }}
+          name: venaryo-android-${{ inputs.version }}
           path: packages/android/out
           compression-level: 0
       - name: Publish to the feed
