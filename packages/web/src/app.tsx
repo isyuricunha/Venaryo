@@ -224,12 +224,20 @@ function Standalone() {
             serverId: string;
             token: string;
             userId: string;
+            name?: string;
             alias?: string;
           };
           // The base the token was issued for, so the credentials are found again.
           const target = result.base || result.server || link.server;
-          const known = savedServers().find((s) => sameServer(s.base, target));
-          const base = known?.base ?? target;
+          const base = target;
+          // The sign-in names the server the token belongs to, so enter that one
+          // rather than offering to add it.
+          const server = {
+            base,
+            name: result.name ?? '',
+            logo: null,
+            lastUsed: Date.now(),
+          };
           saveCredentials(base, {
             serverId: result.serverId,
             token: result.token,
@@ -237,8 +245,7 @@ function Standalone() {
             discordAlias: result.alias ?? link.alias,
           });
           clearAppVerifier();
-          if (known) return choose(known);
-          setLinked(base);
+          return choose(server);
         } catch {
           toast.error(t`Signing in from the browser did not finish`);
         }
