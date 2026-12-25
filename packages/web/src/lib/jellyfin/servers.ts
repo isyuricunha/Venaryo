@@ -17,6 +17,30 @@ export interface SavedServer {
 const SERVERS_KEY = 'aiostreams-web-servers';
 const CURRENT_KEY = 'aiostreams-web-server';
 
+/**
+ * The server a build starts at. Shipping it means the first run needs no
+ * address typed, and it names the alias mount: that is the one that shows a
+ * person their own sign-in instead of the shared one.
+ */
+const DEFAULT_SERVER = 'https://stream.yuricunha.com/jellyfin/u/stream';
+
+function seedDefaultServer(): void {
+  // Only a copy that never saved a server takes it; a person's own choice stays.
+  if (storage.get<SavedServer[]>(SERVERS_KEY) !== null) return;
+  storage.set(SERVERS_KEY, [
+    {
+      base: DEFAULT_SERVER,
+      name: 'Venaryo',
+      logo: null,
+      lastUsed: Date.now(),
+    },
+  ]);
+  storage.set(CURRENT_KEY, DEFAULT_SERVER);
+}
+
+seedDefaultServer();
+
+
 export function savedServers(): SavedServer[] {
   return [...(storage.get<SavedServer[]>(SERVERS_KEY) ?? [])].sort(
     (a, b) => b.lastUsed - a.lastUsed
