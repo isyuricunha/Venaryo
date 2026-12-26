@@ -8,6 +8,7 @@ import type { Branding } from './types';
 /** The extensions a server can offer; the server lists them in `system.ts`. */
 export type Feature =
   | 'configSignIn'
+  | 'linkedSignIn'
   | 'users'
   | 'history'
   | 'notices'

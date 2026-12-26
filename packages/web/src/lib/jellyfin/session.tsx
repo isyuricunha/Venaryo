@@ -2,6 +2,7 @@ import React from 'react';
 import { t } from '@lingui/core/macro';
 import { toast } from 'sonner';
 import { useQueryClient } from '@tanstack/react-query';
+import { passwordLogin } from './password-login';
 import { takeDiscordReturn } from './discord-return';
 import { configSessionToken, hasConfigSessionCookie } from './config-session';
 import {
@@ -193,7 +194,11 @@ export function pickerAccount(base: string): string {
  * users pick one. With `askAll`, switching and coming back ask on the shared
  * picker instead.
  */
-export function useSessionPhase(base: string, askAll?: () => void) {
+export function useSessionPhase(
+  base: string,
+  openShared: (target: string) => void,
+  askAll?: () => void
+) {
   const queryClient = useQueryClient();
   const [phase, setPhase] = React.useState<SessionPhase>({ kind: 'loading' });
   React.useEffect(() => watchServer(base), [base]);
@@ -431,11 +436,33 @@ export function useSessionPhase(base: string, askAll?: () => void) {
   }, [base, enter, pick, askWho, attempt, adopt, queryClient]);
 
   const signIn = React.useCallback(
-    async (username: string, password: string) => {
-      const auth = await new JellyfinClient(base).post<AuthenticationResult>(
-        '/Users/AuthenticateByName',
-        { Username: username, Pw: password }
+    async (username: string, password: string, linkedSignIn: boolean) => {
+      const { target, auth } = await passwordLogin(
+        base,
+        linkedSignIn,
+        username,
+        (address, name) =>
+          new JellyfinClient(address).post<AuthenticationResult>(
+            '/Users/AuthenticateByName',
+            { Username: name, Pw: password }
+          ),
+        (error) =>
+          error instanceof JellyfinError &&
+          error.status === 401 &&
+          error.message === 'Invalid username or password'
       );
+      if (target !== base) {
+        // Remount the whole session on the API that issued the token.
+        saveCredentials(target, {
+          serverId: auth.ServerId ?? '',
+          token: auth.AccessToken!,
+          userId: auth.User!.Id!,
+          entryBase: base,
+        });
+        queryClient.removeQueries({ queryKey: ['jf'] });
+        openShared(target);
+        return;
+      }
       const proof = new JellyfinClient(base, auth.AccessToken ?? null);
       // A name that carries or is a user signs in as that user.
       const named =
@@ -443,7 +470,7 @@ export function useSessionPhase(base: string, askAll?: () => void) {
       if (username.includes('/') || named) adopt(proof, auth);
       else await enter(proof, auth);
     },
-    [adopt, base, enter]
+    [adopt, base, enter, openShared, queryClient]
   );
 
   /** Signs in as the user the approving app chose. */

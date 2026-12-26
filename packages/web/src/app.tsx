@@ -129,8 +129,8 @@ function useNoFileDrops() {
 }
 
 function Served() {
-  const base = React.useMemo(apiBase, []);
-  return <Session base={base} />;
+  const [base, setBase] = React.useState(apiBase);
+  return <Session key={base} base={base} openShared={setBase} />;
 }
 
 /** Picks a server first; changing server comes back here without a reload. */
@@ -294,6 +294,12 @@ function Standalone() {
           ) : base ? (
             <Session
               base={base}
+              openShared={(target) =>
+                choose({
+                  ...savedServers().find((server) => server.base === base)!,
+                  base: target,
+                })
+              }
               changeServer={leave}
               askAll={pickerServers(base).length > 0 ? askAll : undefined}
             />
@@ -343,15 +349,17 @@ function SharedPicker({
 
 function Session({
   base,
+  openShared,
   changeServer: leave,
   askAll,
 }: {
   base: string;
+  openShared: (target: string) => void;
   changeServer?: () => void;
   askAll?: () => void;
 }) {
   const { phase, signIn, signInWithQuickConnect, switchUser, signOut, retry } =
-    useSessionPhase(base, askAll);
+    useSessionPhase(base, openShared, askAll);
   const changeServer = leave ?? currentHost().selectServer;
 
   React.useEffect(() => currentHost().start?.({ base }), [base]);
@@ -482,7 +490,9 @@ function Session({
               ? pickerAccount(base)
               : ''
           }
-          onSignIn={signIn}
+          onSignIn={(name, password) =>
+            signIn(name, password, !!info.features.linkedSignIn)
+          }
           onQuickConnect={signInWithQuickConnect}
           onChangeServer={changeServer}
         />

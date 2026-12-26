@@ -98,6 +98,12 @@ export async function publicInfo(req: Request) {
       startupSources: appConfig.jellyfin.startupSources,
       features: {
         ...FEATURES,
+        // Only the source picker also welcomes independent linked accounts.
+        ...(req.params.alias &&
+          req.jfMount &&
+          req.jfMount.uuid === appConfig.mail.inheritFromUuid && {
+            linkedSignIn: 1,
+          }),
         ...(publicTitlesEnabled() && { publicTitlePages: 1 }),
         ...(appConfig.discord.enabled && { discordSignIn: 1 }),
         /** A bundled app can trade a one-time code for a token. */

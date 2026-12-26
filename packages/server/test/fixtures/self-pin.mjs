@@ -129,11 +129,16 @@ try {
     );
     // Mail-flow tests need the master config saved as an admin-owned profile
     // (the dashboard inheritance flow reads the password blob by uuid).
-    await ConfigProfileRepository.save('admin', {
+    const adminProfile = await ConfigProfileRepository.save('admin', {
       uuid,
       encryptedPassword: encryptString(password).data,
       label: 'Fixture owner',
     });
+    if (process.argv.includes('--mail-picker')) {
+      await ConfigProfileRepository.update('admin', adminProfile.id, {
+        alias: 'stream',
+      });
+    }
     const apiKey = mintToken({ u: uuid, p: encryptedPassword, a: apiKeyId });
     const legacyToken = process.argv.includes('--gateway-fixture')
       ? mintToken({

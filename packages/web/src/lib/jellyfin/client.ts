@@ -6,7 +6,7 @@ import {
 import { t } from '@lingui/core/macro';
 import { storage } from '@/lib/storage';
 import { currentHost } from '@/lib/hosts';
-import { resumeDiscordBase } from './credentials';
+import { resumeSharedBase } from './credentials';
 import { reached, unreachable } from './connection';
 import { appBridge } from '@/lib/hosts/shell/bridge';
 
@@ -23,7 +23,7 @@ export type Query = Record<string, QueryValue>;
 export function apiBase(): string {
   const { origin, pathname } = window.location;
   const mount = pathname.replace(/\/web(\/(index\.html)?)?$/i, '');
-  return resumeDiscordBase(
+  return resumeSharedBase(
     origin + (mount && mount !== pathname ? mount : '/jellyfin'),
     origin
   );

@@ -17,7 +17,7 @@ function startFixture() {
     fileURLToPath(
       new URL('../../../test/fixtures/self-pin.mjs', import.meta.url)
     ),
-    [],
+    ['--mail-picker'],
     {
       execArgv: ['--import', 'tsx'],
       silent: true,
@@ -245,6 +245,30 @@ it('accepts the invite with a username and password and inherits the sources', a
   inviteUuid = accept.body.data.uuid;
   expect(inviteUuid).toBeTruthy();
 
+  // The public player starts on the source picker. Its profiles and
+  // invited accounts are separate even when the password is correct.
+  const info = await request('/jellyfin/u/stream/System/Info/Public');
+  expect(info.body.aiostreams.features.linkedSignIn).toBe(1);
+  const ownInfo = await request(
+    `/jellyfin/u/${inviteUsername}/System/Info/Public`
+  );
+  expect(ownInfo.body.aiostreams.features.linkedSignIn).toBeUndefined();
+  const direct = await request(
+    `/jellyfin/u/${inviteUsername}/Users/AuthenticateByName`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ Username: inviteUsername, Pw: invitePassword }),
+    }
+  );
+  expect(direct.status).toBe(200);
+  expect(direct.body.User.Name).toBe(inviteUsername);
+  const picker = await request('/jellyfin/u/stream/Users/AuthenticateByName', {
+    method: 'POST',
+    body: JSON.stringify({ Username: inviteUsername, Pw: invitePassword }),
+  });
+  expect(picker.status).toBe(401);
+  expect(picker.body.Message).toBe('Invalid username or password');
+
   // The alias signs in like a user: username + password.
   const auth = await request('/jellyfin/Users/AuthenticateByName', {
     method: 'POST',
@@ -349,6 +373,11 @@ it('resets the password through the emailed link', async () => {
     body: JSON.stringify({ Username: inviteUsername, Pw: 'new-pass-456' }),
   });
   expect(newAuth.status).toBe(200);
+  const me = await request('/jellyfin/Users/Me', {
+    headers: { 'X-Emby-Token': newAuth.body.AccessToken },
+  });
+  expect(me.status).toBe(200);
+  expect(me.body.Name).toBe(inviteUsername);
 
   // A reset token is single-use.
   const again = await request('/api/v1/user/reset-password', {

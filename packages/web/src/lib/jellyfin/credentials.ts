@@ -11,6 +11,7 @@ interface StoredServer {
   Id: string;
   ManualAddress: string;
   DiscordAlias?: string;
+  EntryBase?: string;
   AccessToken?: string;
   UserId?: string;
   DateLastAccessed: number;
@@ -41,6 +42,7 @@ export function saveCredentials(
     token: string;
     userId: string;
     discordAlias?: string;
+    entryBase?: string;
   }
 ): void {
   const others = read().filter((s) => s.ManualAddress !== base);
@@ -50,6 +52,7 @@ export function saveCredentials(
         Id: entry.serverId,
         ManualAddress: base,
         DiscordAlias: entry.discordAlias,
+        EntryBase: entry.entryBase,
         AccessToken: entry.token,
         UserId: entry.userId,
         DateLastAccessed: Date.now(),
@@ -73,16 +76,16 @@ export function signedOut(base: string): boolean {
   return storage.get<boolean>(`${SIGNED_OUT_KEY}:${base}`) === true;
 }
 
-// Reopening the same public entry point resumes the Discord session on the
+// Reopening the same public entry point resumes a shared session on the
 // unscoped API. Never copy a token to an alias or displace an alias login.
-export function resumeDiscordBase(base: string, origin: string): string {
+export function resumeSharedBase(base: string, origin: string): string {
   const shared = origin + '/jellyfin';
   const saved = read().find((s) => s.ManualAddress === shared);
   if (
-    saved?.DiscordAlias &&
-    saved.AccessToken &&
+    saved?.AccessToken &&
     saved.UserId &&
-    base === shared + '/u/' + saved.DiscordAlias &&
+    (saved.EntryBase === base ||
+      (saved.DiscordAlias && base === shared + '/u/' + saved.DiscordAlias)) &&
     !readCredentials(base)
   )
     return shared;
