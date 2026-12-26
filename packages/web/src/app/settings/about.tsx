@@ -37,8 +37,11 @@ const downloads = [
   ['Android / TV · ARM64', 'venaryo-android/venaryo-android-arm64-v8a.apk'],
   ['Android / TV · ARMv7', 'venaryo-android/venaryo-android-armeabi-v7a.apk'],
   ['Android · x86_64', 'venaryo-android/venaryo-android-x86_64.apk'],
-  ['LG webOS · IPK', 'smart-tv/aiostreams-webos.ipk'],
-  ['Samsung Tizen · WGT', 'smart-tv/aiostreams-tizen.wgt'],
+  ['LG webOS · AIOStreams IPK (upstream)', 'smart-tv/aiostreams-webos.ipk'],
+  [
+    'Samsung Tizen · AIOStreams WGT (upstream)',
+    'smart-tv/aiostreams-tizen.wgt',
+  ],
 ] as const;
 /* eslint-enable lingui/no-unlocalized-strings */
 
@@ -187,7 +190,8 @@ function credits(
 ): { name: string; help: string; url: string }[] {
   return [
     {
-      name: 'AIOStreams',
+      // eslint-disable-next-line lingui/no-unlocalized-strings -- Project and author names.
+      name: 'AIOStreams (Viren070)',
       help: t`The original project that Venaryo is based on.`,
       url: 'https://github.com/Viren070/AIOStreams',
     },

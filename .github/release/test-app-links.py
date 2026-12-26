@@ -26,6 +26,22 @@ class AppLinks(unittest.TestCase):
             self.assertLessEqual(set(links), aliases(product))
             self.assertTrue(all(link.startswith("venaryo-"+product+"-") for link in links))
 
+    def test_tv_downloads_are_explicitly_upstream(self):
+        about = source("packages/web/src/app/settings/about.tsx")
+        tv = re.findall(r"\[\s*'([^']+)',\s*'(smart-tv/[^']+)',?\s*\]", about)
+        self.assertEqual(
+            tv,
+            [
+                ("LG webOS · AIOStreams IPK (upstream)", "smart-tv/aiostreams-webos.ipk"),
+                ("Samsung Tizen · AIOStreams WGT (upstream)", "smart-tv/aiostreams-tizen.wgt"),
+            ],
+        )
+        self.assertIn("https://github.com/Viren070/AIOStreams/releases/download", about)
+        self.assertRegex(
+            about,
+            r"asset\.startsWith\('smart-tv/'\)\s*\? upstreamTvRelease\s*: release",
+        )
+
     def test_linux_and_android_configuration_downloads(self):
         frontend = source("packages/frontend/src/components/menu/save-install.tsx")
         self.assertIn("releases/download/venaryo-desktop/venaryo-desktop-", frontend)
@@ -55,7 +71,7 @@ class AppLinks(unittest.TestCase):
         credits = about.split("function credits(", 1)[1]
         names = re.findall(r"name: '([^']+)'", credits)
         self.assertEqual(
-            names, ["AIOStreams", "Seanime", "Jellyfin", "mpv", "FFmpeg", "MPVKit"]
+            names, ["AIOStreams (Viren070)", "Seanime", "Jellyfin", "mpv", "FFmpeg", "MPVKit"]
         )
         self.assertIn("https://github.com/Viren070/AIOStreams'", credits)
         self.assertIn("<LicensesSetting />", about)
