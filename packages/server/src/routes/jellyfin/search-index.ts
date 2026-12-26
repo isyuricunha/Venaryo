@@ -2,6 +2,10 @@ import {
   config,
   defaultVideoIdOf,
   providerIdsFrom,
+  providerIdsFor,
+  isNoticeProviderId,
+  noticeProviders,
+  type NoticeTarget,
   UserRepository,
   type MetaPreview,
 } from '@aiostreams/core';
@@ -97,6 +101,61 @@ export class SearchIndex {
       this.bytes += bytes;
       this.trim(max);
     }
+  }
+
+  /** The admin picker uses only opted-in shelf metadata. It never fetches a
+   * provider, enumerates accounts or exposes their credentials/watch data. */
+  noticeTargets(term: string, aliases: readonly string[], now = Date.now()) {
+    const words = normalize(term).split(' ').filter(Boolean).slice(0, 12);
+    if (!words.length || term.trim().length < 2 || term.length > 128) return [];
+    const matches: (NoticeTarget & { year?: number })[] = [];
+    const seen = new Set<string>();
+    for (const entry of this.entries.values()) {
+      if (
+        entry.expires <= now ||
+        !aliases.includes(entry.alias) ||
+        !words.every(
+          (word) =>
+            entry.text.startsWith(word) || entry.text.includes(' ' + word)
+        )
+      )
+        continue;
+      const meta = entry.title;
+      // Some "anime" shelves contain both films and series without a type
+      // discriminator. Do not suggest a guessed kind: use the typed ID fallback.
+      if ((meta.type !== 'movie' && meta.type !== 'series') || !meta.name)
+        continue;
+      const ids = { ...providerIdsFor(meta), ...providerIdsFrom(meta) };
+      for (const provider of noticeProviders) {
+        const value = Object.entries(ids).find(
+          ([key]) =>
+            (key.toLowerCase() === 'myanimelist'
+              ? 'mal'
+              : key.toLowerCase()) === provider
+        )?.[1];
+        if (!value || !isNoticeProviderId(provider, value)) continue;
+        const key = [meta.type, provider, value].join(':');
+        if (!seen.has(key)) {
+          const year = String(meta.releaseInfo ?? '').match(
+            /\b(18[0-9]{2}|19[0-9]{2}|20[0-9]{2})\b/
+          );
+          const label = meta.name.trim().slice(0, 180);
+          if (label) {
+            matches.push({
+              kind: meta.type,
+              provider,
+              id: value,
+              label,
+              ...(year ? { year: Number(year[1]) } : {}),
+            });
+            seen.add(key);
+          }
+        }
+        break;
+      }
+      if (matches.length >= 25) break;
+    }
+    return matches;
   }
 
   find(

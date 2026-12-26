@@ -19,6 +19,7 @@ import systemRouter, { serverName } from './system.js';
 import usersRouter from './users.js';
 import quickConnectRouter from './quickconnect.js';
 import segmentsRouter from './segments.js';
+import noticesRouter from './notices.js';
 import stubsRouter from './stubs.js';
 import liveTvRouter from './livetv.js';
 import syncPlayRouter from './syncplay.js';
@@ -214,6 +215,7 @@ export function createJellyfinRouter(): Router {
   router.use(venaryoDirectMediaAuth);
   router.use(venaryoPlaybackRouter);
   router.use(jellyfinContext);
+  router.use('/Venaryo/Notices', noticesRouter);
   router.use(webRouter);
   router.use(systemRouter);
   router.use(syncPlayRouter);

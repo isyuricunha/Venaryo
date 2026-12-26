@@ -1,0 +1,249 @@
+import { fork, execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { fileURLToPath } from 'node:url';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import { z } from 'zod';
+
+const savedNotice = z.object({
+  data: z.object({
+    notice: z.object({
+      id: z.string(),
+      revision: z.number().int(),
+      updatedAt: z.number().int(),
+    }),
+  }),
+});
+
+type Fixture = {
+  origin: string;
+  uuid: string;
+  password: string;
+  apiKey: string;
+};
+let fixture: Fixture;
+let child: ReturnType<typeof fork>;
+let exit: Promise<unknown[]>;
+let cookie: string, token: string;
+const password = randomUUID();
+const json = { 'Content-Type': 'application/json', Accept: 'application/json' };
+const adminPath = '/api/v1/dashboard/notices',
+  viewerPath = '/jellyfin/Venaryo/Notices';
+async function request(
+  path: string,
+  method = 'GET',
+  headers: Record<string, string> = {},
+  body?: unknown
+) {
+  const res = await fetch(fixture.origin + path, {
+    method,
+    headers: { ...json, ...headers },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    redirect: 'manual',
+  });
+  return {
+    status: res.status,
+    headers: res.headers,
+    body: await res.json().catch(() => null),
+  };
+}
+const admin = () => ({ Cookie: cookie });
+const valid = () => ({ 'X-Emby-Token': token });
+beforeAll(async () => {
+  child = fork(
+    fileURLToPath(
+      new URL('../../../test/fixtures/self-pin.mjs', import.meta.url)
+    ),
+    [],
+    {
+      execArgv: ['--import', 'tsx'],
+      silent: true,
+      env: {
+        ...process.env,
+        AIOSTREAMS_AUTH: 'admin:' + password,
+        AIOSTREAMS_AUTH_ADMINS: 'admin',
+        DISABLE_RATE_LIMITS: 'true',
+        REDIS_URI: '',
+      },
+    }
+  );
+  child.stdout!.resume();
+  child.stderr!.resume();
+  exit = once(child, 'exit');
+  fixture = await Promise.race([
+    once(child, 'message').then(([m]) => m as Fixture),
+    exit.then(() => {
+      throw Error('Disposable notice server stopped before becoming ready');
+    }),
+  ]);
+  const session = await request(
+    '/api/v1/auth/login',
+    'POST',
+    {},
+    { username: 'admin', password }
+  );
+  expect(session.status).toBe(200);
+  cookie = session.headers
+    .getSetCookie()
+    .find((c) => c.startsWith('aiostreams.session='))!
+    .split(';')[0];
+  const signIn = await request(
+    '/jellyfin/Users/AuthenticateByName',
+    'POST',
+    {},
+    { Username: fixture.uuid + '/Open', Pw: fixture.password }
+  );
+  expect(signIn.status).toBe(200);
+  token = z
+    .object({ AccessToken: z.string().min(1) })
+    .parse(signIn.body).AccessToken;
+}, 30000);
+afterAll(async () => {
+  if (child?.connected) child.send('stop');
+  if (exit) await exit;
+}, 15000);
+it('keeps catalog targets typed, canonical and private', async () => {
+  const { stdout } = await promisify(execFile)(
+    process.execPath,
+    [
+      '--import',
+      'tsx',
+      '--test',
+      '--test-force-exit',
+      fileURLToPath(
+        new URL('../../../test/fixtures/notice-targets.ts', import.meta.url)
+      ),
+    ],
+    {
+      env: {
+        ...process.env,
+        BASE_URL: 'http://127.0.0.1:3000',
+        SECRET_KEY: '0'.repeat(64),
+        REDIS_URI: '',
+      },
+      timeout: 20000,
+    }
+  );
+  expect(stdout).toContain('fail 0');
+}, 25000);
+it('uses real viewer/admin authentication and does not replace standard Jellyfin notification endpoints', async () => {
+  expect((await request(adminPath)).status).toBe(401);
+  expect((await request(viewerPath)).status).toBe(401);
+  expect(
+    (await request(viewerPath, 'GET', { 'X-Emby-Token': fixture.apiKey }))
+      .status
+  ).toBe(403);
+  expect((await request(adminPath, 'GET', valid())).status).toBe(401);
+  expect((await request('/jellyfin/System/Info/Public')).body).toHaveProperty(
+    'aiostreams.features.notices',
+    1
+  );
+  expect((await request(viewerPath + '?limit=51', 'GET', valid())).status).toBe(
+    400
+  );
+  expect(
+    (await request(viewerPath + '?profile=sibling', 'GET', valid())).status
+  ).toBe(400);
+  expect(
+    (await request('/jellyfin/Notifications/' + fixture.uuid, 'GET', valid()))
+      .status
+  ).toBe(200);
+  expect(
+    (await request(adminPath + '/targets?q=a', 'GET', admin())).status
+  ).toBe(400);
+  expect(
+    (await request(adminPath + '/targets?q=Potter', 'GET', admin())).body
+  ).toHaveProperty('data.items', []);
+});
+it('publishes, reads, edits, withdraws and deletes via actual loopback HTTP without publishing externally', async () => {
+  const input = {
+    title: 'Aviso de teste',
+    body: '<b>texto literal</b>\nNão impede o play.',
+    severity: 'warning',
+    banner: true,
+    target: null,
+    startsAt: null,
+    expiresAt: null,
+  };
+  expect(
+    (
+      await request(
+        adminPath,
+        'POST',
+        { ...admin(), Origin: 'https://unrelated.invalid' },
+        input
+      )
+    ).status
+  ).toBe(403);
+  const create = await request(adminPath, 'POST', admin(), input);
+  expect(create.status).toBe(201);
+  const id = savedNotice.parse(create.body).data.notice.id;
+  const where = adminPath + '/' + id;
+  expect((await request(viewerPath, 'GET', valid())).body).toHaveProperty(
+    'total',
+    0
+  );
+  const published = await request(where + '/publish', 'POST', admin());
+  expect(published.status).toBe(200);
+  const publishedNotice = savedNotice.parse(published.body).data.notice;
+  const revision = publishedNotice.revision;
+  const inbox = await request(viewerPath, 'GET', valid());
+  expect(inbox.body).toHaveProperty('banner.id', id);
+  expect(inbox.body).toHaveProperty('unreadCount', 1);
+  expect(inbox.body).toHaveProperty('items.0.body', input.body);
+  expect(inbox.headers.get('cache-control')).toContain('no-store');
+  expect(
+    (
+      await request(viewerPath + '/' + id + '/read', 'POST', valid(), {
+        revision,
+      })
+    ).status
+  ).toBe(200);
+  expect((await request(viewerPath, 'GET', valid())).body).toHaveProperty(
+    'banner',
+    null
+  );
+  const update = await request(where, 'PUT', admin(), {
+    ...input,
+    banner: false,
+    target: { kind: 'series', provider: 'tmdb', id: '701', label: 'Fixture' },
+    expectedUpdatedAt: publishedNotice.updatedAt,
+  });
+  expect(update.status).toBe(200);
+  expect(
+    (
+      await request(viewerPath + '/' + id + '/read', 'POST', valid(), {
+        revision,
+      })
+    ).status
+  ).toBe(409);
+  expect((await request(viewerPath, 'GET', valid())).body).toHaveProperty(
+    'total',
+    0
+  );
+  expect(
+    (await request(viewerPath + '/Title?kind=movie&tmdb=701', 'GET', valid()))
+      .body
+  ).toHaveProperty('total', 0);
+  expect(
+    (await request(viewerPath + '/Title?kind=series&tmdb=701', 'GET', valid()))
+      .body
+  ).toHaveProperty('items.0.read', false);
+  expect(
+    (await request(viewerPath + '/Title?kind=series&tmdb=abc', 'GET', valid()))
+      .status
+  ).toBe(400);
+  expect((await request(where + '/withdraw', 'POST', admin())).status).toBe(
+    200
+  );
+  expect(
+    (await request(viewerPath + '/Title?kind=series&tmdb=701', 'GET', valid()))
+      .body
+  ).toHaveProperty('total', 0);
+  expect((await request(where, 'DELETE', admin())).status).toBe(200);
+  expect((await request(adminPath, 'GET', admin())).body).toHaveProperty(
+    'data.total',
+    0
+  );
+}, 30000);

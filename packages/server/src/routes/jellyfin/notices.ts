@@ -1,0 +1,68 @@
+import { Router, type Request, type Response } from 'express';
+import { z } from 'zod';
+import { createLogger, NoticeError, NoticeRepository } from '@aiostreams/core';
+import { jf } from './context.js';
+import { noticePage, noticeTitleQuery } from '../../utils/notice-params.js';
+
+const router: Router = Router({ mergeParams: true });
+const logger = createLogger('viewer-notices');
+type Owner = { uuid: string; profile: string };
+const handler = (
+  fn: (req: Request, res: Response, owner: Owner) => Promise<void>
+) =>
+  jf(async (req, res, ctx) => {
+    // Service/API keys can impersonate profiles on other Jellyfin routes.
+    // Receipts here describe a person, so accept only that person's token.
+    res.set('Cache-Control', 'private, no-store');
+    if (ctx.apiKey || !ctx.token) {
+      res.status(403).json({ Message: 'A viewer session is required' });
+      return;
+    }
+    try {
+      await fn(req, res, { uuid: ctx.uuid, profile: ctx.profile.id });
+    } catch (e) {
+      if (e instanceof NoticeError) {
+        res.status(e.status).json({ Message: e.message });
+        return;
+      }
+      if (e instanceof z.ZodError) {
+        res.status(400).json({ Message: 'Invalid notice request' });
+        return;
+      }
+      logger.error('Viewer notice operation failed');
+      res.status(500).json({ Message: 'Notices are unavailable' });
+    }
+  });
+router.get(
+  '/',
+  handler(async (req, res, owner) => {
+    res.json(await NoticeRepository.inbox(owner, noticePage.parse(req.query)));
+  })
+);
+router.get(
+  '/Title',
+  handler(async (req, res, owner) => {
+    const { target, page } = noticeTitleQuery.parse(req.query);
+    res.json(await NoticeRepository.title(owner, target, page));
+  })
+);
+router.post(
+  '/read-all',
+  handler(async (req, res, owner) => {
+    z.strictObject({}).parse(req.body ?? {});
+    await NoticeRepository.markAll(owner);
+    res.json({ ok: true });
+  })
+);
+router.post(
+  '/:id/read',
+  handler(async (req, res, owner) => {
+    const id = z.uuid().parse(req.params.id);
+    const { revision } = z
+      .strictObject({ revision: z.number().int().positive() })
+      .parse(req.body);
+    await NoticeRepository.mark(owner, id, revision);
+    res.json({ ok: true });
+  })
+);
+export default router;

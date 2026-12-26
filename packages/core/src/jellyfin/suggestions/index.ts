@@ -11,7 +11,10 @@ import type {
 import { titleWords } from './words.js';
 
 export * from './types.js';
-export { warmCinemetaSuggestions } from './providers/cinemeta.js';
+export {
+  warmCinemetaSuggestions,
+  cachedCinemetaTitles,
+} from './providers/cinemeta.js';
 
 const logger = createLogger('jellyfin');
 

@@ -180,3 +180,6 @@ export type {
   Row,
   SqlInput,
 } from './driver/types.js';
+
+export * from './repositories/notice-contract.js';
+export * from './repositories/notices.js';

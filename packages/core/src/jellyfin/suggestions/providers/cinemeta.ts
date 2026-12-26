@@ -48,28 +48,62 @@ export const cinemetaProvider: SuggestionProvider = {
   async suggest({ words, kinds, limit }) {
     const index = await feedIndex();
     if (!index) return [];
-    const term = words.join(' ');
-    const candidates = words
-      .map((w) => index.byStart.get(w.slice(0, START_MAX)) ?? [])
-      .reduce((a, b) => (b.length < a.length ? b : a));
-    const wanted = new Set(kinds);
-    // Titles starting with the term rank above those merely containing its words.
-    const leading: TitleSuggestion[] = [];
-    const within: TitleSuggestion[] = [];
-    const enough = limit * 2;
-    for (const i of candidates) {
-      const entry = index.entries[i];
-      if (!wanted.has(entry.suggestion.type)) continue;
-      if (entry.name.startsWith(term)) {
-        leading.push(entry.suggestion);
-        if (leading.length >= enough) break;
-      } else if (within.length < enough && completes(entry.words, words)) {
-        within.push(entry.suggestion);
-      }
-    }
-    return distinctNames([...leading, ...within]);
+    return distinctNames(matchFeed(index, words, kinds, limit));
   },
 };
+
+function matchFeed(
+  index: FeedIndex,
+  words: string[],
+  kinds: readonly ('movie' | 'series')[],
+  limit: number
+): TitleSuggestion[] {
+  if (!words.length) return [];
+  const term = words.join(' ');
+  const candidates = words
+    .map((w) => index.byStart.get(w.slice(0, START_MAX)) ?? [])
+    .reduce((a, b) => (b.length < a.length ? b : a));
+  const wanted = new Set(kinds);
+  // Titles starting with the term rank above those merely containing its words.
+  const leading: TitleSuggestion[] = [];
+  const within: TitleSuggestion[] = [];
+  const enough = limit * 2;
+  for (const i of candidates) {
+    const entry = index.entries[i];
+    if (!wanted.has(entry.suggestion.type)) continue;
+    if (entry.name.startsWith(term)) {
+      leading.push(entry.suggestion);
+      if (leading.length >= enough) break;
+    } else if (within.length < enough && completes(entry.words, words)) {
+      within.push(entry.suggestion);
+    }
+  }
+  return [...leading, ...within];
+}
+
+/** Local-only administrative lookup. Unlike typing suggestions, the operator
+ * must be able to distinguish remakes and a movie/series sharing a title.
+ * Never trigger a network download, or send this user's search anywhere. */
+export function cachedCinemetaTitles(
+  term: string,
+  limit: number,
+  now = Date.now()
+): TitleSuggestion[] {
+  if (
+    !feed ||
+    now - feed.loadedAt > FEED_TTL_MS ||
+    term.trim().length < 2 ||
+    term.length > 128 ||
+    limit < 1
+  )
+    return [];
+  return matchFeed(
+    feed,
+    titleWords(term),
+    ['movie', 'series'],
+    Math.min(limit, 25)
+  ).slice(0, Math.min(limit, 25));
+}
 
 export async function warmCinemetaSuggestions(): Promise<void> {
   await feedIndex();

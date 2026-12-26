@@ -1,0 +1,297 @@
+import assert from 'node:assert/strict';
+import { after, before, beforeEach, describe, it } from 'node:test';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { initialiseConfig } from '../../config/index.js';
+import { closeDb, getDb, initDb } from '../db.js';
+import { runMigrations } from '../migrations/runner.js';
+import {
+  noticeInputSchema,
+  noticeProviders,
+  type NoticeInput,
+} from './notice-contract.js';
+import { NoticeRepository as repo, NoticeError } from './notices.js';
+
+const a = { uuid: 'test-owner-a', profile: '' },
+  b = { uuid: 'test-owner-a', profile: 'test-child' },
+  c = { uuid: 'test-owner-b', profile: '' };
+const input: NoticeInput = {
+  title: 'Aviso de catálogo',
+  body: 'Uma das fontes está errada.\nAs outras funcionam.',
+  severity: 'warning',
+  banner: false,
+  target: null,
+  startsAt: null,
+  expiresAt: null,
+};
+const page = { limit: 20, offset: 0 };
+const seed = (v: Partial<NoticeInput> = {}) =>
+  repo.create({ ...input, ...v }, 'test-admin');
+async function publish(v: Partial<NoticeInput> = {}) {
+  return repo.status((await seed(v)).id, 'published', 'test-admin');
+}
+const is = (status: number) => (err: unknown) =>
+  err instanceof NoticeError && err.status === status;
+let dir: string;
+describe('instance notices, profile receipts and exact title scope', () => {
+  before(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'venaryo-notices-'));
+    // PG verification uses an explicitly provisioned, disposable DB. Never
+    // fall back to DATABASE_URI or a developer's application database.
+    const pg = process.env.VENARYO_NOTICES_TEST_PG;
+    if (pg) {
+      const dest = new URL(pg);
+      // Only a dedicated local Unix socket is allowed: this fixture deletes its own notices.
+      if (
+        !['postgres:', 'postgresql:'].includes(dest.protocol) ||
+        dest.hostname !== 'localhost' ||
+        dest.pathname !== '/venaryo_notices_fixture' ||
+        [...dest.searchParams.keys()].some((k) => k !== 'host') ||
+        !/^\/tmp\/venaryo-notices-pg\.[a-z0-9]+\/sock$/i.test(
+          dest.searchParams.get('host') ?? ''
+        )
+      )
+        throw Error(
+          'Use a disposable local venaryo_notices_fixture database and test socket'
+        );
+    }
+    const uri = pg ?? 'sqlite://' + join(dir, 'notices.sqlite');
+    const db = await initDb(uri);
+    await initialiseConfig();
+    await runMigrations(db); // harmless repeat with populated schema metadata
+    for (const uuid of [a.uuid, c.uuid])
+      await db.exec(
+        'INSERT INTO users(uuid,password_hash,config,config_salt) VALUES (?,?,?,?)',
+        [uuid, 'fixture', '{}', 'unused']
+      );
+  });
+  after(async () => {
+    await closeDb();
+    if (dir) await rm(dir, { recursive: true, force: true });
+  });
+  beforeEach(async () => {
+    await getDb().exec('DELETE FROM venaryo_notices');
+  });
+  it('does not fan out on publish; offline viewers and later accounts see the same active inbox', async () => {
+    await seed({ title: 'Draft' });
+    const n = await publish({ banner: true });
+    assert.equal(
+      await getDb().count('SELECT COUNT(*) FROM venaryo_notice_reads'),
+      0
+    );
+    const late = { uuid: 'notice-late-fixture', profile: '' };
+    await getDb().exec(
+      'INSERT INTO users(uuid,password_hash,config,config_salt) VALUES (?,?,?,?)',
+      [late.uuid, 'test', '{}', 'unused']
+    );
+    for (const o of [a, b, c, late]) {
+      const inbox = await repo.inbox(o, page);
+      assert.equal(inbox.total, 1);
+      assert.equal(inbox.unreadCount, 1);
+      assert.equal(inbox.banner?.id, n.id);
+      assert.equal('status' in inbox.items[0], false);
+      assert.equal('created_by' in inbox.items[0], false);
+    }
+  });
+  it('scopes idempotent receipts to the authenticated account+profile, not shared watch history', async () => {
+    const n = await publish({ banner: true });
+    await Promise.all([
+      repo.mark(a, n.id, n.revision),
+      repo.mark(a, n.id, n.revision),
+    ]);
+    assert.equal(
+      await getDb().count('SELECT COUNT(*) FROM venaryo_notice_reads'),
+      1
+    );
+    assert.equal((await repo.inbox(a, page)).banner, null);
+    assert.equal((await repo.inbox(a, page)).items[0].read, true);
+    assert.equal((await repo.inbox(b, page)).unreadCount, 1);
+    assert.equal((await repo.inbox(c, page)).unreadCount, 1);
+  });
+  it('handles UTC start-inclusive/end-exclusive, withdraw, expiration and idempotent publication', async () => {
+    const now = Date.now(),
+      startsAt = now + 50000,
+      expiresAt = now + 70000;
+    const n = await publish({ startsAt, expiresAt, banner: true });
+    assert.equal((await repo.inbox(a, page, startsAt - 1)).total, 0);
+    assert.equal((await repo.inbox(a, page, startsAt)).items[0].id, n.id);
+    assert.equal((await repo.inbox(a, page, expiresAt)).total, 0);
+    await assert.rejects(repo.mark(a, n.id, n.revision, startsAt - 1), is(404));
+    assert.equal(
+      (await repo.status(n.id, 'published', 'test-admin')).revision,
+      n.revision
+    );
+    const w = await repo.status(n.id, 'withdrawn', 'test-admin');
+    assert.equal((await repo.inbox(a, page, startsAt)).total, 0);
+    assert.equal(
+      (await repo.status(n.id, 'withdrawn', 'test-admin')).revision,
+      w.revision
+    );
+    assert.equal(
+      (await repo.status(n.id, 'published', 'test-admin')).revision,
+      w.revision + 1
+    );
+    const expired = await seed({ expiresAt: now - 1000 });
+    await assert.rejects(
+      repo.status(expired.id, 'published', 'test-admin'),
+      is(422)
+    );
+  });
+  it('never leaks a scoped notice through global inbox/banner; exact provider, type and ID govern matches, not its label', async () => {
+    for (const provider of noticeProviders) {
+      const id = provider === 'imdb' ? 'tt1234567' : '1234567';
+      const t = await publish({
+        target: { kind: 'series', provider, id, label: 'Harry Potter' },
+      });
+      assert.equal(
+        (await repo.title(a, { kind: 'movie', ids: { [provider]: id } }, page))
+          .total,
+        0
+      );
+      assert.deepEqual(
+        (
+          await repo.title(a, { kind: 'series', ids: { [provider]: id } }, page)
+        ).items.map((n) => n.id),
+        [t.id]
+      );
+      assert.equal(
+        (
+          await repo.title(
+            a,
+            { kind: 'series', ids: { [provider]: id + '2' } },
+            page
+          )
+        ).total,
+        0
+      );
+      await repo.mark(a, t.id, t.revision);
+      assert.equal(
+        (await repo.title(a, { kind: 'series', ids: { [provider]: id } }, page))
+          .items[0].read,
+        true
+      );
+      await repo.remove(t.id);
+    }
+    const n = await publish({
+      target: {
+        kind: 'movie',
+        provider: 'tmdb',
+        id: '99',
+        label: 'Doppelgänger',
+      },
+    });
+    assert.equal((await repo.inbox(a, page)).total, 0);
+    assert.equal((await repo.inbox(a, page)).banner, null);
+    assert.equal(
+      (await repo.title(a, { kind: 'movie', ids: { tvdb: '99' } }, page)).total,
+      0
+    );
+    assert.equal(
+      (
+        await repo.title(
+          a,
+          { kind: 'movie', ids: { imdb: 'tt1234567', tmdb: '99' } },
+          page
+        )
+      ).items[0].id,
+      n.id
+    );
+  });
+  it('counts unread and finds an opted-in banner independently of the current page; read-all marks only visible global revisions', async () => {
+    const banner = await publish({ banner: true });
+    await publish();
+    await publish();
+    const target = await publish({
+      target: { kind: 'series', provider: 'kitsu', id: '88', label: 'Anime' },
+    });
+    await seed({ banner: true });
+    const future = Date.now() + 20000;
+    await publish({ startsAt: future, banner: true });
+    const inbox = await repo.inbox(b, { limit: 1, offset: 3 });
+    assert.equal(inbox.items.length, 0);
+    assert.equal(inbox.unreadCount, 3);
+    assert.equal(inbox.banner?.id, banner.id);
+    await repo.markAll(b);
+    await repo.markAll(b);
+    assert.equal((await repo.inbox(b, page)).unreadCount, 0);
+    assert.equal((await repo.inbox(b, page, future)).unreadCount, 1);
+    assert.equal((await repo.inbox(a, page)).unreadCount, 3);
+    assert.equal(
+      (await repo.title(b, { kind: 'series', ids: { kitsu: '88' } }, page))
+        .items[0].read,
+      false
+    );
+    await assert.rejects(repo.mark(a, target.id, target.revision + 1), is(409));
+  });
+  it('material edits re-arm unread with optimistic concurrency; stale receipts never accept unseen text', async () => {
+    const n = await publish({ banner: true });
+    await repo.mark(a, n.id, n.revision);
+    const original = { ...input, banner: true };
+    assert.equal(
+      (await repo.edit(n.id, original, 'test-admin', n.updatedAt)).revision,
+      n.revision
+    );
+    assert.equal((await repo.inbox(a, page)).unreadCount, 0);
+    const updated = await repo.edit(
+      n.id,
+      { ...original, body: 'A fonte foi corrigida.' },
+      'test-admin',
+      n.updatedAt
+    );
+    assert.equal(updated.revision, n.revision + 1);
+    assert.ok(updated.updatedAt > n.updatedAt);
+    await assert.rejects(
+      repo.edit(n.id, original, 'test-admin', n.updatedAt),
+      is(409)
+    );
+    await assert.rejects(repo.mark(a, n.id, n.revision), is(409));
+    assert.equal((await repo.inbox(a, page)).unreadCount, 1);
+    await repo.mark(a, n.id, updated.revision);
+    await repo.status(n.id, 'withdrawn', 'test-admin');
+    assert.equal((await repo.inbox(a, page)).total, 0);
+    await repo.status(n.id, 'published', 'test-admin');
+    assert.equal((await repo.inbox(a, page)).unreadCount, 1);
+    const draft = await seed();
+    await assert.rejects(repo.mark(b, draft.id, draft.revision), is(404));
+    await repo.remove(n.id);
+    assert.equal(
+      await getDb().count('SELECT COUNT(*) FROM venaryo_notice_reads'),
+      0
+    );
+  });
+  it('rejects unknown fields, names in place of IDs, bidi controls, title banners and bad windows; body stays plain text', () => {
+    for (const extra of [
+      { admin: true },
+      { title: '  ' },
+      { title: 'x'.repeat(121) },
+      { body: 'x'.repeat(2001) },
+      { body: 'bad\u202eheading' },
+      { startsAt: 3, expiresAt: 2 },
+      {
+        target: {
+          kind: 'series',
+          provider: 'tmdb',
+          id: 'Harry Potter',
+          label: 'Harry Potter',
+        },
+      },
+      {
+        target: { kind: 'series', provider: 'tmdb', id: '1', label: 'TV' },
+        banner: true,
+      },
+    ]) {
+      assert.equal(
+        noticeInputSchema.safeParse({ ...input, ...extra }).success,
+        false
+      );
+    }
+    assert.equal(
+      noticeInputSchema.parse({
+        ...input,
+        body: '  <b>Não é HTML</b>\r\nNota  ',
+      }).body,
+      '<b>Não é HTML</b>\nNota'
+    );
+  });
+});
