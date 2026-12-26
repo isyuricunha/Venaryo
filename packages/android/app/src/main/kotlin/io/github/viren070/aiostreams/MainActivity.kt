@@ -332,7 +332,7 @@ class MainActivity : ComponentActivity() {
             "voice-cancel" -> voice.cancel()
             "download-folder" -> runOnUiThread(::chooseDownloadFolder)
             "save-file" -> saveFile(
-                message["name"]?.jsonPrimitive?.contentOrNull ?: "aiostreams.txt",
+                message["name"]?.jsonPrimitive?.contentOrNull ?: "venaryo.txt",
                 message["mime"]?.jsonPrimitive?.contentOrNull ?: "text/plain",
                 message["text"]?.jsonPrimitive?.contentOrNull.orEmpty(),
             )

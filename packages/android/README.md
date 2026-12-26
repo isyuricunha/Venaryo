@@ -1,9 +1,9 @@
-# AIOStreams for Android
+# Venaryo for Android
 
-This is the inherited AIOStreams client project. Its application and package identifiers remain unchanged for compatibility. Upstream client builds are not Venaryo server releases; see the [Venaryo README](../../README.md) to install the server.
+Based on the AIOStreams client, with its fork-owned Android application ID and existing bridge names. Download the [Venaryo Android release](https://github.com/isyuricunha/Venaryo/releases/tag/venaryo-android); server releases are separate.
 
 
-The AIOStreams app (`packages/web`) in a WebView over native video. The page draws every screen,
+The Venaryo app (`packages/web`) in a WebView over native video. The page draws every screen,
 including the player's controls; the app plays through libmpv beneath it and speaks the desktop
 app's bridge as `window.aiostreamsApp`, so `src/lib/hosts/shell` in the web app drives both.
 
@@ -26,7 +26,7 @@ adb install -r app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
 ```
 
 Each build is an APK per processor (`arm64-v8a`, `armeabi-v7a`, `x86_64`). Debug builds install as
-`io.github.viren070.aiostreams.debug`, named "AIOStreams Debug", beside a released copy.
+`io.github.isyuricunha.venaryo.debug`, named "Venaryo Debug", beside a released copy.
 
 libmpv comes from `libs.pin`: a release of [AIOStreams/libs](https://github.com/AIOStreams/libs),
 which pins every source it builds, and the AAR's SHA-256. The `mpv` module downloads it and refuses one
@@ -34,11 +34,12 @@ that hashes differently, so a new libmpv is a tag there, then its URL and hash h
 
 ## Releases
 
-release-please versions the app in `version.txt` and tags `android-v*`; Android Release builds that
-tag, and Android Nightly builds every change to `main`. Both publish to a release that every build of
-their channel replaces (`android`, `android-nightly`), with an `update.json` naming each APK and its
-SHA-256, which installed copies check for updates. Version codes count minutes since 2024, so any
-newer build installs over an older one.
+Stable app changes publish a versioned archive and update the Android-only
+[release feed](https://github.com/isyuricunha/Venaryo/releases/download/venaryo-android/update.json).
+The installed app selects an APK for its processor and verifies its SHA-256.
+In-place updates require the same package, signing certificate and a higher
+version code. The new application ID installs separately from previous AIOStreams-identity APKs; those installations do not auto-migrate. Server and desktop changes do not publish
+an Android release automatically.
 
 The release builds are signed with a key the repository keeps as secrets:
 
@@ -77,4 +78,4 @@ Keep a copy of the keystore: installed copies only update to builds signed with 
   `-Paiostreams.webUrl=...`) and run `adb reverse` for its port.
 - mpv's log goes to Logcat under the `mpv` tag.
 - A release build to inspect: `-Paiostreams.inspectable=true`; one that updates from a local feed:
-  `-Paiostreams.updateFeed=http://localhost:<port>`, serving `android/update.json` and its APKs.
+  `-Paiostreams.updateFeed=http://localhost:<port>`, serving `venaryo-android/update.json` and its APKs.

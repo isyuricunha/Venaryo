@@ -53,7 +53,7 @@ object Downloads {
             stateFile = File(context.filesDir, "downloads.json"),
             // The app's own folders need no permission and go with the app.
             folder = folder(context),
-            userAgent = "AIOStreams Android/${BuildConfig.VERSION_NAME}",
+            userAgent = "Venaryo Android/${BuildConfig.VERSION_NAME}",
             unmetered = { unmetered },
             engine = object : EngineFiles {
                 override fun hold(key: String, held: String): String {

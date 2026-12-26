@@ -120,7 +120,7 @@ class Updater(
         ready?.let { return@execute report("ready", it.version) }
         report("checking")
         try {
-            val feed = "${BuildConfig.UPDATE_FEED}/${if (channel == "nightly") "android-nightly" else "android"}"
+            val feed = "${BuildConfig.UPDATE_FEED}/${if (channel == "nightly") "venaryo-android-nightly" else "venaryo-android"}"
             val update = Json.parseToJsonElement(fetch("$feed/update.json").use { it.body.string() }).jsonObject
             val version = update["version"]!!.jsonPrimitive.content
             // Android installs nothing older, so leaving nightlies waits for the next release.
@@ -208,7 +208,7 @@ class Updater(
 
     private companion object {
         const val TAG = "updates"
-        const val INSTALLED = "io.github.viren070.aiostreams.UPDATE_INSTALLED"
+        val INSTALLED = BuildConfig.APPLICATION_ID + ".UPDATE_INSTALLED"
         const val RECHECK_MS = 6 * 60 * 60 * 1000L
 
         fun sha256(file: File): String {

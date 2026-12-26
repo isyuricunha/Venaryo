@@ -55,7 +55,7 @@ class OpenVideoActivity : ComponentActivity() {
         .apply { clipData = asked.clipData }
 
     companion object {
-        const val ACTION_PLAY = "io.github.viren070.aiostreams.PLAY_REQUESTED"
+        val ACTION_PLAY = BuildConfig.APPLICATION_ID + ".PLAY_REQUESTED"
         private const val ID = "aiostreams.request"
         private const val AWAY = "away"
         private val SCHEMES = setOf(ContentResolver.SCHEME_CONTENT, "http", "https")

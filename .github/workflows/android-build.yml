@@ -27,8 +27,8 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ inputs.version }}
-      FEED: ${{ inputs.channel == 'nightly' && 'android-nightly' || 'android' }}
-      TITLE: ${{ inputs.channel == 'nightly' && 'Android app, nightly' || 'Android app' }}
+      FEED: ${{ inputs.channel == 'nightly' && 'venaryo-android-nightly' || 'venaryo-android' }}
+      TITLE: ${{ inputs.channel == 'nightly' && format('Venaryo Android v{0} nightly', inputs.version) || format('Venaryo Android v{0}', inputs.version) }}
       SUFFIX: ${{ inputs.channel == 'nightly' && '-nightly' || '' }}
       PRERELEASE: ${{ inputs.channel == 'nightly' }}
     steps:
@@ -114,23 +114,26 @@ jobs:
           jq -n --arg version "$VERSION" --argjson code "$code" --argjson apks "$apks" \
             '{version: $version, versionCode: $code, apks: $apks}' >out/update.json
           cat out/update.json
+      - name: Verify Android update manifest and application identity
+        run: |
+          set -euo pipefail
+          python3 packages/android/scripts/verify-release-feed.py packages/android/out "$VERSION" --suffix="$SUFFIX"
+          aapt=$(find "$ANDROID_HOME/build-tools" -name aapt2 -type f | sort -V | tail -1)
+          test -x "$aapt"
+          for file in packages/android/out/*.apk; do
+            "$aapt" dump badging "$file" > "$RUNNER_TEMP/badging.txt"
+            grep -F "package: name='io.github.isyuricunha.venaryo'" "$RUNNER_TEMP/badging.txt"
+            grep -F "application-label:'Venaryo'" "$RUNNER_TEMP/badging.txt"
+          done
       - uses: actions/upload-artifact@v7
         with:
           name: venaryo-android-${{ inputs.version }}
           path: packages/android/out
           compression-level: 0
-      - name: Publish to the feed
+      - name: Reject a stale update feed
         run: |
-          base="https://github.com/${{ github.repository }}/releases/download/$FEED"
-          sed -e "s|@BASE@|$base|g" -e "s|@SUFFIX@|$SUFFIX|g" packages/android/feed-release.md >notes.md
-          if gh release view "$FEED" >/dev/null 2>&1; then
-            gh release edit "$FEED" --prerelease="$PRERELEASE" --title "$TITLE" --notes-file notes.md
-          else
-            gh release create "$FEED" --prerelease="$PRERELEASE" --latest=false --title "$TITLE" --notes-file notes.md
-          fi
-          # The APKs first, so update.json never names one that isn't there yet.
-          gh release upload "$FEED" packages/android/out/*.apk packages/android/out/*.apk.xz --clobber
-          gh release upload "$FEED" packages/android/out/update.json --clobber
+          current=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.tag_name == \"$FEED\") | .name")
+          python3 .github/release/check-app-feed.py "$VERSION" "$current" android
       - name: Keep this version's own release
         env:
           RELEASE: ${{ inputs.release }}
@@ -143,9 +146,26 @@ jobs:
           base="https://github.com/${{ github.repository }}/releases/download/$tag"
           sed -e "s|@BASE@|$base|g" -e "s|@SUFFIX@|$SUFFIX|g" packages/android/feed-release.md >notes-version.md
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" packages/android/out/*.apk packages/android/out/*.apk.xz --clobber
+            test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
+            for file in packages/android/out/*.apk packages/android/out/*.apk.xz; do
+              expected="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
+              actual=$(gh release view "$tag" --json assets --jq ".assets[] | select(.name == \"$(basename "$file")\") | .digest")
+              test "$actual" = "$expected"
+            done
           else
-            gh release create "$tag" --prerelease="$PRERELEASE" --latest=false \
-              --title "Android $VERSION$SUFFIX" --notes-file notes-version.md \
+            gh release create "$tag" --target "$GITHUB_SHA" --prerelease="$PRERELEASE" --latest=false \
+              --title "Venaryo Android v$VERSION$SUFFIX" --notes-file notes-version.md \
               packages/android/out/*.apk packages/android/out/*.apk.xz
           fi
+      - name: Publish to the feed
+        run: |
+          base="https://github.com/${{ github.repository }}/releases/download/$FEED"
+          sed -e "s|@BASE@|$base|g" -e "s|@SUFFIX@|$SUFFIX|g" packages/android/feed-release.md >notes.md
+          if gh release view "$FEED" >/dev/null 2>&1; then
+            gh release edit "$FEED" --prerelease="$PRERELEASE" --title "$TITLE" --notes-file notes.md
+          else
+            gh release create "$FEED" --target "$GITHUB_SHA" --prerelease="$PRERELEASE" --latest=false --title "$TITLE" --notes-file notes.md
+          fi
+          # The APKs first, so update.json never names one that isn't there yet.
+          gh release upload "$FEED" packages/android/out/*.apk packages/android/out/*.apk.xz --clobber
+          gh release upload "$FEED" packages/android/out/update.json --clobber
