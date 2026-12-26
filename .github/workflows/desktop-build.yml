@@ -650,6 +650,8 @@ jobs:
           overwrite: true
 
   archive:
+    outputs:
+      tag: ${{ steps.ordered.outputs.release }}
     name: Publish verified desktop archive and update feed
     needs: [feed, windows, macos, appimage, deb]
     if: >-
@@ -679,6 +681,12 @@ jobs:
           persist-credentials: false
       # Recheck on an archive-job-only rerun: a prior successful preflight may
       # predate the published archive, and the build artifacts may have expired.
+      - name: Select archive tag after native builds
+        id: ordered
+        run: |
+          git fetch --tags origin
+          ORDERED_RELEASE=1 bash .github/release/app-version.sh desktop "$RELEASE" "$GITHUB_RUN_NUMBER" "$GITHUB_SHA" "$GITHUB_OUTPUT"
+          echo "RELEASE=$(sed -n 's/^release=//p' "$GITHUB_OUTPUT")" >> "$GITHUB_ENV"
       - name: Recheck whether the authoritative archive already exists
         id: recovery
         shell: bash
@@ -693,7 +701,8 @@ jobs:
         shell: bash
         run: |
           git fetch --tags origin
-          bash .github/release/app-version.sh desktop "$RELEASE" "$GITHUB_RUN_NUMBER" "$GITHUB_SHA" "$RUNNER_TEMP/publish-version"
+          CHECK_ORDERED=1 bash .github/release/app-version.sh desktop "$RELEASE" "$GITHUB_RUN_NUMBER" "$GITHUB_SHA" "$RUNNER_TEMP/publish-version"
+          grep -Fxq "release=$RELEASE" "$RUNNER_TEMP/publish-version"
           python3 -B packages/desktop/scripts/release-publication.py publish "$VERSION" "$CHANNEL" "$RELEASE" staged packages/desktop/feed-release.md "$RUNNER_TEMP"
 
   # Arch's recipe for this release's .debs, as the AUR would hold it.
@@ -707,7 +716,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ inputs.version }}
-      RELEASE: ${{ inputs.release }}
+      RELEASE: ${{ needs.archive.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -720,7 +729,7 @@ jobs:
           x64=$(sha256sum debs/venaryo-desktop-linux-x64.deb | cut -d' ' -f1)
           arm64=$(sha256sum debs/venaryo-desktop-linux-arm64.deb | cut -d' ' -f1)
           mkdir -p venaryo-desktop-bin
-          sed -e "s/@VERSION@/$VERSION/" -e "s/@SHA256_X86_64@/$x64/" -e "s/@SHA256_AARCH64@/$arm64/" \
+          sed -e "s/@ARCHIVE@/$RELEASE/g" -e "s/@VERSION@/$VERSION/" -e "s/@SHA256_X86_64@/$x64/" -e "s/@SHA256_AARCH64@/$arm64/" \
             packages/desktop/linux/aur/PKGBUILD >venaryo-desktop-bin/PKGBUILD
           # makepkg also fetches the x64 .deb by the recipe's own URL and checks its sum.
           docker run --rm -v "$PWD/venaryo-desktop-bin:/pkg" archlinux:latest bash -c '

@@ -124,6 +124,33 @@ class Version(unittest.TestCase):
         self.assert_blocked("desktop", "", 3000, "newer app commit", candidate)
         self.assert_blocked("android", "android-v0.1.99", 3001, "newer app commit", candidate)
 
+    def test_ordered_reservations(self):
+        self.git("tag", "venaryo-v1.19.0")
+        self.git("tag", "desktop-v0.1.9")
+        self.git("tag", "android-v0.1.24")
+        self.commit("bridge")
+        self.env["ORDERED_RELEASE"] = "1"
+        def select(product):
+            result = self.run_version(product, "", 1)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return self.out.read_text().split("release=")[1].strip()
+        self.assertEqual(select("android"), "venaryo-android-v0.1.25")
+        self.git("tag", select("android"))
+        self.commit("apps")
+        for product, version in (("android", "0.1.26"), ("desktop", "0.1.10")):
+            tag = select(product)
+            self.assertRegex(tag, rf"^venaryo-v1\.19\.0\.[0-9]{{14}}-{product}-v{version}$")
+            self.env["CHECK_ORDERED"] = "1"
+            del self.env["ORDERED_RELEASE"]
+            self.assertEqual(self.run_version(product, tag, 1).returncode, 0)
+            self.git("tag", tag)
+            self.env["ORDERED_RELEASE"] = "1"
+            self.assertEqual(select(product), tag)
+        self.git("tag", "venaryo-v1.20.0")
+        self.commit("newer")
+        self.assertTrue(select("desktop").startswith("venaryo-v1.20.0."))
+        self.assertTrue(select("android").endswith("-android-v0.1.27"))
+
     def test_invalid_run_and_candidate_fail_closed(self):
         self.assert_blocked("desktop", "", 0, "Invalid")
         self.assert_blocked("desktop", "", -1, "Invalid")

@@ -11,7 +11,10 @@ PRODUCTS = {
     "desktop": "Venaryo Desktop",
     "android": "Venaryo Android",
 }
-TAG = re.compile(r"(venaryo|desktop|android)-v([0-9]+\.[0-9]+\.[0-9]+)")
+TAG = re.compile(
+    r"(?:venaryo-(?=android-v0\.1\.25$)|venaryo-v[0-9]+\.[0-9]+\.[0-9]+\.[0-9]{14}-(?=desktop|android))?"
+    r"(venaryo|desktop|android)-v([0-9]+\.[0-9]+\.[0-9]+)"
+)
 START = "<!-- venaryo-downloads:start -->"
 END = "<!-- venaryo-downloads:end -->"
 

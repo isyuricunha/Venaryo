@@ -26,8 +26,8 @@ depends=(
 provides=('venaryo-desktop')
 conflicts=('venaryo-desktop')
 options=('!strip' '!debug')
-source_x86_64=("$pkgname-$pkgver.deb::$url/releases/download/desktop-v$pkgver/venaryo-desktop-linux-x64.deb")
-source_aarch64=("$pkgname-$pkgver.deb::$url/releases/download/desktop-v$pkgver/venaryo-desktop-linux-arm64.deb")
+source_x86_64=("$pkgname-$pkgver.deb::$url/releases/download/@ARCHIVE@/venaryo-desktop-linux-x64.deb")
+source_aarch64=("$pkgname-$pkgver.deb::$url/releases/download/@ARCHIVE@/venaryo-desktop-linux-arm64.deb")
 sha256sums_x86_64=('@SHA256_X86_64@')
 sha256sums_aarch64=('@SHA256_AARCH64@')
 

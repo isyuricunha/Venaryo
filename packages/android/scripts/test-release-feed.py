@@ -81,6 +81,32 @@ class FakeRepo:
 
 
 class AndroidReleaseFeed(unittest.TestCase):
+    def test_legacy_and_current_clients_share_one_feed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, repo, channel = Path(directory), FakeRepo(), "venaryo-android"
+            for n in (25, 26, 27):
+                version = f"0.1.{n}"
+                archive = feed.BRIDGE if n == 25 else f"venaryo-v1.19.0.202612261800{n}-android-v{version}"
+                folder = root / version
+                data = fixture(folder, version, n)
+                data["archiveTag"] = archive
+                (folder / "update.json").write_text(json.dumps(data))
+                feed.publish(repo, folder, archive, channel, version, "",
+                             "Venaryo Android v" + version, "archive", "feed")
+                pointer = json.loads(repo.manifest(channel))
+                self.assertEqual(pointer["archiveTag"], feed.BRIDGE)
+                self.assertEqual(pointer["versionCode"], 25)
+                self.assertEqual(pointer.get("latest", pointer), data)
+                self.assertEqual(feed.feed_state(repo, channel, "")[2], n)
+                self.assertEqual(json.loads(repo.manifest(archive)), data)
+                for client in (pointer, pointer.get("latest", pointer)):
+                    for entry in client["apks"].values():
+                        payload = repo.rows[client["archiveTag"]][1][entry["name"]]
+                        self.assertEqual(hashlib.sha256(payload).hexdigest(), entry["sha256"])
+            self.assertEqual(len(repo.rows), 4)
+            self.assertFalse(feed.valid_archive(archive, "0.1.26", ""))
+            self.assertFalse(feed.valid_archive(archive, version, "-nightly"))
+
     def test_all_abis_and_modified_asset(self):
         for suffix in ("", "-nightly"):
             with self.subTest(suffix=suffix), tempfile.TemporaryDirectory() as directory:

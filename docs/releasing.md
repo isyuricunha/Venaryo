@@ -30,3 +30,11 @@ node .github/release/test-dry-run.mjs
 The first suite checks trigger authorization, exact CI evidence and metadata with synthetic inputs. The second runs the pinned Semantic Release engine in dry-run mode against temporary local repositories, with the real commit analyzer and notes generator but no GitHub publisher. It checks bootstrap, future version bumps, and zero releases from `main` or housekeeping. It does not authenticate to GitHub or touch GHCR.
 
 [Upstream releases](https://github.com/Viren070/AIOStreams/releases) · [Venaryo releases](https://github.com/isyuricunha/Venaryo/releases)
+
+## Ordering the app archives
+
+A new stable app archive uses the most recent stable server tag at the time the publisher selects its tag, followed by a UTC timestamp (YYYYMMDDhhmmss), the product and its independent version. For example, `venaryo-v1.19.0.20261226184500-desktop-v0.1.10` sorts above `venaryo-v1.19.0` in descending version order. Its fourth numeric field keeps it outside the server SemVer namespace. The timestamp records selection after compilation. Upload durations, retries and GitHub's day grouping can affect the displayed order.
+
+The publisher reads historical and new tags and reuses a reservation on retries. Keep existing tags and release assets in place. For manual dispatch, continue using `desktop-vX.Y.Z` or `android-vX.Y.Z` as the requested version. The final tag comes from the publisher. Arch Linux packages use that exact tag.
+
+The rolling channels remain `venaryo-desktop` and `venaryo-android`. Android through 0.1.24 checks the archive name before downloading. Preserve the signed transition release `venaryo-android-v0.1.25` and its immutable assets indefinitely. The stable rolling update.json retains its manifest at the root. Starting with the next release, the nested `latest` manifest points newer clients to the current archive. Older devices install 0.1.25 first and get the latest version on the next update check. Direct APK downloads always use current binaries.

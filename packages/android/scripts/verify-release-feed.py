@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import time
+import tempfile
 from pathlib import Path
 from urllib.parse import quote
 
@@ -33,13 +34,24 @@ def archive_tags(version, suffix=""):
     return (f"venaryo-android-v{version}{suffix}", f"android-v{version}{suffix}")
 
 
+BRIDGE = "venaryo-android-v0.1.25"
+ORDERED = rf"venaryo-v{SEMVER}\.[0-9]{{14}}-android-v"
+
+
+def valid_archive(tag, version, suffix):
+    return tag in archive_tags(version, suffix) or (
+        not suffix and isinstance(tag, str)
+        and re.fullmatch(ORDERED + re.escape(version), tag) is not None
+    )
+
+
 def metadata(raw, version, suffix=""):
     data = json.loads(raw)
     version_key(version)
     if (suffix not in ("", "-nightly") or data["version"] != version
             or type(data["versionCode"]) is not int
             or not 0 < data["versionCode"] <= CODE_MAX
-            or data.get("archiveTag") not in archive_tags(version, suffix)):
+            or not valid_archive(data.get("archiveTag"), version, suffix)):
         raise ValueError("Invalid update version")
     if set(data["apks"]) != ABIS:
         raise ValueError("Update must include all supported ABIs")
@@ -187,6 +199,10 @@ class Repository:
 
     def download(self, tag, folder):
         gh("release", "download", tag, "--dir", folder)
+
+    def ordered_archives(self, version):
+        return [row["tag_name"] for row in self.pages(self.base + "/releases?per_page=100")
+                if re.fullmatch(ORDERED + re.escape(version), row["tag_name"])]
 
     def manifest(self, tag):
         return gh("release", "download", tag, "--pattern", "update.json", "--output", "-")
@@ -364,12 +380,21 @@ def feed_state(repo, feed, suffix):
     else:
         # --clobber may temporarily remove the pointer. Recover the prior code
         # from its published archive, never infer zero on a partially updated feed.
-        archives = [tag for tag in archive_tags(title_version, suffix)
+        tags = list(archive_tags(title_version, suffix))
+        if not suffix and highest > (0, 1, 25):
+            tags.extend(repo.ordered_archives(title_version))
+        archives = [tag for tag in tags
                     if (candidate := repo.release(tag)) and not candidate.get("draft")
                     and "update.json" in candidate["assets"]]
         if len(archives) != 1:
             raise ValueError("Missing Android feed pointer without a unique archive")
         raw = repo.manifest(archives[0])
+    envelope = json.loads(raw)
+    if "latest" in envelope:
+        if suffix or envelope["archiveTag"] != BRIDGE:
+            raise ValueError("Unexpected Android bridge")
+        metadata(raw, "0.1.25")
+        raw = json.dumps(envelope["latest"])
     current = metadata(raw, json.loads(raw)["version"], suffix)
     highest = max(highest, version_key(current["version"]))
     highcode = current["versionCode"]
@@ -453,6 +478,18 @@ def publish(repo, folder, archive, feed, version, suffix, title, archive_notes, 
     paths = imm + aliases + [manifest]
     reject_stale(feed_state(repo, feed, suffix), version, candidate)
 
+    # Clients through 0.1.24 can only install an archive with a legacy tag.
+    # Keep the signed bridge at the root. Its updater reads the nested pointer.
+    envelope = None
+    if archive.startswith("venaryo-v"):
+        bridge = repo.release(BRIDGE)
+        if not bridge or bridge["draft"]:
+            raise ValueError("Publish Android 0.1.25 before switching archive tags")
+        envelope = metadata(repo.manifest(BRIDGE), "0.1.25")
+        if envelope["archiveTag"] != BRIDGE or envelope["versionCode"] >= candidate["versionCode"]:
+            raise ValueError("Invalid Android bridge")
+        envelope["latest"] = candidate
+
     archived = repo.release(archive)
     if not archived and repo.tag_commit(archive) is not None:
         repo.assert_tag(archive)
@@ -486,14 +523,20 @@ def publish(repo, folder, archive, feed, version, suffix, title, archive_notes, 
     installed = rolling["assets"]
     # The prior pointer remains valid through its immutable archive; the
     # rolling tag carries only friendly aliases and its replacement manifest.
-    rolling_paths = aliases + [manifest]
-    for path in aliases + [manifest]:
-        if not matches(installed.get(path.name), path):
-            repo.upload(feed, path, clobber=path.name in installed)
-    observe(repo, feed, rolling_paths)
-    repo.assert_tag(archive)
-    repo.edit(feed, feed_title, feed_notes, suffix)
-    observe(repo, feed, rolling_paths, draft=False, title=feed_title)
+    with tempfile.TemporaryDirectory() as tmp:
+        if envelope:
+            manifest = Path(tmp) / "update.json"
+            manifest.write_text(json.dumps(envelope, indent=2) + "\n")
+            if manifest.stat().st_size > 65536:
+                raise ValueError("Android feed exceeds installed client limit")
+        rolling_paths = aliases + [manifest]
+        for path in rolling_paths:
+            if not matches(installed.get(path.name), path):
+                repo.upload(feed, path, clobber=path.name in installed)
+        observe(repo, feed, rolling_paths)
+        repo.assert_tag(archive)
+        repo.edit(feed, feed_title, feed_notes, suffix)
+        observe(repo, feed, rolling_paths, draft=False, title=feed_title)
 
 
 if __name__ == "__main__":
@@ -511,8 +554,7 @@ if __name__ == "__main__":
         repo = Repository(os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_SHA"])
         archive = os.environ["RELEASE"] or f"venaryo-android-v{args.version}{args.suffix}"
         feed = os.environ["FEED"]
-        if (archive not in (f"android-v{args.version}{args.suffix}",
-                            f"venaryo-android-v{args.version}{args.suffix}")
+        if (not valid_archive(archive, args.version, args.suffix)
                 or feed != f"venaryo-android{args.suffix}"):
             raise ValueError("Unexpected Android release tag")
         if args.mode == "prepare":

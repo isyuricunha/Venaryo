@@ -52,6 +52,18 @@ class ReleaseIndex(unittest.TestCase):
                 self.assertLess(body.index("android-v0.1.25"), body.index("desktop-v"))
                 self.assertNotIn("0.1.24", body)
 
+    def test_ordered_tags(self):
+        android = "venaryo-android-v0.1.25"
+        desktop = "venaryo-v1.19.0.20261226174900-desktop-v0.1.10"
+        self.rows.extend([item(48, android), item(49, desktop)])
+        updates = list(changes(self.rows))
+        self.assertEqual([r["id"] for r, _ in updates], [49, 48, 14])
+        for _, body in updates:
+            self.assertIn("/tag/" + android, body)
+            self.assertIn("/tag/" + desktop, body)
+        self.rows.append(item(51, "venaryo-v1.19.0.20261226175100-android-v0.1.26"))
+        self.assertEqual([r["id"] for r, _ in changes(self.rows)], [51, 49, 14])
+
     def test_incomplete(self):
         with self.assertRaises(ValueError):
             list(changes(self.rows[:2]))

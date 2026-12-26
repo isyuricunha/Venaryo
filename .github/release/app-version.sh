@@ -3,6 +3,8 @@ set -euo pipefail
 # Python integers avoid shell arithmetic overflow and octal parsing. The
 # workflow has already checked out the exact pushed SHA and fetched all tags.
 exec python3 - "$@" <<'PYTHON'
+import os
+from datetime import datetime, timezone
 import re
 import subprocess
 import sys
@@ -14,7 +16,11 @@ if not re.fullmatch(r"[1-9][0-9]*", run) or not re.fullmatch(r"[0-9a-f]{40}", sh
     sys.exit("Invalid app release run or commit")
 
 prefix = product + "-v"
-pattern = re.compile(re.escape(prefix) + r"((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))")
+semver = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
+# A fourth numeric component sorts after its server and is not SemVer.
+ordered = rf"venaryo-v{semver}\.[0-9]{{14}}-"
+pattern = re.compile(rf"(?:{ordered})?{prefix}({semver})")
+server = re.compile(rf"venaryo-v({semver})")
 
 
 def git(*args):
@@ -22,6 +28,8 @@ def git(*args):
 
 
 def version(tag):
+    if tag == "venaryo-android-v0.1.25" and product == "android":
+        return (0, 1, 25)
     match = pattern.fullmatch(tag)
     return tuple(map(int, match.group(1).split("."))) if match else None
 
@@ -36,11 +44,16 @@ def ancestor(old, new):
 if git("rev-parse", "--verify", sha + "^{commit}") != sha:
     sys.exit("App release candidate is not a commit")
 
-tags = {}
-for tag in git("for-each-ref", "--format=%(refname:strip=2)", "refs/tags/" + prefix + "*").splitlines():
+tags, names, servers = {}, {}, []
+for tag in git("tag", "--list", prefix + "*", "venaryo-v*", "venaryo-android-v0.1.25").splitlines():
+    if match := server.fullmatch(tag):
+        servers.append(tuple(map(int, match[1].split("."))))
     v = version(tag)
     if v is not None:
         target = git("rev-parse", "--verify", "refs/tags/" + tag + "^{commit}")
+        if v in names:
+            sys.exit("Duplicate app archive version")
+        names[v] = tag
         tags[v] = target
 
 highest = max(tags, default=(0, 0, 0))
@@ -77,7 +90,23 @@ else:
 if chosen in tags and tags[chosen] != sha:
     sys.exit("Tag targets a different commit")
 number = ".".join(map(str, chosen))
+release = names.get(chosen, prefix + number)
+if requested and requested != prefix + number and chosen not in names and os.getenv("CHECK_ORDERED") == "1":
+    release = requested
+if requested and requested not in (prefix + number, release):
+    sys.exit("Unknown ordered archive")
+# Only the publisher assigns the timestamp, after compilation. A retry always
+# reuses the previously reserved tag. Android 0.1.25 bridges legacy clients.
+if os.getenv("ORDERED_RELEASE") == "1" and chosen not in names:
+    if not servers:
+        sys.exit("Missing stable server release")
+    if product == "android" and chosen == (0, 1, 25):
+        release = "venaryo-android-v0.1.25"
+    elif product != "android" or chosen > (0, 1, 25):
+        anchor = ".".join(map(str, max(servers)))
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
+        release = f"venaryo-v{anchor}.{stamp}-{prefix}{number}"
 with open(output, "a", encoding="utf-8") as file:
     print("version=" + number, file=file)
-    print("release=" + prefix + number, file=file)
+    print("release=" + release, file=file)
 PYTHON

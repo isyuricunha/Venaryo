@@ -124,17 +124,22 @@ class Updater(
         try {
             val suffix = if (channel == "nightly") "-nightly" else ""
             val feed = "${BuildConfig.UPDATE_FEED}/venaryo-android$suffix"
-            val update = Json.parseToJsonElement(fetch("$feed/update.json").use {
+            val manifest = Json.parseToJsonElement(fetch("$feed/update.json").use {
                 val source = it.body.source()
                 check(!source.request(65537L)) { activity.getString(R.string.update_damaged) }
                 source.readUtf8()
             }).jsonObject
+            // Older clients only understand the legacy archive tag at the root.
+            val update = manifest["latest"]?.jsonObject ?: manifest
             val version = update["version"]!!.jsonPrimitive.content
             check(Regex("[0-9]+\\.[0-9]+\\.[0-9]+").matches(version)) { activity.getString(R.string.update_damaged) }
             val code = update["versionCode"]!!.jsonPrimitive
             check(!code.isString && code.long in 1L..2147483647L) { activity.getString(R.string.update_damaged) }
             val archive = update["archiveTag"]!!.jsonPrimitive.content
-            check(archive == "venaryo-android-v$version$suffix" || archive == "android-v$version$suffix") {
+            val ordered = suffix.isEmpty() && Regex(
+                """venaryo-v[0-9]+\.[0-9]+\.[0-9]+\.[0-9]{14}-android-v${Regex.escape(version)}"""
+            ).matches(archive)
+            check(ordered || archive == "venaryo-android-v$version$suffix" || archive == "android-v$version$suffix") {
                 activity.getString(R.string.update_damaged)
             }
             // Android installs nothing older, so leaving nightlies waits for the next release.

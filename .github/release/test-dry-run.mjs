@@ -34,6 +34,8 @@ async function simulate(
   git('commit', '--allow-empty', '-qm', 'feat!: inherited baseline');
   git('tag', 'v999.0.0');
   git('tag', 'desktop-nightly');
+  git('tag', 'venaryo-v9.8.7.20261226183000-desktop-v0.1.10');
+  git('tag', 'venaryo-v9.8.7.20261226183100-android-v0.1.26');
   git('tag', '2026.12.07.2143-nightly');
   const boundary = git('rev-parse', 'HEAD');
   if (previous) {

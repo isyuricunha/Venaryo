@@ -136,6 +136,12 @@ jobs:
           jq -n --arg version "$VERSION" --argjson code "$code" --argjson apks "$apks" \
             '{version: $version, versionCode: $code, apks: $apks}' >out/update.json
           cat out/update.json
+      - name: Select archive tag after compilation
+        if: inputs.channel == 'stable' && inputs.release != ''
+        run: |
+          git fetch --tags origin
+          ORDERED_RELEASE=1 bash .github/release/app-version.sh android "$RELEASE" "$GITHUB_RUN_NUMBER" "$GITHUB_SHA" "$RUNNER_TEMP/ordered"
+          echo "RELEASE=$(sed -n 's/^release=//p' "$RUNNER_TEMP/ordered")" >> "$GITHUB_ENV"
       - name: Give APKs immutable update names
         if: steps.archive.outputs.archived != 'true'
         run: python3 packages/android/scripts/verify-release-feed.py packages/android/out "$VERSION" --suffix="$SUFFIX" --mode=immutable
@@ -168,5 +174,6 @@ jobs:
           base="https://github.com/${{ github.repository }}/releases/download/$FEED"
           sed -e "s|@BASE@|$base|g" -e "s|@SUFFIX@|$SUFFIX|g" packages/android/feed-release.md >notes.md
           git fetch --tags origin
-          bash .github/release/app-version.sh android "$RELEASE" "$GITHUB_RUN_NUMBER" "$GITHUB_SHA" "$RUNNER_TEMP/publish-version"
+          CHECK_ORDERED=1 bash .github/release/app-version.sh android "$RELEASE" "$GITHUB_RUN_NUMBER" "$GITHUB_SHA" "$RUNNER_TEMP/publish-version"
+          grep -Fxq "release=$RELEASE" "$RUNNER_TEMP/publish-version"
           python3 packages/android/scripts/verify-release-feed.py packages/android/out "$VERSION" --suffix="$SUFFIX" --mode=publish

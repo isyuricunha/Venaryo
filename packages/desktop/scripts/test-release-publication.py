@@ -139,6 +139,14 @@ class DesktopPublication(unittest.TestCase):
     def publish(self):
         pub.publish(self.client, self.staged, self.version, "stable", self.archive, self.template, self.root)
 
+    def test_ordered_release_reuses_exact_archive(self):
+        self.archive = "venaryo-v1.19.0.20261226184500-desktop-v" + self.version
+        self.publish()
+        self.assertTrue(pub.preflight(self.client, self.version, "stable", self.archive))
+        self.assertEqual(set(self.client.releases), {self.archive, self.feed})
+        with self.assertRaises(ValueError):
+            pub.validate_identity(self.version, "stable", self.archive.replace("desktop", "android"))
+
     def test_complete_archive_precedes_rolling_payloads_and_pointers(self):
         self.publish()
         events = self.client.writes

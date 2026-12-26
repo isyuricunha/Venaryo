@@ -95,12 +95,21 @@ def version_tuple(value):
     return tuple(map(int, value.split(".")))
 
 
+ORDERED = r"venaryo-v[0-9]+\.[0-9]+\.[0-9]+\.[0-9]{14}-"
+
+
+def archive_pattern(suffix):
+    prefix = "" if suffix else rf"(?:{ORDERED})?"
+    return re.compile(prefix + r"desktop-v([0-9]+\.[0-9]+\.[0-9]+)" + re.escape(suffix))
+
+
 def validate_identity(version, channel, archive):
     version_tuple(version)
     if channel not in {"stable", "nightly"}:
         raise ValueError("Unknown desktop release channel")
     suffix = "-nightly" if channel == "nightly" else ""
-    if archive != f"desktop-v{version}{suffix}":
+    match = archive_pattern(suffix).fullmatch(archive)
+    if not match or match[1] != version:
         raise ValueError("Unexpected desktop archive tag")
     return suffix, f"venaryo-desktop{suffix}", f"Venaryo Desktop v{version}" + (" nightly" if suffix else "")
 
@@ -270,7 +279,7 @@ class Github:
         gh("release", "download", tag, "--pattern", "*", "--dir", str(directory))
 
     def create(self, tag, title, notes):
-        if tag.startswith('desktop-v') and self.tag_commit(tag) != self.sha:
+        if tag not in ('venaryo-desktop', 'venaryo-desktop-nightly') and self.tag_commit(tag) != self.sha:
             raise ValueError('Versioned archive tag is not reserved for this commit')
         # The creation result supplies the exact draft ID even when GitHub's
         # paginated release listing has not caught up with the write.
@@ -289,7 +298,7 @@ class Github:
 
     def upload(self, tag, file, replace=False):
         release = self.require_release(tag)
-        if tag.startswith('desktop-v') and (release.get('draft') is not True or not self.same_sha(release, tag)):
+        if tag not in ('venaryo-desktop', 'venaryo-desktop-nightly') and (release.get('draft') is not True or not self.same_sha(release, tag)):
             raise ValueError('Refusing to change a nonmatching or published desktop archive')
         name = filename(file.name)
         expected = 'sha256:' + verify_feed.digest(file)
@@ -332,7 +341,7 @@ class Github:
 
     def finish(self, tag, title, notes):
         release = self.require_release(tag)
-        if tag.startswith('desktop-v') and (release.get('draft') is not True or not self.same_sha(release, tag)):
+        if tag not in ('venaryo-desktop', 'venaryo-desktop-nightly') and (release.get('draft') is not True or not self.same_sha(release, tag)):
             raise ValueError('Refusing to edit a nonmatching or published desktop archive')
         updated = json.loads(gh('api', '--method', 'PATCH', f'repos/{self.repo}/releases/{release["id"]}',
                                 '-f', 'name=' + title, '-f', 'body=' + Path(notes).read_text(),
@@ -491,7 +500,7 @@ def retention_plan(client, rolling, files, version, suffix, now=None, limit=MAX_
     obsolete = []
     if rolling and any(name.endswith(".nupkg") and name not in wanted for name in records):
         archives = {}
-        tag_pattern = re.compile(r"desktop-v([0-9]+\.[0-9]+\.[0-9]+)" + re.escape(suffix))
+        tag_pattern = archive_pattern(suffix)
         for release in client.list_releases():
             match = tag_pattern.fullmatch(release["tag_name"])
             if match and release["draft"] is False:
