@@ -1,5 +1,7 @@
 import React from 'react';
-import { useMutation } from '@tanstack/react-query';
+import { useBlocker } from '@tanstack/react-router';
+import { Modal } from '@aiostreams/ui/modal';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { BiBroadcast, BiShow } from 'react-icons/bi';
 import { Button } from '@aiostreams/ui/button';
 import { Card } from '@aiostreams/ui/card';
@@ -22,7 +24,7 @@ import {
   type AdminNotice,
   type Severity,
 } from './model';
-import { saveNotice } from './queries';
+import { noticesKey, saveNotice } from './queries';
 import { TargetPicker } from './target-picker';
 
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -41,6 +43,7 @@ export function Editor({
   onSaved: (item: AdminNotice) => void;
   onCancel: () => void;
 }) {
+  const cache = useQueryClient();
   const [initial] = React.useState(() => initialForm(notice));
   const [form, setForm] = React.useState(initial);
   const [error, setError] = React.useState('');
@@ -55,27 +58,29 @@ export function Editor({
   React.useEffect(() => {
     headlineRef.current?.focus();
   }, []);
-  React.useEffect(() => {
-    if (!changed) return;
-    const warn = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = '';
-    };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [changed]);
+  const navigation = useBlocker({
+    shouldBlockFn: ({ current, next }) => current.pathname !== next.pathname,
+    disabled: !changed,
+    enableBeforeUnload: changed,
+    withResolver: true,
+  });
   const mutation = useMutation({
     mutationFn: (value: Parameters<typeof saveNotice>[1]) =>
       saveNotice(notice, value),
     onSuccess: ({ notice: saved }) => onSaved(saved),
-    onError: (err) =>
+    onError: (err) => {
+      if (err instanceof APIError && err.status === 409) {
+        // A later reopen must load the newer revision, not repeat the conflict.
+        void cache.invalidateQueries({ queryKey: noticesKey });
+      }
       setError(
         err instanceof APIError && err.status === 409
           ? 'Someone else changed this notice. Your text is still here. Copy the edits you need, then reopen the latest notice.'
           : err instanceof Error
             ? err.message
             : 'The notice could not be saved. Your draft is still here.'
-      ),
+      );
+    },
   });
   React.useEffect(() => {
     if (error) errorRef.current?.focus();
@@ -104,6 +109,24 @@ export function Editor({
   });
   return (
     <>
+      <Modal
+        open={navigation.status === 'blocked'}
+        onOpenChange={(open) => {
+          if (!open) navigation.reset?.();
+        }}
+        title="Leave the editor?"
+        description="Your unsaved changes will be discarded."
+        descriptionClass="text-[--muted-highlight]"
+      >
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button intent="gray-subtle" onClick={() => navigation.reset?.()}>
+            Keep editing
+          </Button>
+          <Button intent="alert-outline" onClick={() => navigation.proceed?.()}>
+            Discard and leave
+          </Button>
+        </div>
+      </Modal>
       <ConfirmationDialog {...cancelDialog} />
       <ConfirmationDialog {...liveDialog} />
       <form
@@ -126,7 +149,7 @@ export function Editor({
               <h2 className="text-lg font-semibold">
                 {notice ? 'Edit notice' : 'New notice'}
               </h2>
-              <p className="mt-1 text-sm text-[--muted]">
+              <p className="mt-1 text-sm text-[--muted-highlight]">
                 {liveEdit
                   ? 'Changes affect the published notice.'
                   : 'Save a draft, then publish when it is ready.'}
@@ -187,7 +210,7 @@ export function Editor({
                       <span className="block font-semibold">
                         {scope === 'everyone' ? 'Everyone' : 'One title'}
                       </span>
-                      <span className="text-xs text-[--muted]">
+                      <span className="text-xs text-[--muted-highlight]">
                         {scope === 'everyone'
                           ? 'All viewer inboxes'
                           : 'Only on its details page'}
@@ -214,7 +237,7 @@ export function Editor({
                   <span className="block text-sm font-semibold">
                     Show a banner
                   </span>
-                  <span className="text-xs text-[--muted]">
+                  <span className="text-xs text-[--muted-highlight]">
                     Also highlight this notice above the catalog. Leave this off
                     for inbox only.
                   </span>
@@ -225,11 +248,11 @@ export function Editor({
           <Card className="space-y-3 p-4 sm:p-6">
             <h2 className="text-base font-semibold">
               Schedule{' '}
-              <span className="text-xs font-normal text-[--muted]">
+              <span className="text-xs font-normal text-[--muted-highlight]">
                 Optional
               </span>
             </h2>
-            <p className="text-xs text-[--muted]">
+            <p className="text-xs text-[--muted-highlight]">
               Times are local to this device ({zone}). Omit the start to show it
               on publication, or the end to keep it visible until withdrawn.
             </p>
@@ -262,23 +285,6 @@ export function Editor({
               {error}
             </p>
           )}
-          <div className="flex flex-wrap gap-2">
-            <Button
-              type="submit"
-              intent="primary"
-              loading={mutation.isPending}
-              disabled={mutation.isPending || (!!notice && !changed)}
-            >
-              {notice ? 'Save changes' : 'Save draft'}
-            </Button>
-            <Button
-              intent="gray-subtle"
-              disabled={mutation.isPending}
-              onClick={() => (changed ? cancelDialog.open() : onCancel())}
-            >
-              Cancel
-            </Button>
-          </div>
         </div>
         <aside className="min-w-0 lg:sticky lg:top-4 lg:self-start">
           <Card className="space-y-3 p-4 sm:p-5">
@@ -298,7 +304,7 @@ export function Editor({
                 {form.body.trim() || 'Your message will appear here.'}
               </p>
             </div>
-            <p className="flex items-start gap-2 text-xs text-[--muted]">
+            <p className="flex items-start gap-2 text-xs text-[--muted-highlight]">
               <BiBroadcast className="mt-0.5 shrink-0" aria-hidden />
               <span className="break-words">
                 {form.scope === 'everyone'
@@ -312,6 +318,23 @@ export function Editor({
             </p>
           </Card>
         </aside>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="submit"
+            intent="primary"
+            loading={mutation.isPending}
+            disabled={mutation.isPending || (!!notice && !changed)}
+          >
+            {notice ? 'Save changes' : 'Save draft'}
+          </Button>
+          <Button
+            intent="gray-subtle"
+            disabled={mutation.isPending}
+            onClick={() => (changed ? cancelDialog.open() : onCancel())}
+          >
+            Cancel
+          </Button>
+        </div>
       </form>
     </>
   );

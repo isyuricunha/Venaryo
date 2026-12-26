@@ -35,15 +35,15 @@ const date = (ms: number) =>
 const statusStyle = {
   Live: 'border-green-500/35 text-[--green]',
   Scheduled: 'border-sky-500/35 text-[--blue]',
-  Draft: 'border-[--border] text-[--muted]',
-  Withdrawn: 'border-[--border] text-[--muted]',
-  Expired: 'border-[--border] text-[--muted]',
+  Draft: 'border-[--border] text-[--muted-highlight]',
+  Withdrawn: 'border-[--border] text-[--muted-highlight]',
+  Expired: 'border-[--border] text-[--muted-highlight]',
 };
 function Placement({ item }: { item: AdminNotice }) {
   return item.target ? (
     <>
       {item.target.label}{' '}
-      <span className="text-[--muted]">
+      <span className="text-[--muted-highlight]">
         · {kindLabel(item.target.kind)} · {PROVIDERS[item.target.provider]}{' '}
         {item.target.id}
       </span>
@@ -207,9 +207,13 @@ export function NoticesPage() {
             {({ items, total }) =>
               items.length === 0 ? (
                 <Card className="flex min-h-44 flex-col items-center justify-center gap-2 p-6 text-center">
-                  <BiBell size={26} aria-hidden className="text-[--muted]" />
+                  <BiBell
+                    size={26}
+                    aria-hidden
+                    className="text-[--muted-highlight]"
+                  />
                   <h2 className="font-semibold">No notices yet</h2>
-                  <p className="max-w-sm text-sm text-[--muted]">
+                  <p className="max-w-sm text-sm text-[--muted-highlight]">
                     Create a notice for everyone, or leave a note on one movie
                     or series without interrupting the rest of the catalog.
                   </p>
@@ -218,7 +222,7 @@ export function NoticesPage() {
                 <section className="space-y-3" aria-label="Saved notices">
                   <h2 className="text-base font-semibold">
                     Saved notices{' '}
-                    <span className="text-sm font-normal text-[--muted]">
+                    <span className="text-sm font-normal text-[--muted-highlight]">
                       ({total})
                     </span>
                   </h2>
@@ -238,7 +242,7 @@ export function NoticesPage() {
                           >
                             {status}
                           </span>
-                          <span className="text-xs text-[--muted]">
+                          <span className="text-xs text-[--muted-highlight]">
                             {SEVERITY_LABELS[item.severity]}
                           </span>
                         </div>
@@ -254,7 +258,7 @@ export function NoticesPage() {
                           <p>
                             <Placement item={item} />
                           </p>
-                          <p className="text-xs text-[--muted]">
+                          <p className="text-xs text-[--muted-highlight]">
                             {item.startsAt !== null
                               ? 'Starts ' + date(item.startsAt) + ' · '
                               : ''}
@@ -309,7 +313,7 @@ export function NoticesPage() {
                           )}
                         </div>
                         {pastEnd && item.status !== 'published' && (
-                          <p className="text-xs text-[--muted]">
+                          <p className="text-xs text-[--muted-highlight]">
                             Change or clear the past end time to publish this
                             notice.
                           </p>
@@ -332,7 +336,7 @@ export function NoticesPage() {
                       >
                         Previous page
                       </Button>
-                      <span className="text-xs text-[--muted]">
+                      <span className="text-xs text-[--muted-highlight]">
                         {offset + 1}–{Math.min(total, offset + PAGE_SIZE)} of{' '}
                         {total}
                       </span>

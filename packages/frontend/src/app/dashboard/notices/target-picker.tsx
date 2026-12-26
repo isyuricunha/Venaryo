@@ -21,7 +21,7 @@ function TargetDescription({ target }: { target: SearchHit }) {
       <span className="block break-words text-sm font-semibold">
         {target.label}
       </span>
-      <span className="block break-words text-xs text-[--muted]">
+      <span className="block break-words text-xs text-[--muted-highlight]">
         {[
           kindLabel(target.kind),
           target.year,
@@ -114,7 +114,7 @@ export function TargetPicker({
           if (e.key === 'Enter') e.preventDefault();
         }}
       />
-      <div aria-live="polite" className="text-xs text-[--muted]">
+      <div aria-live="polite" className="text-xs text-[--muted-highlight]">
         {typed.length < 2
           ? 'Enter at least two characters. Check the year and ID before choosing a title.'
           : !showResults || lookup.isPending
@@ -158,7 +158,7 @@ export function TargetPicker({
           Use a provider ID instead
         </summary>
         <div className="mt-2 space-y-3 pb-2">
-          <p className="text-xs text-[--muted]">
+          <p className="text-xs text-[--muted-highlight]">
             For a title that is not indexed yet. Match the ID on its provider
             page; the display name alone does not select a title.
           </p>
