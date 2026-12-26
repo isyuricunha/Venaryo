@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import time
 from pathlib import Path
+from urllib.parse import quote
 
 ABIS = {"arm64-v8a", "armeabi-v7a", "x86_64"}
 SEMVER = r"[0-9]+\.[0-9]+\.[0-9]+"
@@ -102,7 +103,7 @@ def make_immutable(folder, version, suffix, archive=None):
 
 
 def gh(*args):
-    return subprocess.check_output(["gh", *map(str, args)], text=True)
+    return subprocess.run(["gh", *map(str, args)], check=True, capture_output=True, text=True).stdout
 
 
 class Repository:
@@ -111,22 +112,36 @@ class Repository:
             raise ValueError("Invalid Android publication repository or revision")
         self.name, self.sha = name, sha
         self.base = f"repos/{name}"
+        self.release_ids = {}
+        self.uploaded_ids = {}
 
     def pages(self, endpoint):
         return [item for page in json.loads(gh("api", "--paginate", "--slurp", endpoint))
                 for item in page]
 
+    def hydrate(self, tag, row):
+        rid = row.get("id")
+        if type(rid) is not int or rid <= 0 or row.get("tag_name") != tag:
+            raise ValueError("Unexpected Android release identity: " + tag)
+        if self.release_ids.setdefault(tag, rid) != rid:
+            raise ValueError("Android release ID changed: " + tag)
+        assets = self.pages(self.base + f"/releases/{rid}/assets?per_page=100")
+        row["assets"] = {asset["name"]: asset for asset in assets}
+        if len(row["assets"]) != len(assets):
+            raise ValueError("Ambiguous Android release asset name")
+        return row
+
     def release(self, tag):
+        if tag in self.release_ids:
+            row = json.loads(gh("api", self.base + f"/releases/{self.release_ids[tag]}"))
+            return self.hydrate(tag, row)
         found = [item for item in self.pages(self.base + "/releases?per_page=100")
                  if item["tag_name"] == tag]
         if not found:
             return None
         if len(found) != 1:
             raise ValueError("Release identity is ambiguous: " + tag)
-        item = found[0]
-        item["assets"] = {a["name"]: a for a in self.pages(
-            self.base + f'/releases/{item["id"]}/assets?per_page=100')}
-        return item
+        return self.hydrate(tag, found[0])
 
     def tag_commit(self, tag):
         # Read the exact live Git reference, never an ambiguous branch/tag
@@ -177,16 +192,60 @@ class Repository:
         return gh("release", "download", tag, "--pattern", "update.json", "--output", "-")
 
     def create(self, tag, title, notes, paths, suffix):
-        verify_tag = ["--verify-tag"] if re.fullmatch(r"(?:venaryo-)?android-v" + SEMVER + r"(?:-nightly)?", tag) else []
-        gh("release", "create", tag, "--target", self.sha, "--latest=false", "--draft", *verify_tag,
-           "--prerelease=" + str(bool(suffix)).lower(), "--title", title, "--notes-file", notes, *paths)
+        if paths:
+            raise ValueError("Create the draft before uploading assets")
+        row = json.loads(gh("api", "--method", "POST", self.base + "/releases",
+                            "-f", "tag_name=" + tag, "-f", "target_commitish=" + self.sha,
+                            "-f", "name=" + title, "-f", "body=" + Path(notes).read_text(),
+                            "-F", "draft=true", "-F", "prerelease=" + str(bool(suffix)).lower(),
+                            "-f", "make_latest=false"))
+        rid = row.get("id")
+        if (type(rid) is not int or rid <= 0 or row.get("tag_name") != tag
+                or row.get("name") != title or not row.get("draft")
+                or row.get("target_commitish") != self.sha or row.get("assets")):
+            raise ValueError("Unexpected Android draft creation response")
+        if self.release_ids.setdefault(tag, rid) != rid:
+            raise ValueError("Android release ID changed: " + tag)
+        row["assets"] = {}
+        return row
 
     def upload(self, tag, path, clobber=False):
-        gh("release", "upload", tag, path, *(["--clobber"] if clobber else []))
+        rid = self.release_ids[tag]
+        if clobber:
+            release = observe(self, tag)
+            asset = release["assets"].get(path.name)
+            if asset:
+                if not release["draft"] and re.search(r"-v" + SEMVER + r"-[0-9]+\.apk", path.name):
+                    raise ValueError("Cannot replace a published immutable Android APK")
+                if type(asset["id"]) is not int or asset["id"] <= 0:
+                    raise ValueError("Invalid Android asset ID")
+                try:
+                    gh("api", "--method", "DELETE", self.base + f'/releases/assets/{asset["id"]}')
+                except subprocess.CalledProcessError as exc:
+                    if not http404(exc):
+                        raise
+                observe_absent(self, tag, path.name, asset["id"])
+        # The destination is the official upload endpoint for the exact draft ID.
+        endpoint = f"https://uploads.github.com/{self.base}/releases/{rid}/assets?name=" + quote(path.name, safe="")
+        asset = json.loads(gh("api", "--method", "POST", endpoint,
+                              "-H", "Content-Type: application/octet-stream",
+                              "-H", "Content-Length: " + str(path.stat().st_size), "--input", path))
+        aid = asset.get("id")
+        if (type(aid) is not int or aid <= 0 or asset.get("name") != path.name
+                or asset.get("size") != path.stat().st_size or asset.get("state") != "uploaded"
+                or (asset.get("digest") and asset["digest"] != digest(path))):
+            raise ValueError("Unexpected Android asset upload response: " + path.name)
+        self.uploaded_ids[(tag, path.name)] = aid
 
     def edit(self, tag, title, notes, suffix):
-        gh("release", "edit", tag, "--title", title, "--notes-file", notes, "--draft=false",
-           "--prerelease=" + str(bool(suffix)).lower(), "--latest=false")
+        rid = self.release_ids[tag]
+        row = json.loads(gh("api", "--method", "PATCH", self.base + f"/releases/{rid}",
+                            "-f", "tag_name=" + tag, "-f", "name=" + title,
+                            "-f", "body=" + Path(notes).read_text(), "-F", "draft=false",
+                            "-F", "prerelease=" + str(bool(suffix)).lower(), "-f", "make_latest=false"))
+        if (row.get("id") != rid or row.get("tag_name") != tag or row.get("name") != title
+                or row.get("draft")):
+            raise ValueError("Unexpected Android release promotion response")
 
 
 def matches(asset, path):
@@ -197,6 +256,76 @@ def assert_remote(release, paths):
     for path in paths:
         if not matches(release["assets"].get(path.name), path):
             raise ValueError("Archive asset digest mismatch: " + path.name)
+
+
+def http404(exc):
+    return re.search(r"\bHTTP 404\b", exc.stderr or "") is not None
+
+
+def observe(repo, tag, paths=(), draft=None, title=None, optional=False):
+    # Read-after-write visibility may lag; never retry a mutation.
+    expected = {p.name: (p.stat().st_size, digest(p)) for p in paths}
+    last = None
+    for delay in (0, 1, 2, 4, 8, 16):
+        if delay:
+            time.sleep(delay)
+        try:
+            release = repo.release(tag)
+        except subprocess.CalledProcessError as exc:
+            if not http404(exc):
+                raise
+            last = exc
+            continue
+        if release is None:
+            last = None
+            continue
+        if draft is True and release.get("draft") is not True:
+            raise ValueError("Android draft became unexpectedly public: " + tag)
+        if (draft is False and release.get("draft")) or (title is not None and release.get("name") != title):
+            last = ValueError("Android release visibility/title not yet updated")
+            continue
+        pending = False
+        for name, (size, hashed) in expected.items():
+            asset = release["assets"].get(name)
+            if asset is None:
+                pending = True
+                continue
+            aid = getattr(repo, "uploaded_ids", {}).get((tag, name))
+            if aid is not None and asset.get("id") != aid:
+                raise ValueError("Android uploaded asset identity mismatch: " + name)
+            if not asset.get("digest") and asset.get("state") in ("starter", None):
+                pending = True
+                continue
+            if asset.get("size") != size or (asset.get("digest") and asset["digest"] != hashed):
+                raise ValueError("Android release asset digest/size mismatch: " + name)
+            if not asset.get("digest"):
+                pending = True
+        if not pending:
+            return release
+        last = ValueError("Android release asset metadata not yet populated")
+    if optional and last is None:
+        return None
+    raise ValueError("Android release could not be verified after bounded observation: " + tag) from last
+
+
+def observe_absent(repo, tag, name, old_id):
+    for delay in (0, 1, 2, 4, 8, 16):
+        if delay:
+            time.sleep(delay)
+        try:
+            release = repo.release(tag)
+        except subprocess.CalledProcessError as exc:
+            if not http404(exc):
+                raise
+            continue
+        if release is None:
+            continue
+        asset = release["assets"].get(name)
+        if asset is None:
+            return
+        if asset.get("id") != old_id:
+            raise ValueError("Android asset replaced concurrently: " + name)
+    raise ValueError("Android previous asset deletion was not observable: " + name)
 
 
 def feed_state(repo, feed, suffix):
@@ -255,6 +384,9 @@ def assert_archive_identity(repo, release, archive):
 def prepare(repo, folder, archive, feed, version, suffix):
     state = feed_state(repo, feed, suffix)
     archived = repo.release(archive)
+    if not archived and repo.tag_commit(archive) is not None:
+        repo.assert_tag(archive)
+        archived = observe(repo, archive, optional=True)
     draft_code = None
     if archived:
         assert_archive_identity(repo, archived, archive)
@@ -298,10 +430,12 @@ def publish(repo, folder, archive, feed, version, suffix, title, archive_notes, 
     reject_stale(feed_state(repo, feed, suffix), version, candidate)
 
     archived = repo.release(archive)
+    if not archived and repo.tag_commit(archive) is not None:
+        repo.assert_tag(archive)
+        archived = observe(repo, archive, optional=True)
     if not archived:
         repo.reserve_tag(archive)
-        repo.create(archive, title, archive_notes, [], suffix)
-        archived = repo.release(archive)
+        archived = repo.create(archive, title, archive_notes, [], suffix)
     assert_archive_identity(repo, archived, archive)
     if archived.get("draft"):
         for path in paths:
@@ -309,11 +443,10 @@ def publish(repo, folder, archive, feed, version, suffix, title, archive_notes, 
             if not matches(existing, path):
                 # Only unpublished draft assets may be repaired.
                 repo.upload(archive, path, clobber=existing is not None)
-        archived = repo.release(archive)
-        assert_remote(archived, paths)
+        archived = observe(repo, archive, paths, draft=True)
         repo.reserve_tag(archive)
         repo.edit(archive, title, archive_notes, suffix)
-        archived = repo.release(archive)
+        archived = observe(repo, archive, paths, draft=False, title=title)
     if archived.get("draft"):
         raise ValueError("Android archive publication did not finish")
     repo.assert_tag(archive)
@@ -323,8 +456,7 @@ def publish(repo, folder, archive, feed, version, suffix, title, archive_notes, 
     reject_stale(current, version, candidate)
     rolling = current[0]
     if not rolling:
-        repo.create(feed, title, feed_notes, [], suffix)
-        rolling = repo.release(feed)
+        rolling = repo.create(feed, title, feed_notes, [], suffix)
     installed = rolling["assets"]
     # The prior pointer remains valid through its immutable archive; the
     # rolling tag carries only friendly aliases and its replacement manifest.
@@ -332,13 +464,10 @@ def publish(repo, folder, archive, feed, version, suffix, title, archive_notes, 
     for path in aliases + [manifest]:
         if not matches(installed.get(path.name), path):
             repo.upload(feed, path, clobber=path.name in installed)
-    assert_remote(repo.release(feed), rolling_paths)
+    observe(repo, feed, rolling_paths)
     repo.assert_tag(archive)
     repo.edit(feed, title, feed_notes, suffix)
-    result = repo.release(feed)
-    if result.get("draft") or result["name"] != title:
-        raise ValueError("Android feed publication did not finish")
-    assert_remote(result, rolling_paths)
+    observe(repo, feed, rolling_paths, draft=False, title=title)
 
 
 if __name__ == "__main__":

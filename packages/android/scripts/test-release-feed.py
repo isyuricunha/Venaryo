@@ -47,6 +47,9 @@ class FakeRepo:
         if tag in self.rows and self.rows[tag][2] != self.sha:
             raise ValueError("Archive tag mismatch")
 
+    def tag_commit(self, tag):
+        return self.rows[tag][2] if tag in self.rows else None
+
     def reserve_tag(self, tag):
         self.assert_tag(tag, exists=False)
 
@@ -60,6 +63,7 @@ class FakeRepo:
     def create(self, tag, title, notes, paths, suffix):
         self.events.append(("create", tag))
         self.rows[tag] = [title, {p.name: p.read_bytes() for p in paths}, self.sha, True]
+        return FakeRepo.release(self, tag)
 
     def upload(self, tag, path, clobber=False):
         if self.failed in (path.name, (tag, path.name)):
@@ -230,6 +234,119 @@ class AndroidReleaseFeed(unittest.TestCase):
             data["apks"]["arm64-v8a"]["size"] = feed.APK_MAX + 1
             with self.assertRaisesRegex(ValueError, "metadata"):
                 feed.metadata(json.dumps(data), "0.1.4")
+
+    def test_draft_creation_visibility_lag(self):
+        class DelayedRepo(FakeRepo):
+            def __init__(self):
+                super().__init__()
+                self.unindexed = set()
+
+            def create(self, tag, title, notes, paths, suffix):
+                row = super().create(tag, title, notes, paths, suffix)
+                self.unindexed.add(tag)
+                return row
+
+            def release(self, tag):
+                if tag in self.unindexed:
+                    self.unindexed.remove(tag)
+                    return None
+                return super().release(tag)
+
+        with tempfile.TemporaryDirectory() as directory, patch.object(feed.time, "sleep"):
+            root = Path(directory)
+            repo = DelayedRepo()
+            data = fixture(root, "0.1.4", 22)
+            archive, rolling = data["archiveTag"], "venaryo-android"
+            feed.publish(repo, root, archive, rolling, "0.1.4", "", "Venaryo Android v0.1.4",
+                         "archive", "rolling")
+            self.assertEqual(repo.events.count(("create", archive)), 1)
+            self.assertEqual(repo.events.count(("create", rolling)), 1)
+            self.assertEqual(json.loads(repo.manifest(rolling)), data)
+
+    def test_rest_draft_create_upload_publish_by_id(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(feed.time, "sleep"):
+            root = Path(directory)
+            notes = root / "notes.md"
+            notes.write_text("Notes")
+            path = root / "sample.apk"
+            path.write_bytes(b"1234")
+            repo = feed.Repository("isyuricunha/Venaryo", "a" * 40)
+            tag, title = "android-v1.2.3", "Venaryo Android v1.2.3"
+            row = {"id": 100, "tag_name": tag, "name": title, "draft": True,
+                   "target_commitish": repo.sha, "assets": []}
+            asset = {"id": 200, "name": path.name, "size": 4, "state": "uploaded",
+                     "digest": feed.digest(path)}
+            published = dict(row, draft=False)
+            missing = subprocess.CalledProcessError(1, "gh", stderr="gh: Not Found (HTTP 404)")
+            with patch.object(feed, "gh", side_effect=[json.dumps(row), json.dumps(asset),
+                        missing, json.dumps(row), json.dumps([[asset]]), json.dumps(published),
+                        json.dumps(published), json.dumps([[asset]])]) as api:
+                result = repo.create(tag, title, notes, [], "")
+                self.assertEqual(result["id"], 100)
+                repo.upload(tag, path)
+                checked = feed.observe(repo, tag, [path], draft=True)
+                self.assertEqual(checked["assets"][path.name]["id"], 200)
+                repo.edit(tag, title, notes, "")
+                feed.observe(repo, tag, [path], draft=False, title=title)
+                calls = [call.args for call in api.call_args_list]
+                self.assertEqual(calls[0][3], "repos/isyuricunha/Venaryo/releases")
+                self.assertIn("https://uploads.github.com/repos/isyuricunha/Venaryo/releases/100/assets?name=sample.apk", calls[1])
+                self.assertIn("repos/isyuricunha/Venaryo/releases/100", calls[2])
+                self.assertIn("PATCH", calls[5])
+                self.assertIn("repos/isyuricunha/Venaryo/releases/100", calls[5])
+                self.assertEqual(sum("POST" in c for c in calls), 2)
+                self.assertFalse(any("releases?per_page=100" in str(a) for c in calls for a in c))
+
+    def test_observation_retries_only_transient_reads(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(feed.time, "sleep") as sleep:
+            path = Path(directory) / "asset.apk"
+            path.write_bytes(b"1234")
+            repo = feed.Repository("isyuricunha/Venaryo", "a" * 40)
+            tag = "android-v1.2.3"
+            repo.uploaded_ids[(tag, path.name)] = 10
+            missing = subprocess.CalledProcessError(1, "gh", stderr="gh: Not Found (HTTP 404)")
+            forbidden = subprocess.CalledProcessError(1, "gh", stderr="gh: Forbidden (HTTP 403)")
+            good = {"id": 10, "size": 4, "digest": feed.digest(path), "state": "uploaded"}
+            def row(asset):
+                return {"draft": True, "assets": {path.name: asset}}
+            with patch.object(repo, "release", side_effect=[missing, row(dict(good, digest=None)), row(good)]) as read:
+                self.assertEqual(feed.observe(repo, tag, [path]), row(good))
+                self.assertEqual(read.call_count, 3)
+            self.assertEqual(sleep.call_count, 2)
+            for value in (row(dict(good, digest="sha256:" + "f" * 64)), row(dict(good, id=11)), row(dict(good, size=3))):
+                with patch.object(repo, "release", return_value=value) as read:
+                    with self.assertRaisesRegex(ValueError, "mismatch"):
+                        feed.observe(repo, tag, [path])
+                    self.assertEqual(read.call_count, 1)
+            with patch.object(repo, "release", side_effect=forbidden) as read:
+                with self.assertRaises(subprocess.CalledProcessError):
+                    feed.observe(repo, tag, [path])
+                self.assertEqual(read.call_count, 1)
+
+    def test_clobber_waits_for_deletion_and_never_repeats_mutation(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(feed.time, "sleep"):
+            path = Path(directory) / "alias.apk"
+            path.write_bytes(b"1234")
+            repo = feed.Repository("isyuricunha/Venaryo", "a" * 40)
+            tag = "venaryo-android"
+            repo.release_ids[tag] = 100
+            old = {"draft": False, "assets": {path.name: {"id": 11}}}
+            empty = {"draft": False, "assets": {}}
+            response = {"id": 12, "name": path.name, "size": 4, "digest": feed.digest(path),
+                        "state": "uploaded"}
+            missing = subprocess.CalledProcessError(1, "gh", stderr="gh: Not Found (HTTP 404)")
+            with patch.object(repo, "release", side_effect=[old, old, empty]) as read, \
+                    patch.object(feed, "gh", side_effect=[missing, json.dumps(response)]) as api:
+                repo.upload(tag, path, clobber=True)
+                self.assertEqual(read.call_count, 3)
+                self.assertEqual(api.call_count, 2)
+                self.assertIn("repos/isyuricunha/Venaryo/releases/assets/11", api.call_args_list[0].args)
+                self.assertIn("POST", api.call_args_list[1].args)
+                self.assertEqual(repo.uploaded_ids[(tag, path.name)], 12)
+            with patch.object(repo, "release", return_value=old), \
+                    patch.object(feed, "gh", return_value=json.dumps(dict(response, digest="sha256:" + "f" * 64))):
+                with self.assertRaisesRegex(ValueError, "upload response"):
+                    repo.upload(tag, path)
 
 
 if __name__ == "__main__":
