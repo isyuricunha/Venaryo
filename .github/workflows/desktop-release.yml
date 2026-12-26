@@ -1,0 +1,56 @@
+name: Desktop Release
+
+# Builds and publishes the desktop app the installed copies update from. It runs
+# when something the app ships changes, and on demand for a versioned tag. The
+# build lands on this repository's releases, never on the upstream's.
+on:
+  push:
+    branches: [Venaryo]
+    paths:
+      - 'packages/desktop/**'
+      - 'packages/web/**'
+      - 'packages/core/**'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/desktop-build.yml'
+      - '.github/workflows/desktop-release.yml'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The desktop-v* tag to build
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      release: ${{ steps.version.outputs.release }}
+    steps:
+      - id: version
+        env:
+          TAG: ${{ inputs.tag }}
+          RUN: ${{ github.run_number }}
+        run: |
+          if [ -n "$TAG" ]; then
+            echo "version=${TAG#desktop-v}" >> "$GITHUB_OUTPUT"
+            echo "release=$TAG" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=0.1.$RUN" >> "$GITHUB_OUTPUT"
+            echo "release=" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: version
+    uses: ./.github/workflows/desktop-build.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+      channel: stable
+      release: ${{ needs.version.outputs.release }}
