@@ -276,6 +276,79 @@ it('publishes, reads, edits, withdraws and deletes via actual loopback HTTP with
   );
 }, 30000);
 
+it('delivers a series notice through the single-Ids lookup used by the player', async () => {
+  const series = 'a12102000000d460eeffffffff000000';
+  const movie = 'a11101000000d460eeffffffff000000';
+  const target = { kind: 'series', provider: 'imdb', id: 'tt13918446' };
+  const created = await request(adminPath, 'POST', admin(), {
+    title: 'Series only',
+    body: 'Check the source',
+    severity: 'info',
+    banner: false,
+    target: { ...target, label: 'Harry Potter' },
+    startsAt: null,
+    expiresAt: null,
+  });
+  const draft = savedNotice.parse(created.body).data.notice;
+  const published = await request(
+    adminPath + '/' + draft.id + '/publish',
+    'POST',
+    admin(),
+    {
+      expectedUpdatedAt: draft.updatedAt,
+    }
+  );
+  const live = savedNotice.parse(published.body).data.notice;
+  try {
+    const lookup = async (ids: string) => {
+      const response = await request(
+        '/jellyfin/Items?Ids=' + ids + '&Fields=Overview,ProviderIds,People',
+        'GET',
+        valid()
+      );
+      expect(response.status).toBe(200);
+      return z
+        .object({ Items: z.array(z.record(z.string(), z.unknown())) })
+        .parse(response.body).Items;
+    };
+    for (const [id, kind] of [
+      [series, 'series'],
+      [movie, 'movie'],
+    ] as const) {
+      const [item] = await lookup(id);
+      expect(item).toMatchObject({
+        Id: id,
+        VenaryoNoticeTarget: { ...target, kind },
+      });
+      expect(item).not.toHaveProperty('_aio');
+      const identity = z
+        .object({ kind: z.string(), provider: z.string(), id: z.string() })
+        .parse(item.VenaryoNoticeTarget);
+      const query = new URLSearchParams({
+        kind: identity.kind,
+        [identity.provider]: identity.id,
+      });
+      const notices = await request(
+        viewerPath + '/Title?' + query,
+        'GET',
+        valid()
+      );
+      expect(notices.status).toBe(200);
+      expect(notices.body).toHaveProperty('total', kind === 'series' ? 1 : 0);
+      if (kind === 'series')
+        expect(notices.body).toHaveProperty('items.0.id', live.id);
+    }
+    const batch = await lookup(series + ',' + movie);
+    expect(batch).toHaveLength(2);
+    for (const item of batch)
+      expect(item).not.toHaveProperty('VenaryoNoticeTarget');
+  } finally {
+    await request(adminPath + '/' + live.id, 'DELETE', admin(), {
+      expectedUpdatedAt: live.updatedAt,
+    });
+  }
+}, 30000);
+
 it('accepts exactly one canonical title ID per viewer query, without combining unrelated works', async () => {
   const distinct = [
     ['imdb', 'tt1234567'],

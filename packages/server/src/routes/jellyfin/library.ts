@@ -372,10 +372,11 @@ export function send(
   res: Response,
   items: JellyfinItem[],
   total?: number,
-  startIndex = 0
+  startIndex = 0,
+  mode: 'list' | 'detail' = 'list'
 ) {
   if (req.jf) rememberListMarkers(req.jf, items);
-  const out = items.map(stripInternal);
+  const out = items.map(mode === 'detail' ? noticeTitleDetail : stripInternal);
   res.json(listResult(out, wantsTotal(req) ? total : out.length, startIndex));
 }
 
@@ -530,7 +531,16 @@ async function handleItems(
       )
     );
     const end = qs(req, 'Limit') ? startIndex + limit : items.length;
-    send(req, res, items.slice(startIndex, end), items.length, startIndex);
+    // The player fetches a detail via /Items?Ids=<id> to avoid resolving
+    // streams. Keep its notice identity even when no versions were requested.
+    send(
+      req,
+      res,
+      items.slice(startIndex, end),
+      items.length,
+      startIndex,
+      ids.length === 1 ? 'detail' : 'list'
+    );
     return;
   }
 
