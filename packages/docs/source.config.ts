@@ -15,7 +15,7 @@ export const docs = defineDocs({
     files: [
       'getting-started/{index,deployment}.mdx',
       'apps/{index,desktop,android,smart-tv,jellyfin,playback}.mdx',
-      'configuration/{accounts,setup,environment-variables}.mdx',
+      'configuration/{accounts,setup,announcements,environment-variables}.mdx',
       'reference/{config-expressions,custom-formatter,stream-expressions,templates,version-badges,web-app-css}.mdx',
       'reference/addon-protocol/**/*.mdx',
       'guides/{groups,addon-development}.mdx',

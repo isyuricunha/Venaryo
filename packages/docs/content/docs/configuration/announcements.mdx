@@ -1,0 +1,35 @@
+---
+title: Announcements
+description: Share an update with your viewers or attach a warning to a particular title.
+---
+
+## For viewers
+
+The **Notices** bell in the player opens your inbox. Select **Mark as read** to acknowledge an announcement. The unread count belongs to your profile, so marking a notice as read on one device does not mark it as read for another profile. The newest unread announcement selected for a banner can also appear above the catalog; marking it as read clears that banner for your profile.
+
+A notice about a particular movie, series or anime appears in that title's details. It stays visible for as long as the announcement is active, even if you have read it. These notices explain known problems without blocking Play, changing your sources or affecting your watch history.
+
+## Publish an announcement
+
+Sign in as a server administrator and open **Users → Announcements** in the administration dashboard.
+
+1. Create a **New notice**, write a headline and message, and choose whether it is informational, a warning or critical. The message is plain text; keep it useful and avoid including account information or stream URLs.
+2. Choose its placement.
+   - **Everyone** adds the notice to every viewer's inbox. Select **Show a banner** to also highlight it above the catalog. Leave this option off for inbox only.
+   - **One title** shows the notice in the matching title's details, not in everybody's inbox. This is useful when one source points at the wrong film, series or episode but the other sources are unaffected.
+3. Optionally choose start and end times. The editor uses the time zone of your device. With no start time, the notice becomes visible when published. With no end time, it stays active until withdrawn.
+4. Check the preview and **Save draft**. In the announcement list, select **Publish** and review the audience and schedule before confirming. Saving the draft alone does not notify viewers.
+
+To correct a published notice, edit it and review the changes before saving. An updated announcement can become unread again for viewers. To remove it from the player, choose **Withdraw**. Use **Delete** for announcements you no longer need to retain. Expired notices disappear from the player without needing to be deleted.
+
+## Target the right title
+
+Search your local catalog in the announcement editor. Review the title, release year, media type, provider and ID before selecting a result. For an anime, choose a movie or series according to its actual catalog entry.
+
+If the catalog has not indexed the title yet, **Enter an exact catalog ID** lets you select the media type and provider and enter its ID. Use the identifier of the actual Venaryo catalog entry, not just a similar title or an unrelated external link. Venaryo matches the exact catalog type, provider and ID; it does not guess from a display name or automatically equate IDs from different providers. A series warning applies to that series' details, including when opening an episode from it.
+
+## Device compatibility
+
+Announcements are an in-app feature of the Venaryo player. Both the server and the installed player must support them. If you use [Venaryo Desktop or Android](/apps), install an updated app as well as updating the server. Other clients, such as Jellyfin or Stremio, may not display these Venaryo-specific announcements.
+
+They are not mobile push notifications, OS notifications, Discord messages or email. A closed app will not display a notification while it is closed. If you need to return to an earlier server version, follow the [backup and rollback steps](/getting-started/deployment#update-an-existing-server).
