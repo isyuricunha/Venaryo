@@ -53,12 +53,20 @@ export function TargetPicker({
   const selectedRef = React.useRef<HTMLButtonElement>(null);
   const hitList = React.useRef<HTMLUListElement>(null);
   const typed = query.trim();
+  // An explicitly namespaced ID belongs in the exact-ID form, not the
+  // title index. Bare numbers must still search titles such as 1917 or 300.
+  const prefixedId =
+    /^(?:tt|imdb|tmdb|tvdb|kitsu|anilist|mal|anidb_id|anidbid|anidb|simkl|trakt)[:-]?\s*(?:tt)?[0-9]+$/i.test(
+      typed
+    );
+  const numeric = /^[0-9]+$/.test(typed);
   React.useEffect(() => {
     const handle = setTimeout(() => setSettled(typed), 250);
     return () => clearTimeout(handle);
   }, [typed]);
-  const lookup = useTargets(settled, !target && settled === typed);
-  const showResults = !target && typed.length >= 2 && typed === settled;
+  const showResults =
+    !target && !prefixedId && typed.length >= 2 && typed === settled;
+  const lookup = useTargets(settled, showResults);
   function choose(hit: SearchHit) {
     onChange(pickTarget(hit));
     setQuery('');
@@ -98,7 +106,7 @@ export function TargetPicker({
         ref={inputRef}
         type="search"
         label="Search the catalog"
-        placeholder="Title or provider ID"
+        placeholder="Search by title"
         value={query}
         maxLength={100}
         onValueChange={setQuery}
@@ -115,15 +123,23 @@ export function TargetPicker({
         }}
       />
       <div aria-live="polite" className="text-xs text-[--muted-highlight]">
-        {typed.length < 2
-          ? 'Enter at least two characters. Check the year and ID before choosing a title.'
-          : !showResults || lookup.isPending
-            ? 'Looking up titles…'
-            : lookup.isError
-              ? 'Catalog search is unavailable.'
-              : lookup.data.items.length
-                ? `${lookup.data.items.length} matching titles. Choose one below.`
-                : 'No matching title in the local catalog. You can enter its exact Venaryo catalog ID instead.'}
+        {prefixedId
+          ? 'Provider IDs are entered below, not searched by title.'
+          : typed.length < 2
+            ? 'Enter at least two title characters. Compare the year (when listed) and provider ID. To enter an ID directly, use the form below.'
+            : !showResults || lookup.isPending
+              ? 'Looking up titles…'
+              : lookup.isError
+                ? 'Catalog search is unavailable.'
+                : lookup.data.items.length
+                  ? `${lookup.data.items.length} matching titles. Choose one below.`
+                  : 'No matching title in the local catalog. You can enter its exact Venaryo catalog ID instead.'}
+        {numeric && (
+          <span className="mt-1 block">
+            This number may be a title or release year. If it is a provider ID,
+            use the exact catalog ID form below.
+          </span>
+        )}
       </div>
       {showResults && lookup.isError && (
         <Button
@@ -159,10 +175,10 @@ export function TargetPicker({
         </summary>
         <div className="mt-2 space-y-3 pb-2">
           <p className="text-xs text-[--muted-highlight]">
-            For a title that is not indexed yet. Use the media type, provider,
-            and ID of the exact Venaryo catalog entry. A copied ID from another
-            provider for the same title will not match. The display name is only
-            a label.
+            To select by ID instead of title search, use the media type,
+            provider, and ID of the exact Venaryo catalog entry. A copied ID
+            from another provider for the same title will not match. The display
+            name is only a label.
           </p>
           <div className="grid gap-3 sm:grid-cols-2">
             <NativeSelect
