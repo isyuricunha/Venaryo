@@ -17,6 +17,7 @@ import platform
 import plistlib
 import re
 import secrets
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -25,6 +26,7 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 import unittest
+from unittest.mock import patch
 import zipfile
 
 REPO = "isyuricunha/Venaryo"
@@ -64,10 +66,17 @@ def asset_url(release, arch):
     return expected
 
 
+def verify_tag_ref(reference):
+    # This exact published pin was independently observed as a lightweight tag.
+    if (reference.get("ref") != "refs/tags/" + TAG
+            or reference.get("object", {}).get("type") != "commit"
+            or reference.get("object", {}).get("sha") != COMMIT):
+        raise ValueError("Pinned desktop release tag no longer resolves to its expected commit")
+
+
 def unpack_app(root, arch):
     release = gh_json(f"repos/{REPO}/releases/tags/{TAG}")
-    if gh_json(f"repos/{REPO}/commits/{TAG}").get("sha") != COMMIT:
-        raise ValueError("Pinned desktop release tag no longer resolves to its expected commit")
+    verify_tag_ref(gh_json(f"repos/{REPO}/git/ref/tags/{TAG}"))
     url = asset_url(release, arch)
     archive = root / "portable.zip"
     run("curl", "--fail", "--silent", "--show-error", "--location", "--retry", "3",
@@ -329,6 +338,97 @@ guard let handler = NSWorkspace.shared.urlForApplication(toOpen: callback),
 """
 
 
+SWIFT_STATE = """
+import Foundation
+import AppKit
+let callback = URL(string: "aiostreams://auth")!
+let workspace = NSWorkspace.shared
+let handler = workspace.urlForApplication(toOpen: callback)?.resolvingSymlinksInPath().path
+let candidates = workspace.urlsForApplications(toOpen: callback).map { $0.resolvingSymlinksInPath().path }
+let handlerValue: Any = handler.map { $0 as Any } ?? NSNull()
+let state: [String: Any] = ["handler": handlerValue, "candidates": candidates]
+let data = try JSONSerialization.data(withJSONObject: state)
+print(String(decoding: data, as: UTF8.self))
+"""
+
+EMPTY_SCHEME_STATE = (None, ())
+
+
+def child_environment(home, temp, source=None):
+    """Native child and LaunchServices helpers get no CI credentials or agent sockets."""
+    source = os.environ if source is None else source
+    locale = {"LANG", "LC_ALL", "LC_CTYPE", "LC_COLLATE", "LC_MESSAGES",
+              "LC_MONETARY", "LC_NUMERIC", "LC_TIME"}
+    env = {key: source[key] for key in locale if key in source}
+    env.update(PATH="/usr/bin:/bin:/usr/sbin:/sbin", HOME=str(home),
+               TMPDIR=str(temp), AIOSTREAMS_VIDEO_OUTPUT="system")
+    return env
+
+
+def scheme_state(script, env):
+    state = json.loads(run("swift", str(script), timeout=60, env=env).stdout)
+    handler, candidates = state.get("handler"), state.get("candidates")
+    if ((handler is not None and not isinstance(handler, str))
+            or not isinstance(candidates, list)
+            or not all(isinstance(path, str) for path in candidates)):
+        raise ValueError("Unexpected LaunchServices state")
+    paths = [path for path in [handler, *candidates] if path is not None]
+    if not all(Path(path).is_absolute() for path in paths):
+        raise ValueError("LaunchServices state contains a nonabsolute path")
+    return (str(Path(handler).resolve()) if handler else None,
+            tuple(sorted({str(Path(path).resolve()) for path in candidates})))
+
+
+def require_clean_handler(state):
+    if state != EMPTY_SCHEME_STATE:
+        raise RuntimeError("Runner already has an aiostreams callback handler; refusing to change it")
+
+
+def unregister_tool():
+    # macOS has no documented public unregister counterpart to LSRegisterURL.
+    # The system-supplied tool is used ONLY for exact cleanup on a disposable
+    # Actions runner, never in the shipped app or on a user's workstation.
+    base = Path("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework")
+    for path in (base / "Support/lsregister", base / "Versions/A/Support/lsregister"):
+        if path.is_file():
+            return str(path)
+    raise RuntimeError("Exact fixture-unregistration tool is unavailable")
+
+
+def cleanup_registration(root, app, script, env, tool, baseline):
+    require_clean_handler(baseline)
+    if app.is_symlink() or not app.is_dir() or app.suffix != ".app" or not app.resolve().is_relative_to(root.resolve()):
+        raise ValueError("Refusing to unregister or remove a nonfixture app")
+    target = str(app.resolve())
+    state = scheme_state(script, env)
+    unregister_error = None
+    try:
+        if state[0] == target or target in state[1]:
+            try:
+                run(tool, "-u", target, timeout=20, env=env)
+            except subprocess.SubprocessError as error:
+                unregister_error = error
+    finally:
+        shutil.rmtree(app)
+    for _ in range(6):
+        if scheme_state(script, env) == baseline:
+            if unregister_error:
+                raise RuntimeError("Fixture unregistration command failed") from unregister_error
+            print("Verified the temporary callback registration was removed", flush=True)
+            return
+        time.sleep(1)
+    raise RuntimeError("LaunchServices callback state did not return to its clean baseline")
+
+
+def remove_created_data(path, absent_before):
+    if not absent_before:
+        raise RuntimeError("Refusing to remove a pre-existing app data path")
+    if os.path.lexists(path):
+        if path.is_symlink() or not path.is_dir():
+            raise RuntimeError("Refusing to remove unexpected test-created app data path")
+        shutil.rmtree(path)
+
+
 def markers(roots, nonce):
     prefix = "AUTH_SMOKE " + nonce + " "
     seen = []
@@ -366,31 +466,37 @@ def native(arch):
     if platform.system() != "Darwin" or platform.machine() != arch or os.environ.get("GITHUB_ACTIONS") != "true":
         raise RuntimeError("Native test must run on its matching disposable macOS Actions runner")
     real_data = Path.home() / "Library/Application Support/Venaryo Desktop"
-    # Do not attach to or alter another pre-existing user session.
-    if real_data.exists():
+    # Do not attach to or alter another pre-existing user session, including a
+    # symlink or broken symlink. The clean baseline also gates data cleanup.
+    absent_before = not os.path.lexists(real_data)
+    if not absent_before:
         raise RuntimeError("Runner already has Venaryo data; refusing to share its app profile")
     with tempfile.TemporaryDirectory(prefix="venaryo-mac-auth-") as directory:
         root = Path(directory)
-        app, executable = unpack_app(root, arch)
-        home = root / "home"
+        home, temp = root / "home", root / "tmp"
         home.mkdir()
-        env = {key: value for key, value in os.environ.items()
-               if not re.search(r"TOKEN|SECRET|PASSWORD|PRIVATE_KEY", key, re.I)}
-        env["HOME"] = str(home)
-        # Use the supported system video path; no playback/network media is requested.
-        env["AIOSTREAMS_VIDEO_OUTPUT"] = "system"
-        roots = [home / "Library/Application Support/Venaryo Desktop/logs", real_data / "logs"]
+        temp.mkdir()
+        env = child_environment(home, temp)
+        state_script = root / "state.swift"
+        state_script.write_text(SWIFT_STATE)
+        baseline = scheme_state(state_script, env)
+        require_clean_handler(baseline)
+        tool = unregister_tool()
+        app, executable = unpack_app(root, arch)
+        roots = [home / "Library/Application Support/Venaryo Desktop/logs", real_data / "logs",
+                 app / "Contents/data/logs"]
         mock = Mock()
-        with local_mock(mock) as origin:
-            web = root / "fixture"
-            web.mkdir()
-            (web / "index.html").write_text('<!doctype html><meta charset="utf-8"><script src="auth.js" defer></script>')
-            (web / "auth.js").write_text(fixture(origin, mock.nonce))
-            swift = root / "register.swift"
-            swift.write_text(SWIFT_REGISTER)
-            process = subprocess.Popen([str(executable), "--web-dir", str(web)], cwd=home, env=env,
-                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            try:
+        process = None
+        try:
+            with local_mock(mock) as origin:
+                web = root / "fixture"
+                web.mkdir()
+                (web / "index.html").write_text('<!doctype html><meta charset="utf-8"><script src="auth.js" defer></script>')
+                (web / "auth.js").write_text(fixture(origin, mock.nonce))
+                swift = root / "register.swift"
+                swift.write_text(SWIFT_REGISTER)
+                process = subprocess.Popen([str(executable), "--web-dir", str(web)], cwd=home, env=env,
+                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 wait_until(process, mock, lambda p, started, done: p is not None and started,
                            roots, 60, "WKWebView/PKCE setup")
                 print(f"WKWebView probe: {mock.snapshot()[0]}", flush=True)
@@ -403,20 +509,96 @@ def native(arch):
                            roots, 60, "native callback, mock exchange and reload")
                 print("PASS: exact bundle is registered, native link received, PKCE proof and replay checks passed, synthetic session survived reload.", flush=True)
                 print("No Discord consent, real token or production sign-in was attempted.", flush=True)
-            except Exception:
-                print(f"Native diagnostics: {markers(roots, mock.nonce)}", flush=True)
-                raise
-            finally:
-                if process.poll() is None:
+        except Exception:
+            print(f"Native diagnostics: {markers(roots, mock.nonce)}", flush=True)
+            raise
+        finally:
+            try:
+                if process is not None and process.poll() is None:
                     process.terminate()
                     try:
                         process.wait(timeout=8)
                     except subprocess.TimeoutExpired:
                         process.kill()
                         process.wait(timeout=8)
+            finally:
+                try:
+                    cleanup_registration(root, app, state_script, env, tool, baseline)
+                finally:
+                    remove_created_data(real_data, absent_before)
 
 
 class LocalTests(unittest.TestCase):
+    def test_child_environment_has_fixed_allowlist(self):
+        source = {"PATH":"/untrusted/bin", "LANG":"en_US.UTF-8", "LC_CTYPE":"UTF-8",
+                  "GH_TOKEN":"placeholder", "GITHUB_TOKEN":"placeholder", "SSH_AUTH_SOCK":"/agent",
+                  "AWS_ACCESS_KEY_ID":"placeholder", "GOOGLE_APPLICATION_CREDENTIALS":"/credential",
+                  "AZURE_CONFIG_DIR":"/cloud", "HOME":"/original", "TMPDIR":"/original-tmp",
+                  "GIT_ASKPASS":"/askpass", "HTTP_PROXY":"http://local.invalid"}
+        env = child_environment(Path("/private-home"), Path("/private-tmp"), source)
+        self.assertEqual(env, {"PATH":"/usr/bin:/bin:/usr/sbin:/sbin", "LANG":"en_US.UTF-8",
+                              "LC_CTYPE":"UTF-8", "HOME":"/private-home", "TMPDIR":"/private-tmp",
+                              "AIOSTREAMS_VIDEO_OUTPUT":"system"})
+
+    def test_cleanup_unregisters_only_exact_temporary_bundle(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            app = root / "Venaryo.app"
+            app.mkdir()
+            target = str(app.resolve())
+            registered = (target, (target,))
+            env = {"HOME":str(root)}
+            with patch(__name__ + ".scheme_state", side_effect=[registered, EMPTY_SCHEME_STATE]), \
+                 patch(__name__ + ".run") as command:
+                cleanup_registration(root, app, root / "state.swift", env, "/system/lsregister", EMPTY_SCHEME_STATE)
+            command.assert_called_once_with("/system/lsregister", "-u", target, timeout=20, env=env)
+            self.assertFalse(app.exists())
+            existing = root / "Other.app"
+            existing.mkdir()
+            with patch(__name__ + ".run") as command:
+                with self.assertRaisesRegex(RuntimeError, "already has"):
+                    cleanup_registration(root, existing, root / "state.swift", env, "/system/lsregister",
+                                         (str(existing), (str(existing),)))
+            command.assert_not_called()
+            self.assertTrue(existing.is_dir())
+
+    def test_cleanup_refuses_nonfixture_and_preexisting_data(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fixture = root / "fixture"
+            fixture.mkdir()
+            outside = root / "Outside.app"
+            outside.mkdir()
+            with patch(__name__ + ".run") as command:
+                with self.assertRaisesRegex(ValueError, "nonfixture"):
+                    cleanup_registration(fixture, outside, fixture / "state.swift", {},
+                                         "/system/lsregister", EMPTY_SCHEME_STATE)
+            command.assert_not_called()
+            self.assertTrue(outside.exists())
+            data = root / "data"
+            data.mkdir()
+            (data / "preserve").write_text("existing")
+            with self.assertRaisesRegex(RuntimeError, "pre-existing"):
+                remove_created_data(data, False)
+            self.assertTrue((data / "preserve").is_file())
+            symlink = root / "link"
+            symlink.symlink_to(data, target_is_directory=True)
+            with self.assertRaisesRegex(RuntimeError, "unexpected"):
+                remove_created_data(symlink, True)
+            self.assertTrue((data / "preserve").is_file())
+            created = root / "created"
+            created.mkdir()
+            remove_created_data(created, True)
+            self.assertFalse(created.exists())
+
+    def test_exact_pinned_tag_ref(self):
+        good = {"ref":"refs/tags/"+TAG, "object":{"type":"commit", "sha":COMMIT}}
+        verify_tag_ref(good)
+        for bad in (dict(good, ref="refs/heads/"+TAG), dict(good, object={"type":"tag", "sha":COMMIT}),
+                    dict(good, object={"type":"commit", "sha":"0"*40})):
+            with self.assertRaisesRegex(ValueError, "expected commit"):
+                verify_tag_ref(bad)
+
     def test_pinned_release_metadata(self):
         for arch, (name, size, digest) in PIN.items():
             release = {"id":RELEASE_ID, "tag_name":TAG, "draft":False, "prerelease":False,
