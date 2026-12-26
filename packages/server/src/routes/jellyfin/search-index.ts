@@ -2,9 +2,7 @@ import {
   config,
   defaultVideoIdOf,
   providerIdsFrom,
-  providerIdsFor,
-  isNoticeProviderId,
-  noticeProviders,
+  canonicalNoticeTarget,
   type NoticeTarget,
   UserRepository,
   type MetaPreview,
@@ -125,34 +123,25 @@ export class SearchIndex {
       // discriminator. Do not suggest a guessed kind: use the typed ID fallback.
       if ((meta.type !== 'movie' && meta.type !== 'series') || !meta.name)
         continue;
-      const ids = { ...providerIdsFor(meta), ...providerIdsFrom(meta) };
-      for (const provider of noticeProviders) {
-        const value = Object.entries(ids).find(
-          ([key]) =>
-            (key.toLowerCase() === 'myanimelist'
-              ? 'mal'
-              : key.toLowerCase()) === provider
-        )?.[1];
-        if (!value || !isNoticeProviderId(provider, value)) continue;
-        const key = [meta.type, provider, value].join(':');
-        if (!seen.has(key)) {
-          const year = String(meta.releaseInfo ?? '').match(
-            /\b(18[0-9]{2}|19[0-9]{2}|20[0-9]{2})\b/
-          );
-          const label = meta.name.trim().slice(0, 180);
-          if (label) {
-            matches.push({
-              kind: meta.type,
-              provider,
-              id: value,
-              label,
-              ...(year ? { year: Number(year[1]) } : {}),
-            });
-            seen.add(key);
-          }
-        }
-        break;
-      }
+      const target = canonicalNoticeTarget({
+        k: meta.type,
+        t: meta.type,
+        i: meta.id,
+      });
+      if (!target) continue;
+      const key = [target.kind, target.provider, target.id].join(':');
+      if (seen.has(key)) continue;
+      const year = String(meta.releaseInfo ?? '').match(
+        /\b(18[0-9]{2}|19[0-9]{2}|20[0-9]{2})\b/
+      );
+      const label = meta.name.trim().slice(0, 180);
+      if (!label) continue;
+      matches.push({
+        ...target,
+        label,
+        ...(year ? { year: Number(year[1]) } : {}),
+      });
+      seen.add(key);
       if (matches.length >= 25) break;
     }
     return matches;

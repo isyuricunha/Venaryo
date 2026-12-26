@@ -87,6 +87,9 @@ const route =
       );
     }
   };
+const precondition = z.strictObject({
+  expectedUpdatedAt: z.number().int().nonnegative(),
+});
 const idOf = (req: Request) => z.uuid().parse(req.params.id);
 const actor = (req: Request) => req.user!.username;
 const logChange = (id: string, action: string, operator: string) =>
@@ -143,7 +146,7 @@ router.put(
   route(async (req, res) => {
     const id = idOf(req);
     const { expectedUpdatedAt, ...input } = z
-      .object({ expectedUpdatedAt: z.number().int().nonnegative().optional() })
+      .object(precondition.shape)
       .passthrough()
       .parse(req.body);
     const v = noticeInputSchema.parse(input);
@@ -160,7 +163,13 @@ for (const [action, status] of [
     '/:id/' + action,
     route(async (req, res) => {
       const id = idOf(req);
-      const n = await NoticeRepository.status(id, status, actor(req));
+      const { expectedUpdatedAt } = precondition.parse(req.body);
+      const n = await NoticeRepository.status(
+        id,
+        status,
+        actor(req),
+        expectedUpdatedAt
+      );
       logChange(id, action, actor(req));
       success(res, { notice: n });
     })
@@ -170,7 +179,8 @@ router.delete(
   '/:id',
   route(async (req, res) => {
     const id = idOf(req);
-    await NoticeRepository.remove(id);
+    const { expectedUpdatedAt } = precondition.parse(req.body);
+    await NoticeRepository.remove(id, expectedUpdatedAt);
     logChange(id, 'deleted', actor(req));
     success(res, { deleted: true });
   })

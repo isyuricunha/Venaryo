@@ -29,7 +29,8 @@ const page = { limit: 20, offset: 0 };
 const seed = (v: Partial<NoticeInput> = {}) =>
   repo.create({ ...input, ...v }, 'test-admin');
 async function publish(v: Partial<NoticeInput> = {}) {
-  return repo.status((await seed(v)).id, 'published', 'test-admin');
+  const draft = await seed(v);
+  return repo.status(draft.id, 'published', 'test-admin', draft.updatedAt);
 }
 const is = (status: number) => (err: unknown) =>
   err instanceof NoticeError && err.status === status;
@@ -119,22 +120,25 @@ describe('instance notices, profile receipts and exact title scope', () => {
     assert.equal((await repo.inbox(a, page, expiresAt)).total, 0);
     await assert.rejects(repo.mark(a, n.id, n.revision, startsAt - 1), is(404));
     assert.equal(
-      (await repo.status(n.id, 'published', 'test-admin')).revision,
+      (await repo.status(n.id, 'published', 'test-admin', n.updatedAt))
+        .revision,
       n.revision
     );
-    const w = await repo.status(n.id, 'withdrawn', 'test-admin');
+    const w = await repo.status(n.id, 'withdrawn', 'test-admin', n.updatedAt);
     assert.equal((await repo.inbox(a, page, startsAt)).total, 0);
     assert.equal(
-      (await repo.status(n.id, 'withdrawn', 'test-admin')).revision,
+      (await repo.status(n.id, 'withdrawn', 'test-admin', w.updatedAt))
+        .revision,
       w.revision
     );
     assert.equal(
-      (await repo.status(n.id, 'published', 'test-admin')).revision,
+      (await repo.status(n.id, 'published', 'test-admin', w.updatedAt))
+        .revision,
       w.revision + 1
     );
     const expired = await seed({ expiresAt: now - 1000 });
     await assert.rejects(
-      repo.status(expired.id, 'published', 'test-admin'),
+      repo.status(expired.id, 'published', 'test-admin', expired.updatedAt),
       is(422)
     );
   });
@@ -171,7 +175,7 @@ describe('instance notices, profile receipts and exact title scope', () => {
           .items[0].read,
         true
       );
-      await repo.remove(t.id);
+      await repo.remove(t.id, t.updatedAt);
     }
     const n = await publish({
       target: {
@@ -224,6 +228,34 @@ describe('instance notices, profile receipts and exact title scope', () => {
     );
     await assert.rejects(repo.mark(a, target.id, target.revision + 1), is(409));
   });
+  it('reports the next unread-count change across all pages, excluding read, out-of-scope and already-ended notices', async () => {
+    const now = Date.now(),
+      expire = now + 60000,
+      begin = now + 90000;
+    const expiry = await publish({ expiresAt: expire });
+    const read = await publish({ expiresAt: now + 10000 });
+    await repo.mark(a, read.id, read.revision);
+    await publish({
+      target: { kind: 'movie', provider: 'tmdb', id: '84', label: 'Off-scope' },
+      expiresAt: now + 5000,
+    });
+    await publish({ startsAt: begin });
+    const emptyPage = { offset: 20, limit: 1 };
+    const initial = await repo.inbox(a, emptyPage, now);
+    assert.deepEqual(initial.items, []);
+    assert.equal(initial.countValidUntil, expire);
+    assert.equal(initial.unreadCount, 1);
+    const after = await repo.inbox(a, emptyPage, expire);
+    assert.equal(after.countValidUntil, begin);
+    assert.equal(after.unreadCount, 0);
+    const started = await repo.inbox(a, emptyPage, begin);
+    assert.equal(started.unreadCount, 1);
+    assert.equal(started.countValidUntil, null);
+    const bView = await repo.inbox(b, emptyPage, now);
+    assert.equal(bView.countValidUntil, read.expiresAt);
+    await repo.mark(a, expiry.id, expiry.revision, now);
+    assert.equal((await repo.inbox(a, emptyPage, now)).countValidUntil, begin);
+  });
   it('material edits re-arm unread with optimistic concurrency; stale receipts never accept unseen text', async () => {
     const n = await publish({ banner: true });
     await repo.mark(a, n.id, n.revision);
@@ -248,16 +280,85 @@ describe('instance notices, profile receipts and exact title scope', () => {
     await assert.rejects(repo.mark(a, n.id, n.revision), is(409));
     assert.equal((await repo.inbox(a, page)).unreadCount, 1);
     await repo.mark(a, n.id, updated.revision);
-    await repo.status(n.id, 'withdrawn', 'test-admin');
+    const withdrawn = await repo.status(
+      n.id,
+      'withdrawn',
+      'test-admin',
+      updated.updatedAt
+    );
     assert.equal((await repo.inbox(a, page)).total, 0);
-    await repo.status(n.id, 'published', 'test-admin');
+    const republished = await repo.status(
+      n.id,
+      'published',
+      'test-admin',
+      withdrawn.updatedAt
+    );
     assert.equal((await repo.inbox(a, page)).unreadCount, 1);
     const draft = await seed();
     await assert.rejects(repo.mark(b, draft.id, draft.revision), is(404));
-    await repo.remove(n.id);
+    await repo.remove(n.id, republished.updatedAt);
     assert.equal(
       await getDb().count('SELECT COUNT(*) FROM venaryo_notice_reads'),
       0
+    );
+  });
+  it('does not publish, withdraw, or delete a notice changed after the administrator reviewed it', async () => {
+    const detail = {
+      kind: 'series' as const,
+      provider: 'tmdb' as const,
+      id: '42',
+      label: 'Catalog example',
+    };
+    const draft = await seed({ target: detail });
+    // A second operator broadens the draft to everyone while A is deciding.
+    const global = await repo.edit(
+      draft.id,
+      { ...input, banner: true },
+      'admin-b',
+      draft.updatedAt
+    );
+    await assert.rejects(
+      repo.status(draft.id, 'published', 'admin-a', draft.updatedAt),
+      is(409)
+    );
+    await assert.rejects(repo.remove(draft.id, draft.updatedAt), is(409));
+    assert.equal((await repo.inbox(a, page)).total, 0);
+    const live = await repo.status(
+      global.id,
+      'published',
+      'admin-b',
+      global.updatedAt
+    );
+    const revised = await repo.edit(
+      live.id,
+      { ...input, banner: true, title: 'Updated by B' },
+      'admin-b',
+      live.updatedAt
+    );
+    await assert.rejects(
+      repo.status(live.id, 'withdrawn', 'admin-a', live.updatedAt),
+      is(409)
+    );
+    await assert.rejects(
+      repo.status(live.id, 'published', 'admin-a', live.updatedAt),
+      is(409)
+    );
+    await assert.rejects(repo.remove(live.id, live.updatedAt), is(409));
+    assert.equal((await repo.inbox(a, page)).items[0].title, 'Updated by B');
+    // Competing confirmed ops cannot both consume the exact same version.
+    const race = await Promise.allSettled([
+      repo.status(live.id, 'withdrawn', 'admin-a', revised.updatedAt),
+      repo.edit(
+        live.id,
+        { ...input, body: 'Edited during withdrawal' },
+        'admin-b',
+        revised.updatedAt
+      ),
+    ]);
+    assert.equal(race.filter((r) => r.status === 'fulfilled').length, 1);
+    assert.equal(
+      race.filter((r) => r.status === 'rejected' && is(409)(r.reason)).length,
+      1
     );
   });
   it('rejects unknown fields, names in place of IDs, bidi controls, title banners and bad windows; body stays plain text', () => {

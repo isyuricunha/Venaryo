@@ -1,3 +1,4 @@
+import { canonicalNoticeTarget } from '../db/repositories/notice-contract.js';
 import { releaseIso, releaseTime } from './release-date.js';
 import type { Manifest, Meta, MetaPreview, ParsedMeta } from '../db/schemas.js';
 import type { WatchStateRow } from '../db/repositories/watch-state.js';
@@ -86,6 +87,21 @@ export function descriptorOf(
 ): JellyfinDescriptor | undefined {
   return (item as { _aio?: { descriptor?: JellyfinDescriptor } })._aio
     ?.descriptor;
+}
+
+/** Detail only: keep legacy ProviderIds, media paths and list payloads unchanged.
+ * No enriched IDs (including addon-provided cross-provider aliases) participate. */
+export function noticeTitleDetail(item: JellyfinItem): JellyfinItem {
+  const output = stripInternal(item);
+  const descriptor = descriptorOf(item);
+  if (
+    !descriptor ||
+    (item.Type !== 'Movie' && item.Type !== 'Series') ||
+    item.Type.toLowerCase() !== descriptor.k
+  )
+    return output;
+  const actual = canonicalNoticeTarget(descriptor);
+  return actual ? { ...output, VenaryoNoticeTarget: actual } : output;
 }
 
 /** Set even when the episode is not sent as `Virtual`. */

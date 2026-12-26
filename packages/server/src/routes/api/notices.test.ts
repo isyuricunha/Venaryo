@@ -178,19 +178,24 @@ it('publishes, reads, edits, withdraws and deletes via actual loopback HTTP with
   ).toBe(403);
   const create = await request(adminPath, 'POST', admin(), input);
   expect(create.status).toBe(201);
-  const id = savedNotice.parse(create.body).data.notice.id;
+  const created = savedNotice.parse(create.body).data.notice;
+  const id = created.id;
   const where = adminPath + '/' + id;
   expect((await request(viewerPath, 'GET', valid())).body).toHaveProperty(
     'total',
     0
   );
-  const published = await request(where + '/publish', 'POST', admin());
+  expect((await request(where + '/publish', 'POST', admin())).status).toBe(400);
+  const published = await request(where + '/publish', 'POST', admin(), {
+    expectedUpdatedAt: created.updatedAt,
+  });
   expect(published.status).toBe(200);
   const publishedNotice = savedNotice.parse(published.body).data.notice;
   const revision = publishedNotice.revision;
   const inbox = await request(viewerPath, 'GET', valid());
   expect(inbox.body).toHaveProperty('banner.id', id);
   expect(inbox.body).toHaveProperty('unreadCount', 1);
+  expect(inbox.body).toHaveProperty('countValidUntil', null);
   expect(inbox.body).toHaveProperty('items.0.body', input.body);
   expect(inbox.headers.get('cache-control')).toContain('no-store');
   expect(
@@ -204,6 +209,7 @@ it('publishes, reads, edits, withdraws and deletes via actual loopback HTTP with
     'banner',
     null
   );
+  expect((await request(where, 'PUT', admin(), input)).status).toBe(400);
   const update = await request(where, 'PUT', admin(), {
     ...input,
     banner: false,
@@ -234,14 +240,36 @@ it('publishes, reads, edits, withdraws and deletes via actual loopback HTTP with
     (await request(viewerPath + '/Title?kind=series&tmdb=abc', 'GET', valid()))
       .status
   ).toBe(400);
-  expect((await request(where + '/withdraw', 'POST', admin())).status).toBe(
-    200
-  );
+  const latest = savedNotice.parse(update.body).data.notice;
+  for (const [path, method] of [
+    [where + '/withdraw', 'POST'],
+    [where, 'DELETE'],
+  ] as const) {
+    expect((await request(path, method, admin())).status).toBe(400);
+    expect(
+      (
+        await request(path, method, admin(), {
+          expectedUpdatedAt: publishedNotice.updatedAt,
+        })
+      ).status
+    ).toBe(409);
+  }
+  const withdrawal = await request(where + '/withdraw', 'POST', admin(), {
+    expectedUpdatedAt: latest.updatedAt,
+  });
+  expect(withdrawal.status).toBe(200);
+  const withdrawn = savedNotice.parse(withdrawal.body).data.notice;
   expect(
     (await request(viewerPath + '/Title?kind=series&tmdb=701', 'GET', valid()))
       .body
   ).toHaveProperty('total', 0);
-  expect((await request(where, 'DELETE', admin())).status).toBe(200);
+  expect(
+    (
+      await request(where, 'DELETE', admin(), {
+        expectedUpdatedAt: withdrawn.updatedAt,
+      })
+    ).status
+  ).toBe(200);
   expect((await request(adminPath, 'GET', admin())).body).toHaveProperty(
     'data.total',
     0

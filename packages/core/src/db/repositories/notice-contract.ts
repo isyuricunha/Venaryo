@@ -23,6 +23,38 @@ export function isNoticeProviderId(
   );
 }
 
+/** An actionable notice must be attached to the actual descriptor requested by the
+ * player. Addon metadata keys/labels are hints, not proof of an alias. Keep the
+ * numeric component as text (large IDs must not be rounded via Number). */
+export function canonicalNoticeTarget(d: {
+  k: string;
+  i?: string;
+  t?: string;
+}): Omit<NoticeTarget, 'label'> | undefined {
+  if (
+    (d.k !== 'movie' && d.k !== 'series') ||
+    !d.i ||
+    (d.t !== d.k && d.t !== 'anime')
+  )
+    return;
+  const m =
+    /^(tt|imdb|tmdb|tvdb|kitsu|anilist|mal|anidb_id|anidbid|anidb|simkl|trakt)[:-]?([0-9]{1,18})$/.exec(
+      d.i
+    );
+  if (!m) return;
+  const prefix = m[1];
+  const provider = (
+    prefix === 'tt'
+      ? 'imdb'
+      : prefix === 'anidb_id' || prefix === 'anidbid'
+        ? 'anidb'
+        : prefix
+  ) as NoticeProvider;
+  const id = provider === 'imdb' ? 'tt' + m[2] : m[2];
+  if (!isNoticeProviderId(provider, id)) return;
+  return { kind: d.k, provider, id };
+}
+
 // Control characters and directional overrides do not belong in an
 // announcement; keep ordinary Unicode and allow line breaks in the body.
 const controls = /[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/u;

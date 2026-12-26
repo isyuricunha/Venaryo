@@ -120,6 +120,13 @@ async function locked(db: DbDriver, id: string): Promise<AdminNotice> {
   if (!row) throw new NoticeError(404, 'Notice not found');
   return admin(row);
 }
+function requireCurrent(old: AdminNotice, expected: number): void {
+  if (old.updatedAt !== expected)
+    throw new NoticeError(
+      409,
+      'The notice has changed; reload before continuing'
+    );
+}
 async function snapshot<T>(fn: (tx: DbDriver) => Promise<T>): Promise<T> {
   return getDb().tx(async (tx) => {
     // The badge, banner and list must reflect the same publication state.
@@ -163,14 +170,10 @@ export class NoticeRepository {
        ${t?.id ?? null},${t?.label ?? null},${v.startsAt},${v.expiresAt},'draft',1,${now},${now},${actor},${actor}) RETURNING *`);
     return admin(row);
   }
-  static edit(id: string, v: NoticeInput, actor: string, expected?: number) {
+  static edit(id: string, v: NoticeInput, actor: string, expected: number) {
     return getDb().tx(async (db) => {
       const old = await locked(db, id);
-      if (expected !== undefined && old.updatedAt !== expected)
-        throw new NoticeError(
-          409,
-          'The notice has changed; reload before editing'
-        );
+      requireCurrent(old, expected);
       if (same(old, v)) return old;
       const t = v.target,
         now = nextTime(old);
@@ -182,9 +185,15 @@ export class NoticeRepository {
       );
     });
   }
-  static status(id: string, status: 'published' | 'withdrawn', actor: string) {
+  static status(
+    id: string,
+    status: 'published' | 'withdrawn',
+    actor: string,
+    expected: number
+  ) {
     return getDb().tx(async (db) => {
       const old = await locked(db, id);
+      requireCurrent(old, expected);
       if (old.status === status) return old;
       const now = nextTime(old);
       if (
@@ -202,12 +211,12 @@ export class NoticeRepository {
       );
     });
   }
-  static async remove(id: string) {
-    if (
-      !(await getDb().exec(sql`DELETE FROM venaryo_notices WHERE id=${id}`))
-        .rowCount
-    )
-      throw new NoticeError(404, 'Notice not found');
+  static remove(id: string, expected: number) {
+    return getDb().tx(async (db) => {
+      const old = await locked(db, id);
+      requireCurrent(old, expected);
+      await db.exec(sql`DELETE FROM venaryo_notices WHERE id=${id}`);
+    });
   }
   static inbox(o: Owner, p: Page, now = Date.now()) {
     return snapshot(async (db) => {
@@ -217,6 +226,16 @@ export class NoticeRepository {
         read_count: number | string;
       }>(sql`SELECT COUNT(*) AS total,COUNT(r.notice_id) AS read_count
         FROM venaryo_notices n ${reads(o)} WHERE ${visible(now)} AND ${scope}`);
+      // A badge may include notices outside this page. Expose the next UTC
+      // boundary at which the count can change without a publication/edit.
+      const clock = await db.one<{
+        boundary: number | string | null;
+      }>(sql`SELECT MIN(
+        CASE WHEN n.starts_at > ${now} THEN n.starts_at ELSE n.expires_at END
+      ) AS boundary FROM venaryo_notices n ${reads(o)}
+        WHERE n.status='published' AND n.target_kind IS NULL AND r.notice_id IS NULL
+        AND (n.expires_at IS NULL OR n.expires_at > ${now})
+        AND (n.starts_at > ${now} OR n.expires_at > ${now})`);
       const banner =
         await db.maybeOne<Row>(sql`SELECT ${fields},r.revision AS receipt FROM venaryo_notices n ${reads(o)}
         WHERE ${visible(now)} AND ${scope} AND n.banner=1 AND r.notice_id IS NULL ${recent} LIMIT 1`);
@@ -225,6 +244,7 @@ export class NoticeRepository {
         total: Number(counts.total),
         unreadCount: Number(counts.total) - Number(counts.read_count),
         banner: banner ? viewer(banner) : null,
+        countValidUntil: num(clock.boundary),
       };
     });
   }

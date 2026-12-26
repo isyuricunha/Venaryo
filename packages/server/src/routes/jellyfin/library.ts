@@ -43,6 +43,7 @@ import {
   supportsExtra,
   type ContentKind,
   stripInternal,
+  noticeTitleDetail,
   type JellyfinItem,
   type MetaPreview,
   type ViewEntry,
@@ -1466,7 +1467,7 @@ router.get(
       res.status(404).json({ Message: 'Item not found' });
       return;
     }
-    res.json(stripInternal(item));
+    res.json(noticeTitleDetail(item));
   })
 );
 
