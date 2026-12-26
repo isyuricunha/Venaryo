@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   activeBanner,
+  globalUnreadCount,
+  type GlobalNoticePage,
   isNoticeActive,
   nextNoticeBoundary,
   nextNoticeOffset,
@@ -63,4 +65,28 @@ test('paging uses the server result, including shortened and empty pages', () =>
   assert.equal(nextNoticeOffset({ items: [notice], total: 3 }, 0), 1);
   assert.equal(nextNoticeOffset({ items: [notice], total: 3 }, 2), undefined);
   assert.equal(nextNoticeOffset({ items: [], total: 3 }, 1), undefined);
+});
+
+test('global totals expire exactly at a server boundary, even when the changing notice is on another page', () => {
+  const first: GlobalNoticePage = {
+    items: [{ ...notice, read: true }],
+    total: 21,
+    unreadCount: 2,
+    countValidUntil: 50,
+    banner: null,
+  };
+  const second = {
+    ...first,
+    items: [{ ...notice, expiresAt: 50 }],
+  };
+  assert.equal(globalUnreadCount(first, 49), 2);
+  assert.equal(globalUnreadCount(second, 49), 2);
+  assert.equal(globalUnreadCount(first, 50), null);
+  assert.equal(globalUnreadCount(second, 51), null);
+  assert.equal(
+    globalUnreadCount({ ...first, unreadCount: 1, countValidUntil: 90 }, 50),
+    1
+  );
+  assert.equal(globalUnreadCount({ ...first, countValidUntil: null }, 500), 2);
+  assert.equal(globalUnreadCount(undefined, 50), null);
 });

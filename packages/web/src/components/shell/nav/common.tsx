@@ -19,12 +19,14 @@ export function NavTab({
   item,
   icon,
   named = true,
+  displayName,
   className,
   ...props
 }: {
   item: Pick<SidebarItem, 'id' | 'name' | 'isCurrent'>;
   icon: React.ReactNode;
   named?: boolean;
+  displayName?: string;
 } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <button
@@ -43,7 +45,7 @@ export function NavTab({
     >
       {icon}
       <span className={cn('max-w-full truncate', !named && 'sr-only')}>
-        {item.name}
+        {displayName ?? item.name}
       </span>
     </button>
   );
@@ -65,6 +67,10 @@ const BAR_PAGES: ReadonlySet<string> = new Set([
 ]);
 export const onBar = (item: Pick<SidebarItem, 'id'>) =>
   !!item.id && BAR_PAGES.has(item.id);
+
+/** The mobile bar includes a dedicated bell; its account menu uses the same predicate. */
+export const onMobileBar = (item: Pick<SidebarItem, 'id'>) =>
+  onBar(item) || item.id === 'notices';
 
 /** Moving into a TV's navigation lands on the current page, as on TV menus. */
 export const ENTER_CURRENT = '[aria-current="page"]';

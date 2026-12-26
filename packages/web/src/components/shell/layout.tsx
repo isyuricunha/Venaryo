@@ -78,7 +78,7 @@ import {
 } from '@/lib/artwork/background';
 import { HistoryButtons } from './history-buttons';
 import { ConnectionNote } from './unreachable';
-import { Logo, onBar } from './nav/common';
+import { Logo, onMobileBar } from './nav/common';
 import { SidebarAccount } from './nav/account';
 import { MobileNav } from './nav/mobile-nav';
 import { TouchRail } from './nav/touch-rail';
@@ -430,7 +430,7 @@ export function WebLayout() {
                 calendar,
                 playlists,
                 together,
-                ...items.filter(onBar),
+                ...items.filter(onMobileBar),
               ]}
               menuItems={several ? [settingsItem, switchItem] : [settingsItem]}
               wide={nav === 'bar'}

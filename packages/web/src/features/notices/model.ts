@@ -39,11 +39,25 @@ export interface NoticePage {
 
 export interface GlobalNoticePage extends NoticePage {
   unreadCount: number;
+  /** First known future unread-count transition, across every page. */
+  countValidUntil: number | null;
   /** Independent of pagination: at most one highlighted unread global notice. */
   banner: ViewerNotice | null;
 }
 
 export const NOTICE_PAGE_SIZE = 20;
+
+/** A stale total must not be guessed from only the visible page. */
+export function globalUnreadCount(
+  page: GlobalNoticePage | undefined,
+  now: number
+): number | null {
+  if (!page) return null;
+  const until = page.countValidUntil;
+  return until === null || (Number.isFinite(until) && now < until)
+    ? page.unreadCount
+    : null;
+}
 
 export function isNoticeActive(
   notice: Pick<ViewerNotice, 'startsAt' | 'expiresAt'>,

@@ -4,7 +4,7 @@ import type { SidebarItem } from '@aiostreams/ui/shared/sidebar';
 import { cn } from '@aiostreams/ui/core/styling';
 import { GlassSurface } from '@/components/shell/glass-surface';
 import { useScrollAway } from '@/components/shell/page-scroll';
-import { NavTab, onBar, select } from './common';
+import { NavTab, onMobileBar, select } from './common';
 import { AccountMenu, YouIcon } from './account';
 
 export function MobileNav({
@@ -21,9 +21,10 @@ export function MobileNav({
   wide: boolean;
   named: boolean;
 }) {
-  const inMenu = [...places.filter((item) => !onBar(item)), ...menuItems].some(
-    (item) => item.isCurrent
-  );
+  const inMenu = [
+    ...places.filter((item) => !onMobileBar(item)),
+    ...menuItems,
+  ].some((item) => item.isCurrent);
   // The same height either way, as pages keep the bar's room free.
   const tab = cn(
     'gap-0.5 rounded-full px-1 text-[0.65rem]',
@@ -55,8 +56,10 @@ export function MobileNav({
             <NavTab
               key={item.id}
               data-ui="mobile-nav-item"
-              data-shown={onBar(item) || item.id === 'notices' || undefined}
+              data-shown={onMobileBar(item) || undefined}
               item={item}
+              displayName={item.id === 'notices' ? t`Notices` : undefined}
+              aria-label={item.id === 'notices' ? item.name : undefined}
               icon={Icon && <Icon className={named ? 'text-xl' : 'text-2xl'} />}
               onClick={select(item)}
               named={named}

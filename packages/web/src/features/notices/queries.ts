@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  onlineManager,
   useInfiniteQuery,
   useMutation,
   useQuery,
@@ -10,6 +11,7 @@ import { useFeature } from '@/lib/jellyfin/server-info';
 import { useSession } from '@/lib/jellyfin/session';
 import {
   NOTICE_PAGE_SIZE,
+  globalUnreadCount,
   nextNoticeBoundary,
   nextNoticeOffset,
   type GlobalNoticePage,
@@ -35,10 +37,17 @@ const common = {
 export function useGlobalNotices(offset = 0, enabled = true, poll = false) {
   const { client, user } = useSession();
   const supported = useFeature('notices');
-  return useQuery({
+  const scope = useKey();
+  const cache = useQueryClient();
+  const key = React.useMemo(
+    () => [...scope, 'notices', 'global', offset],
+    [scope, offset]
+  );
+  const active = enabled && supported && !!user.Id && !!client.token;
+  const query = useQuery({
     ...common,
-    queryKey: [...useKey(), 'notices', 'global', offset],
-    enabled: enabled && supported && !!user.Id && !!client.token,
+    queryKey: key,
+    enabled: active,
     refetchInterval: enabled && poll ? MINUTE : false,
     queryFn: ({ signal }) =>
       client.request<GlobalNoticePage>('GET', PATH, {
@@ -47,6 +56,29 @@ export function useGlobalNotices(offset = 0, enabled = true, poll = false) {
         signal,
       }),
   });
+  const deadline = query.data?.countValidUntil;
+  const now = useNoticeClock([], active, deadline);
+  const unreadCount = globalUnreadCount(query.data, now);
+  const expired = deadline != null && now >= deadline;
+
+  // One invalidation per locally observed transition. Multiple observers of
+  // the same page share a query; inactive pages will refetch on their next use.
+  // A failed request (or a response with the same expired boundary) must not
+  // create a retry loop. The regular poll and reconnect/focus can recover it.
+  React.useEffect(() => {
+    if (!active || !expired || cache.getQueryState(key)?.isInvalidated) return;
+    void cache.invalidateQueries(
+      {
+        queryKey: key,
+        exact: true,
+        refetchType:
+          onlineManager.isOnline() && !document.hidden ? 'active' : 'none',
+      },
+      { cancelRefetch: false }
+    );
+  }, [active, expired, deadline, cache, key]);
+
+  return { ...query, unreadCount };
 }
 
 export function useTitleNotices(ids: NoticeTitleIds | null, enabled = true) {
@@ -96,17 +128,23 @@ export function useMarkNoticesRead() {
 /** Stop showing an expired notice on an open screen, including when offline. */
 export function useNoticeClock(
   notices: readonly ViewerNotice[],
-  enabled = true
+  enabled = true,
+  countValidUntil?: number | null
 ): number {
   const [, tick] = React.useReducer((value: number) => value + 1, 0);
   const now = Date.now();
-  const boundary = enabled ? nextNoticeBoundary(notices, now) : Infinity;
+  let boundary = enabled ? nextNoticeBoundary(notices, now) : Infinity;
+  if (enabled && countValidUntil != null && countValidUntil > now)
+    boundary = Math.min(boundary, countValidUntil);
   React.useEffect(() => {
     if (!Number.isFinite(boundary)) return;
-    const timer = window.setTimeout(
-      tick,
-      Math.max(0, Math.min(2_147_483_646, boundary - Date.now()))
-    );
+    let timer: number;
+    const schedule = () => {
+      const remaining = boundary - Date.now();
+      if (remaining <= 0) return tick();
+      timer = window.setTimeout(schedule, Math.min(2_147_483_646, remaining));
+    };
+    schedule();
     return () => window.clearTimeout(timer);
   }, [boundary]);
   React.useEffect(() => {

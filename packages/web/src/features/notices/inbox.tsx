@@ -32,8 +32,7 @@ export function useNoticesNav(
   active: boolean
 ): SidebarItem | null {
   const available = useFeature('notices');
-  const { data } = useGlobalNotices(0, active, true);
-  const count = data?.unreadCount ?? 0;
+  const { unreadCount: count } = useGlobalNotices(0, active, true);
   const name = count ? t`Notices (${count})` : t`Notices`;
   const Icon = React.useMemo(
     () =>
@@ -139,7 +138,7 @@ export function NoticesPage() {
       (n) => n.target === null && isNoticeActive(n, now)
     ) ?? [];
   const total = list.data?.total;
-  const unread = list.data?.unreadCount ?? 0;
+  const unread = list.unreadCount;
   const { i18n } = useLingui();
   const date = React.useMemo(
     () =>
@@ -165,12 +164,15 @@ export function NoticesPage() {
       <PageHeader
         title={<Trans>Notices</Trans>}
         beside={
-          available && unread > 0 ? (
-            <span className="text-sm font-medium text-amber-300">{t`Unread: ${unread}`}</span>
+          available && unread !== null && unread > 0 ? (
+            <span
+              data-ui="notice-unread-count"
+              className="text-sm font-medium text-amber-300"
+            >{t`Unread: ${unread}`}</span>
           ) : undefined
         }
         actions={
-          available && unread > 0 ? (
+          available && unread !== null && unread > 0 ? (
             <button
               type="button"
               className={cn(control, 'border border-white/15')}

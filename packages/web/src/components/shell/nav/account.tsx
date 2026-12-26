@@ -17,7 +17,7 @@ import { serverAddress } from '@/lib/jellyfin/servers';
 import { useServerInfo } from '@/lib/jellyfin/server-info';
 import { useDownloadList } from '@/lib/downloads';
 import { UserAvatar } from '@/components/user-avatar';
-import { onBar } from './common';
+import { onMobileBar } from './common';
 
 /** The signed-in user's picture, in a sidebar item's icon slot. */
 function SidebarAvatar({
@@ -126,7 +126,9 @@ export function AccountMenu({
                   key={item.name}
                   data-ui={group === places ? 'account-menu-page' : undefined}
                   data-name={item.id}
-                  data-shown={(group === places && onBar(item)) || undefined}
+                  data-shown={
+                    (group === places && onMobileBar(item)) || undefined
+                  }
                   onClick={item.onClick}
                 >
                   {Icon && <Icon className="text-lg" />}

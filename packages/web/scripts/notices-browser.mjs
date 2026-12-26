@@ -21,6 +21,10 @@ const rows = new Map();
 const mistakes = [];
 const authHeader = [];
 const readCalls = [];
+const listCalls = [];
+const serverNow = new Map();
+const disconnected = new Set();
+const offlineNoticeCalls = [];
 let supported = true;
 let failure = false;
 let conflict = false;
@@ -39,7 +43,7 @@ const notice = (id, title, extra = {}) => ({
   ...extra,
 });
 
-async function open(name, width, locale = 'en-GB') {
+async function open(name, width, locale = 'en-GB', options = {}) {
   const profile = {
     Id: name,
     Name: name,
@@ -47,13 +51,16 @@ async function open(name, width, locale = 'en-GB') {
     Policy: { EnableMediaPlayback: true },
     Configuration: {},
   };
-  rows.set(name, [
-    notice('highlighted', 'Recording notice', {
-      banner: true,
-      severity: 'warning',
-    }),
-    notice('ordinary', 'Subtitle update'),
-  ]);
+  rows.set(
+    name,
+    options.rows ?? [
+      notice('highlighted', 'Recording notice', {
+        banner: true,
+        severity: 'warning',
+      }),
+      notice('ordinary', 'Subtitle update'),
+    ]
+  );
   const ctx = await browser.newContext({
     viewport: { width, height: 820 },
     locale,
@@ -64,8 +71,14 @@ async function open(name, width, locale = 'en-GB') {
   page.setDefaultTimeout(12_000);
   page.on('pageerror', (err) => mistakes.push(err.message));
   await page.routeWebSocket('**/socket*', () => {});
+  if (options.time != null) {
+    serverNow.set(name, options.time);
+    await page.clock.install({ time: options.time });
+  }
   await page.addInitScript(
-    (name) =>
+    ({ name, iconOnly }) => {
+      if (iconOnly)
+        localStorage.setItem('aiostreams-web-interface-tab-names', 'hidden');
       localStorage.setItem(
         'jellyfin_credentials',
         JSON.stringify({
@@ -80,8 +93,9 @@ async function open(name, width, locale = 'en-GB') {
             },
           ],
         })
-      ),
-    name
+      );
+    },
+    { name, iconOnly: options.iconOnly }
   );
   await ctx.route('**/*', async (route) => {
     const req = route.request(),
@@ -109,6 +123,12 @@ async function open(name, width, locale = 'en-GB') {
         headers: { 'cache-control': 'no-store' },
         body: JSON.stringify(data),
       });
+    // Intercepted responses can reach Chromium even when its network
+    // emulator is offline. Model the unreachable server independently.
+    if (disconnected.has(name)) {
+      if (p.includes('/Venaryo/Notices')) offlineNoticeCalls.push(name);
+      return route.abort('internetdisconnected');
+    }
     if (p.endsWith('/System/Info/Public'))
       return json({
         Id: 'server-fixture',
@@ -145,11 +165,23 @@ async function open(name, width, locale = 'en-GB') {
         return json({ ok: true });
       }
       const offset = Number(url.searchParams.get('offset') || 0);
+      listCalls.push([name, offset]);
+      const now = serverNow.get(name) ?? Date.now();
+      const active = data.filter(
+        (n) =>
+          (n.startsAt == null || n.startsAt <= now) &&
+          (n.expiresAt == null || n.expiresAt > now)
+      );
+      const deadline = data
+        .filter((n) => !n.read)
+        .flatMap((n) => [n.startsAt, n.expiresAt])
+        .filter((edge) => edge != null && edge > now);
       return json({
-        items: data.slice(offset, offset + 20),
-        total: data.length,
-        unreadCount: data.filter((n) => !n.read).length,
-        banner: data.find((n) => n.banner && !n.read) ?? null,
+        items: active.slice(offset, offset + 20),
+        total: active.length,
+        unreadCount: active.filter((n) => !n.read).length,
+        countValidUntil: deadline.length ? Math.min(...deadline) : null,
+        banner: active.find((n) => n.banner && !n.read) ?? null,
       });
     }
     return json({ Items: [], TotalRecordCount: 0 });
@@ -251,6 +283,171 @@ try {
     '390px: failed request and explicit retry through the actual screen'
   );
   await failed.ctx.close();
+
+  // The changing notices are on later pages (or not visible yet). The
+  // page-one count cannot be corrected by subtracting its own expired rows.
+  const baseTime = Date.parse('2026-12-26T12:00:00Z');
+  const expiry = baseTime + 20_000;
+  const start = baseTime + 40_000;
+  const fixedRows = [
+    ...Array.from({ length: 20 }, (_, i) =>
+      notice('read-' + i, 'Already read ' + i, { read: true })
+    ),
+    notice('later-expiring', 'Later page expires', { expiresAt: expiry }),
+    notice('later-scheduled', 'New announcement', { startsAt: start }),
+  ];
+  const onlineExpiry = await open('boundary-online', 320, 'en-GB', {
+    rows: fixedRows.map((row) => ({ ...row })),
+    time: baseTime,
+    iconOnly: true,
+  });
+  const e = onlineExpiry.page;
+  const eBell = e.locator('[data-ui=mobile-nav] [data-name=notices]');
+  await eBell
+    .and(e.getByRole('button', { name: 'Notices (1)', exact: true }))
+    .waitFor();
+  await fits(e);
+  await eBell.focus();
+  await e.keyboard.press('Enter');
+  await e
+    .locator('[data-ui=notice-unread-count]')
+    .getByText('Unread: 1')
+    .waitFor();
+  assert.equal(await e.locator('[data-notice-id=later-expiring]').count(), 0);
+  const beforeBoundary = listCalls.filter(
+    ([who]) => who === 'boundary-online'
+  ).length;
+  serverNow.set('boundary-online', expiry + 1);
+  await e.clock.fastForward(expiry + 1 - (await e.evaluate(() => Date.now())));
+  await e.waitForFunction(
+    () => !document.querySelector('[data-ui=notice-unread-count]')
+  );
+  await eBell
+    .and(e.getByRole('button', { name: 'Notices', exact: true }))
+    .waitFor();
+  await e.waitForFunction(
+    () => !document.querySelector('[data-action=mark-all-notices-read]')
+  );
+  for (
+    let i = 0;
+    i < 40 &&
+    listCalls.filter(([who]) => who === 'boundary-online').length ===
+      beforeBoundary;
+    i++
+  )
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  const afterBoundary = listCalls.filter(
+    ([who]) => who === 'boundary-online'
+  ).length;
+  assert.equal(
+    afterBoundary,
+    beforeBoundary + 1,
+    'one request for shared page-zero observers'
+  );
+  await e.clock.fastForward(500);
+  assert.equal(
+    listCalls.filter(([who]) => who === 'boundary-online').length,
+    afterBoundary
+  );
+  serverNow.set('boundary-online', start + 1);
+  await e.clock.fastForward(start + 1 - (await e.evaluate(() => Date.now())));
+  await eBell
+    .and(e.getByRole('button', { name: 'Notices (1)', exact: true }))
+    .waitFor();
+  await e
+    .locator('[data-ui=notice-unread-count]')
+    .getByText('Unread: 1')
+    .waitFor();
+  await e.getByRole('button', { name: 'Next', exact: true }).click();
+  await e.locator('[data-notice-id=later-scheduled]').waitFor();
+  assert.equal(await e.locator('[data-notice-id=later-expiring]').count(), 0);
+  await e.getByRole('button', { name: 'Account', exact: true }).click();
+  await e.locator('[data-ui=account-menu]').waitFor();
+  assert.equal(
+    await e
+      .locator('[data-ui=account-menu] [data-name=notices]:visible')
+      .count(),
+    0
+  );
+  assert.equal(
+    await e.locator('[data-ui=mobile-nav] [aria-current=page]').count(),
+    1
+  );
+  passed.push(
+    'global expiry and scheduled start outside the loaded page refresh once online; keyboard/icon-only bar has one active notice entry'
+  );
+  await onlineExpiry.ctx.close();
+
+  const offlineExpiry = await open('boundary-offline', 390, 'en-GB', {
+    rows: fixedRows.slice(0, -1).map((row) => ({ ...row })),
+    time: baseTime,
+  });
+  const o = offlineExpiry.page;
+  const oBell = o.locator('[data-ui=mobile-nav] [data-name=notices]');
+  await oBell
+    .and(o.getByRole('button', { name: 'Notices (1)', exact: true }))
+    .waitFor();
+  await oBell.click();
+  await o
+    .locator('[data-ui=notice-unread-count]')
+    .getByText('Unread: 1')
+    .waitFor();
+  await o.getByRole('button', { name: 'Next', exact: true }).click();
+  await o.locator('[data-notice-id=later-expiring]').waitFor();
+  // Browser's native offline signal drives the app's TanStack online manager.
+  disconnected.add('boundary-offline');
+  await offlineExpiry.ctx.setOffline(true);
+  // On intercepted fixture origins Chromium may not send the network
+  // events consistently; deliver the platform signal explicitly as well.
+  await o.evaluate(() => window.dispatchEvent(new Event('offline')));
+  await o
+    .getByText("You're offline. Notices will refresh when you reconnect.", {
+      exact: true,
+    })
+    .waitFor();
+  const beforeOfflineEdge = listCalls.filter(
+    ([who]) => who === 'boundary-offline'
+  ).length;
+  serverNow.set('boundary-offline', expiry + 1);
+  await o.clock.fastForward(expiry + 1 - (await o.evaluate(() => Date.now())));
+  await o
+    .locator('[data-notice-id=later-expiring]')
+    .waitFor({ state: 'detached' });
+  await oBell
+    .and(o.getByRole('button', { name: 'Notices', exact: true }))
+    .waitFor();
+  assert.equal(await o.locator('[data-ui=notice-unread-count]').count(), 0);
+  assert.equal(
+    await o.locator('[data-action=mark-all-notices-read]').count(),
+    0
+  );
+  assert.equal(
+    listCalls.filter(([who]) => who === 'boundary-offline').length,
+    beforeOfflineEdge
+  );
+  assert.equal(offlineNoticeCalls.includes('boundary-offline'), false);
+  disconnected.delete('boundary-offline');
+  await offlineExpiry.ctx.setOffline(false);
+  await o.evaluate(() => window.dispatchEvent(new Event('online')));
+  await o
+    .getByText("You're offline. Notices will refresh when you reconnect.", {
+      exact: true,
+    })
+    .waitFor({ state: 'detached' });
+  await o.locator('[data-notice-id=read-0]').waitFor();
+  assert.equal(await o.locator('[data-ui=notice-unread-count]').count(), 0);
+  assert.equal(
+    await o.locator('[data-action=mark-all-notices-read]').count(),
+    0
+  );
+  assert.ok(
+    listCalls.filter(([who]) => who === 'boundary-offline').length >
+      beforeOfflineEdge
+  );
+  passed.push(
+    'paged offline expiry hides stale badge, count, expired row and bulk action; reconnect repairs pagination'
+  );
+  await offlineExpiry.ctx.close();
 
   supported = false;
   const old = await open('old', 390);
