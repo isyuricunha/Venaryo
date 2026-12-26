@@ -3319,6 +3319,7 @@ msgstr "Noch nichts gestartet. Was jetzt jemand abspielt, wird für alle abgespi
 msgid "Notice pages"
 msgstr ""
 
+#: src/components/shell/nav/mobile-nav.tsx
 #: src/features/notices/inbox.tsx
 msgid "Notices"
 msgstr ""

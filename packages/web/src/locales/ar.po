@@ -3327,6 +3327,7 @@ msgstr "لا شيء بعد. أي شيء يشغّله أي شخص يُشغَّل 
 msgid "Notice pages"
 msgstr ""
 
+#: src/components/shell/nav/mobile-nav.tsx
 #: src/features/notices/inbox.tsx
 msgid "Notices"
 msgstr ""

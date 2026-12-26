@@ -3317,6 +3317,7 @@ msgstr "Ingenting ennå. Alt noen spiller nå, spilles for alle."
 msgid "Notice pages"
 msgstr ""
 
+#: src/components/shell/nav/mobile-nav.tsx
 #: src/features/notices/inbox.tsx
 msgid "Notices"
 msgstr ""

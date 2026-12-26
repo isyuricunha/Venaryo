@@ -3299,6 +3299,7 @@ msgstr "עדיין אין כלום. כל מה שמישהו יפעיל מעכשי
 msgid "Notice pages"
 msgstr ""
 
+#: src/components/shell/nav/mobile-nav.tsx
 #: src/features/notices/inbox.tsx
 msgid "Notices"
 msgstr ""

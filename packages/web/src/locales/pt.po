@@ -3350,6 +3350,7 @@ msgstr "Ainda nada. Tudo o que alguém reproduzir agora é reproduzido para todo
 msgid "Notice pages"
 msgstr ""
 
+#: src/components/shell/nav/mobile-nav.tsx
 #: src/features/notices/inbox.tsx
 msgid "Notices"
 msgstr ""

@@ -3327,6 +3327,7 @@ msgstr "Încă nimic. Orice redă cineva acum se redă pentru toți."
 msgid "Notice pages"
 msgstr ""
 
+#: src/components/shell/nav/mobile-nav.tsx
 #: src/features/notices/inbox.tsx
 msgid "Notices"
 msgstr ""

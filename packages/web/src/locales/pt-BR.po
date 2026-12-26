@@ -3299,6 +3299,7 @@ msgstr "Ainda não há nada. A partir de agora, tudo o que alguém reproduzir se
 msgid "Notice pages"
 msgstr "Páginas de avisos"
 
+#: src/components/shell/nav/mobile-nav.tsx
 #: src/features/notices/inbox.tsx
 msgid "Notices"
 msgstr "Avisos"

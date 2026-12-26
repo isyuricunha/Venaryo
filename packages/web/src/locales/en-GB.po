@@ -3295,6 +3295,7 @@ msgstr "Nothing yet. Anything anyone plays now plays for everyone."
 msgid "Notice pages"
 msgstr "Notice pages"
 
+#: src/components/shell/nav/mobile-nav.tsx
 #: src/features/notices/inbox.tsx
 msgid "Notices"
 msgstr "Notices"

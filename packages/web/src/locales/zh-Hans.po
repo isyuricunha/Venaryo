@@ -3353,6 +3353,7 @@ msgstr "目前还没有内容。任何人现在播放的内容都会同步给所
 msgid "Notice pages"
 msgstr ""
 
+#: src/components/shell/nav/mobile-nav.tsx
 #: src/features/notices/inbox.tsx
 msgid "Notices"
 msgstr ""

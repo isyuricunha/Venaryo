@@ -3356,6 +3356,7 @@ msgstr "Rien pour l'instant. Tout ce que quelqu'un lancera sera lu pour tout le 
 msgid "Notice pages"
 msgstr ""
 
+#: src/components/shell/nav/mobile-nav.tsx
 #: src/features/notices/inbox.tsx
 msgid "Notices"
 msgstr ""

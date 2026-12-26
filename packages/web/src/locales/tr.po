@@ -3352,6 +3352,7 @@ msgstr "Henüz içerik yok. Bundan sonra birinin başlattığı içerik herkes i
 msgid "Notice pages"
 msgstr ""
 
+#: src/components/shell/nav/mobile-nav.tsx
 #: src/features/notices/inbox.tsx
 msgid "Notices"
 msgstr ""
