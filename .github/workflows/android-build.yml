@@ -131,6 +131,18 @@ jobs:
           # The APKs first, so update.json never names one that isn't there yet.
           gh release upload "$FEED" packages/android/out/*.apk packages/android/out/*.apk.xz --clobber
           gh release upload "$FEED" packages/android/out/update.json --clobber
-      - name: Attach to the release
-        if: inputs.release != ''
-        run: gh release upload "${{ inputs.release }}" packages/android/out/*.apk --clobber
+      - name: Keep this version's own release
+        env:
+          RELEASE: ${{ inputs.release }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          # The feed always holds the newest build. This keeps every version under
+          # its own tag too, so a particular one can be downloaded later.
+          tag="${RELEASE:-android-v$VERSION$SUFFIX}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" packages/android/out/*.apk packages/android/out/*.apk.xz --clobber
+          else
+            gh release create "$tag" --latest=false --title "Android $VERSION$SUFFIX" \
+              --notes-file notes.md \
+              packages/android/out/*.apk packages/android/out/*.apk.xz
+          fi
