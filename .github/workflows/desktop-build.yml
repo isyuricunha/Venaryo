@@ -119,7 +119,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       FEED: ${{ inputs.channel == 'nightly' && 'desktop-nightly' || 'desktop' }}
-      TITLE: ${{ inputs.channel == 'nightly' && 'Desktop app, nightly' || 'Desktop app' }}
+      TITLE: ${{ inputs.channel == 'nightly' && format('Desktop v{0} nightly', inputs.version) || format('Desktop v{0}', inputs.version) }}
       SUFFIX: ${{ inputs.channel == 'nightly' && '-nightly' || '' }}
       PRERELEASE: ${{ inputs.channel == 'nightly' }}
     steps:
@@ -219,7 +219,7 @@ jobs:
           # The last release, for a delta; the first build of a channel has none.
           vpk download http --url $feed --channel $env:CHANNEL -o releases
           if ($LASTEXITCODE -ne 0) { Write-Host 'No earlier release to build a delta from' }
-          vpk pack --packId aiostreams-desktop --packVersion ${{ inputs.version }} `
+          vpk pack --packId venaryo-desktop --packVersion ${{ inputs.version }} `
             --packDir stage --mainExe aiostreams-desktop.exe --packTitle Venaryo `
             --packAuthors Venaryo --icon packages/desktop/app/icons/venaryo.ico `
             --channel $env:CHANNEL --runtime win-${{ matrix.arch }} --outputDir releases
@@ -337,7 +337,7 @@ jobs:
           # The last release, for a delta; the first build of a channel has none.
           vpk download http --url "$feed" --channel "$CHANNEL" -o releases \
             || echo 'No earlier release to build a delta from'
-          vpk pack --packId aiostreams-desktop --packVersion "$VERSION" \
+          vpk pack --packId venaryo-desktop --packVersion "$VERSION" \
             --packDir stage/AIOStreams.app --mainExe aiostreams-desktop --packTitle Venaryo \
             --packAuthors Venaryo --channel "$CHANNEL" --runtime osx-${{ matrix.arch }} \
             --outputDir releases
@@ -513,7 +513,7 @@ jobs:
           # The last release, for a delta; the first build of a channel has none.
           vpk download http --url "$feed" --channel "$CHANNEL" -o releases \
             || echo 'No earlier release to build a delta from'
-          vpk pack --packId aiostreams-desktop --packVersion "$VERSION" \
+          vpk pack --packId venaryo-desktop --packVersion "$VERSION" \
             --packDir stage/AIOStreams.AppDir --mainExe aiostreams-desktop --packTitle Venaryo \
             --packAuthors Venaryo --channel "$CHANNEL" --runtime linux-${{ matrix.arch }} \
             --outputDir releases
