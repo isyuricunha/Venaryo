@@ -252,6 +252,11 @@ class AndroidReleaseFeed(unittest.TestCase):
                     return None
                 return super().release(tag)
 
+            def upload(self, tag, path, clobber=False):
+                if tag in self.unindexed:
+                    raise AssertionError("Upload before draft visibility")
+                return super().upload(tag, path, clobber)
+
         with tempfile.TemporaryDirectory() as directory, patch.object(feed.time, "sleep"):
             root = Path(directory)
             repo = DelayedRepo()
@@ -278,11 +283,13 @@ class AndroidReleaseFeed(unittest.TestCase):
                      "digest": feed.digest(path)}
             published = dict(row, draft=False)
             missing = subprocess.CalledProcessError(1, "gh", stderr="gh: Not Found (HTTP 404)")
-            with patch.object(feed, "gh", side_effect=[json.dumps(row), json.dumps(asset),
-                        missing, json.dumps(row), json.dumps([[asset]]), json.dumps(published),
+            with patch.object(feed, "gh", side_effect=[json.dumps(row), missing, json.dumps(row), "[[]]",
+                        json.dumps(asset), json.dumps(row), json.dumps([[asset]]), json.dumps(published),
                         json.dumps(published), json.dumps([[asset]])]) as api:
                 result = repo.create(tag, title, notes, [], "")
                 self.assertEqual(result["id"], 100)
+                # Immediately after POST the exact ID is temporarily unreadable.
+                feed.observe(repo, tag, draft=True, title=title)
                 repo.upload(tag, path)
                 checked = feed.observe(repo, tag, [path], draft=True)
                 self.assertEqual(checked["assets"][path.name]["id"], 200)
@@ -290,10 +297,10 @@ class AndroidReleaseFeed(unittest.TestCase):
                 feed.observe(repo, tag, [path], draft=False, title=title)
                 calls = [call.args for call in api.call_args_list]
                 self.assertEqual(calls[0][3], "repos/isyuricunha/Venaryo/releases")
-                self.assertIn("https://uploads.github.com/repos/isyuricunha/Venaryo/releases/100/assets?name=sample.apk", calls[1])
-                self.assertIn("repos/isyuricunha/Venaryo/releases/100", calls[2])
-                self.assertIn("PATCH", calls[5])
-                self.assertIn("repos/isyuricunha/Venaryo/releases/100", calls[5])
+                self.assertIn("https://uploads.github.com/repos/isyuricunha/Venaryo/releases/100/assets?name=sample.apk", calls[4])
+                self.assertIn("repos/isyuricunha/Venaryo/releases/100", calls[1])
+                self.assertIn("PATCH", calls[7])
+                self.assertIn("repos/isyuricunha/Venaryo/releases/100", calls[7])
                 self.assertEqual(sum("POST" in c for c in calls), 2)
                 self.assertFalse(any("releases?per_page=100" in str(a) for c in calls for a in c))
 

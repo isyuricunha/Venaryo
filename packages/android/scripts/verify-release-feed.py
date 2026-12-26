@@ -435,7 +435,8 @@ def publish(repo, folder, archive, feed, version, suffix, title, archive_notes, 
         archived = observe(repo, archive, optional=True)
     if not archived:
         repo.reserve_tag(archive)
-        archived = repo.create(archive, title, archive_notes, [], suffix)
+        repo.create(archive, title, archive_notes, [], suffix)
+        archived = observe(repo, archive, draft=True, title=title)
     assert_archive_identity(repo, archived, archive)
     if archived.get("draft"):
         for path in paths:
@@ -456,7 +457,8 @@ def publish(repo, folder, archive, feed, version, suffix, title, archive_notes, 
     reject_stale(current, version, candidate)
     rolling = current[0]
     if not rolling:
-        rolling = repo.create(feed, title, feed_notes, [], suffix)
+        repo.create(feed, title, feed_notes, [], suffix)
+        rolling = observe(repo, feed, draft=True, title=title)
     installed = rolling["assets"]
     # The prior pointer remains valid through its immutable archive; the
     # rolling tag carries only friendly aliases and its replacement manifest.
