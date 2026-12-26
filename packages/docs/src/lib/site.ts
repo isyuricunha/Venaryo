@@ -8,7 +8,8 @@ const origin = new URL(
 export const SITE_URL = new URL(assetPath('/'), origin).href.replace(/\/$/, '');
 
 export function canonical(path: string): string {
-  return new URL(assetPath(path.endsWith('/') ? path : path + '/'), origin).href;
+  return new URL(assetPath(path.endsWith('/') ? path : path + '/'), origin)
+    .href;
 }
 
 export const sharedOpenGraph = {
