@@ -1,0 +1,460 @@
+"""Exercise Venaryo notices against a fresh, loopback-only app and synthetic viewers.
+
+From a checkout with the core, web and frontend builds: python this_file.py.
+Playwright for Python is required; CHROMIUM_PATH may select an installed browser.
+--api-only needs the core build and server workspace dependencies, not browser assets.
+No live URL, existing credentials, production DB or external media are accepted.
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import selectors
+import subprocess
+import time
+from contextlib import contextmanager
+from urllib.parse import parse_qs, urlsplit
+
+from playwright.sync_api import sync_playwright, expect
+
+
+ROOT = Path(__file__).resolve().parents[2]
+ADMIN = "/api/v1/dashboard/notices"
+VIEW = "/jellyfin/Venaryo/Notices"
+BRIDGE = """
+const { fork } = require('node:child_process');
+const { createInterface } = require('node:readline');
+const child = fork('test/fixtures/self-pin.mjs', [], {
+  execArgv: ['--import','tsx'], silent: true
+});
+child.stdout.resume();
+child.stderr.resume();
+child.on('message', value => process.stdout.write(JSON.stringify(value)+'\\n'));
+const input = createInterface({input:process.stdin});
+input.on('line', line => { if(child.connected) child.send(JSON.parse(line)); });
+input.once('close', () => { if(child.connected) child.send('stop'); });
+child.on('exit', code => process.exit(code || 0));
+"""
+
+
+def ipc(proc, command=None):
+    if command is not None:
+        proc.stdin.write(json.dumps(command) + "\n")
+        proc.stdin.flush()
+    with selectors.DefaultSelector() as sel:
+        sel.register(proc.stdout, selectors.EVENT_READ)
+        if not sel.select(45):
+            raise RuntimeError("Isolated fixture did not answer within 45s")
+    line = proc.stdout.readline()
+    if not line:
+        raise RuntimeError("Isolated app stopped before sending synthetic fixture metadata")
+    return json.loads(line)
+
+
+@contextmanager
+def isolated_app(root=ROOT):
+    operator_password = secrets.token_urlsafe(24)
+    env = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "LD_LIBRARY_PATH") if k in os.environ}
+    env.update(AIOSTREAMS_AUTH="admin:" + operator_password + ",reader:" + operator_password,
+               AIOSTREAMS_AUTH_PERMISSIONS="admin=admin,reader=none",
+               DISABLE_RATE_LIMITS="true")
+    proc = subprocess.Popen(["node", "-e", BRIDGE], cwd=root / "packages/server",
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env)
+    try:
+        data = ipc(proc)
+        assert re.fullmatch(r"http://127\.0\.0\.1:\d+", data["origin"]), "Refusing a non-fixture origin"
+        yield proc, data, operator_password
+    finally:
+        if proc.poll() is None:
+            proc.stdin.close()
+        try:
+            proc.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            proc.terminate()
+            proc.wait(timeout=5)
+
+
+def req(ctx, method, path, *, body=None, status=(200,), token=None):
+    # Never let a fixture token leave its isolated origin; redirects are inspected, not followed.
+    assert path.startswith("/") and not path.startswith("//"), "Absolute request rejected"
+    headers = {"Accept": "application/json"}
+    if token:
+        headers["X-Emby-Token"] = token
+    result = ctx.fetch(path, method=method, headers=headers, data=body,
+                       max_redirects=0, timeout=10000)
+    assert result.status in status, f"{method} {path.partition('?')[0]}: HTTP {result.status}; expected {status}"
+    if "json" not in result.headers.get("content-type", ""):
+        return None
+    return result.json()
+
+
+def operator(ctx, password, user="admin"):
+    req(ctx, "POST", "/api/v1/auth/login", body={"username": user, "password": password})
+
+
+def authenticate(ctx, fixture, profile=None, pin=None):
+    name = fixture["uuid"] + ("/" + profile if profile else "")
+    pw = fixture["password"] + ("/" + pin if pin else "")
+    return req(ctx, "POST", "/jellyfin/Users/AuthenticateByName", body={"Username": name, "Pw": pw})
+
+
+def content(title, **kwargs):
+    return dict({"title": title, "body": "Only synthetic QA data.", "severity": "warning",
+                 "banner": False, "target": None, "startsAt": None, "expiresAt": None}, **kwargs)
+
+
+def create(admin, payload, publish=False):
+    n = req(admin, "POST", ADMIN, body=payload, status=(200, 201))["data"]["notice"]
+    if publish:
+        n = req(admin, "POST", f"{ADMIN}/{n['id']}/publish")["data"]["notice"]
+    return n
+
+
+def feed(ctx, session, suffix=""):
+    return req(ctx, "GET", VIEW + suffix, token=session["AccessToken"])
+
+
+def active_ids(result):
+    return [i["id"] for i in result["items"]]
+
+
+def read(ctx, session, notice, status=(200,)):
+    return req(ctx, "POST", f"{VIEW}/{notice['id']}/read", token=session["AccessToken"],
+               body={"revision": notice["revision"]}, status=status)
+
+
+def check_api(pw, proc, f, password):
+    new_request = lambda: pw.request.new_context(base_url=f["origin"])
+    anon, admin, limited = new_request(), new_request(), new_request()
+    operator(admin, password)
+    operator(limited, password, "reader")
+    req(anon, "GET", ADMIN, status=(401, 403))
+    req(limited, "POST", ADMIN, body=content("Forbidden"), status=(403,))
+    req(anon, "GET", VIEW, status=(401, 403))
+    req(anon, "GET", VIEW, token=f["apiKey"], status=(401, 403))
+    a = authenticate(anon, f, "viewer", f["current"])
+    b = authenticate(anon, f, "sibling", f["sibling"])
+    req(anon, "POST", ADMIN, body=content("Viewer cannot publish"), token=a["AccessToken"], status=(401, 403))
+    req(admin, "POST", ADMIN, body=content(""), status=(400, 422))
+    print("PASS: operator, unprivileged login, profile and API-key boundaries", flush=True)
+    plain = create(admin, content("Silent inbox maintenance"), True)
+    payload = content("Synthetic announcement", banner=True, severity="critical")
+    draft = create(admin, payload)
+    assert active_ids(feed(anon, a)) == [plain["id"]]
+    n = req(admin, "POST", f"{ADMIN}/{draft['id']}/publish")["data"]["notice"]
+    assert feed(anon, a)["unreadCount"] == 2 and feed(anon, b)["unreadCount"] == 2
+    assert feed(anon, a, "?limit=1&offset=1")["banner"]["id"] == n["id"]
+    read(anon, a, n)
+    read(anon, a, n)
+    assert feed(anon, a)["unreadCount"] == 1 and feed(anon, a)["banner"] is None
+    # A separately minted device token for the same profile sees the same receipt.
+    a2 = authenticate(anon, f, "viewer", f["current"])
+    assert feed(anon, a2)["unreadCount"] == 1 and feed(anon, a2)["banner"] is None
+    assert feed(anon, b)["unreadCount"] == 2 and feed(anon, b)["banner"]["id"] == n["id"]
+    req(admin, "POST", f"{ADMIN}/{n['id']}/publish")
+    assert feed(anon, a)["unreadCount"] == 1
+    amended = req(admin, "PUT", f"{ADMIN}/{n['id']}",
+                  body=dict(payload, body="Updated maintenance details."))["data"]["notice"]
+    assert amended["revision"] > n["revision"]
+    read(anon, a, n, status=(409,))
+    assert feed(anon, a)["unreadCount"] == 2
+    req(anon, "POST", VIEW + "/read-all", token=a["AccessToken"])
+    assert feed(anon, a)["unreadCount"] == 0 and feed(anon, b)["unreadCount"] == 2
+    late = ipc(proc, {"type": "create-linked-viewer", "name": "notices-e2e-late"})
+    assert late["type"] == "linked-created"
+    late_session = authenticate(anon, late)
+    assert feed(anon, late_session)["unreadCount"] == 2
+    req(admin, "POST", f"{ADMIN}/{n['id']}/withdraw")
+    assert all(n["id"] not in active_ids(feed(anon, s)) for s in (a, b, late_session))
+    republished = req(admin, "POST", f"{ADMIN}/{n['id']}/publish")["data"]["notice"]
+    assert feed(anon, a)["unreadCount"] == 1
+    read(anon, a, republished)
+    now = int(time.time() * 1000)
+    future = create(admin, content("Future", startsAt=now + 60000, expiresAt=now + 120000), True)
+    assert future["id"] not in active_ids(feed(anon, b))
+    short = create(admin, content("Short lived", expiresAt=now + 4000), True)
+    assert short["id"] in active_ids(feed(anon, b))
+    deadline = time.monotonic() + 7
+    while short["id"] in active_ids(feed(anon, b)):
+        assert time.monotonic() < deadline, "Expired notice remained visible"
+        time.sleep(0.15)
+    print("PASS: publication/republish/edit, independent reads and later account, schedule/expiry", flush=True)
+    targets = [("series", "imdb", "tt8900001", "Same title"),
+               ("movie", "tmdb", "890002", "Same title"), ("series", "kitsu", "890002", "Same title")]
+    notices = []
+    for index, (kind, provider, value, label) in enumerate(targets):
+        target = dict(kind=kind, provider=provider, id=value, label=label)
+        entry = create(admin, content(f"Scoped note {index}", target=target), True)
+        notices.append(entry)
+        assert active_ids(feed(anon, a, f"/Title?kind={kind}&{provider}={value}")) == [entry["id"]]
+        wrong_kind = "series" if kind == "movie" else "movie"
+        assert not active_ids(feed(anon, a, f"/Title?kind={wrong_kind}&{provider}={value}"))
+    assert not active_ids(feed(anon, a, "/Title?kind=series&tmdb=890002"))
+    assert not any(n["id"] in active_ids(feed(anon, a)) for n in notices)
+    req(anon, "POST", VIEW + "/read-all", token=a["AccessToken"])
+    assert active_ids(feed(anon, a, "/Title?kind=series&imdb=tt8900001")) == [notices[0]["id"]]
+    req(admin, "DELETE", f"{ADMIN}/{short['id']}", status=(200, 204))
+    assert short["id"] not in active_ids(req(admin, "GET", ADMIN)["data"])
+    # Existing protocol probes and public paths still use their pre-feature shape.
+    assert req(anon, "GET", "/jellyfin/System/Info/Public")["Id"]
+    assert req(anon, "GET", "/jellyfin/Users/Me", token=a["AccessToken"])["Id"] == a["User"]["Id"]
+    assert "Items" in req(anon, "GET", "/jellyfin/UserViews", token=a["AccessToken"])
+    assert "Notifications" in req(anon, "GET", f"/jellyfin/Notifications/{a['User']['Id']}", token=a["AccessToken"])
+    assert "id" in req(anon, "GET", "/stremio/manifest.json")
+    print("PASS: title kind/provider identity, no global leak, Jellyfin and Stremio smoke", flush=True)
+    anon.dispose()
+    limited.dispose()
+    return admin, b, notices
+
+
+def scoped_catalog_and_egress(context, origin, asset):
+    # Only media metadata/video are synthetic. Sessions, permissions, feature
+    # capability, notice requests/receipts and persistence hit the real server.
+    catalog = {
+        "11" * 16: ("Series", {"Imdb": "tt8900001"}),
+        "22" * 16: ("Movie", {"Tmdb": "890002"}),
+        "33" * 16: ("Series", {"Kitsu": "890002"}),
+        "44" * 16: ("Series", {"Imdb": "tt8900002"}),
+        "55" * 16: ("Episode", {}),
+    }
+    def handle(route):
+        request = route.request
+        u = urlsplit(request.url)
+        if u.scheme in ("http", "https") and u.netloc != urlsplit(origin).netloc:
+            return route.abort()
+        if u.path == "/notice-fixture.webm":
+            data = asset
+            headers = {"Accept-Ranges": "bytes", "Content-Type": "video/webm"}
+            raw = request.headers.get("range")
+            if raw:
+                match = re.fullmatch(r"bytes=(\d+)-(\d*)", raw)
+                if not match:
+                    return route.fulfill(status=416)
+                start, end = int(match[1]), int(match[2]) if match[2] else len(data)-1
+                end = min(end, len(data)-1)
+                if start > end:
+                    return route.fulfill(status=416)
+                headers["Content-Range"] = f"bytes {start}-{end}/{len(data)}"
+                return route.fulfill(status=206, headers=headers, body=data[start:end+1])
+            return route.fulfill(headers=headers, body=data)
+        q = {k.lower(): v for k, v in parse_qs(u.query).items()}
+        item_id = q.get("ids", [""])[0]
+        if u.path.endswith("/Items") and item_id in catalog:
+            kind, ids = catalog[item_id]
+            dto = {"Id": item_id, "Name": "The same fixture title", "Type": kind,
+                   "Overview": "Synthetic media metadata for the isolated notice test.",
+                   "ProductionYear": 2020, "ProviderIds": ids, "MediaType": "Video",
+                   "MediaStreams": [], "UserData": {}}
+            if kind == "Episode":
+                dto.update(SeriesId="11" * 16, SeasonId="66" * 16, IndexNumber=1)
+            return route.fulfill(json={"Items": [dto], "TotalRecordCount": 1, "StartIndex": 0})
+        if any("/"+i+"/" in u.path for i in catalog) and u.path.endswith(("/Seasons","/Episodes","/Similar")):
+            return route.fulfill(json={"Items": [], "TotalRecordCount": 0, "StartIndex": 0})
+        return route.continue_()
+    context.route("**/*", handle)
+
+
+def fits_width(page, label):
+    sizes = page.evaluate("() => [innerWidth, document.documentElement.scrollWidth]")
+    assert sizes[1] <= sizes[0] + 1, f"{label} overflow at {sizes[0]}px (content {sizes[1]}px)"
+
+
+def admin_ui(browser, origin, password, admin):
+    with browser.new_context(base_url=origin, viewport={"width": 390, "height": 844},
+                             locale="en-US", service_workers="block") as ctx:
+        scoped_catalog_and_egress(ctx, origin, b"")
+        operator(ctx.request, password)
+        page = ctx.new_page()
+        page.goto(origin + "/dashboard/notices", wait_until="domcontentloaded")
+        new = page.get_by_role("button", name="New notice", exact=True)
+        new.click()
+        fits_width(page, "admin form")
+        headline, message = page.get_by_label("Headline"), page.get_by_label("Message", exact=True)
+        headline.fill("Written in the dashboard")
+        message.fill("This operator is using a disposable server.")
+        page.get_by_role("button", name="Save draft", exact=True).click()
+        expect(page.get_by_text("Written in the dashboard", exact=True).first).to_be_visible()
+        current = next(n for n in req(admin, "GET", ADMIN)["data"]["items"]
+                       if n["title"] == "Written in the dashboard")
+        row = page.locator(f'[data-notice-id="{current["id"]}"]')
+        expect(row).to_be_visible()
+        row.get_by_role("button", name="Edit", exact=True).click()
+        page.get_by_label("Message", exact=True).fill("Edited via the dashboard.")
+        page.get_by_role("button", name="Save changes", exact=True).click()
+        for action in ("Publish", "Withdraw"):
+            row.get_by_role("button", name=action, exact=True).click()
+            dialog = page.get_by_role("dialog").or_(page.get_by_role("alertdialog"))
+            dialog.get_by_role("button", name=action, exact=True).click()
+            expect(dialog).to_be_hidden()
+            expected = "published" if action == "Publish" else "withdrawn"
+            edited = next(n for n in req(admin, "GET", ADMIN)["data"]["items"] if n["id"] == current["id"])
+            assert edited["status"] == expected and edited["body"] == "Edited via the dashboard."
+        fits_width(page, "admin list")
+    print("PASS: real mobile admin draft/edit/publish/withdraw", flush=True)
+
+
+def player_ui(browser, origin, admin, session, w, h, video_bytes):
+    from urllib.parse import urlencode
+    with browser.new_context(base_url=origin, viewport={"width": w, "height": h}, locale="pt-BR",
+                             is_mobile=w < 600, has_touch=w < 900,
+                             service_workers="block") as ctx:
+        scoped_catalog_and_egress(ctx, origin, video_bytes)
+        viewer = ctx.request
+        page = ctx.new_page()
+        saved_session(page, origin, session)
+        plain = create(admin, content(f"Inbox only {w}"), True)
+        banner = create(admin, content(f"Banner {w}", banner=True, severity="critical"), True)
+        base = origin + "/jellyfin/web/#"
+        page.goto(base + "/", wait_until="domcontentloaded")
+        component = page.locator('[data-ui="notice-banner"]')
+        expect(component).to_contain_text(banner["title"], timeout=20000)
+        expect(component).not_to_contain_text(plain["title"])
+        fits_width(page, "home")
+        # Follow the actual navigation via keyboard. Use the visible element
+        # only, because the responsive shell mounts desktop and mobile rails.
+        nav = page.locator('[data-name="notices"]:visible, [data-vertical-menu-item="notices"]:visible').first
+        if not nav.count():
+            nav = page.get_by_role("button", name=re.compile(r"Avisos|Notices"))
+            if nav.count() == 0:
+                nav = page.get_by_role("link", name=re.compile(r"Avisos|Notices"))
+            nav = nav.first
+        nav.focus()
+        expect(nav).to_be_focused()
+        nav.press("Enter")
+        inbox = page.locator('[data-ui="notice-inbox"]:visible')
+        expect(inbox).to_contain_text(plain["title"])
+        expect(inbox).to_contain_text(banner["title"])
+        fits_width(page, "inbox")
+        card = inbox.locator(f'li[data-notice-id="{plain["id"]}"]')
+        control = card.locator('[data-action="mark-notice-read"]')
+        control.focus()
+        control.press("Enter")
+        expect(control).to_have_count(0)
+        other = next(i for i in feed(viewer, session)["items"] if i["id"] == plain["id"])
+        assert other["read"], "Receipt not visible to a different API client"
+        for itemid, expected in [("11"*16, "Scoped note 0"), ("44"*16, None),
+                                 ("22"*16, "Scoped note 1"), ("33"*16, "Scoped note 2"),
+                                 ("55"*16, "Scoped note 0")]:
+            if not expected:
+                # Verify the empty state after the endpoint answers for the new
+                # title, not during the preceding skeleton/loading interval.
+                with page.expect_response(lambda r: "/Venaryo/Notices/Title?" in r.url
+                                          and "tt8900002" in r.url) as miss:
+                    page.goto(base + "/item/" + itemid)
+                assert miss.value.status == 200 and miss.value.json()["total"] == 0
+            else:
+                page.goto(base + "/item/" + itemid)
+            region = page.locator('[data-ui="item-notices"]:visible')
+            if expected is not None:
+                expect(region).to_contain_text(expected)
+                expect(region.locator('[data-ui="item-notice"]')).to_have_count(1)
+            else:
+                expect(region).to_have_count(0)
+            fits_width(page, "title")
+        # A currently published banner must not overlay playback; assert actual
+        # decoded progress with a short, silent local clip, not a 200 alone.
+        page.goto(base + "/play/link?" + urlencode({"url": origin + "/notice-fixture.webm",
+                                                    "name": "Isolated notice QA"}))
+        page.wait_for_function("""() => [...document.querySelectorAll('video')].some(
+            v => v.readyState >= 2 && v.currentTime > 0.25 && v.videoWidth > 0)""", timeout=20000)
+        expect(component).not_to_be_visible()
+        assert feed(viewer, session)["unreadCount"] > 0
+    print(f"PASS: {w}×{h} banner, inbox, exact film/series/anime/episode and playing frames", flush=True)
+
+
+
+def saved_session(page, origin, session):
+    servers = {"Servers": [{"Id": session["User"]["ServerId"], "ManualAddress": origin + "/jellyfin",
+                            "AccessToken": session["AccessToken"], "UserId": session["User"]["Id"],
+                            "DateLastAccessed": 0, "LastConnectionMode": 2}]}
+    page.add_init_script("if (!localStorage.getItem('jellyfin_credentials')) localStorage.setItem("
+                         "'jellyfin_credentials'," + json.dumps(json.dumps(servers)) + ");")
+
+
+def cross_release(browser, root, origin, session, media, should_support):
+    """Pair an actual built client with a real isolated server of another revision."""
+    from urllib.parse import urlencode
+    dist = (root / "packages/web/dist").resolve()
+    html = (dist / "index.html").read_text()
+    assert (dist / "static").is_dir(), "Build packages/web before checking compatibility"
+    with browser.new_context(base_url=origin, viewport={"width": 390, "height": 844},
+                             is_mobile=True, has_touch=True, locale="pt-BR",
+                             service_workers="block") as context:
+        scoped_catalog_and_egress(context, origin, media)
+        def client_files(route):
+            path = urlsplit(route.request.url).path
+            if path in ("/jellyfin/web/", "/jellyfin/web/index.html"):
+                return route.fulfill(content_type="text/html", body=html)
+            if path.startswith("/jellyfin-web/static/"):
+                asset = (dist / path.removeprefix("/jellyfin-web/")).resolve()
+                if asset.is_relative_to(dist) and asset.is_file():
+                    return route.fulfill(path=asset)
+                return route.fulfill(status=404)
+            return route.fallback()
+        context.route("**/*", client_files)
+        page = context.new_page()
+        notices = []
+        page.on("request", lambda r: notices.append(r.url) if "/Venaryo/Notices" in r.url else None)
+        saved_session(page, origin, session)
+        me = "/jellyfin/Users/Me"
+        with page.expect_response(lambda r: urlsplit(r.url).path.lower() == me.lower()) as login:
+            page.goto(origin + "/jellyfin/web/#/", wait_until="domcontentloaded")
+        assert login.value.status == 200
+        if not should_support:
+            expect(page.locator("[data-ui=notice-banner]:visible, [data-name=notices]:visible")).to_have_count(0)
+        page.goto(origin + "/jellyfin/web/#/play/link?" +
+                  urlencode({"url": origin+"/notice-fixture.webm", "name": "Local QA"}))
+        page.wait_for_function("() => [...document.querySelectorAll('video')].some("
+                               "v=>v.currentTime>0.25 && v.videoWidth>0)", timeout=20000)
+        if not should_support:
+            assert not notices, "Unsupported clients/servers must not try the notices API"
+
+
+def rollout(pw, browser, before, new_fixture, new_session, video_bytes):
+    before = before.resolve()
+    old_sha = subprocess.check_output(["git","rev-parse","HEAD"], cwd=before, text=True).strip()
+    new_sha = subprocess.check_output(["git","rev-parse","HEAD"], cwd=ROOT, text=True).strip()
+    assert old_sha != new_sha, "Two different, explicit checkout revisions are required"
+    # The public old client talks to the new service using its unchanged token/API contract.
+    cross_release(browser, before, new_fixture["origin"], new_session, video_bytes, False)
+    # A new client talking to the former service hides the feature, without failing sign-in or play.
+    with isolated_app(before) as (_, previous, _):
+        reqctx = pw.request.new_context(base_url=previous["origin"])
+        previous_session = authenticate(reqctx, previous, "viewer", previous["current"])
+        reqctx.dispose()
+        cross_release(browser, ROOT, previous["origin"], previous_session, video_bytes, False)
+    print("PASS: real old/new browser bundle pairings both authenticated and played local video", flush=True)
+
+
+def main():
+    import tempfile
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--api-only", action="store_true", help="skip Chromium and FFmpeg")
+    parser.add_argument("--previous-root", type=Path, help="optional previously released checkout with web/core built; exercises both rollout directions")
+    args = parser.parse_args()
+    with isolated_app() as (proc, fixture, password), sync_playwright() as pw:
+        admin, viewer, _ = check_api(pw, proc, fixture, password)
+        if not args.api_only:
+            with tempfile.TemporaryDirectory(prefix="venaryo-notices-") as tmp:
+                path = Path(tmp) / "fixture.webm"
+                subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i",
+                                "color=c=blue:s=64x64:r=8", "-t", "4", "-an", "-c:v", "libvpx",
+                                "-threads", "1", "-deadline", "realtime", str(path)], check=True, timeout=20)
+                browser = pw.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH"),
+                                             args=["--disable-dev-shm-usage",
+                                                   "--autoplay-policy=no-user-gesture-required"])
+                try:
+                    admin_ui(browser, fixture["origin"], password, admin)
+                    for width, height in ((360, 800), (768, 1024), (1366, 768)):
+                        player_ui(browser, fixture["origin"], admin, viewer, width, height, path.read_bytes())
+                    if args.previous_root:
+                        rollout(pw, browser, args.previous_root, fixture, viewer, path.read_bytes())
+                finally:
+                    browser.close()
+        admin.dispose()
+
+
+if __name__ == "__main__":
+    main()
