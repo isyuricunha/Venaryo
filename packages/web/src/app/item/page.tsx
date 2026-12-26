@@ -25,6 +25,7 @@ import { Header, HeaderSkeleton } from './_components/header';
 import { Seasons } from './_components/seasons';
 import { Collection } from './_components/collection';
 import { Details } from './_components/details';
+import { TitleNotices } from './_components/title-notices';
 import { Similar } from './_components/similar';
 import { ItemTrailerContext, useItemTrailer } from './_components/trailer';
 
@@ -91,6 +92,7 @@ export function ItemPage({
           refreshing={item.isFetching}
           onRefresh={() => void item.refetch()}
         />
+        <TitleNotices item={data} requestedId={itemId} />
       </PageMessage>
     );
   }
@@ -130,6 +132,7 @@ export function ItemPage({
         ) : (
           <ItemTrailerContext.Provider value={trailer.context}>
             <Header item={data} season={season} hero={hero} />
+            <TitleNotices item={data} requestedId={itemId} />
             {data.Type === 'Series' && (
               <Seasons
                 series={data}
