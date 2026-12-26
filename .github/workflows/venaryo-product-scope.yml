@@ -1,0 +1,41 @@
+name: Venaryo product change scope
+
+on:
+  workflow_call:
+    inputs:
+      product:
+        type: string
+        required: true
+    outputs:
+      eligible:
+        value: ${{ jobs.classify.outputs.eligible }}
+
+permissions:
+  contents: read
+
+jobs:
+  classify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      eligible: ${{ steps.classify.outputs.eligible }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: github.event_name == 'push'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Classify exact push range
+        id: classify
+        env:
+          PRODUCT: ${{ inputs.product }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        shell: bash
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" != push ]]; then
+            # Pull requests keep every required check; explicit dispatch is deliberate.
+            echo 'eligible=true' >> "$GITHUB_OUTPUT"
+          else
+            node .github/release/scope.mjs "$PRODUCT" "$BEFORE" "$AFTER" >> "$GITHUB_OUTPUT"
+          fi

@@ -6,13 +6,6 @@ name: Android Release
 on:
   push:
     branches: [Venaryo]
-    paths:
-      - 'packages/android/**'
-      - 'packages/web/**'
-      - 'packages/core/**'
-      - 'pnpm-lock.yaml'
-      - '.github/workflows/android-build.yml'
-      - '.github/workflows/android-release.yml'
   workflow_dispatch:
     inputs:
       tag:
@@ -21,19 +14,27 @@ on:
         type: string
 
 permissions:
-  contents: write
-
-concurrency:
-  group: android-release
-  cancel-in-progress: false
+  contents: read
 
 jobs:
+  scope:
+    name: Select android release inputs
+    uses: ./.github/workflows/venaryo-product-scope.yml
+    with:
+      product: android
+
   version:
+    needs: scope
+    if: needs.scope.outputs.eligible == 'true' && (github.repository == 'isyuricunha/Venaryo' && github.ref == 'refs/heads/Venaryo')
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
       release: ${{ steps.version.outputs.release }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - id: version
         env:
           TAG: ${{ inputs.tag }}
@@ -45,16 +46,24 @@ jobs:
               echo "::error::A tag must look like android-v1.2.3, not '$TAG'"
               exit 1
             fi
+            if git show-ref --verify --quiet "refs/tags/$TAG"; then
+              test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$GITHUB_SHA" || { echo "::error::Tag targets a different commit"; exit 1; }
+            fi
             echo "version=${TAG#android-v}" >> "$GITHUB_OUTPUT"
             echo "release=$TAG" >> "$GITHUB_OUTPUT"
           else
             # Every push that touches the app's own files makes a build it takes.
             echo "version=0.1.$RUN" >> "$GITHUB_OUTPUT"
-            echo "release=" >> "$GITHUB_OUTPUT"
+            echo "release=android-v0.1.$RUN" >> "$GITHUB_OUTPUT"
           fi
 
   build:
     needs: version
+    permissions:
+      contents: write
+    concurrency:
+      group: android-release
+      queue: max
     uses: ./.github/workflows/android-build.yml
     secrets: inherit
     with:

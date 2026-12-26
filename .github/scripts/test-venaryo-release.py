@@ -35,6 +35,10 @@ class Evidence(unittest.TestCase):
                        head_repository={'full_name': gate.REPOSITORY, 'id': gate.REPOSITORY_ID}, id=i,
                        run_number=5, run_attempt=2, status='completed', conclusion='success')
             jobs = [dict(name=name, head_sha=SHA, conclusion='success', status='completed') for name in required]
+            if workflow == 'venaryo-ci.yml':
+                quality = next(job for job in jobs if job['name'] == 'quality')
+                quality['steps'] = [{'name': 'Server-owned changes in this push', 'status': 'completed',
+                                     'conclusion': 'success'}]
             run['path'] = f'.github/workflows/{workflow}'
             self.data[f'actions/runs/{i}'] = run
             self.data[f'actions/workflows/{workflow}/runs'] = {'total_count': 1, 'workflow_runs': [run]}
@@ -51,6 +55,16 @@ class Evidence(unittest.TestCase):
 
     def test_trusted_exact_push_is_releasable(self):
         self.assertEqual(self.candidate(self.event()), SHA)
+
+    def test_app_only_push_is_ineligible_even_after_previous_server_commits(self):
+        jobs = self.data['actions/runs/10/attempts/2/jobs']['jobs']
+        scope = next(job for job in jobs if job['name'] == 'quality')
+        scope['conclusion'] = 'skipped'
+        self.assertIsNone(self.candidate(self.event()))
+        scope['conclusion'] = 'success'
+        scope['steps'].clear()
+        with self.assertRaisesRegex(ValueError, 'Missing server release intent'):
+            self.candidate(self.event())
 
     def test_main_pr_fork_and_old_canonical_path_cannot_release(self):
         for changes in [dict(event='pull_request'), dict(event='workflow_dispatch'),

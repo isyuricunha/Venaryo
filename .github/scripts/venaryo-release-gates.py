@@ -28,7 +28,7 @@ def api(path):
     return json.loads(output.stdout)
 
 
-def verify(sha, get=api):
+def verify(sha, get=api, *, require_scope=False):
     if not re.fullmatch('[0-9a-f]{40}', sha):
         raise ValueError('A full lowercase commit SHA is required.')
     query = urlencode({'head_sha': sha, 'branch': BRANCH, 'event': 'push', 'per_page': 100})
@@ -51,6 +51,18 @@ def verify(sha, get=api):
         jobs = page['jobs']
         if page['total_count'] != len(jobs):
             raise ValueError(f'{workflow}: incomplete job evidence')
+        if require_scope and workflow == 'venaryo-ci.yml':
+            quality = [job for job in jobs if job['name'] == 'quality']
+            if (len(quality) != 1 or quality[0]['head_sha'] != sha or
+                    quality[0]['status'] != 'completed'):
+                raise ValueError('Missing server quality evidence for this push.')
+            if quality[0]['conclusion'] == 'skipped':
+                raise EvidenceUnavailable('Server quality was not selected on this push.')
+            markers = [step for step in quality[0].get('steps', [])
+                       if step['name'] == 'Server-owned changes in this push']
+            if (len(markers) != 1 or markers[0]['status'] != 'completed'
+                    or markers[0]['conclusion'] != 'success'):
+                raise ValueError('Missing server release intent.')
         for name in needed:
             matched = [j for j in jobs if j['name'] == name]
             if (len(matched) != 1 or matched[0]['status'] != 'completed'
@@ -77,7 +89,7 @@ def candidate(event, get=api):
         print('Skipping a superseded Venaryo push.')
         return None
     try:
-        verify(sha, get)
+        verify(sha, get, require_scope=True)
     except EvidenceUnavailable as exc:
         # A second workflow completion will evaluate the same SHA. A missing or
         # unsuccessful sibling check never becomes authorization to publish.

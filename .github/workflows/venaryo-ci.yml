@@ -15,7 +15,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  scope:
+    name: Select server release inputs
+    uses: ./.github/workflows/venaryo-product-scope.yml
+    with:
+      product: server
+
   quality:
+    needs: scope
+    if: needs.scope.outputs.eligible == 'true'
     name: quality
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -24,6 +32,9 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Server-owned changes in this push
+        if: github.event_name == 'push' && needs.scope.outputs.eligible == 'true'
+        run: echo 'The exact push range changed server release inputs.'
       - uses: ./.github/actions/venaryo-node
       - name: Check formatting of changed JS and TypeScript
         env:
@@ -32,6 +43,8 @@ jobs:
       - name: Check the release gate against synthetic GitHub responses
         run: |
           python3 -B .github/scripts/test-venaryo-release.py
+          node .github/release/test-scope.mjs
+          python3 -B .github/release/test-app-feed.py
           npm ci --prefix .github/release --ignore-scripts --no-audit --no-fund
           node .github/release/test-dry-run.mjs
       - name: Build type declarations and check client types
@@ -48,6 +61,8 @@ jobs:
         run: pnpm audit --prod --audit-level high
 
   validate:
+    needs: scope
+    if: needs.scope.outputs.eligible == 'true'
     name: ${{ matrix.check_name }}
     runs-on: ${{ matrix.runner }}
     # mail-flow.test.ts sends real SMTP and reads captured messages via HTTP.

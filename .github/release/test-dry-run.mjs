@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -20,7 +20,13 @@ const env = {
   GIT_COMMITTER_EMAIL: 'test@example.invalid',
 };
 
-async function simulate(branch, change, expected, previous) {
+async function simulate(
+  branch,
+  change,
+  expected,
+  previous,
+  file = 'server.txt'
+) {
   const cwd = mkdtempSync(path.join(dir, 'fixture-'));
   const git = (...args) =>
     execFileSync('git', args, { cwd, env, encoding: 'utf8' }).trim();
@@ -37,7 +43,15 @@ async function simulate(branch, change, expected, previous) {
   // Keep a legitimate but unrelated branch to exercise the release branch pin.
   git('branch', 'main');
   git('switch', branch);
-  git('commit', '--allow-empty', '-qm', change);
+  // An unrelated app breaking change must never affect the server version or notes.
+  mkdirSync(path.join(cwd, 'packages/desktop'), { recursive: true });
+  writeFileSync(path.join(cwd, 'packages/desktop/app.txt'), 'app fixture');
+  git('add', 'packages/desktop/app.txt');
+  git('commit', '-qm', 'feat!: desktop-only breaking change');
+  mkdirSync(path.dirname(path.join(cwd, file)), { recursive: true });
+  writeFileSync(path.join(cwd, file), change);
+  git('add', file);
+  git('commit', '-qm', change);
   const remote = path.join(cwd, 'remote.git');
   git('clone', '--bare', '-q', cwd, remote);
   git('remote', 'add', 'origin', pathToFileURL(remote).href);
@@ -68,7 +82,7 @@ async function simulate(branch, change, expected, previous) {
     assert.match(result.nextRelease.notes, /current Venaryo/);
     assert.doesNotMatch(
       result.nextRelease.notes,
-      /inherited baseline|v999\.0\.0/
+      /inherited baseline|desktop-only breaking change|v999\.0\.0/
     );
   } else {
     assert.equal(result, false);
@@ -148,6 +162,20 @@ try {
     '1.0.0'
   );
   await simulate('Venaryo', 'chore: housekeeping only', false, '1.0.0');
+  await simulate(
+    'Venaryo',
+    'feat!: current Venaryo mobile change',
+    false,
+    '1.0.0',
+    'packages/android/Main.kt'
+  );
+  await simulate(
+    'Venaryo',
+    'docs: documentation only',
+    false,
+    '1.0.0',
+    'README.md'
+  );
   await simulate('main', 'feat: current Venaryo feature', false);
 } finally {
   rmSync(dir, { recursive: true, force: true });

@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { changed } from './scope.mjs';
 import { analyzeCommits as analyze } from '@semantic-release/commit-analyzer';
 import { generateNotes as notes } from '@semantic-release/release-notes-generator';
 
@@ -9,12 +10,19 @@ function onlyVenaryo({ forkBoundary }, context) {
   const git = (args) =>
     execFileSync('git', args, { cwd: context.cwd, encoding: 'utf8' }).trim();
   git(['merge-base', '--is-ancestor', forkBoundary, 'HEAD']);
+  const head = git(['rev-parse', 'HEAD']);
+  const base = context.lastRelease?.gitHead || forkBoundary;
+  if (!changed('server', base, head, context.cwd))
+    return { ...context, commits: [] };
   const commits = new Set(
     git(['rev-list', '--ancestry-path', `${forkBoundary}..HEAD`]).split('\n')
   );
   return {
     ...context,
-    commits: context.commits.filter(({ hash }) => commits.has(hash)),
+    commits: context.commits.filter(
+      ({ hash }) =>
+        commits.has(hash) && changed('server', `${hash}^1`, hash, context.cwd)
+    ),
   };
 }
 

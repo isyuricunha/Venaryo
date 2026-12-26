@@ -15,7 +15,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  scope:
+    name: Select server release inputs
+    uses: ./.github/workflows/venaryo-product-scope.yml
+    with:
+      product: server
+
   native:
+    needs: scope
+    if: needs.scope.outputs.eligible == 'true'
     name: Local container (${{ matrix.arch }})
     strategy:
       fail-fast: false

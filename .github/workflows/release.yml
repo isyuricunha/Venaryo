@@ -34,31 +34,8 @@ jobs:
           fetch-depth: 0
       # A commit that only touches the apps ships them, not the server, so it must
       # not publish a server release. Anything else, including docs, still counts.
-      - name: Notice whether this touched anything but the apps
-        id: apps
-        run: |
-          git fetch --tags --force --quiet origin || true
-          last=$(git describe --tags --abbrev=0 --match 'venaryo-v*' 2>/dev/null || true)
-          if [ -z "$last" ]; then
-            echo "only_apps=false" >>"$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if ! changed=$(git diff --name-only "$last" HEAD); then
-            # A failed comparison must never look like "only the apps changed".
-            echo "only_apps=false" >>"$GITHUB_OUTPUT"
-            echo "Could not compare against $last; the release goes ahead." >>"$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          other=$(printf '%s\n' "$changed" | grep -vE '^(packages/(android|desktop)/|\.github/workflows/(android|desktop)-)' | head -1 || true)
-          if [ -z "$other" ]; then
-            echo "only_apps=true" >>"$GITHUB_OUTPUT"
-            echo "Only app files changed since $last; no server release." >>"$GITHUB_STEP_SUMMARY"
-          else
-            echo "only_apps=false" >>"$GITHUB_OUTPUT"
-          fi
       - name: Require five successful native jobs and an unchanged branch tip
         id: candidate
-        if: steps.apps.outputs.only_apps != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -B .github/scripts/venaryo-release-gates.py --from-workflow-run
