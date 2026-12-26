@@ -283,6 +283,14 @@ def check_api(pw, proc, f, password):
         wrong_kind = "series" if kind == "movie" else "movie"
         assert not active_ids(feed(anon, a, f"/Title?kind={wrong_kind}&{provider}={value}"))
     assert not active_ids(feed(anon, a, "/Title?kind=series&tmdb=890002"))
+    # A detail request identifies exactly one work. Combining two real unrelated
+    # notices into a merged audience would make their warnings misleading.
+    for query in ("kind=series&imdb=tt8900001&tmdb=111",
+                  "kind=series&tmdb=111&tmdb=222", "kind=series&tmdb=111&tmdb=111",
+                  "kind=series", "kind=series&tmdb=111&extra=222"):
+        req(anon, "GET", f"{VIEW}/Title?{query}", token=a["AccessToken"], status=(400,))
+    assert active_ids(feed(anon, a, "/Title?kind=series&tmdb=111")) == [notices[3]["id"]]
+    assert active_ids(feed(anon, a, "/Title?kind=series&tmdb=222")) == [notices[4]["id"]]
     assert not any(n["id"] in active_ids(feed(anon, a)) for n in notices)
     transition(admin, future, "withdraw")
     req(anon, "POST", VIEW + "/read-all", token=a["AccessToken"])
@@ -432,6 +440,13 @@ def admin_ui(browser, origin, password, admin, out=None):
         page.get_by_role("checkbox", name=re.compile("Show a banner")).check()
         page.get_by_role("radio", name=re.compile("^One title")).check()
         expect(page.get_by_role("checkbox", name=re.compile("Show a banner"))).to_have_count(0)
+        # Searching by title is separate from entering an exact catalog ID. An
+        # operator who pastes an IMDb ID receives the manual targeting guidance.
+        search = page.get_by_label("Search the catalog", exact=True)
+        expect(search).to_have_attribute("placeholder", "Search by title")
+        search.fill("tt8900100")
+        expect(page.get_by_text(re.compile("provider IDs are entered below", re.I))).to_be_visible()
+        search.fill("")
         page.get_by_text("Enter an exact catalog ID", exact=True).click()
         page.get_by_label("Media type").select_option("series")
         page.get_by_label("Catalog provider").select_option("tmdb")
