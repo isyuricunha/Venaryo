@@ -51,6 +51,20 @@ describe('announcement editor', () => {
       true
     );
   });
+  it('allows device notifications independently of the banner for everyone only', () => {
+    for (const banner of [true, false])
+      for (const notifyDevice of [true, false]) {
+        expect(
+          noticeInput({ ...example, banner, notifyDevice }, null)
+        ).toMatchObject({ value: { banner, notifyDevice } });
+        expect(
+          noticeInput(
+            { ...example, banner, notifyDevice, scope: 'title', target },
+            null
+          )
+        ).toMatchObject({ value: { banner: false, notifyDevice: false } });
+      }
+  });
   it('never sends an unintended global notice when the title is missing or invalid', () => {
     expect(noticeInput({ ...example, scope: 'title' }, null)).toHaveProperty(
       'error'

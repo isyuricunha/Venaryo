@@ -15,6 +15,8 @@ import { PageBody, PageHeader } from '@/components/shell/page';
 import { useReachable } from '@/lib/jellyfin/connection';
 import { useFeature } from '@/lib/jellyfin/server-info';
 import { navigate, to } from '@/lib/paths';
+import { DeviceNotices } from './device';
+import { useSearchParam } from '@/hooks/use-search-param';
 import { usePageShown } from '@/lib/page-shown';
 import { activeBanner, isNoticeActive, NOTICE_PAGE_SIZE } from './model';
 import {
@@ -129,6 +131,7 @@ export function NoticesPage() {
   const available = useFeature('notices');
   const shown = usePageShown();
   const online = useReachable();
+  const [selected] = useSearchParam('notice');
   const [offset, setOffset] = React.useState(0);
   const list = useGlobalNotices(offset, shown, offset !== 0);
   const write = useMarkNoticesRead();
@@ -138,6 +141,30 @@ export function NoticesPage() {
       (n) => n.target === null && isNoticeActive(n, now)
     ) ?? [];
   const total = list.data?.total;
+  const focused = React.useRef<string | undefined>(undefined);
+  React.useEffect(() => {
+    if (
+      !shown ||
+      !selected ||
+      focused.current === selected ||
+      !list.data ||
+      list.isFetching
+    )
+      return;
+    const entry = Array.from(
+      document.querySelectorAll<HTMLElement>('[data-notice-id]')
+    ).find((el) => el.dataset.noticeId === selected);
+    if (entry) {
+      entry.focus({ preventScroll: true });
+      entry.scrollIntoView({ block: 'center' });
+      focused.current = selected;
+    } else if (offset + NOTICE_PAGE_SIZE < list.data.total) {
+      setOffset(offset + NOTICE_PAGE_SIZE);
+    } else {
+      focused.current = selected;
+      setOffset(0);
+    }
+  }, [selected, shown, list.data, list.isFetching, offset]);
   const unread = list.unreadCount;
   const { i18n } = useLingui();
   const date = React.useMemo(
@@ -186,6 +213,7 @@ export function NoticesPage() {
           ) : undefined
         }
       />
+      <DeviceNotices />
       <section
         data-ui="notice-inbox"
         aria-label={t`Server notices`}
@@ -239,6 +267,7 @@ export function NoticesPage() {
                   <li
                     key={n.id}
                     data-notice-id={n.id}
+                    tabIndex={-1}
                     className="min-w-0 rounded-2xl border border-white/15 bg-white/[0.04] p-4 sm:p-5"
                   >
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">

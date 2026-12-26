@@ -61,6 +61,7 @@ import { mailAccounts } from './0064_mail_accounts.js';
 import { inheritedProfiles } from './0065_inherited_profiles.js';
 import { legacyViewers } from './0067_legacy_viewers.js';
 import { discordOAuth } from './0066_discord_oauth.js';
+import { deviceNotices } from './0069_device_notices.js';
 import { notices } from './0068_notices.js';
 import type { Migration } from './types.js';
 
@@ -129,6 +130,7 @@ export const MIGRATIONS: readonly Migration[] = [
   discordOAuth,
   legacyViewers,
   notices,
+  deviceNotices,
 ];
 
 export type { Migration } from './types.js';

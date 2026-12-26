@@ -45,7 +45,7 @@ fn velopack_channel(channel: UpdateChannel) -> String {
 pub enum Command {
     /// `None` keeps the channel this copy was installed from.
     Check(Option<UpdateChannel>),
-    Apply,
+    Apply(std::path::PathBuf),
 }
 
 pub struct Updater {
@@ -80,7 +80,7 @@ impl Updater {
                 loop {
                     match received.recv_timeout(RECHECK) {
                         Ok(Command::Check(channel)) => state.check(channel),
-                        Ok(Command::Apply) => state.apply(),
+                        Ok(Command::Apply(dir)) => state.apply(&dir),
                         Err(RecvTimeoutError::Timeout) => state.check(None),
                         Err(RecvTimeoutError::Disconnected) => return,
                     }
@@ -156,13 +156,17 @@ impl<E: Fn(Outbound)> State<E> {
         }
     }
 
-    fn apply(&self) {
+    fn apply(&self, dir: &std::path::Path) {
         let Some((manager, info)) = &self.ready else {
             return;
         };
         log::info!("restarting into version={}", info.TargetFullRelease.Version);
+        // The worker runs the same executable. Release it before Velopack
+        // attempts to replace the installation, especially on Windows.
+        crate::notices::pause_for_update(dir);
         // Exits on success.
         if let Err(e) = manager.apply_updates_and_restart(&info.TargetFullRelease) {
+            crate::notices::resume(dir);
             self.fail(e);
         }
     }

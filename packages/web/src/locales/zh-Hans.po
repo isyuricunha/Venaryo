@@ -657,6 +657,10 @@ msgstr "观看剧集时手动选择的音轨语言会应用于该剧的其他集
 msgid "Android app"
 msgstr "Android 应用"
 
+#: src/features/notices/device.tsx
+msgid "Android checks for selected unread notices about every 15 minutes. Battery settings may delay delivery."
+msgstr ""
+
 #: src/app/settings/player.tsx
 msgid "Android's own player, which uses less battery: the screen shows the video as the device decodes it, at the video's frame rate. Plays video the device can decode. Styled subtitles look as they do in mpv."
 msgstr "Android 系统播放器，耗电更少：设备会按视频帧率解码并在屏幕上显示画面。只能播放设备能够解码的视频。样式化字幕的显示效果与 mpv 中相同。"
@@ -1246,6 +1250,10 @@ msgstr ""
 msgid "Connect"
 msgstr "连接"
 
+#: src/features/notices/device.tsx
+msgid "Connect over HTTPS to enable notifications."
+msgstr ""
+
 #: src/app/settings/apps.tsx
 msgid "Connected to Discord."
 msgstr "已连接到 Discord。"
@@ -1322,6 +1330,10 @@ msgstr "角落按钮"
 #: src/features/playlists/playlists.tsx
 msgid "Could not add to {name}"
 msgstr "无法添加到 {name}"
+
+#: src/features/notices/device.tsx
+msgid "Could not change notifications. Check system permissions and try again."
+msgstr ""
 
 #: src/app/settings/account.tsx
 msgid "Could not change your PIN. Try again."
@@ -3369,6 +3381,10 @@ msgstr ""
 #: src/app.tsx
 msgid "Notifications"
 msgstr "通知"
+
+#: src/features/notices/device.tsx
+msgid "Notifications on this device"
+msgstr ""
 
 #: src/app/history/_components/sessions.tsx
 msgid "Now playing"
@@ -6436,6 +6452,10 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/lib/i18n.ts
 msgid "venaryo.brand"
+msgstr ""
+
+#: src/features/notices/device.tsx
+msgid "Venaryo starts a background check at sign-in and checks every five minutes, even with the window closed."
 msgstr ""
 
 #: src/app/sign-in/page.tsx

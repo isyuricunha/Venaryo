@@ -25,6 +25,7 @@ export interface NoticeInput {
   body: string;
   severity: Severity;
   banner: boolean;
+  notifyDevice?: boolean;
   target: NoticeTarget | null;
   startsAt: number | null;
   expiresAt: number | null;
@@ -105,6 +106,7 @@ export function initialForm(notice: AdminNotice | null): FormState {
     severity: notice?.severity ?? 'info',
     scope: notice?.target ? 'title' : 'everyone',
     target: notice?.target ?? null,
+    notifyDevice: !notice?.target && !!notice?.notifyDevice,
     banner: !notice?.target && (notice?.banner ?? false),
     start: toLocalInput(notice?.startsAt ?? null),
     end: toLocalInput(notice?.expiresAt ?? null),
@@ -137,6 +139,7 @@ export function noticeInput(
       body,
       severity: state.severity,
       target: state.scope === 'title' ? pickTarget(state.target!) : null,
+      notifyDevice: state.scope === 'everyone' && !!state.notifyDevice,
       banner: state.scope === 'everyone' && state.banner,
       startsAt,
       expiresAt,

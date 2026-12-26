@@ -653,6 +653,10 @@ msgstr "Το κομμάτι ήχου που επιλέγεις όσο παρακ
 msgid "Android app"
 msgstr "Εφαρμογή Android"
 
+#: src/features/notices/device.tsx
+msgid "Android checks for selected unread notices about every 15 minutes. Battery settings may delay delivery."
+msgstr ""
+
 #: src/app/settings/player.tsx
 msgid "Android's own player, which uses less battery: the screen shows the video as the device decodes it, at the video's frame rate. Plays video the device can decode. Styled subtitles look as they do in mpv."
 msgstr "Το πρόγραμμα αναπαραγωγής του Android καταναλώνει λιγότερη μπαταρία: η οθόνη εμφανίζει το βίντεο καθώς το αποκωδικοποιεί η συσκευή, στον ρυθμό καρέ του βίντεο. Αναπαράγει βίντεο που μπορεί να αποκωδικοποιήσει η συσκευή. Οι υπότιτλοι με μορφοποίηση εμφανίζονται όπως στο mpv."
@@ -1235,6 +1239,10 @@ msgstr ""
 msgid "Connect"
 msgstr "Σύνδεση"
 
+#: src/features/notices/device.tsx
+msgid "Connect over HTTPS to enable notifications."
+msgstr ""
+
 #: src/app/settings/apps.tsx
 msgid "Connected to Discord."
 msgstr "Έγινε σύνδεση με το Discord."
@@ -1311,6 +1319,10 @@ msgstr "Κουμπί στη γωνία"
 #: src/features/playlists/playlists.tsx
 msgid "Could not add to {name}"
 msgstr "Δεν ήταν δυνατή η προσθήκη στη λίστα {name}"
+
+#: src/features/notices/device.tsx
+msgid "Could not change notifications. Check system permissions and try again."
+msgstr ""
 
 #: src/app/settings/account.tsx
 msgid "Could not change your PIN. Try again."
@@ -3332,6 +3344,10 @@ msgstr ""
 #: src/app.tsx
 msgid "Notifications"
 msgstr "Ειδοποιήσεις"
+
+#: src/features/notices/device.tsx
+msgid "Notifications on this device"
+msgstr ""
 
 #: src/app/history/_components/sessions.tsx
 msgid "Now playing"
@@ -6355,6 +6371,10 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/lib/i18n.ts
 msgid "venaryo.brand"
+msgstr ""
+
+#: src/features/notices/device.tsx
+msgid "Venaryo starts a background check at sign-in and checks every five minutes, even with the window closed."
 msgstr ""
 
 #: src/app/sign-in/page.tsx

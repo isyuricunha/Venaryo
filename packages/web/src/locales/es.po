@@ -654,6 +654,10 @@ msgstr "La pista de audio que elijas al ver una serie determina el idioma para e
 msgid "Android app"
 msgstr "Android app"
 
+#: src/features/notices/device.tsx
+msgid "Android checks for selected unread notices about every 15 minutes. Battery settings may delay delivery."
+msgstr ""
+
 #: src/app/settings/player.tsx
 msgid "Android's own player, which uses less battery: the screen shows the video as the device decodes it, at the video's frame rate. Plays video the device can decode. Styled subtitles look as they do in mpv."
 msgstr "El reproductor propio de Android, que consume menos batería: la pantalla muestra el video a medida que el dispositivo lo decodifica, respetando la tasa de fotogramas original. Reproduce videos que el dispositivo es capaz de decodificar. Los subtítulos con estilo tienen el mismo aspecto que en mpv."
@@ -1239,6 +1243,10 @@ msgstr ""
 msgid "Connect"
 msgstr "Conectar"
 
+#: src/features/notices/device.tsx
+msgid "Connect over HTTPS to enable notifications."
+msgstr ""
+
 #: src/app/settings/apps.tsx
 msgid "Connected to Discord."
 msgstr "Conectado a Discord."
@@ -1315,6 +1323,10 @@ msgstr "Botón en esquina"
 #: src/features/playlists/playlists.tsx
 msgid "Could not add to {name}"
 msgstr "No se pudo agregar a {name}"
+
+#: src/features/notices/device.tsx
+msgid "Could not change notifications. Check system permissions and try again."
+msgstr ""
 
 #: src/app/settings/account.tsx
 msgid "Could not change your PIN. Try again."
@@ -3344,6 +3356,10 @@ msgstr ""
 #: src/app.tsx
 msgid "Notifications"
 msgstr "Notificaciones"
+
+#: src/features/notices/device.tsx
+msgid "Notifications on this device"
+msgstr ""
 
 #: src/app/history/_components/sessions.tsx
 msgid "Now playing"
@@ -6382,6 +6398,10 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/lib/i18n.ts
 msgid "venaryo.brand"
+msgstr ""
+
+#: src/features/notices/device.tsx
+msgid "Venaryo starts a background check at sign-in and checks every five minutes, even with the window closed."
 msgstr ""
 
 #: src/app/sign-in/page.tsx

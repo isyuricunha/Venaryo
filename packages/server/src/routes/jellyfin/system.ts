@@ -54,6 +54,7 @@ const FEATURES = {
   history: 1,
   /** Profile-bound in-app announcements at /Venaryo/Notices. */
   notices: 1,
+  deviceNotices: 1,
   /** `/AIOStreams/PlayedUpTo/{id}`. */
   playedUpTo: 1,
   /** A series rated `Likes=false` is dropped. */

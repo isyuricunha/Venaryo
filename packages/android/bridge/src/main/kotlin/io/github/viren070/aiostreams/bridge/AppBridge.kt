@@ -100,6 +100,7 @@ class AppBridge(
           const send = (message) => port.postMessage(JSON.stringify(message));
           window.aiostreamsApp = Object.freeze({
             protocol: 2,
+            deviceNotices: true,
             version: ${JsonPrimitive(identity.version)},
             platform: 'android',
             tv: ${identity.tv},

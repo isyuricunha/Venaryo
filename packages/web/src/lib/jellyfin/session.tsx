@@ -18,6 +18,10 @@ import {
 } from './credentials';
 import { storage } from '@/lib/storage';
 import { settings, syncPreferences } from '@/lib/settings';
+import {
+  stopDeviceNotices,
+  useDeviceSession,
+} from '@/lib/hosts/shell/device-notices';
 import { useLatest } from '@/hooks/use-latest';
 import { forgetSavedUser, forgetUser, savedUser, saveUser } from '@/lib/cache';
 import { watchServer } from './connection';
@@ -193,6 +197,9 @@ export function useSessionPhase(base: string, askAll?: () => void) {
   const queryClient = useQueryClient();
   const [phase, setPhase] = React.useState<SessionPhase>({ kind: 'loading' });
   React.useEffect(() => watchServer(base), [base]);
+  React.useEffect(() => {
+    if (phase.kind === 'signed-out') stopDeviceNotices();
+  }, [phase.kind]);
   const askShared = React.useCallback(async () => {
     await startOver(startPath());
     askAll?.();
@@ -489,6 +496,7 @@ export function useSessionPhase(base: string, askAll?: () => void) {
   }, [latest]);
 
   const signOut = React.useCallback(async () => {
+    stopDeviceNotices();
     await startOver(startPath());
     await endSession(base, phase.kind === 'ready' ? phase.client.token : null);
     queryClient.removeQueries({ queryKey: ['jf'] });
@@ -534,6 +542,7 @@ export function SessionProvider({
   changeServer?: () => void;
   children: React.ReactNode;
 }) {
+  useDeviceSession(client, user.Id!);
   const others = React.useRef(new Map<string, Promise<JellyfinClient>>());
   React.useEffect(() => others.current.clear(), [client]);
   React.useEffect(() => startDirectMediaAccess(client), [client]);

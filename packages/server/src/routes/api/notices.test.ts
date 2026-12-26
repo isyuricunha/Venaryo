@@ -162,6 +162,7 @@ it('publishes, reads, edits, withdraws and deletes via actual loopback HTTP with
     body: '<b>texto literal</b>\nNão impede o play.',
     severity: 'warning',
     banner: true,
+    notifyDevice: true,
     target: null,
     startsAt: null,
     expiresAt: null,
@@ -192,6 +193,17 @@ it('publishes, reads, edits, withdraws and deletes via actual loopback HTTP with
   expect(published.status).toBe(200);
   const publishedNotice = savedNotice.parse(published.body).data.notice;
   const revision = publishedNotice.revision;
+  const devicePath = viewerPath + '/Device';
+  const grant = z
+    .object({ grant: z.string() })
+    .parse((await request(devicePath, 'POST', valid())).body).grant;
+  const device = () =>
+    request(devicePath, 'GET', { Authorization: 'Bearer ' + grant });
+  expect((await device()).body).toEqual({
+    items: [
+      { id, revision, title: input.title, body: input.body, expiresAt: null },
+    ],
+  });
   const inbox = await request(viewerPath, 'GET', valid());
   expect(inbox.body).toHaveProperty('banner.id', id);
   expect(inbox.body).toHaveProperty('unreadCount', 1);
@@ -209,10 +221,12 @@ it('publishes, reads, edits, withdraws and deletes via actual loopback HTTP with
     'banner',
     null
   );
+  expect((await device()).body).toEqual({ items: [] });
   expect((await request(where, 'PUT', admin(), input)).status).toBe(400);
   const update = await request(where, 'PUT', admin(), {
     ...input,
     banner: false,
+    notifyDevice: false,
     target: { kind: 'series', provider: 'tmdb', id: '701', label: 'Fixture' },
     expectedUpdatedAt: publishedNotice.updatedAt,
   });
@@ -349,6 +363,25 @@ it('delivers a series notice through the single-Ids lookup used by the player', 
   }
 }, 30000);
 
+it('limits background grants to unread device notifications', async () => {
+  const path = viewerPath + '/Device';
+  expect((await request(path, 'POST')).status).toBe(401);
+  expect(
+    (await request(path, 'POST', { 'X-Emby-Token': fixture.apiKey })).status
+  ).toBe(403);
+  const issued = await request(path, 'POST', valid());
+  const { grant } = z.object({ grant: z.string() }).parse(issued.body);
+  const headers = { Authorization: 'Bearer ' + grant };
+  expect((await request(viewerPath, 'GET', headers)).status).toBe(401);
+  expect(
+    (await request(viewerPath + '/read-all', 'POST', headers)).status
+  ).toBe(401);
+  expect((await request(path, 'POST', headers)).status).toBe(401);
+  const result = await request(path, 'GET', headers);
+  expect(result.status).toBe(200);
+  expect(result.body).toEqual({ items: [] });
+  expect(result.headers.get('cache-control')).toContain('no-store');
+});
 it('accepts exactly one canonical title ID per viewer query, without combining unrelated works', async () => {
   const distinct = [
     ['imdb', 'tt1234567'],

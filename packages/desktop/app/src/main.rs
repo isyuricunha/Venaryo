@@ -3,6 +3,7 @@
 mod links;
 mod logging;
 mod media;
+mod notices;
 mod placement;
 mod platform;
 mod shell;
@@ -217,6 +218,7 @@ pub fn allowed_navigation(url: &str, app_origin: &str) -> bool {
 
 /// Where the app keeps its files, and the day's log.
 pub struct Paths {
+    notices: PathBuf,
     mpv: PathBuf,
     logs: PathBuf,
     log_file: PathBuf,
@@ -282,7 +284,10 @@ fn main() {
         velopack = velopack
             .on_after_install_fast_callback(|_| platform::register_links())
             .on_after_update_fast_callback(|_| platform::register_links())
-            .on_before_uninstall_fast_callback(|_| platform::unregister_links());
+            .on_before_uninstall_fast_callback(|_| {
+                notices::uninstall(&app_dir(dirs::data_local_dir()));
+                platform::unregister_links();
+            });
     }
     velopack.run();
     #[cfg(windows)]
@@ -292,6 +297,9 @@ fn main() {
         Some(root) => (root.join("data"), root.join("data")),
         None => (app_dir(dirs::config_dir()), app_dir(dirs::data_local_dir())),
     };
+    if std::env::args().nth(1).as_deref() == Some(notices::WORKER) {
+        return notices::run(&data_dir);
+    }
     let download_folder = match (&portable, dirs::video_dir()) {
         (None, Some(videos)) => videos.join("Venaryo"),
         _ => data_dir.join("downloads"),
@@ -327,6 +335,7 @@ fn main() {
     let subtitles = data_dir.join("subtitles");
     let _ = std::fs::remove_dir_all(&subtitles);
     let paths = Rc::new(Paths {
+        notices: data_dir.clone(),
         mpv: mpv_config_dir(&config_dir),
         logs,
         log_file,
@@ -778,6 +787,24 @@ pub fn handle(
             emit(Outbound::Diagnostics { text });
         }
         Inbound::Licenses => emit(Outbound::Licenses(licenses::read(&licence_dirs()))),
+        Inbound::DeviceNotices {
+            action,
+            owner,
+            url,
+            grant,
+        } => {
+            let enabled = notices::configure(
+                &paths.notices,
+                &action,
+                owner.unwrap_or_default(),
+                url.unwrap_or_default(),
+                grant.unwrap_or_default(),
+            )
+            .unwrap_or(false);
+            if action != "sync" {
+                emit(Outbound::DeviceNoticeState { enabled });
+            }
+        }
         Inbound::UpdateCheck { channel } => match updater {
             Some(updater) => updater.send(Command::Check(channel)),
             None => emit(Outbound::UpdateState {
@@ -789,7 +816,7 @@ pub fn handle(
         },
         Inbound::UpdateApply => {
             if let Some(updater) = updater {
-                updater.send(Command::Apply);
+                updater.send(Command::Apply(paths.notices.clone()));
             }
         }
         Inbound::Presence { presence } => now_playing::browsing(presence),

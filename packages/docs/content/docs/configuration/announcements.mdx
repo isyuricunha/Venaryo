@@ -15,7 +15,7 @@ Sign in as a server administrator and open **Users → Announcements** in the ad
 
 1. Create a **New notice**, write a headline and message, and choose whether it is informational, a warning or critical. The message is plain text; keep it useful and avoid including account information or stream URLs.
 2. Choose its placement.
-   - **Everyone** adds the notice to every viewer's inbox. Select **Show a banner** to also highlight it above the catalog. Leave this option off for inbox only.
+   - **Everyone** adds the notice to every viewer's inbox. Select **Show a banner** to also highlight it above the catalog. Select **Send device notifications** to alert subscribers. You can enable either option, both, or neither. Leave both off for inbox only.
    - **One title** shows the notice in the matching title's details, not in everybody's inbox. This is useful when one source points at the wrong film, series or episode but the other sources are unaffected.
 3. Optionally choose start and end times. The editor uses the time zone of your device. With no start time, the notice becomes visible when published. With no end time, it stays active until withdrawn.
 4. Check the preview and **Save draft**. In the announcement list, select **Publish** and review the audience and schedule before confirming. Saving the draft alone does not notify viewers.
@@ -32,4 +32,12 @@ If the catalog has not indexed the title yet, **Enter an exact catalog ID** lets
 
 Announcements are an in-app feature of the Venaryo player. Both the server and the installed player must support them. If you use [Venaryo Desktop or Android](/apps), install an updated app as well as updating the server. Other clients, such as Jellyfin or Stremio, may not display these Venaryo-specific announcements.
 
-They are not mobile push notifications, OS notifications, Discord messages or email. A closed app will not display a notification while it is closed. If you need to return to an earlier server version, follow the [backup and rollback steps](/getting-started/deployment#update-an-existing-server).
+## Device notifications
+
+In the Android or Desktop app, connect over HTTPS, open **Notices** and turn on **Notifications on this device**. Allow notifications in system settings. This opt-in is specific to the active profile and device. Switching to another profile or signing out stops these checks. The browser continues to use the inbox and banner.
+
+The apps contact Venaryo directly without Firebase. Android schedules checks about every 15 minutes. Battery restrictions or a forced stop may delay them until you reopen the app. Desktop starts a background helper at sign-in and checks every five minutes while you are logged in, even after closing the window. Turn the option off to stop it and remove automatic startup.
+
+Each check considers the 50 most recent eligible unread global messages. A message that expires between checks may never produce an alert. A device shows each revision once. Opening the notification takes you to the inbox, where you can mark it as read. A notification already delivered by the OS may remain visible after a withdrawal. Keep sensitive details out of notifications because they can appear on the lock screen.
+
+ If you need to return to an earlier server version, follow the [backup and rollback steps](/getting-started/deployment#update-an-existing-server).

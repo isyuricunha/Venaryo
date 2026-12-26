@@ -74,6 +74,45 @@ describe('instance notices, profile receipts and exact title scope', () => {
   beforeEach(async () => {
     await getDb().exec('DELETE FROM venaryo_notices');
   });
+  it('delivers only opted-in, live, unread global notices independently of banners', async () => {
+    const now = Date.now();
+    await publish({ banner: true });
+    await seed({ notifyDevice: true });
+    const n = await publish({
+      notifyDevice: true,
+      startsAt: now + 60000,
+      expiresAt: now + 120000,
+    });
+    assert.equal((await repo.device(a, now)).items.length, 0);
+    assert.equal((await repo.device(a, now + 60000)).items[0].id, n.id);
+    assert.equal((await repo.device(a, now + 120000)).items.length, 0);
+    const active = await publish({ notifyDevice: true });
+    await repo.mark(a, active.id, active.revision);
+    assert.equal((await repo.device(a)).items.length, 0);
+    assert.equal((await repo.device(b)).items[0].id, active.id);
+    const edited = await repo.edit(
+      active.id,
+      { ...input, notifyDevice: true, banner: true },
+      'admin',
+      active.updatedAt
+    );
+    assert.equal((await repo.device(a)).items[0].revision, edited.revision);
+    await repo.status(active.id, 'withdrawn', 'admin', edited.updatedAt);
+    assert.equal((await repo.device(a)).items.length, 0);
+    assert.equal(
+      noticeInputSchema.safeParse({
+        ...input,
+        notifyDevice: true,
+        target: {
+          kind: 'series',
+          provider: 'imdb',
+          id: 'tt13918446',
+          label: 'Series',
+        },
+      }).success,
+      false
+    );
+  });
   it('does not fan out on publish; offline viewers and later accounts see the same active inbox', async () => {
     await seed({ title: 'Draft' });
     const n = await publish({ banner: true });

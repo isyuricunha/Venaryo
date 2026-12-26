@@ -92,6 +92,7 @@ export const noticeInputSchema = z
     body: plain(2000, true),
     severity: z.enum(['info', 'warning', 'critical']),
     banner: z.boolean(),
+    notifyDevice: z.boolean().optional(),
     target: noticeTargetSchema.nullable(),
     startsAt: instant,
     expiresAt: instant,
@@ -106,6 +107,12 @@ export const noticeInputSchema = z
         code: 'custom',
         path: ['expiresAt'],
         message: 'End must be after start',
+      });
+    if (v.target && v.notifyDevice)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['notifyDevice'],
+        message: 'Device notifications are only available for global notices',
       });
     if (v.target && v.banner)
       ctx.addIssue({

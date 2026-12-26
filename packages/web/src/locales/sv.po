@@ -654,6 +654,10 @@ msgstr "Om du väljer ett ljudspår medan du tittar på en serie används samma 
 msgid "Android app"
 msgstr "Android app"
 
+#: src/features/notices/device.tsx
+msgid "Android checks for selected unread notices about every 15 minutes. Battery settings may delay delivery."
+msgstr ""
+
 #: src/app/settings/player.tsx
 msgid "Android's own player, which uses less battery: the screen shows the video as the device decodes it, at the video's frame rate. Plays video the device can decode. Styled subtitles look as they do in mpv."
 msgstr "Androids inbyggda spelare, som förbrukar mindre batteri. Videon visas direkt när enheten avkodar den, med videons egen bildfrekvens. Spelar upp videoformat som enheten kan avkoda. Formaterade undertexter visas på samma sätt som i mpv."
@@ -1238,6 +1242,10 @@ msgstr ""
 msgid "Connect"
 msgstr "Anslut"
 
+#: src/features/notices/device.tsx
+msgid "Connect over HTTPS to enable notifications."
+msgstr ""
+
 #: src/app/settings/apps.tsx
 msgid "Connected to Discord."
 msgstr "Ansluten till Discord."
@@ -1313,6 +1321,10 @@ msgstr "Knapp i hörnet"
 #: src/features/playlists/playlists.tsx
 msgid "Could not add to {name}"
 msgstr "Kunde inte lägga till i {name}"
+
+#: src/features/notices/device.tsx
+msgid "Could not change notifications. Check system permissions and try again."
+msgstr ""
 
 #: src/app/settings/account.tsx
 msgid "Could not change your PIN. Try again."
@@ -3325,6 +3337,10 @@ msgstr ""
 
 #: src/app.tsx
 msgid "Notifications"
+msgstr ""
+
+#: src/features/notices/device.tsx
+msgid "Notifications on this device"
 msgstr ""
 
 #: src/app/history/_components/sessions.tsx
@@ -6331,6 +6347,10 @@ msgstr ""
 #. js-lingui-explicit-id
 #: src/lib/i18n.ts
 msgid "venaryo.brand"
+msgstr ""
+
+#: src/features/notices/device.tsx
+msgid "Venaryo starts a background check at sign-in and checks every five minutes, even with the window closed."
 msgstr ""
 
 #: src/app/sign-in/page.tsx

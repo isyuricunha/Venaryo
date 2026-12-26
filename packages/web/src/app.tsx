@@ -41,6 +41,7 @@ import { ServersPage } from './app/servers/page';
 import { currentHost } from './lib/hosts';
 import { isRtl, useVenaryoTitle } from './lib/i18n';
 import { ShellSetup, shellHost, useShellLinks } from './lib/hosts/shell';
+import { stopDeviceNotices } from './lib/hosts/shell/device-notices';
 import { parseAppLink } from './lib/app-links';
 import { saveCredentials } from './lib/jellyfin/credentials';
 import { clearAppVerifier, takeAppVerifier } from './lib/jellyfin/app-auth';
@@ -151,6 +152,7 @@ function Standalone() {
     setBase(server.base);
   }, []);
   const leave = React.useCallback(() => {
+    stopDeviceNotices();
     leaveServer();
     navigate(to.home, { replace: true });
     queryClient.clear();

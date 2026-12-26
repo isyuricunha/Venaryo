@@ -20,6 +20,7 @@
 
   window.aiostreamsApp = Object.freeze({
     protocol: __PROTOCOL__,
+    deviceNotices: true,
     version: __VERSION__,
     platform: __PLATFORM__,
     miniPlayer: true,

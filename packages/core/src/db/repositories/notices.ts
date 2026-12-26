@@ -21,6 +21,7 @@ type Row = {
   body: string;
   severity: NoticeInput['severity'];
   banner: number;
+  notify_device: number;
   target_kind: NoticeKind | null;
   provider: NoticeProvider | null;
   provider_id: string | null;
@@ -59,6 +60,7 @@ const common = (r: Row) => ({
 });
 const admin = (r: Row): AdminNotice => ({
   ...common(r),
+  notifyDevice: !!r.notify_device,
   status: r.status,
   createdAt: Number(r.created_at),
   updatedAt: Number(r.updated_at),
@@ -89,6 +91,7 @@ const same = (current: AdminNotice, v: NoticeInput) =>
   current.body === v.body &&
   current.severity === v.severity &&
   current.banner === v.banner &&
+  current.notifyDevice === !!v.notifyDevice &&
   current.startsAt === v.startsAt &&
   current.expiresAt === v.expiresAt &&
   current.target?.kind === v.target?.kind &&
@@ -155,9 +158,9 @@ export class NoticeRepository {
       now = Date.now(),
       t = v.target;
     const row = await getDb().one<Row>(sql`INSERT INTO venaryo_notices
-      (id,title,body,severity,banner,target_kind,provider,provider_id,target_label,starts_at,expires_at,
+      (id,title,body,severity,banner,notify_device,target_kind,provider,provider_id,target_label,starts_at,expires_at,
        status,revision,created_at,updated_at,created_by,updated_by) VALUES
-      (${id},${v.title},${v.body},${v.severity},${+v.banner},${t?.kind ?? null},${t?.provider ?? null},
+      (${id},${v.title},${v.body},${v.severity},${+v.banner},${Number(!!v.notifyDevice)},${t?.kind ?? null},${t?.provider ?? null},
        ${t?.id ?? null},${t?.label ?? null},${v.startsAt},${v.expiresAt},'draft',1,${now},${now},${actor},${actor}) RETURNING *`);
     return admin(row);
   }
@@ -170,7 +173,7 @@ export class NoticeRepository {
         now = nextTime(old);
       return admin(
         await db.one<Row>(sql`UPDATE venaryo_notices SET title=${v.title}, body=${v.body},
-        severity=${v.severity},banner=${+v.banner},target_kind=${t?.kind ?? null},provider=${t?.provider ?? null},provider_id=${t?.id ?? null},
+        severity=${v.severity},banner=${+v.banner},notify_device=${Number(!!v.notifyDevice)},target_kind=${t?.kind ?? null},provider=${t?.provider ?? null},provider_id=${t?.id ?? null},
         target_label=${t?.label ?? null},starts_at=${v.startsAt},expires_at=${v.expiresAt},updated_at=${now},updated_by=${actor},
         revision=revision+1 WHERE id=${id} RETURNING *`)
       );
@@ -238,6 +241,23 @@ export class NoticeRepository {
         countValidUntil: num(clock.boundary),
       };
     });
+  }
+  // The notification channel has no access to title notices or read actions.
+  static async device(o: Owner, now = Date.now()) {
+    const rows = await getDb()
+      .query<Row>(sql`SELECT n.id,n.title,n.body,n.revision,n.expires_at
+      FROM venaryo_notices n ${reads(o)}
+      WHERE ${visible(now)} AND n.target_kind IS NULL AND n.notify_device=1
+      AND r.notice_id IS NULL ${recent} LIMIT 50`);
+    return {
+      items: rows.map((r) => ({
+        id: r.id,
+        revision: Number(r.revision),
+        title: r.title,
+        body: r.body,
+        expiresAt: num(r.expires_at),
+      })),
+    };
   }
   static title(o: Owner, t: NoticeQueryTarget, p: Page, now = Date.now()) {
     const scope = byTarget(t);

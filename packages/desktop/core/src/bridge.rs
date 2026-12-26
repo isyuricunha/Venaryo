@@ -199,6 +199,13 @@ pub enum Inbound {
     },
     /// The licences of what the app ships besides the page.
     Licenses,
+    /// Manage the optional background notice worker.
+    DeviceNotices {
+        action: String,
+        owner: Option<String>,
+        url: Option<String>,
+        grant: Option<String>,
+    },
     /// Checks for an update and downloads it; `None` keeps the installed channel.
     UpdateCheck {
         channel: Option<UpdateChannel>,
@@ -352,6 +359,9 @@ pub struct DownloadStatus {
 #[derive(Debug, Serialize)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum Outbound {
+    DeviceNoticeState {
+        enabled: bool,
+    },
     YoutubeResolved {
         request: String,
         url: Option<String>,

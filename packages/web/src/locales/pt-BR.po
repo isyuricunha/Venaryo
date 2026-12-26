@@ -651,6 +651,10 @@ msgstr "A faixa de áudio escolhida durante a reprodução de uma série define 
 msgid "Android app"
 msgstr "App Android"
 
+#: src/features/notices/device.tsx
+msgid "Android checks for selected unread notices about every 15 minutes. Battery settings may delay delivery."
+msgstr "O Android verifica os avisos selecionados e não lidos a cada 15 minutos, aproximadamente. A economia de bateria pode atrasar a entrega."
+
 #: src/app/settings/player.tsx
 msgid "Android's own player, which uses less battery: the screen shows the video as the device decodes it, at the video's frame rate. Plays video the device can decode. Styled subtitles look as they do in mpv."
 msgstr "Reprodutor nativo do Android, que consome menos bateria: a tela exibe o vídeo conforme o dispositivo o decodifica, na taxa de quadros do vídeo. Reproduz vídeos que o dispositivo consegue decodificar. As legendas estilizadas são exibidas como no mpv."
@@ -1231,6 +1235,10 @@ msgstr "Confirme o novo PIN"
 msgid "Connect"
 msgstr "Conectar"
 
+#: src/features/notices/device.tsx
+msgid "Connect over HTTPS to enable notifications."
+msgstr "Conecte-se por HTTPS para ativar as notificações."
+
 #: src/app/settings/apps.tsx
 msgid "Connected to Discord."
 msgstr "Conectado ao Discord."
@@ -1304,6 +1312,10 @@ msgstr "Botão de canto"
 #: src/features/playlists/playlists.tsx
 msgid "Could not add to {name}"
 msgstr "Não foi possível adicionar a {name}"
+
+#: src/features/notices/device.tsx
+msgid "Could not change notifications. Check system permissions and try again."
+msgstr "Não foi possível alterar as notificações. Verifique as permissões do sistema e tente novamente."
 
 #: src/app/settings/account.tsx
 msgid "Could not change your PIN. Try again."
@@ -3315,6 +3327,10 @@ msgstr "Avisos deste título"
 #: src/app.tsx
 msgid "Notifications"
 msgstr "Notificações"
+
+#: src/features/notices/device.tsx
+msgid "Notifications on this device"
+msgstr "Notificações neste dispositivo"
 
 #: src/app/history/_components/sessions.tsx
 msgid "Now playing"
@@ -6337,6 +6353,10 @@ msgstr ""
 #: src/lib/i18n.ts
 msgid "venaryo.brand"
 msgstr ""
+
+#: src/features/notices/device.tsx
+msgid "Venaryo starts a background check at sign-in and checks every five minutes, even with the window closed."
+msgstr "O Venaryo inicia a verificação em segundo plano ao entrar no sistema e consulta os avisos a cada cinco minutos, mesmo com a janela fechada."
 
 #: src/app/sign-in/page.tsx
 msgid "Verify your email on Discord and try again."

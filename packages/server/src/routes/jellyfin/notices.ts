@@ -1,6 +1,11 @@
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
-import { createLogger, NoticeError, NoticeRepository } from '@aiostreams/core';
+import {
+  encryptString,
+  createLogger,
+  NoticeError,
+  NoticeRepository,
+} from '@aiostreams/core';
 import { jf } from './context.js';
 import { noticePage, noticeTitleQuery } from '../../utils/notice-params.js';
 
@@ -33,6 +38,27 @@ const handler = (
       res.status(500).json({ Message: 'Notices are unavailable' });
     }
   });
+// A background worker must never persist the player's full access token.
+// This envelope is not a Jellyfin token and only this read-only route accepts it.
+router.post(
+  '/Device',
+  handler(async (req, res) => {
+    const grant = encryptString(
+      JSON.stringify({ deviceNotices: req.jf!.token })
+    );
+    if (!grant.success || !grant.data)
+      throw new Error('Cannot issue notice grant');
+    res.json({ grant: grant.data });
+  })
+);
+
+router.get(
+  '/Device',
+  handler(async (_req, res, owner) => {
+    res.json(await NoticeRepository.device(owner));
+  })
+);
+
 router.get(
   '/',
   handler(async (req, res, owner) => {

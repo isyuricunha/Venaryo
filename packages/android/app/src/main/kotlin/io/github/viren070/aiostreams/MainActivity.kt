@@ -104,6 +104,7 @@ class MainActivity : ComponentActivity() {
     private val players = ExternalPlayers(this, ::receiveLink)
     /** `aiostreams://` links, held until the page listens. */
     private val links = ArrayDeque<String>()
+    private var noticeGeneration = 0
     private var linksReady = false
     /** Videos other apps asked this one to play, by address, until the page is done with them. */
     private val requests = mutableMapOf<String, VideoRequest>()
@@ -260,6 +261,20 @@ class MainActivity : ComponentActivity() {
         if (player.handle(type, message) || downloads.handle(type, message) || updater.handle(type, message)) return
         if (toEngine(type, message)) return
         when (type) {
+            "device-notices" -> {
+                val action = message["action"]?.jsonPrimitive?.contentOrNull
+                if (action != "status") noticeGeneration++
+                val generation = noticeGeneration
+                val apply = {
+                    val enabled = generation == noticeGeneration &&
+                        runCatching { NoticeJob.configure(this, message) }.getOrDefault(false)
+                    if (action != "sync") bridge.send(buildJsonObject {
+                        put("type", "device-notice-state")
+                        put("enabled", enabled)
+                    })
+                }
+                if (action == "on") askForNotifications { apply() } else apply()
+            }
             "app-info" -> bridge.send(buildJsonObject {
                 put("type", "app-info")
                 put("app", BuildConfig.VERSION_NAME)

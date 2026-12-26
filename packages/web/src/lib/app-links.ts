@@ -102,6 +102,14 @@ export function parseAppLink(raw: string): AppLink | null {
         sourceId: plainId(param(query, 'version')) ?? undefined,
       });
     }
+    case 'notices': {
+      const notice = /^\/([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$/.exec(
+        path
+      )?.[1];
+      return notice
+        ? { kind: 'route', path: to.notices + '?notice=' + notice }
+        : null;
+    }
     case 'search':
       return { kind: 'route', path: to.search(param(query, 'q') ?? undefined) };
     case 'open': {

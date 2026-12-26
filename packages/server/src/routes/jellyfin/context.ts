@@ -739,11 +739,33 @@ export async function venaryoFreshContext(
 export const jellyfinContext: RequestHandler = async (req, res, next) => {
   try {
     const params = req.params as Record<string, string | undefined>;
-    const { token, client } = extractAuth({
+    const { token: sessionToken, client } = extractAuth({
       header: (name) => req.get(name),
       query: req.query as Record<string, unknown>,
     });
 
+    // Only unwrap a restricted background credential for this exact read.
+    // Normal mount, profile, PIN and account checks still apply below.
+    let token = sessionToken;
+    if (req.method === 'GET' && req.path === '/Venaryo/Notices/Device') {
+      const bearer = req
+        .get('Authorization')
+        ?.match(/^Bearer ([A-Za-z0-9_=-]{1,8192})$/)?.[1];
+      if (bearer) {
+        const decoded = decryptString(bearer);
+        if (decoded.success && decoded.data) {
+          try {
+            const grant = JSON.parse(decoded.data) as {
+              deviceNotices?: unknown;
+            };
+            if (typeof grant.deviceNotices === 'string')
+              token = grant.deviceNotices;
+          } catch {
+            /* Ignore malformed credentials. */
+          }
+        }
+      }
+    }
     let uuid: string | undefined;
     let encryptedPassword: string | undefined;
     const payload = token ? readToken(token) : null;

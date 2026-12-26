@@ -203,6 +203,7 @@ export function Editor({
                           scope,
                           target: null,
                           banner: false,
+                          notifyDevice: false,
                         }));
                       }}
                     />
@@ -226,23 +227,42 @@ export function Editor({
                 onChange={(v) => patch('target', v)}
               />
             ) : (
-              <label className="flex cursor-pointer items-start gap-3">
-                <input
-                  type="checkbox"
-                  checked={form.banner}
-                  onChange={(e) => patch('banner', e.target.checked)}
-                  className="mt-1 size-4 shrink-0 accent-[--brand]"
-                />
-                <span>
-                  <span className="block text-sm font-semibold">
-                    Show a banner
+              <>
+                <label className="flex cursor-pointer items-start gap-3">
+                  <input
+                    type="checkbox"
+                    checked={form.banner}
+                    onChange={(e) => patch('banner', e.target.checked)}
+                    className="mt-1 size-4 shrink-0 accent-[--brand]"
+                  />
+                  <span>
+                    <span className="block text-sm font-semibold">
+                      Show a banner
+                    </span>
+                    <span className="text-xs text-[--muted-highlight]">
+                      Highlight this notice above the catalog.
+                    </span>
                   </span>
-                  <span className="text-xs text-[--muted-highlight]">
-                    Also highlight this notice above the catalog. Leave this off
-                    for inbox only.
+                </label>
+                <label className="flex cursor-pointer items-start gap-3">
+                  <input
+                    type="checkbox"
+                    checked={!!form.notifyDevice}
+                    onChange={(e) => patch('notifyDevice', e.target.checked)}
+                    className="mt-1 size-4 shrink-0 accent-[--brand]"
+                  />
+                  <span>
+                    <span className="block text-sm font-semibold">
+                      Send device notifications
+                    </span>
+                    <span className="text-xs text-[--muted-highlight]">
+                      Android and Desktop apps check periodically for unread
+                      notices. Only devices with notifications enabled receive
+                      them. Editing a live notice can notify viewers again.
+                    </span>
                   </span>
-                </span>
-              </label>
+                </label>
+              </>
             )}
           </Card>
           <Card className="space-y-3 p-4 sm:p-6">
@@ -308,9 +328,13 @@ export function Editor({
               <BiBroadcast className="mt-0.5 shrink-0" aria-hidden />
               <span className="break-words">
                 {form.scope === 'everyone'
-                  ? form.banner
-                    ? 'Inbox and catalog banner'
-                    : 'Inbox only'
+                  ? [
+                      'Inbox',
+                      form.banner && 'Catalog banner',
+                      form.notifyDevice && 'Device notifications',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')
                   : form.target
                     ? `${form.target.label} · ${kindLabel(form.target.kind)} · ${PROVIDERS[form.target.provider]} ${form.target.id}`
                     : 'Choose a title to place this notice.'}

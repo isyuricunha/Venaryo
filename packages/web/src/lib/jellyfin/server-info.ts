@@ -11,6 +11,7 @@ export type Feature =
   | 'users'
   | 'history'
   | 'notices'
+  | 'deviceNotices'
   | 'playedUpTo'
   | 'dropped'
   | 'refreshVersions'

@@ -18,6 +18,9 @@ serde_json.workspace = true
 dirs.workspace = true
 base64 = "0.22"
 velopack = "1.2"
+ureq = "3.4"
+notify-rust = "4.19"
+url = "2"
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 tao.workspace = true

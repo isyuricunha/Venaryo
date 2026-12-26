@@ -54,7 +54,10 @@ function Placement({ item }: { item: AdminNotice }) {
       </span>
     </>
   ) : (
-    <>{item.banner ? 'Everyone · Inbox and banner' : 'Everyone · Inbox only'}</>
+    <>
+      Everyone · Inbox{item.banner && ' · Banner'}
+      {item.notifyDevice && ' · Device notifications'}
+    </>
   );
 }
 

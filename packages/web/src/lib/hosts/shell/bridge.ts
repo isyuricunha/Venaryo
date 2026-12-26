@@ -165,6 +165,7 @@ export type ShellMessage =
       state: 'connected' | 'not-found' | 'failed' | 'refused';
       message: string | null;
     }
+  | { type: 'device-notice-state'; enabled: boolean }
   | { type: 'link'; url: string }
   | { type: 'voice-hearing'; level?: number; text: string | null }
   | {
@@ -217,6 +218,7 @@ export type MediaKey =
 /** The AIOStreams apps' bridge to their player and system, on the desktop and Android. */
 interface ShellBridge {
   protocol: number;
+  deviceNotices?: boolean;
   version: string;
   /** `windows`, `macos`, `linux` or `android`. */
   platform: string;
