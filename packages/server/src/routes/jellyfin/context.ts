@@ -1,3 +1,4 @@
+import { discordRestriction } from '../../discord-membership.js';
 import { viewerDenial, notice, ViewerDenied } from '../../viewer-access.js';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import {
@@ -279,7 +280,8 @@ export interface TokenUser {
  */
 export async function userForToken(token: string): Promise<TokenUser | null> {
   const payload = readToken(token);
-  if (!payload || payload.a) return null;
+  if (!payload || payload.a || discordRestriction(payload.u, payload.iat))
+    return null;
   // Resolved rather than verified: see `resolveConfigFor`.
   const resolved = await resolveConfigFor(payload.u, payload.p);
   if (!resolved) return null;
@@ -687,7 +689,8 @@ export async function venaryoFreshContext(
   if (!header?.token) return undefined;
   const { token, client } = header;
   const payload = readToken(token);
-  if (!payload || payload.a) return undefined;
+  if (!payload || payload.a || discordRestriction(payload.u, payload.iat))
+    return undefined;
   const picked = /^\/jellyfin\/(p|u)\/([a-z0-9][a-z0-9_-]*)$/.exec(req.baseUrl);
   if (picked) {
     const mount =
@@ -818,6 +821,10 @@ export const jellyfinContext: RequestHandler = async (req, res, next) => {
       return;
     }
 
+    if (discordRestriction(uuid, payload?.iat) === 'reauth') {
+      res.status(401).json({ Message: 'Sign in with Discord again' });
+      return;
+    }
     const denied = viewerDenial(uuid, payload?.k ?? '');
     if (denied && !isAnonymousOk(req.path)) {
       res.status(403).json({ Message: notice[denied], Reason: denied });

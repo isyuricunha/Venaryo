@@ -381,6 +381,7 @@ export function useSessionPhase(
             );
           return;
         }
+        clearCredentials(base);
         forgetSavedUser(base);
         await startOver(startPath());
       }

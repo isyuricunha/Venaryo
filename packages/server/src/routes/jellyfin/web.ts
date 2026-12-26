@@ -1,3 +1,4 @@
+import { withAvatar, validAvatar, setAvatar } from './avatar.js';
 import { linkedViewers, viewerIdentity } from './preferences.js';
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
@@ -276,6 +277,9 @@ router.get(
       lastAt: null,
     };
     const ownerName = (await viewerIdentity(ctx.uuid))?.name;
+    await mapLimited(users, ROW_CONCURRENCY, async (u) => {
+      u.profile = await withAvatar(u.scope.uuid, u.profile);
+    });
     res.json({
       users: users.map((u) => ({
         user: u.linked
@@ -307,12 +311,27 @@ function switchable(ctx: JellyfinRequestContext): WebUser[] {
   return usersOf(ctx).filter((u) => u.profile.id === ctx.profile.id);
 }
 
+router.post(
+  '/AIOStreams/Avatar',
+  web(async (req, res, ctx) => {
+    const { image } = bodyOf(req);
+    if (image !== null && !validAvatar(image)) {
+      res.status(400).json({ Message: 'Invalid avatar' });
+      return;
+    }
+    await setAvatar(ctx.uuid, ctx.profile.id, image);
+    res.status(204).end();
+  })
+);
+
 router.get(
   '/AIOStreams/Users',
   web(async (_req, res, ctx) => {
     const ownerName = (await viewerIdentity(ctx.uuid))?.name;
+    const own = switchable(ctx);
+    for (const u of own) u.profile = await withAvatar(ctx.uuid, u.profile);
     res.json(
-      switchable(ctx).map((u) => ({
+      own.map((u) => ({
         user: userDto(ctx.uuid, ctx.userData, u.profile, { ownerName }),
         avatar: u.profile.avatar ?? null,
         hidden: isSeparate(u.profile),

@@ -6888,3 +6888,27 @@ msgstr "Your watch history and totals."
 #: src/lib/playback/links.ts
 msgid "YouTube video"
 msgstr ""
+
+msgid "Profile picture"
+msgstr "Profile picture"
+
+msgid "Change picture"
+msgstr "Change picture"
+
+msgid "Restore default"
+msgstr "Restore default"
+
+msgid "Square crop. Restore the default to use your Discord picture if available."
+msgstr "Square crop. Restore the default to use your Discord picture if available."
+
+msgid "Profile picture updated"
+msgstr "Profile picture updated"
+
+msgid "Could not update your picture. Choose a JPG, PNG or WebP up to 10 MB."
+msgstr "Could not update your picture. Choose a JPG, PNG or WebP up to 10 MB."
+
+msgid "Discord access is suspended. Check your server membership and required role."
+msgstr "Discord access is suspended. Check your server membership and required role."
+
+msgid "Sign out and sign in with Discord again to verify your membership."
+msgstr "Sign out and sign in with Discord again to verify your membership."

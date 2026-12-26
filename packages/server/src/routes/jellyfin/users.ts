@@ -1,3 +1,4 @@
+import { withAvatar } from './avatar.js';
 import {
   sourceOwner,
   viewerDenial,
@@ -250,7 +251,9 @@ function clientOf(req: Request): ClientInfo {
 }
 
 async function signedInUser(uuid: string, userData: Faced, profile: Profile) {
-  const user = userDto(uuid, userData, profile, { self: true });
+  const user = userDto(uuid, userData, await withAvatar(uuid, profile), {
+    self: true,
+  });
   const viewer = await viewerSettings(uuid);
   const canCopyStream = sourceOwner(uuid, profile.id);
   if (!viewer)

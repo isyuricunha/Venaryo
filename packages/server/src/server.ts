@@ -1,3 +1,4 @@
+import { startMemberships } from './discord-membership.js';
 import { startCatalogAlerts } from './utils/catalog-alerts.js';
 import {
   registerCacheWarmTask,
@@ -562,6 +563,7 @@ async function start() {
     void torrentEngine();
     await startNfsShare();
     await startFuseMount();
+    await startMemberships();
     const server = app.listen(appConfig.bootstrap.port, (error) => {
       if (error) {
         logger.error('Failed to start server:', error);

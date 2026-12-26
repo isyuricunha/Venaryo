@@ -1,3 +1,4 @@
+import { discordRestriction } from './discord-membership.js';
 import {
   config,
   readToken,
@@ -27,7 +28,8 @@ export const viewerStatus: RequestHandler = (req, res) => {
   const token = readToken(req.get('X-Emby-Token') || '');
   const reason =
     token && !token.a
-      ? viewerDenial(token.u, token.k ?? '')
+      ? (discordRestriction(token.u, token.iat) ??
+        viewerDenial(token.u, token.k ?? ''))
       : config.jellyfin.maintenance
         ? 'maintenance'
         : null;

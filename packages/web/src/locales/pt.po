@@ -6957,3 +6957,27 @@ msgstr "O seu histórico e totais."
 #: src/lib/playback/links.ts
 msgid "YouTube video"
 msgstr ""
+
+msgid "Profile picture"
+msgstr "Foto do perfil"
+
+msgid "Change picture"
+msgstr "Trocar foto"
+
+msgid "Restore default"
+msgstr "Restaurar padrão"
+
+msgid "Square crop. Restore the default to use your Discord picture if available."
+msgstr "A foto será recortada em formato quadrado. Restaure o padrão para usar a foto do Discord, se disponível."
+
+msgid "Profile picture updated"
+msgstr "Foto do perfil atualizada"
+
+msgid "Could not update your picture. Choose a JPG, PNG or WebP up to 10 MB."
+msgstr "Não foi possível atualizar sua foto. Escolha uma imagem JPG, PNG ou WebP de até 10 MB."
+
+msgid "Discord access is suspended. Check your server membership and required role."
+msgstr "Acesso suspenso. Verifique se você está no servidor do Discord e tem o cargo necessário."
+
+msgid "Sign out and sign in with Discord again to verify your membership."
+msgstr "Saia e entre novamente pelo Discord para confirmar sua participação no servidor."

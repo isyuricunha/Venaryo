@@ -1,3 +1,4 @@
+import { withAvatar } from './avatar.js';
 import { Router, type Request, type Response } from 'express';
 import { pipeline } from 'stream/promises';
 import { Readable } from 'stream';
@@ -343,9 +344,20 @@ router.get(
       : mount
         ? pickerListed(mount, userData)
         : profilesOf(userData);
-    const avatar = users.find(
+    const profile = users.find(
       (p) => uuid && profileUserId(uuid, p.id) === wanted
-    )?.avatar;
+    );
+    const avatar =
+      profile && ctx && profile.id === ctx.profile.id
+        ? (await withAvatar(ctx.uuid, profile)).avatar
+        : profile?.avatar;
+    if (avatar?.startsWith('data:image/jpeg;base64,')) {
+      res
+        .set('Cache-Control', 'private, no-store')
+        .type('image/jpeg')
+        .send(Buffer.from(avatar.slice(23), 'base64'));
+      return;
+    }
     if (!avatar) {
       res.status(404).end();
       return;

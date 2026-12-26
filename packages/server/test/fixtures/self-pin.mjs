@@ -197,6 +197,12 @@ try {
         mailRaceEmail = command.email;
         process.send?.({ type: 'mail-race-armed' });
       }
+      if (command?.type === 'check-memberships') {
+        const { syncMemberships } =
+          await import('../../src/discord-membership.ts');
+        await syncMemberships(true);
+        process.send?.('checked');
+      }
       if (command?.type === 'count-discord-users') {
         const count = await UserRepository.countDiscordLinked();
         process.send?.({ type: 'discord-user-count', count });

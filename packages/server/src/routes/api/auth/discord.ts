@@ -1,3 +1,9 @@
+import {
+  allowMember,
+  denyMember,
+  hasRole,
+  discordApi as DISCORD_API,
+} from '../../../discord-membership.js';
 import { viewerDenial } from '../../../viewer-access.js';
 import { Router, type Request, type Response } from 'express';
 import {
@@ -66,6 +72,8 @@ function failToPlayer(
 interface DiscordUser {
   id: string;
   username: string;
+  avatar?: string | null;
+  discriminator?: string;
   global_name: string | null;
   verified?: boolean;
   email?: string | null;
@@ -81,18 +89,6 @@ const isDiscordConfigured = (): boolean =>
   appConfig.discord.enabled &&
   appConfig.discord.clientId !== '' &&
   appConfig.discord.clientSecret !== '';
-
-const parseAllowedRoles = (): string[] =>
-  appConfig.discord.allowedRoleIds
-    .split(',')
-    .map((id) => id.trim())
-    .filter(Boolean);
-
-const DISCORD_API =
-  process.env.AIOSTREAMS_DISCORD_API_URL ?? 'https://discord.com/api';
-// Test-only override: documented in the routes README as pointing at a local
-// mock; operators must never point it anywhere but their own mock, since the
-// OAuth client secret is posted to it during token exchange.
 
 /** The owner config that Discord profiles inherit live, same as invite flow. */
 const resolveInheritableSource = async (): Promise<{
@@ -111,7 +107,11 @@ const resolveInheritableSource = async (): Promise<{
 const discordTokenExchange = async (
   code: string,
   redirectUri: string
-): Promise<string> => {
+): Promise<{
+  access_token: string;
+  refresh_token?: string;
+  expires_in?: number;
+}> => {
   const { success, data } = decryptString(appConfig.discord.clientSecret);
   if (!success) throw new Error('failed to decrypt the Discord client secret');
   const res = await fetch(`${DISCORD_API}/oauth2/token`, {
@@ -132,7 +132,7 @@ const discordTokenExchange = async (
   const body = (await res.json()) as { access_token?: string };
   if (!body.access_token)
     throw new Error('token response missing access token');
-  return body.access_token;
+  return { ...body, access_token: body.access_token };
 };
 
 const discordJson = async (
@@ -239,11 +239,12 @@ router.get('/discord/callback', loginRateLimiter, async (req, res) => {
     const code = String(req.query.code ?? '');
     if (!code) return failToPlayer(res, playerPath);
 
-    const accessToken = await discordTokenExchange(
+    const grant = await discordTokenExchange(
       code,
       `${requestOrigin(req)}/api/v1/auth/discord/callback`
     );
 
+    const accessToken = grant.access_token;
     const user = (await discordJson(
       accessToken,
       '/users/@me'
@@ -260,6 +261,7 @@ router.get('/discord/callback', loginRateLimiter, async (req, res) => {
 
     // Membership, role and email gates apply on every sign-in.
     if (!member) {
+      await denyMember(user.id);
       logger.info(
         { discordId: user.id },
         'not a member of the configured guild'
@@ -267,11 +269,12 @@ router.get('/discord/callback', loginRateLimiter, async (req, res) => {
       return failToPlayer(res, playerPath, 'membership');
     }
     if (member.pending === true) {
+      await denyMember(user.id);
       logger.info({ discordId: user.id }, 'guild membership still pending');
       return failToPlayer(res, playerPath, 'pending');
     }
-    const allowed = parseAllowedRoles();
-    if (allowed.length > 0 && !member.roles.some((r) => allowed.includes(r))) {
+    if (!hasRole(member.roles)) {
+      await denyMember(user.id);
       logger.info({ discordId: user.id }, 'no allowed Discord role');
       return failToPlayer(res, playerPath, 'role');
     }
@@ -283,6 +286,7 @@ router.get('/discord/callback', loginRateLimiter, async (req, res) => {
     // Existing account: sign straight in. Unique discord_id → one profile per account.
     const existing = await UserRepository.findByDiscordId(user.id);
     if (existing) {
+      await allowMember(existing.uuid, user, grant);
       return completeSignIn(
         req,
         res,
@@ -350,6 +354,7 @@ router.get('/discord/callback', loginRateLimiter, async (req, res) => {
         () => null
       );
       if (winner) {
+        await allowMember(winner.uuid, user, grant);
         return completeSignIn(
           req,
           res,
@@ -408,6 +413,7 @@ router.get('/discord/callback', loginRateLimiter, async (req, res) => {
       }
     }
 
+    await allowMember(uuid, user, grant);
     return completeSignIn(
       req,
       res,

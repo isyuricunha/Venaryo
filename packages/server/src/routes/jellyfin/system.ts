@@ -46,6 +46,7 @@ export function serverName(): string {
 const FEATURES = {
   /** Sign-in with a configuration's UUID or alias. */
   configSignIn: 1,
+  ownAvatar: 1,
   /** `POST /AIOStreams/Reports`, while `aiostreams.reports` says the server keeps them. */
   reports: 1,
   /** `/AIOStreams/Users` and `/AIOStreams/Token`. */

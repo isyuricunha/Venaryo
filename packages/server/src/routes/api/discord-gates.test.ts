@@ -23,6 +23,7 @@ type Fixture = {
 const DISCORD_USER = {
   id: '987654321098765432',
   username: 'TestNoble',
+  avatar: 'aabbccdd'.repeat(4),
   email: 'noble@example.com',
   verified: true,
 };
@@ -42,7 +43,11 @@ const discordMock: Server = createServer((req, res) => {
     res.end(JSON.stringify(body));
   };
   if (url.includes('/oauth2/token')) {
-    return reply(200, { access_token: 'mock-token' });
+    return reply(200, {
+      access_token: 'mock-token',
+      refresh_token: 'mock-refresh',
+      expires_in: 60,
+    });
   }
   if (url.includes('/users/@me/guilds/')) {
     if (gateState.memberStatus) {
@@ -468,6 +473,49 @@ describe('Discord callback gates (mocked Discord API)', () => {
     ).toBe('~');
   });
 
+  it('keeps avatar overrides across Discord logins and suspends active sessions on role loss', async () => {
+    const result = await discordCallback();
+    const token = new URLSearchParams(
+      new URL(result.location, origin).hash.slice(1)
+    ).get('discord-token')!;
+    const headers = { 'X-Emby-Token': token };
+    const users = async () =>
+      await request('/jellyfin/AIOStreams/Users', { headers });
+    const avatar = async () => (await users()).body[0].avatar;
+    const discord = await avatar();
+    expect(discord).toBe(
+      `https://cdn.discordapp.com/avatars/${DISCORD_USER.id}/${DISCORD_USER.avatar}.png?size=256`
+    );
+    const save = async (image: string | null) =>
+      request('/jellyfin/AIOStreams/Avatar', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ image }),
+      });
+    expect((await save('https://example.invalid/a')).status).toBe(400);
+    const image =
+      'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAAAAAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCADAAMADAREAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAj/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFgEBAQEAAAAAAAAAAAAAAAAAAAcJ/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8AnRDGqYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD//Z';
+    expect((await save(image)).status).toBe(204);
+    await discordCallback();
+    expect(await avatar()).toBe(image);
+    expect((await save(null)).status).toBe(204);
+    expect(await avatar()).toBe(discord);
+    async function poll() {
+      const done = once(fixture.child, 'message');
+      fixture.child.send({ type: 'check-memberships' });
+      expect((await done)[0]).toBe('checked');
+    }
+    gateState.member = { ...passingMember(), roles: [] };
+    await poll();
+    expect((await users()).status).toBe(403);
+    expect(
+      (await request('/jellyfin/Venaryo/Access', { headers })).body.reason
+    ).toBe('role');
+    gateState.member = passingMember();
+    await poll();
+    expect((await users()).status).toBe(200);
+  });
+
   it('refuses a user who is not in the guild (404 member)', async () => {
     gateState.memberStatus = 404;
     const result = await discordCallback();
@@ -533,5 +581,44 @@ describe('Discord callback gates (mocked Discord API)', () => {
     expect(afterFirst).toBeGreaterThanOrEqual(beforeFirst);
     expect(afterFirst).toBeLessThanOrEqual(beforeFirst + 1);
     expect(await discordProfileCount()).toBe(afterFirst);
+  });
+
+  it('requires fresh Discord authorization on old devices without deleting accounts', async () => {
+    const user = {
+      ...DISCORD_USER,
+      id: '123456789098765432',
+      username: 'legacyviewer',
+      email: 'legacy@example.test',
+    };
+    const created = once(fixture.child, 'message');
+    fixture.child.send({
+      type: 'create-linked-viewer',
+      name: user.username,
+      email: user.email,
+      discord: user,
+    });
+    const [account] = await created;
+    const old = await request('/jellyfin/Users/AuthenticateByName', {
+      method: 'POST',
+      body: JSON.stringify({ Username: user.username, Pw: account.password }),
+    });
+    expect(old.status).toBe(200);
+    const headers = { 'X-Emby-Token': old.body.AccessToken };
+    const done = once(fixture.child, 'message');
+    fixture.child.send({ type: 'check-memberships' });
+    await done;
+    const me = () => request('/jellyfin/Users/Me', { headers });
+    expect((await me()).status).toBe(401);
+    gateState.user = user;
+    const result = await discordCallback();
+    const token = new URLSearchParams(
+      new URL(result.location, origin).hash.slice(1)
+    ).get('discord-token')!;
+    expect(token).toBeTruthy();
+    const fresh = await request('/jellyfin/Users/Me', {
+      headers: { 'X-Emby-Token': token },
+    });
+    expect(fresh.body.Id).toBe(old.body.User.Id);
+    expect((await me()).status).toBe(401);
   });
 });

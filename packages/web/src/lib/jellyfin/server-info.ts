@@ -9,6 +9,7 @@ import type { Branding } from './types';
 export type Feature =
   | 'configSignIn'
   | 'linkedSignIn'
+  | 'ownAvatar'
   | 'users'
   | 'history'
   | 'notices'

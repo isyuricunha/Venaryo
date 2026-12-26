@@ -1,3 +1,4 @@
+import { discordRestriction } from './discord-membership.js';
 import { config } from '@aiostreams/core';
 export function sourceOwner(uuid: string, id: string) {
   return (
@@ -9,6 +10,7 @@ export function sourceOwner(uuid: string, id: string) {
 export function viewerDenial(uuid: string, id: string) {
   if (sourceOwner(uuid, id)) return null;
   const key = uuid.toLowerCase();
+  if (discordRestriction(key)) return 'blocked';
   const blocked = config.jellyfin.deniedViewers;
   if (blocked.includes(key) || blocked.includes(key + ':' + id))
     return 'blocked';

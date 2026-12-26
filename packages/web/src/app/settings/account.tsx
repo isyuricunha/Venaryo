@@ -2,7 +2,8 @@ import { t } from '@lingui/core/macro';
 import { Trans } from '@lingui/react/macro';
 import React from 'react';
 import { toast } from 'sonner';
-import { useQuery } from '@tanstack/react-query';
+import { useKey } from '@/lib/jellyfin/queries';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Switch } from '@aiostreams/ui/switch';
 import { Button } from '@aiostreams/ui/button';
 import { Modal } from '@aiostreams/ui/modal';
@@ -73,6 +74,7 @@ export function AccountSection() {
             <Trans>Sign out</Trans>
           </Button>
         </SettingsRow>
+        {info.features.ownAvatar ? <AvatarEditor /> : null}
         {(user as AiostreamsUser).aiostreams?.canRecoverPassword && (
           <SettingsRow
             label={t`Reset password`}
@@ -362,5 +364,102 @@ function QuickConnectDialog({
         </Button>
       </form>
     </Modal>
+  );
+}
+
+async function avatarImage(file: File) {
+  if (
+    file.size > 10 * 1024 * 1024 ||
+    !['image/jpeg', 'image/png', 'image/webp'].includes(file.type)
+  )
+    throw new Error('format');
+  const url = URL.createObjectURL(file);
+  try {
+    const photo = new Image();
+    photo.src = url;
+    await photo.decode();
+    const side = Math.min(photo.naturalWidth, photo.naturalHeight);
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 192;
+    const context = canvas.getContext('2d')!;
+    context.fillStyle = '#222';
+    context.fillRect(0, 0, 192, 192);
+    context.drawImage(
+      photo,
+      (photo.naturalWidth - side) / 2,
+      (photo.naturalHeight - side) / 2,
+      side,
+      side,
+      0,
+      0,
+      192,
+      192
+    );
+    return canvas.toDataURL('image/jpeg', 0.84);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function AvatarEditor() {
+  const { client } = useSession();
+  const key = useKey();
+  const cache = useQueryClient();
+  const input = React.useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = React.useState(false);
+  async function save(file: File | null) {
+    setBusy(true);
+    try {
+      const image = file ? await avatarImage(file) : null;
+      await client.post('/AIOStreams/Avatar', { image });
+      await Promise.all(
+        ['pickable-users', 'activity'].map((name) =>
+          cache.invalidateQueries({ queryKey: [...key, name] })
+        )
+      );
+      toast.success(t`Profile picture updated`);
+    } catch {
+      toast.error(
+        t`Could not update your picture. Choose a JPG, PNG or WebP up to 10 MB.`
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <SettingsRow
+      label={t`Profile picture`}
+      help={t`Square crop. Restore the default to use your Discord picture if available.`}
+    >
+      <input
+        type="file"
+        hidden
+        ref={input}
+        accept="image/jpeg,image/png,image/webp"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = '';
+          if (file) void save(file);
+        }}
+      />
+      <div className="flex flex-wrap gap-2">
+        <Button
+          intent="gray-outline"
+          className="rounded-full"
+          disabled={busy}
+          onClick={() => input.current?.click()}
+        >
+          <Trans>Change picture</Trans>
+        </Button>
+        <Button
+          intent="gray-outline"
+          className="rounded-full"
+          disabled={busy}
+          onClick={() => void save(null)}
+        >
+          <Trans>Restore default</Trans>
+        </Button>
+      </div>
+    </SettingsRow>
   );
 }
