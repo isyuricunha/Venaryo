@@ -75,7 +75,7 @@ Everything else is the app you know from the browser: the same home page, catalo
 
 ## Download
 
-The [desktop release](https://github.com/Viren070/AIOStreams/releases/tag/desktop) links each download:
+The [desktop release](https://github.com/isyuricunha/Venaryo/releases/tag/venaryo-desktop) links each download:
 
 | Your computer                        | Download                          |
 | ------------------------------------ | --------------------------------- |
@@ -83,14 +83,14 @@ The [desktop release](https://github.com/Viren070/AIOStreams/releases/tag/deskto
 | Windows on Arm, such as Snapdragon   | An installer, or a portable copy  |
 | Mac with Apple silicon (M1 or later) | An installer, or the app in a zip |
 | Intel Mac                            | An installer, or the app in a zip |
-| Linux, on most PCs (Intel or AMD)    | An AppImage, a .deb or a Flatpak  |
-| Linux on Arm                         | An AppImage, a .deb or a Flatpak  |
+| Linux, on most PCs (Intel or AMD)    | An AppImage or a .deb             |
+| Linux on Arm                         | An AppImage or a .deb             |
 
 It needs Windows 10 or 11, macOS 11 or later, or Linux.
 
 - **The portable copy** runs without installing and keeps everything, including your sign-ins, in a `data` folder beside it.
 - **On a Mac**, the app is not signed by Apple yet, so macOS refuses to open it the first time. Open **System Settings → Privacy & Security** and press **Open Anyway**.
-- **On Linux**, the AppImage runs on any distribution and updates itself: make the file executable (`chmod +x` and its name, or its file properties), then open it. The .deb is for Ubuntu 24.04, Linux Mint 22, Debian 13 and later; install it with `sudo apt install ./` and the file's name. Open the Flatpak in your software centre, or run `flatpak install --user` with the file's name; the first install also fetches the runtime it needs from Flathub.
+- **On Linux**, the AppImage runs on any distribution and updates itself: make the file executable (`chmod +x` and its name, or its file properties), then open it. The .deb is for Ubuntu 24.04, Linux Mint 22, Debian 13 and later; install it with `sudo apt install ./` and the file's name. Flatpak is not currently published.
 
 ## Signing in
 
@@ -196,7 +196,7 @@ The app checks for updates when it starts and every six hours, downloads them in
 
 Nightly builds come from every change, ahead of releases. They get fixes sooner but can break; switch back under **Settings → Desktop app → Updates**.
 
-On Linux, the AppImage updates itself like the other downloads. The .deb and the Flatpak do not yet: download the newer file and install it the same way, and your sign-ins and settings stay. For their nightly builds, take them from the [nightly release](https://github.com/Viren070/AIOStreams/releases/tag/desktop-nightly).
+On Linux, the AppImage updates itself like the other downloads. The .deb and the Flatpak do not yet: download the newer file and install it the same way, and your sign-ins and settings stay. For their nightly builds, take them from the [nightly release](https://github.com/isyuricunha/Venaryo/releases/tag/venaryo-desktop-nightly).
 
 <Callout type="info">
   Something wrong? The logs are the first thing to share. **Settings → Desktop

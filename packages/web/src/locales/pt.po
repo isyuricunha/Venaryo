@@ -1767,10 +1767,6 @@ msgstr "Para baixo"
 msgid "Download"
 msgstr "Transferir"
 
-#: src/app/settings/about.tsx
-msgid "Download AIOStreams"
-msgstr "Baixar AIOStreams"
-
 #: src/features/versions/unaired-question.tsx
 msgid "Download anyway"
 msgstr "Transferir de qualquer forma"
@@ -1786,6 +1782,10 @@ msgstr "Transferência em pausa"
 #: src/components/media/item-menu.tsx
 msgid "Download the show"
 msgstr "Transferir a série"
+
+#: src/app/settings/about.tsx
+msgid "Download Venaryo"
+msgstr "Baixar Venaryo"
 
 #: src/app/downloads/page.tsx
 #: src/features/downloads/download-button.tsx
@@ -3058,14 +3058,6 @@ msgstr "A seguir"
 #: src/features/player/options.tsx
 msgid "Night mode"
 msgstr "Modo noturno"
-
-#: src/app/settings/apps.tsx
-msgid "Nightly"
-msgstr "Nightly"
-
-#: src/app/settings/apps.tsx
-msgid "Nightly builds come from every change, ahead of releases, and can break."
-msgstr "As versões nightly saem de cada alteração, antes dos lançamentos oficiais, e podem ter falhas."
 
 #: src/app/settings/_components/version-settings.tsx
 msgid "No badges match."

@@ -1,4 +1,5 @@
-const RELEASES = 'https://github.com/Viren070/AIOStreams/releases';
+const RELEASES = 'https://github.com/isyuricunha/Venaryo/releases';
+const UPSTREAM_TV_RELEASES = 'https://github.com/Viren070/AIOStreams/releases';
 
 export const releaseUrl = (tag: string) => `${RELEASES}/tag/${tag}`;
 const asset = (tag: string, name: string) =>
@@ -47,9 +48,10 @@ export const CATEGORIES: Array<{ id: Category; name: string }> = [
   { id: 'web', name: 'Anywhere else' },
 ];
 
-const desktop = (name: string) => asset('desktop', name);
-const android = (name: string) => asset('android', name);
-const smartTv = (name: string) => asset('smart-tv', name);
+const desktop = (name: string) => asset('venaryo-desktop', name);
+const android = (name: string) => asset('venaryo-android', name);
+const smartTv = (name: string) =>
+  `${UPSTREAM_TV_RELEASES}/download/smart-tv/${name}`;
 
 export const DOWNLOADS: DownloadOption[] = [
   {
@@ -62,21 +64,21 @@ export const DOWNLOADS: DownloadOption[] = [
       {
         label: 'Installer',
         detail: 'Most PCs',
-        href: desktop('aiostreams-desktop-win-x64.exe'),
+        href: desktop('venaryo-desktop-win-x64.exe'),
       },
       {
         label: 'Arm installer',
         detail: 'Snapdragon and other Arm PCs',
-        href: desktop('aiostreams-desktop-win-arm64.exe'),
+        href: desktop('venaryo-desktop-win-arm64.exe'),
       },
       {
         label: 'Portable',
         detail: 'No install',
-        href: desktop('aiostreams-desktop-win-x64.zip'),
+        href: desktop('venaryo-desktop-win-x64.zip'),
       },
       {
         label: 'Arm portable',
-        href: desktop('aiostreams-desktop-win-arm64.zip'),
+        href: desktop('venaryo-desktop-win-arm64.zip'),
       },
     ],
     notes: [
@@ -94,20 +96,20 @@ export const DOWNLOADS: DownloadOption[] = [
       {
         label: 'Apple silicon',
         detail: 'M1 or later',
-        href: desktop('aiostreams-desktop-osx-arm64.pkg'),
+        href: desktop('venaryo-desktop-osx-arm64.pkg'),
       },
       {
         label: 'Intel',
         detail: 'Intel Macs',
-        href: desktop('aiostreams-desktop-osx-x64.pkg'),
+        href: desktop('venaryo-desktop-osx-x64.pkg'),
       },
       {
         label: 'Apple silicon .zip',
-        href: desktop('aiostreams-desktop-osx-arm64.zip'),
+        href: desktop('venaryo-desktop-osx-arm64.zip'),
       },
       {
         label: 'Intel .zip',
-        href: desktop('aiostreams-desktop-osx-x64.zip'),
+        href: desktop('venaryo-desktop-osx-x64.zip'),
       },
     ],
     notes: [
@@ -125,33 +127,25 @@ export const DOWNLOADS: DownloadOption[] = [
       {
         label: 'AppImage',
         detail: 'Most PCs',
-        href: desktop('aiostreams-desktop-linux-x64.AppImage'),
+        href: desktop('venaryo-desktop-linux-x64.AppImage'),
       },
       {
         label: 'Arm AppImage',
-        href: desktop('aiostreams-desktop-linux-arm64.AppImage'),
+        href: desktop('venaryo-desktop-linux-arm64.AppImage'),
       },
       {
         label: '.deb',
         detail: 'Ubuntu 24.04, Debian 13 and later',
-        href: desktop('aiostreams-desktop-linux-x64.deb'),
+        href: desktop('venaryo-desktop-linux-x64.deb'),
       },
       {
         label: 'Arm .deb',
-        href: desktop('aiostreams-desktop-linux-arm64.deb'),
-      },
-      {
-        label: 'Flatpak',
-        href: desktop('aiostreams-desktop-linux-x64.flatpak'),
-      },
-      {
-        label: 'Arm Flatpak',
-        href: desktop('aiostreams-desktop-linux-arm64.flatpak'),
+        href: desktop('venaryo-desktop-linux-arm64.deb'),
       },
     ],
     notes: [
       'The AppImage runs on any distribution and updates itself: make it executable, then open it.',
-      'Install the .deb with sudo apt install ./ and the file name, and the Flatpak from your software centre or with flatpak install --user.',
+      'Install the .deb with sudo apt install ./ and the file name, ; Flatpak is not currently published.',
     ],
     guide: { label: 'Desktop app', href: '/apps/desktop' },
   },
@@ -165,25 +159,20 @@ export const DOWNLOADS: DownloadOption[] = [
       {
         label: 'arm64-v8a',
         detail: 'Most phones and tablets',
-        href: android('aiostreams-android-arm64-v8a.apk'),
-        code: '2899297',
+        href: android('venaryo-android-arm64-v8a.apk'),
       },
       {
         label: 'armeabi-v7a',
         detail: 'Older phones',
-        href: android('aiostreams-android-armeabi-v7a.apk'),
-        code: '5368982',
+        href: android('venaryo-android-armeabi-v7a.apk'),
       },
       {
         label: 'x86_64',
         detail: 'Emulators',
-        href: android('aiostreams-android-x86_64.apk'),
-        code: '5765264',
+        href: android('venaryo-android-x86_64.apk'),
       },
     ],
-    notes: [
-      'Not sure? Take arm64-v8a. Each has a code for the Downloader app.',
-    ],
+    notes: ['Not sure? Take arm64-v8a. Use the APK link directly.'],
     guide: { label: 'Android app', href: '/apps/android' },
   },
   {
@@ -207,19 +196,17 @@ export const DOWNLOADS: DownloadOption[] = [
       {
         label: 'armeabi-v7a',
         detail: 'Fire TV sticks and most TV boxes',
-        href: android('aiostreams-android-armeabi-v7a.apk'),
-        code: '5368982',
+        href: android('venaryo-android-armeabi-v7a.apk'),
       },
       {
         label: 'arm64-v8a',
         detail: 'NVIDIA Shield',
-        href: android('aiostreams-android-arm64-v8a.apk'),
-        code: '2899297',
+        href: android('venaryo-android-arm64-v8a.apk'),
       },
     ],
     notes: [
       'armeabi-v7a for Fire TV sticks and most TV boxes, arm64-v8a for the NVIDIA Shield.',
-      'Type its code into the Downloader app to install without a computer.',
+      'Open the APK URL in Downloader, or transfer it from your phone.',
     ],
     caveat: 'May not run smoothly on some older or low-end TVs and sticks.',
     guide: { label: 'Installing on a TV', href: '/apps/android#on-a-tv' },
@@ -263,9 +250,6 @@ export const DOWNLOADS: DownloadOption[] = [
   },
 ];
 
-export const NIGHTLY = [
-  { name: 'Desktop app', href: releaseUrl('desktop-nightly') },
-  { name: 'Android app', href: releaseUrl('android-nightly') },
-];
+export const NIGHTLY: { name: string; href: string }[] = [];
 
 export const ALL_RELEASES = RELEASES;

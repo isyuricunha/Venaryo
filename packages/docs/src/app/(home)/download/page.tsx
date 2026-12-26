@@ -4,7 +4,7 @@ import { FaGithub } from 'react-icons/fa6';
 import { SiJellyfin, SiStremio } from 'react-icons/si';
 import { DownloadPicker } from '@/components/download-picker';
 import { appVersions } from '@/lib/app-versions';
-import { ALL_RELEASES, NIGHTLY } from '@/lib/downloads';
+import { ALL_RELEASES } from '@/lib/downloads';
 import { canonical, sharedOpenGraph } from '@/lib/site';
 
 const DESCRIPTION =
@@ -133,23 +133,14 @@ export default function DownloadPage() {
           </div>
           <div className={card}>
             <h2 className="mb-2 flex items-center gap-2 font-semibold">
-              <FaGithub /> Nightly builds and older versions
+              <FaGithub /> All releases
             </h2>
             <p className="mb-4 text-sm text-fd-muted-foreground">
-              Nightly builds come from every change, ahead of releases. They get
-              fixes sooner but can break. The desktop and Android apps can
-              switch to them in their settings.
+              The desktop and Android apps are published separately from server
+              releases. Download stable builds and see previous versions on
+              GitHub.
             </p>
             <p className="flex flex-wrap gap-x-5 gap-y-1 text-sm font-medium">
-              {NIGHTLY.map((nightly) => (
-                <a
-                  key={nightly.href}
-                  href={nightly.href}
-                  className="hover:underline"
-                >
-                  {nightly.name} nightly →
-                </a>
-              ))}
               <a href={ALL_RELEASES} className="hover:underline">
                 All releases →
               </a>

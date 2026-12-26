@@ -37,8 +37,8 @@ function clientName(): string {
     if (host === 'tizen') return 'AIOStreams Tizen';
     return 'AIOStreams Web';
   }
-  if (shell.platform !== 'android') return 'AIOStreams Desktop';
-  return shell.tv ? 'AIOStreams Android TV' : 'AIOStreams Android';
+  if (shell.platform !== 'android') return 'Venaryo Desktop';
+  return shell.tv ? 'Venaryo Android TV' : 'Venaryo Android';
 }
 
 function deviceId(): string {

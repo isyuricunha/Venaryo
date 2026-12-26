@@ -1099,25 +1099,29 @@ const DEFAULT_NAME_TEMPLATE = '{catalog.name} - {catalog.type}';
 
 /** The desktop app's stable release, whose notes link each download. */
 const DESKTOP_DOWNLOAD_URL =
-  'https://github.com/Viren070/AIOStreams/releases/tag/desktop';
+  'https://github.com/isyuricunha/Venaryo/releases/tag/venaryo-desktop';
 const DESKTOP_ASSET_URL =
-  'https://github.com/Viren070/AIOStreams/releases/download/desktop/aiostreams-desktop-';
+  'https://github.com/isyuricunha/Venaryo/releases/download/venaryo-desktop/venaryo-desktop-';
 const DOCS_APPS_URL = 'https://aiostreams.org/apps';
 const ANDROID_DOWNLOAD_URL =
-  'https://github.com/Viren070/AIOStreams/releases/download/android/aiostreams-android-arm64-v8a.apk';
+  'https://github.com/isyuricunha/Venaryo/releases/download/venaryo-android/venaryo-android-arm64-v8a.apk';
 
 /** Where each device gets the app; the visitor's own has its buttons instead. */
 const APP_PLATFORMS = [
   {
     id: 'desktop',
     label: 'Windows, Mac & Linux',
-    url: `${DOCS_APPS_URL}/desktop#download`,
+    url: DESKTOP_DOWNLOAD_URL,
   },
-  { id: 'android', label: 'Android', url: `${DOCS_APPS_URL}/android#download` },
+  {
+    id: 'android',
+    label: 'Android',
+    url: 'https://github.com/isyuricunha/Venaryo/releases/tag/venaryo-android',
+  },
   {
     id: 'android-tv',
     label: 'Android TV & Fire TV',
-    url: `${DOCS_APPS_URL}/android#on-a-tv`,
+    url: 'https://github.com/isyuricunha/Venaryo/releases/tag/venaryo-android',
   },
   { id: 'lg', label: 'LG TV', url: `${DOCS_APPS_URL}/smart-tv#lg-tvs` },
   {

@@ -2,7 +2,6 @@ import React from 'react';
 import { t } from '@lingui/core/macro';
 import { Trans } from '@lingui/react/macro';
 import { toast } from 'sonner';
-import { Select } from '@aiostreams/ui/select';
 import { Switch } from '@aiostreams/ui/switch';
 import { Button } from '@aiostreams/ui/button';
 import { copyToClipboard } from '@aiostreams/ui/utils/clipboard';
@@ -37,24 +36,16 @@ import { useServerInfo } from '@/lib/jellyfin/server-info';
 import { SettingsCard, SettingsRow } from './_components/settings-card';
 
 function UpdatesCard() {
-  const [setting, setSetting] = useSetting(settings.app.updateChannel);
   const update = useUpdateState();
-  const channel =
-    setting === 'installed' ? (update?.channel ?? 'stable') : setting;
   const busy = update?.state === 'checking' || update?.state === 'downloading';
   const button = 'w-full rounded-full sm:w-auto';
   return (
     <SettingsCard name="updates" title={t`Updates`} holds="local">
-      <Select
-        label={t`Channel`}
-        help={t`Nightly builds come from every change, ahead of releases, and can break.`}
-        options={[
-          { value: 'stable', label: t`Stable` },
-          { value: 'nightly', label: t`Nightly` },
-        ]}
-        value={channel}
-        onValueChange={(v) => setSetting(v as 'stable' | 'nightly')}
-      />
+      <SettingsRow label={t`Channel`}>
+        <span className="text-sm text-[--muted]">
+          <Trans>Stable</Trans>
+        </span>
+      </SettingsRow>
       <SettingsRow label={t`Status`} help={updateStatus(update)}>
         {update?.state === 'ready' ? (
           <Button intent="white" className={button} onClick={applyUpdate}>
@@ -66,7 +57,7 @@ function UpdatesCard() {
             className={button}
             loading={busy}
             disabled={update?.state === 'off'}
-            onClick={() => checkForUpdates(setting)}
+            onClick={() => checkForUpdates('stable')}
           >
             <Trans>Check now</Trans>
           </Button>
@@ -207,7 +198,7 @@ function DiagnosticsRow() {
   const server = useServerInfo();
   const [sending, setSending] = React.useState(false);
   // eslint-disable-next-line lingui/no-unlocalized-strings -- the report's own header
-  const header = server.version && `AIOStreams ${server.version}`;
+  const header = server.version && `Server ${server.version}`;
   const button = 'w-full rounded-full sm:w-auto';
   if (!server.reports && appBridge()?.tv) return null;
   return (

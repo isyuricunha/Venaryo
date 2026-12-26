@@ -1771,10 +1771,6 @@ msgstr "Bas"
 msgid "Download"
 msgstr "Télécharger"
 
-#: src/app/settings/about.tsx
-msgid "Download AIOStreams"
-msgstr ""
-
 #: src/features/versions/unaired-question.tsx
 msgid "Download anyway"
 msgstr "Télécharger quand même"
@@ -1790,6 +1786,10 @@ msgstr "Téléchargement en pause"
 #: src/components/media/item-menu.tsx
 msgid "Download the show"
 msgstr "Télécharger la série"
+
+#: src/app/settings/about.tsx
+msgid "Download Venaryo"
+msgstr ""
 
 #: src/app/downloads/page.tsx
 #: src/features/downloads/download-button.tsx
@@ -3064,14 +3064,6 @@ msgstr "À suivre"
 #: src/features/player/options.tsx
 msgid "Night mode"
 msgstr "Mode nuit"
-
-#: src/app/settings/apps.tsx
-msgid "Nightly"
-msgstr "Nightly"
-
-#: src/app/settings/apps.tsx
-msgid "Nightly builds come from every change, ahead of releases, and can break."
-msgstr "Les versions nightly sont créées à chaque modification, avant les versions stables, et peuvent comporter des bugs."
 
 #: src/app/settings/_components/version-settings.tsx
 msgid "No badges match."

@@ -4,6 +4,8 @@
 
 [**Try the interactive demo**](https://isyuricunha.github.io/Venaryo/) · [Quick start](#quick-start) · [Viewer access](#viewer-access) · [Playback](#playback) · [Operations](#operations) · [Releases](https://github.com/isyuricunha/Venaryo/releases/latest)
 
+**Native apps:** [Desktop for Windows, macOS and Linux](https://github.com/isyuricunha/Venaryo/releases/tag/venaryo-desktop) · [Android and Android TV](https://github.com/isyuricunha/Venaryo/releases/tag/venaryo-android). The apps use their own GitHub release feeds; server releases and app releases are versioned independently.
+
 [![Venaryo interactive demo showing Afterglow and a collection of three original shorts](branding/venaryo-preview.webp)](https://isyuricunha.github.io/Venaryo/)
 
 <p align="center">

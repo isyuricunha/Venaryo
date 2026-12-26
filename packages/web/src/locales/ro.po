@@ -1759,10 +1759,6 @@ msgstr "Jos"
 msgid "Download"
 msgstr "Descarcă"
 
-#: src/app/settings/about.tsx
-msgid "Download AIOStreams"
-msgstr ""
-
 #: src/features/versions/unaired-question.tsx
 msgid "Download anyway"
 msgstr "Descarcă oricum"
@@ -1778,6 +1774,10 @@ msgstr "Descărcare în pauză"
 #: src/components/media/item-menu.tsx
 msgid "Download the show"
 msgstr "Descarcă serialul"
+
+#: src/app/settings/about.tsx
+msgid "Download Venaryo"
+msgstr ""
 
 #: src/app/downloads/page.tsx
 #: src/features/downloads/download-button.tsx
@@ -3038,14 +3038,6 @@ msgstr "Urmează"
 #: src/features/player/options.tsx
 msgid "Night mode"
 msgstr "Mod de noapte"
-
-#: src/app/settings/apps.tsx
-msgid "Nightly"
-msgstr "Nightly"
-
-#: src/app/settings/apps.tsx
-msgid "Nightly builds come from every change, ahead of releases, and can break."
-msgstr "Versiunile Nightly sunt generate la fiecare modificare, înainte de lansările oficiale, și pot conține erori."
 
 #: src/app/settings/_components/version-settings.tsx
 msgid "No badges match."
