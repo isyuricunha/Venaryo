@@ -10,7 +10,7 @@ import {
 import { toast } from 'sonner';
 import { DashboardPage } from '@/app/dashboard/dashboard-page';
 import { DashboardQueryBoundary } from '@/components/shared/dashboard-query-boundary';
-import { api } from '@/lib/api';
+import { APIError } from '@/lib/api';
 import { Editor } from './editor';
 import {
   kindLabel,
@@ -19,9 +19,14 @@ import {
   visibility,
   type AdminNotice,
 } from './model';
-import { noticesKey, PAGE_SIZE, transition, useNotices } from './queries';
+import {
+  changeNoticeStatus,
+  noticesKey,
+  PAGE_SIZE,
+  useNotices,
+  type NoticeAction,
+} from './queries';
 
-type Action = 'publish' | 'withdraw' | 'delete';
 const actionLabels = {
   publish: 'Publish',
   withdraw: 'Withdraw',
@@ -61,7 +66,7 @@ export function NoticesPage() {
   );
   const [offset, setOffset] = React.useState(0);
   const [intent, setIntent] = React.useState<{
-    action: Action;
+    action: NoticeAction;
     item: AdminNotice;
   } | null>(null);
   const [error, setError] = React.useState('');
@@ -92,15 +97,12 @@ export function NoticesPage() {
       action,
     }: {
       item: AdminNotice;
-      action: Action;
+      action: NoticeAction;
     }) => {
-      if (action === 'delete') {
-        await api(`DELETE /dashboard/notices/${encodeURIComponent(item.id)}`);
-        return;
-      }
-      await transition(item.id, action);
+      await changeNoticeStatus(item, action);
     },
-    onSuccess: (_, v) => {
+    retry: false,
+    onSuccess: async (_, v) => {
       toast.success(
         v.action === 'publish'
           ? 'Notice published'
@@ -109,34 +111,70 @@ export function NoticesPage() {
             : 'Notice deleted'
       );
       setError('');
-      void cache.invalidateQueries({ queryKey: noticesKey });
+      setIntent(null);
+      await cache.invalidateQueries({ queryKey: noticesKey });
     },
-    onError: (err) =>
+    onError: async (err) => {
+      setIntent(null);
+      if (err instanceof APIError && [404, 409].includes(err.status)) {
+        setError(
+          'The notice has changed or is no longer available. No changes were made by this action. Review the updated announcement before trying again.'
+        );
+        // Keep mutation controls disabled until the refreshed list is available.
+        await cache.invalidateQueries({ queryKey: noticesKey });
+        return;
+      }
       setError(
         err instanceof Error ? err.message : 'The notice could not be updated.'
-      ),
+      );
+    },
   });
   const confirming = useConfirmationDialog({
     title: intent ? `${actionLabels[intent.action]} this notice?` : 'Confirm',
     description: intent && (
       <>
-        <strong className="break-words">{intent.item.title}</strong>
-        <br />
-        {intent.action === 'delete' ? (
-          'This permanently removes the notice.'
-        ) : intent.action === 'withdraw' ? (
-          'Viewers will no longer see this notice. You can publish it again later.'
-        ) : (
-          <>
-            It will appear{' '}
-            {intent.item.target
-              ? 'only on the selected title page'
-              : 'for everyone'}
-            {intent.item.startsAt !== null && intent.item.startsAt > now
-              ? ' at the scheduled start time.'
-              : ' as soon as it is published.'}
-          </>
-        )}
+        <span
+          className="block max-h-[40vh] space-y-2 overflow-y-auto rounded-lg border border-[--border] p-3 text-start"
+          tabIndex={0}
+          role="region"
+          aria-label="Reviewed notice"
+        >
+          <span className="block text-xs font-medium text-[--muted-highlight]">
+            {SEVERITY_LABELS[intent.item.severity]}
+          </span>
+          <strong className="block break-words">{intent.item.title}</strong>
+          <span className="block whitespace-pre-wrap break-words text-sm">
+            {intent.item.body}
+          </span>
+          <span className="block break-words text-sm font-medium">
+            <Placement item={intent.item} />
+          </span>
+          <span className="block text-xs text-[--muted-highlight]">
+            {intent.item.startsAt !== null
+              ? 'Starts ' + date(intent.item.startsAt) + ' · '
+              : ''}
+            {intent.item.expiresAt !== null
+              ? 'Ends ' + date(intent.item.expiresAt)
+              : 'No end time'}
+          </span>
+        </span>
+        <span className="mt-3 block">
+          {intent.action === 'delete' ? (
+            'This permanently removes the notice.'
+          ) : intent.action === 'withdraw' ? (
+            'Viewers will no longer see this notice. You can publish it again later.'
+          ) : (
+            <>
+              It will appear{' '}
+              {intent.item.target
+                ? 'only on the selected title page'
+                : 'for everyone'}
+              {intent.item.startsAt !== null && intent.item.startsAt > now
+                ? ' at the scheduled start time.'
+                : ' as soon as it is published.'}
+            </>
+          )}
+        </span>
       </>
     ),
     actionText: intent ? actionLabels[intent.action] : 'Confirm',
@@ -145,7 +183,7 @@ export function NoticesPage() {
       if (intent && !actionMutation.isPending) actionMutation.mutate(intent);
     },
   });
-  const ask = (action: Action, item: AdminNotice) => {
+  const ask = (action: NoticeAction, item: AdminNotice) => {
     setIntent({ item, action });
     setError('');
     confirming.open();
@@ -156,6 +194,7 @@ export function NoticesPage() {
         editing === undefined ? (
           <Button
             ref={newButton}
+            disabled={actionMutation.isPending}
             leftIcon={<BiPlus aria-hidden />}
             onClick={() => {
               setEditing(null);
@@ -329,7 +368,7 @@ export function NoticesPage() {
                       <Button
                         size="sm"
                         intent="gray-subtle"
-                        disabled={offset === 0}
+                        disabled={actionMutation.isPending || offset === 0}
                         onClick={() =>
                           setOffset(Math.max(0, offset - PAGE_SIZE))
                         }
@@ -343,7 +382,10 @@ export function NoticesPage() {
                       <Button
                         size="sm"
                         intent="gray-subtle"
-                        disabled={offset + PAGE_SIZE >= total}
+                        disabled={
+                          actionMutation.isPending ||
+                          offset + PAGE_SIZE >= total
+                        }
                         onClick={() => setOffset(offset + PAGE_SIZE)}
                       >
                         Next page

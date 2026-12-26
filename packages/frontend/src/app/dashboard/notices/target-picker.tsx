@@ -123,7 +123,7 @@ export function TargetPicker({
               ? 'Catalog search is unavailable.'
               : lookup.data.items.length
                 ? `${lookup.data.items.length} matching titles. Choose one below.`
-                : 'No matching title in the local catalog. You can use a provider ID instead.'}
+                : 'No matching title in the local catalog. You can enter its exact Venaryo catalog ID instead.'}
       </div>
       {showResults && lookup.isError && (
         <Button
@@ -155,12 +155,14 @@ export function TargetPicker({
       )}
       <details className="rounded-lg border border-[--border] px-3 py-2">
         <summary className="cursor-pointer py-1 text-sm font-medium">
-          Use a provider ID instead
+          Enter an exact catalog ID
         </summary>
         <div className="mt-2 space-y-3 pb-2">
           <p className="text-xs text-[--muted-highlight]">
-            For a title that is not indexed yet. Match the ID on its provider
-            page; the display name alone does not select a title.
+            For a title that is not indexed yet. Use the media type, provider,
+            and ID of the exact Venaryo catalog entry. A copied ID from another
+            provider for the same title will not match. The display name is only
+            a label.
           </p>
           <div className="grid gap-3 sm:grid-cols-2">
             <NativeSelect
@@ -174,6 +176,7 @@ export function TargetPicker({
                 setManual({
                   ...manual,
                   kind: e.target.value as NoticeTarget['kind'],
+                  id: '',
                 })
               }
             />

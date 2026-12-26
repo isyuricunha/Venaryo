@@ -36,9 +36,17 @@ export function saveNotice(original: AdminNotice | null, value: NoticeInput) {
         body: { ...value },
       });
 }
-export function transition(id: string, action: 'publish' | 'withdraw') {
-  return api<{ notice: AdminNotice }>(
-    `POST /dashboard/notices/${encodeURIComponent(id)}/${action}`,
-    { body: {} }
-  );
+export type NoticeAction = 'publish' | 'withdraw' | 'delete';
+
+// Bind every consequential action to the exact revision the operator reviewed.
+// In particular, never look up a newer revision when the dialog is confirmed.
+export function changeNoticeStatus(
+  original: AdminNotice,
+  action: NoticeAction
+) {
+  const path = `/dashboard/notices/${encodeURIComponent(original.id)}` as const;
+  const options = { body: { expectedUpdatedAt: original.updatedAt } };
+  return action === 'delete'
+    ? api<{ deleted: boolean }>(`DELETE ${path}`, options)
+    : api<{ notice: AdminNotice }>(`POST ${path}/${action}`, options);
 }
