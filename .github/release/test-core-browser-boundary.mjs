@@ -24,9 +24,16 @@ function corePath(file, specifier) {
   return null;
 }
 
-function checkSpecifier(file, specifier) {
+function checkSpecifier(file, specifier, moduleReference = false) {
   const target = corePath(file, specifier);
-  if (target && !allowed.has(noExtension(target)))
+  // The shared core modules are intentionally dependency-free apart from
+  // other members of this closure. Their npm dependency subtree is omitted
+  // from native lock comparisons; a new runtime edge must fail closed.
+  const inSharedCore = allowed.has(noExtension(file));
+  if (
+    (target && !allowed.has(noExtension(target))) ||
+    (inSharedCore && moduleReference && !target)
+  )
     throw new Error(
       'Unreviewed core browser runtime import: ' +
         specifier +
@@ -57,8 +64,9 @@ export function checkConsumer(file, content) {
   function literalOrFail(expression) {
     if (!expression) return;
     if (ts.isStringLiteralLike(expression)) {
-      checkSpecifier(file, expression.text);
+      checkSpecifier(file, expression.text, true);
     } else if (
+      allowed.has(noExtension(file)) ||
       /@aiostreams\/core|(?:\.\.\/)+core\//.test(expression.getText(parsed))
     ) {
       throw new Error(
@@ -93,12 +101,12 @@ export function checkConsumer(file, content) {
       if (!node.isTypeOnly && !pure) literalOrFail(node.moduleSpecifier);
       return;
     }
-    if (
-      ts.isImportEqualsDeclaration(node) &&
-      !node.isTypeOnly &&
-      ts.isExternalModuleReference(node.moduleReference)
-    ) {
-      literalOrFail(node.moduleReference.expression);
+    if (ts.isImportEqualsDeclaration(node)) {
+      if (
+        !node.isTypeOnly &&
+        ts.isExternalModuleReference(node.moduleReference)
+      )
+        literalOrFail(node.moduleReference.expression);
       return;
     }
     if (ts.isCallExpression(node)) {
@@ -139,6 +147,25 @@ for (const code of [
 ])
   assert.throws(() => checkConsumer(sample, code), /Unreviewed/);
 
+const coreSample = 'packages/core/src/utils/languages.ts';
+checkConsumer(
+  coreSample,
+  "import type { A } from 'pg'; " +
+    "import { type A, type B } from 'pg'; " +
+    "import { LANGUAGES } from './language-list.js'; " +
+    "const presets = import('./http/header-presets.js');"
+);
+for (const code of [
+  "import { Client } from 'pg';",
+  "import './new-runtime.js';",
+  "export * from '../playback/backend.js';",
+  "const x = require('stremthru');",
+  "const x = import('pg');",
+  'const x = import(moduleName);',
+  "import runtime = require('pg');",
+])
+  assert.throws(() => checkConsumer(coreSample, code), /Unreviewed/);
+
 const files = execFileSync(
   'git',
   ['ls-files', '-z', '--', 'packages/web', 'packages/ui'],
@@ -153,10 +180,10 @@ const files = execFileSync(
       )
   );
 assert.ok(files.length > 0, 'Missing checked-out browser consumers');
-for (const file of files)
+for (const file of [...files, ...webCoreRuntimeFiles])
   checkConsumer(file, readFileSync(path.join(root, file), 'utf8'));
 console.log(
   'PASS core browser import boundary in ' +
-    files.length +
-    ' real source/build files plus AST regression fixtures'
+    (files.length + webCoreRuntimeFiles.length) +
+    ' real source/build files (including the shared core closure) plus AST regression fixtures'
 );

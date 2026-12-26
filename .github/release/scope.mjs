@@ -31,6 +31,8 @@ const releaseInfrastructure = new Set([
   '.github/scripts/test-venaryo-browser-startup.py',
   '.github/scripts/test-venaryo-forwarded-proto.py',
   '.github/scripts/test-venaryo-ivybridge.sh',
+  'scripts/docker/test-image-index.py',
+  '.github/actions/venaryo-node/action.yml',
   '.github/scripts/test-venaryo-multi-playback.py',
   '.github/scripts/test-venaryo-packaged-media.sh',
   '.github/scripts/test-venaryo-public-title.py',
@@ -124,6 +126,8 @@ function sharedWebSource(file) {
 // native installers. Their dedicated Pages/docs checks are independent.
 const docsFiles = new Set([
   'README.md',
+  'packages/frontend/README.md',
+  'packages/smart-tv/README.md',
   '.github/workflows/docs.yml',
   '.github/workflows/venaryo-demo-pages.yml',
   'scripts/gen-env-docs.ts',
@@ -135,6 +139,13 @@ function documentationOnly(file) {
 
 const containerValidationInputs = new Set([
   '.github/workflows/venaryo-container-check.yml',
+  '.github/scripts/test-venaryo-packaged-media.sh',
+  '.github/scripts/test-venaryo-ivybridge.sh',
+  'scripts/docker/test-image-index.py',
+]);
+
+const serverValidationInputs = new Set([
+  '.github/actions/venaryo-node/action.yml',
   '.github/scripts/test-venaryo-packaged-media.sh',
 ]);
 
@@ -164,6 +175,7 @@ function nativeValidationOnly(file) {
     /^packages\/android\/(?:app|bridge|logs|playback|libs|mpv|exoplayer|downloads|natives)\/src\/(?:test|androidTest|testFixtures)(?:[A-Z][A-Za-z0-9]*)?\//.test(
       file
     ) ||
+    /^packages\/android\/build-logic\/src\/test\//.test(file) ||
     /^packages\/android\/natives\/rust\/tests\//.test(file) ||
     /^packages\/desktop\/(?:(?:app|core)\/)?tests\//.test(file)
   );
@@ -217,10 +229,7 @@ export function owns(scope, file) {
     ].includes(scope)
   )
     throw new Error('Unknown release scope');
-  if (
-    scope === 'server-validation' &&
-    file === '.github/scripts/test-venaryo-packaged-media.sh'
-  )
+  if (scope === 'server-validation' && serverValidationInputs.has(file))
     return true;
   if (scope === 'container-validation' && containerValidationInputs.has(file))
     return true;

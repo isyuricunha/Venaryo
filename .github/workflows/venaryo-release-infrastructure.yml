@@ -42,6 +42,7 @@ jobs:
           python3 -B .github/scripts/test-venaryo-release.py
           python3 -B -m unittest discover -s .github/scripts -p 'test_engine_*.py'
           bash -n .github/scripts/test-venaryo-packaged-media.sh
+          bash -n .github/scripts/test-venaryo-ivybridge.sh
           bash -n .github/scripts/venaryo-check-format.sh
           python3 - <<'PYTHON'
           from pathlib import Path

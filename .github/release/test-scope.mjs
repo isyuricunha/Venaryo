@@ -143,6 +143,8 @@ try {
     '.github/workflows/venaryo-demo-pages.yml',
     'demo/index.html',
     'scripts/gen-env-docs.ts',
+    'packages/frontend/README.md',
+    'packages/smart-tv/README.md',
   ]) {
     write(file, 'documentation-only update');
     after = commit();
@@ -175,6 +177,7 @@ try {
   }
   for (const file of [
     'packages/android/app/src/test/kotlin/FooTest.kt',
+    'packages/android/build-logic/src/test/kotlin/TaskTest.kt',
     'packages/android/bridge/src/androidTest/kotlin/BridgeTest.kt',
     'packages/android/natives/rust/tests/recovery.rs',
     'packages/desktop/app/tests/recovery.rs',
@@ -206,6 +209,9 @@ try {
     '.github/workflows/android-check.yml',
     '.github/workflows/desktop-check.yml',
     '.github/scripts/test-venaryo-packaged-media.sh',
+    '.github/scripts/test-venaryo-ivybridge.sh',
+    'scripts/docker/test-image-index.py',
+    '.github/actions/venaryo-node/action.yml',
   ]) {
     write(file, 'infrastructure-only check update');
     after = commit();
@@ -213,10 +219,15 @@ try {
     assert.equal(changed('release-infrastructure', before, after, cwd), true);
     if (
       file === '.github/workflows/venaryo-container-check.yml' ||
-      file === '.github/scripts/test-venaryo-packaged-media.sh'
+      file === '.github/scripts/test-venaryo-packaged-media.sh' ||
+      file === '.github/scripts/test-venaryo-ivybridge.sh' ||
+      file === 'scripts/docker/test-image-index.py'
     )
       assert.equal(changed('container-validation', before, after, cwd), true);
-    if (file === '.github/scripts/test-venaryo-packaged-media.sh')
+    if (
+      file === '.github/scripts/test-venaryo-packaged-media.sh' ||
+      file === '.github/actions/venaryo-node/action.yml'
+    )
       assert.equal(changed('server-validation', before, after, cwd), true);
     before = after;
   }

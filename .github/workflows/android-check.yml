@@ -64,6 +64,10 @@ jobs:
           python3 -B .github/release/test-app-links.py
       - working-directory: packages/android
         run: ./gradlew :app:assembleDebug testDebugUnitTest
+      - name: Run included Gradle build logic tests when present
+        if: hashFiles('packages/android/build-logic/src/test/**') != ''
+        working-directory: packages/android
+        run: ./gradlew -p build-logic test
       - name: Compile Android instrumentation tests when present
         working-directory: packages/android
         shell: bash

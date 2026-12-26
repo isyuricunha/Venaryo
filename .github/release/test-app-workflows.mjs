@@ -102,6 +102,14 @@ assert.ok(
     step.run?.includes('assembleDebugAndroidTest')
   )
 );
+assert.ok(
+  androidCheck.jobs.build.steps.some(
+    (step) =>
+      step.if ===
+        "hashFiles('packages/android/build-logic/src/test/**') != ''" &&
+      step.run === './gradlew -p build-logic test'
+  )
+);
 assert.equal(
   workflow('venaryo-container-check').jobs.scope.with.product,
   'container-validation'

@@ -33,28 +33,8 @@ assert.ok(
   )
 );
 
-// Guard the narrow core runtime exception: these modules currently have
-// no external npm dependencies. A future import needs an explicit review
-// of the scope/dependency closure rather than silently missing app releases.
-for (const file of [
-  'languages.ts',
-  'language-list.ts',
-  'http/header-presets.ts',
-]) {
-  const source = readFileSync(
-    new URL('../../packages/core/src/utils/' + file, import.meta.url),
-    'utf8'
-  );
-  const imports = [
-    ...source.matchAll(
-      /\bfrom\s+['"]([^'"]+)['"]|\bimport\s*(?:\(\s*)?['"]([^'"]+)['"]/g
-    ),
-  ].map((match) => match[1] ?? match[2]);
-  assert.deepEqual(
-    imports,
-    file === 'languages.ts' ? ['./language-list.js'] : []
-  );
-}
+// test-core-browser-boundary.mjs verifies the shared core import closure
+// with a TypeScript AST before either native publication.
 assert.ok(
   Object.keys(projection.snapshots).some((key) => key.startsWith('hls.js@'))
 );
