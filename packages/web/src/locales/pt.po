@@ -1033,6 +1033,10 @@ msgid "Change folder"
 msgstr "Alterar pasta"
 
 #: src/app/settings/account.tsx
+msgid "Change picture"
+msgstr "Trocar foto"
+
+#: src/app/settings/account.tsx
 msgid "Change PIN"
 msgstr ""
 
@@ -1476,6 +1480,10 @@ msgstr ""
 msgid "Could not start a party"
 msgstr "Não foi possível iniciar uma sessão conjunta"
 
+#: src/app/settings/account.tsx
+msgid "Could not update your picture. Choose a JPG, PNG or WebP up to 10 MB."
+msgstr "Não foi possível atualizar sua foto. Escolha uma imagem JPG, PNG ou WebP de até 10 MB."
+
 #: src/lib/playback/use-player.ts
 msgid "Could not verify access to this video. Check your connection and try again."
 msgstr ""
@@ -1700,6 +1708,10 @@ msgstr "Realizador"
 #: src/app/settings/apps.tsx
 msgid "Discord"
 msgstr "Discord"
+
+#: src/app.tsx
+msgid "Discord access is suspended. Check your server membership and required role."
+msgstr "Acesso suspenso. Verifique se você está no servidor do Discord e tem o cargo necessário."
 
 #: src/app/settings/apps.tsx
 msgid "Discord is not running on this computer."
@@ -4224,6 +4236,14 @@ msgid "Profile"
 msgstr "Perfil"
 
 #: src/app/settings/account.tsx
+msgid "Profile picture"
+msgstr "Foto do perfil"
+
+#: src/app/settings/account.tsx
+msgid "Profile picture updated"
+msgstr "Foto do perfil atualizada"
+
+#: src/app/settings/account.tsx
 msgid "Profile PIN"
 msgstr ""
 
@@ -4541,6 +4561,10 @@ msgstr "Reiniciar para mudar"
 #: src/components/shell/window-controls.tsx
 msgid "Restore"
 msgstr "Restaurar"
+
+#: src/app/settings/account.tsx
+msgid "Restore default"
+msgstr "Restaurar padrão"
 
 #: src/app/settings/cache.tsx
 msgid "Results of what you searched for."
@@ -5057,6 +5081,10 @@ msgstr "Terminar sessão"
 msgid "Sign out and sign in again to play this video."
 msgstr ""
 
+#: src/app.tsx
+msgid "Sign out and sign in with Discord again to verify your membership."
+msgstr "Saia e entre novamente pelo Discord para confirmar sua participação no servidor."
+
 #: src/app/servers/page.tsx
 msgid "Sign out of {targetName}?"
 msgstr "Terminar sessão em {targetName}?"
@@ -5255,6 +5283,10 @@ msgstr "Velocidade {shown}×"
 #: src/lib/input/actions.ts
 msgid "Speed up while held"
 msgstr "Acelerar enquanto premido"
+
+#: src/app/settings/account.tsx
+msgid "Square crop. Restore the default to use your Discord picture if available."
+msgstr "A foto será recortada em formato quadrado. Restaure o padrão para usar a foto do Discord, se disponível."
 
 #: src/app/settings/apps.tsx
 msgid "Stable"
@@ -6957,27 +6989,3 @@ msgstr "O seu histórico e totais."
 #: src/lib/playback/links.ts
 msgid "YouTube video"
 msgstr ""
-
-msgid "Profile picture"
-msgstr "Foto do perfil"
-
-msgid "Change picture"
-msgstr "Trocar foto"
-
-msgid "Restore default"
-msgstr "Restaurar padrão"
-
-msgid "Square crop. Restore the default to use your Discord picture if available."
-msgstr "A foto será recortada em formato quadrado. Restaure o padrão para usar a foto do Discord, se disponível."
-
-msgid "Profile picture updated"
-msgstr "Foto do perfil atualizada"
-
-msgid "Could not update your picture. Choose a JPG, PNG or WebP up to 10 MB."
-msgstr "Não foi possível atualizar sua foto. Escolha uma imagem JPG, PNG ou WebP de até 10 MB."
-
-msgid "Discord access is suspended. Check your server membership and required role."
-msgstr "Acesso suspenso. Verifique se você está no servidor do Discord e tem o cargo necessário."
-
-msgid "Sign out and sign in with Discord again to verify your membership."
-msgstr "Saia e entre novamente pelo Discord para confirmar sua participação no servidor."

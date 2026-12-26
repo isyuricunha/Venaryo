@@ -1026,6 +1026,10 @@ msgid "Change folder"
 msgstr "Zmień folder"
 
 #: src/app/settings/account.tsx
+msgid "Change picture"
+msgstr ""
+
+#: src/app/settings/account.tsx
 msgid "Change PIN"
 msgstr ""
 
@@ -1464,6 +1468,10 @@ msgstr ""
 msgid "Could not start a party"
 msgstr "Nie udało się rozpocząć wspólnego oglądania"
 
+#: src/app/settings/account.tsx
+msgid "Could not update your picture. Choose a JPG, PNG or WebP up to 10 MB."
+msgstr ""
+
 #: src/lib/playback/use-player.ts
 msgid "Could not verify access to this video. Check your connection and try again."
 msgstr ""
@@ -1688,6 +1696,10 @@ msgstr "Reżyser"
 #: src/app/settings/apps.tsx
 msgid "Discord"
 msgstr "Discord"
+
+#: src/app.tsx
+msgid "Discord access is suspended. Check your server membership and required role."
+msgstr ""
 
 #: src/app/settings/apps.tsx
 msgid "Discord is not running on this computer."
@@ -4182,6 +4194,14 @@ msgid "Profile"
 msgstr "Profil"
 
 #: src/app/settings/account.tsx
+msgid "Profile picture"
+msgstr ""
+
+#: src/app/settings/account.tsx
+msgid "Profile picture updated"
+msgstr ""
+
+#: src/app/settings/account.tsx
 msgid "Profile PIN"
 msgstr ""
 
@@ -4498,6 +4518,10 @@ msgstr "Uruchom ponownie, aby przełączyć"
 #: src/components/shell/window-controls.tsx
 msgid "Restore"
 msgstr "Przywróć"
+
+#: src/app/settings/account.tsx
+msgid "Restore default"
+msgstr ""
 
 #: src/app/settings/cache.tsx
 msgid "Results of what you searched for."
@@ -5007,6 +5031,10 @@ msgstr "Wyloguj się"
 msgid "Sign out and sign in again to play this video."
 msgstr ""
 
+#: src/app.tsx
+msgid "Sign out and sign in with Discord again to verify your membership."
+msgstr ""
+
 #: src/app/servers/page.tsx
 msgid "Sign out of {targetName}?"
 msgstr "Wylogować się z {targetName}?"
@@ -5205,6 +5233,10 @@ msgstr "Prędkość {shown}×"
 #: src/lib/input/actions.ts
 msgid "Speed up while held"
 msgstr "Przyspiesz po przytrzymaniu"
+
+#: src/app/settings/account.tsx
+msgid "Square crop. Restore the default to use your Discord picture if available."
+msgstr ""
 
 #: src/app/settings/apps.tsx
 msgid "Stable"

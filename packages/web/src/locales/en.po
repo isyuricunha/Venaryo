@@ -1026,6 +1026,10 @@ msgid "Change folder"
 msgstr "Change folder"
 
 #: src/app/settings/account.tsx
+msgid "Change picture"
+msgstr "Change picture"
+
+#: src/app/settings/account.tsx
 msgid "Change PIN"
 msgstr ""
 
@@ -1464,6 +1468,10 @@ msgstr ""
 msgid "Could not start a party"
 msgstr "Could not start a party"
 
+#: src/app/settings/account.tsx
+msgid "Could not update your picture. Choose a JPG, PNG or WebP up to 10 MB."
+msgstr "Could not update your picture. Choose a JPG, PNG or WebP up to 10 MB."
+
 #: src/lib/playback/use-player.ts
 msgid "Could not verify access to this video. Check your connection and try again."
 msgstr "Could not verify access to this video. Check your connection and try again."
@@ -1688,6 +1696,10 @@ msgstr "Director"
 #: src/app/settings/apps.tsx
 msgid "Discord"
 msgstr "Discord"
+
+#: src/app.tsx
+msgid "Discord access is suspended. Check your server membership and required role."
+msgstr "Discord access is suspended. Check your server membership and required role."
 
 #: src/app/settings/apps.tsx
 msgid "Discord is not running on this computer."
@@ -4182,6 +4194,14 @@ msgid "Profile"
 msgstr "Profile"
 
 #: src/app/settings/account.tsx
+msgid "Profile picture"
+msgstr "Profile picture"
+
+#: src/app/settings/account.tsx
+msgid "Profile picture updated"
+msgstr "Profile picture updated"
+
+#: src/app/settings/account.tsx
 msgid "Profile PIN"
 msgstr ""
 
@@ -4498,6 +4518,10 @@ msgstr "Restart to switch"
 #: src/components/shell/window-controls.tsx
 msgid "Restore"
 msgstr "Restore"
+
+#: src/app/settings/account.tsx
+msgid "Restore default"
+msgstr "Restore default"
 
 #: src/app/settings/cache.tsx
 msgid "Results of what you searched for."
@@ -5007,6 +5031,10 @@ msgstr "Sign out"
 msgid "Sign out and sign in again to play this video."
 msgstr "Sign out and sign in again to play this video."
 
+#: src/app.tsx
+msgid "Sign out and sign in with Discord again to verify your membership."
+msgstr "Sign out and sign in with Discord again to verify your membership."
+
 #: src/app/servers/page.tsx
 msgid "Sign out of {targetName}?"
 msgstr "Sign out of {targetName}?"
@@ -5205,6 +5233,10 @@ msgstr "Speed {shown}×"
 #: src/lib/input/actions.ts
 msgid "Speed up while held"
 msgstr "Speed up while held"
+
+#: src/app/settings/account.tsx
+msgid "Square crop. Restore the default to use your Discord picture if available."
+msgstr "Square crop. Restore the default to use your Discord picture if available."
 
 #: src/app/settings/apps.tsx
 msgid "Stable"
@@ -6888,27 +6920,3 @@ msgstr "Your watch history and totals."
 #: src/lib/playback/links.ts
 msgid "YouTube video"
 msgstr ""
-
-msgid "Profile picture"
-msgstr "Profile picture"
-
-msgid "Change picture"
-msgstr "Change picture"
-
-msgid "Restore default"
-msgstr "Restore default"
-
-msgid "Square crop. Restore the default to use your Discord picture if available."
-msgstr "Square crop. Restore the default to use your Discord picture if available."
-
-msgid "Profile picture updated"
-msgstr "Profile picture updated"
-
-msgid "Could not update your picture. Choose a JPG, PNG or WebP up to 10 MB."
-msgstr "Could not update your picture. Choose a JPG, PNG or WebP up to 10 MB."
-
-msgid "Discord access is suspended. Check your server membership and required role."
-msgstr "Discord access is suspended. Check your server membership and required role."
-
-msgid "Sign out and sign in with Discord again to verify your membership."
-msgstr "Sign out and sign in with Discord again to verify your membership."
