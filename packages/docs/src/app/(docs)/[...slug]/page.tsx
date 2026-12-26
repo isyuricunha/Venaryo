@@ -1,4 +1,5 @@
 import { getPageImage, source } from '@/lib/source';
+import { assetPath } from '@/lib/docs-path';
 import { canonical, sharedOpenGraph } from '@/lib/site';
 import {
   DocsBody,
@@ -19,7 +20,7 @@ export default async function Page(props: PageProps<'/[...slug]'>) {
   if (!page) notFound();
 
   const MDX = page.data.body;
-  const markdownUrl = `/llms.mdx/${[...page.slugs, 'index.mdx'].join('/')}`;
+  const markdownUrl = assetPath(`/llms.mdx/${[...page.slugs, 'index.mdx'].join('/')}`);
 
   return (
     <DocsPage toc={page.data.toc} full={page.data.full}>
@@ -66,7 +67,7 @@ export async function generateMetadata(
     openGraph: {
       ...sharedOpenGraph,
       url: canonical(page.url),
-      images: getPageImage(page).url,
+      images: new URL(getPageImage(page).url.slice(1), canonical('/')).href,
     },
   };
 }

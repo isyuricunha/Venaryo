@@ -1,14 +1,27 @@
-name: Venaryo screening room
+name: Venaryo documentation and Pages
 
 on:
   pull_request:
     branches: [Venaryo]
-    paths: &demo_paths
-      - 'demo/**'
+    paths: &docs_paths
+      - 'packages/docs/**'
+      - 'scripts/gen-env-docs.ts'
+      - 'packages/core/**'
+      - 'packages/crypto/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'patches/**'
+      - 'tsconfig*.json'
+      - '.prettierrc'
+      - '.npmrc'
+      - 'README.md'
+      - 'docs/**'
+      - '.github/workflows/docs.yml'
       - '.github/workflows/venaryo-demo-pages.yml'
   push:
     branches: [Venaryo]
-    paths: *demo_paths
+    paths: *docs_paths
   workflow_dispatch:
 
 permissions: {}
@@ -38,17 +51,19 @@ jobs:
           printf 'publish=%s\n' "$publish" >> "$GITHUB_OUTPUT"
 
   validate:
-    name: Test public demo
+    name: Build and test documentation
     needs: authorize
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 25
     permissions:
       contents: read
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      NEXT_PUBLIC_DOCS_BASE_PATH: /Venaryo/docs
+      VENARYO_DOCS_ORIGIN: https://isyuricunha.github.io
     outputs:
       artifact_name: ${{ steps.artifact_source.outputs.name }}
       artifact_commit: ${{ steps.artifact_source.outputs.commit }}
-      artifact_demo_tree: ${{ steps.artifact_source.outputs.demo_tree }}
-      artifact_workflow_blob: ${{ steps.artifact_source.outputs.workflow_blob }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -57,34 +72,37 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - name: Install pinned browser test dependency
-        run: npm ci --prefix demo --ignore-scripts --no-fund --no-audit
-      - name: Exercise the GitHub Pages project path in Chrome
-        run: npm --prefix demo test
-      - name: Attest the source of the Pages artifact
+      - name: Install pinned documentation dependencies
+        run: |
+          corepack enable
+          pnpm --filter docs --filter aiostreams --filter @aiostreams/core... install --frozen-lockfile
+          npm ci --prefix packages/docs/scripts/browser --ignore-scripts --no-fund --no-audit
+      - name: Export documentation for the Pages project path
+        run: pnpm --filter docs build
+      - name: Package and test the same static artifact readers will receive
+        run: |
+          python3 -B packages/docs/scripts/test-pack-pages.py
+          python3 -B packages/docs/scripts/pack-pages.py "$RUNNER_TEMP/venaryo-pages"
+          python3 -B packages/docs/scripts/check-doc-links.py "$RUNNER_TEMP/venaryo-pages"
+          DOCS_CHROME=/usr/bin/google-chrome npm --prefix packages/docs/scripts/browser test -- "$RUNNER_TEMP/venaryo-pages"
+      - name: Record the exact commit and artifact name
         id: artifact_source
         if: needs.authorize.outputs.publish == 'true'
         shell: bash
         run: |
-          workflow='.github/workflows/venaryo-demo-pages.yml'
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
-          [[ -z "$(git status --porcelain=v1 --untracked-files=all --ignored=matching -- demo/public)" ]]
-          demo_tree="$(git rev-parse --verify "$GITHUB_SHA:demo")"
-          workflow_blob="$(git rev-parse --verify "$GITHUB_SHA:$workflow")"
-          [[ "$(git cat-file -t "$demo_tree")" == tree ]]
-          [[ "$(git cat-file -t "$workflow_blob")" == blob ]]
           [[ "$GITHUB_RUN_ATTEMPT" =~ ^[1-9][0-9]*$ ]]
-          printf 'commit=%s\ndemo_tree=%s\nworkflow_blob=%s\nname=github-pages-%s\n' \
-            "$GITHUB_SHA" "$demo_tree" "$workflow_blob" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
-      - name: Package only the validated public files
+          printf 'commit=%s\nname=github-pages-%s\n' \
+            "$GITHUB_SHA" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - name: Upload only the validated Pages artifact
         if: needs.authorize.outputs.publish == 'true'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           name: ${{ steps.artifact_source.outputs.name }}
-          path: demo/public
+          path: ${{ runner.temp }}/venaryo-pages
 
   deploy:
-    name: Deploy public demo to Pages
+    name: Deploy Venaryo documentation to Pages
     needs: [authorize, validate]
     if: needs.authorize.outputs.publish == 'true'
     # Queue the freshness check and deployment together. An outdated rerun
@@ -102,56 +120,38 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Reject artifacts older than the current demo
+      # No checkout code is executed with publishing permissions. Fetch
+      # only Git metadata and compare every input to the public build.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: Venaryo
+          fetch-depth: 0
+          persist-credentials: false
+          sparse-checkout: .github/workflows/venaryo-demo-pages.yml
+          sparse-checkout-cone-mode: false
+      - name: Reject stale documentation or changed build inputs
         shell: bash
         env:
-          PAGES_METADATA_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
           ARTIFACT_NAME: ${{ needs.validate.outputs.artifact_name }}
           ARTIFACT_COMMIT: ${{ needs.validate.outputs.artifact_commit }}
-          ARTIFACT_DEMO_TREE: ${{ needs.validate.outputs.artifact_demo_tree }}
-          ARTIFACT_WORKFLOW_BLOB: ${{ needs.validate.outputs.artifact_workflow_blob }}
         run: |
-          # Use the Actions job token for read-only metadata requests. Pass it
-          # through stdin, never arguments or logs, and do not follow redirects.
-          set +x
-          if [[ -z "${PAGES_METADATA_TOKEN:-}" || "$PAGES_METADATA_TOKEN" == *[[:space:]]* ]]; then
-            echo "A GitHub Actions token with repository read access is required for the Pages freshness check." >&2
-            exit 1
-          fi
-          metadata_token="$PAGES_METADATA_TOKEN"
-          unset PAGES_METADATA_TOKEN
-          read_metadata() {
-            if ! printf 'Authorization: Bearer %s\n' "$metadata_token" |
-              curl -q --proto '=https' --request GET --header @- --fail --silent --show-error \
-                --connect-timeout 5 --max-time 15 --max-filesize 8000000 "$1"; then
-              echo "GitHub metadata request failed. Check the job's read access or retry when GitHub is reachable." >&2
-              return 1
-            fi
-          }
+          set -euo pipefail
           sha='^[0-9a-f]{40}$'
           [[ "$ARTIFACT_NAME" =~ ^github-pages-[1-9][0-9]*$ &&
-             "$ARTIFACT_COMMIT" =~ $sha && "$ARTIFACT_COMMIT" == "$GITHUB_SHA" &&
-             "$ARTIFACT_DEMO_TREE" =~ $sha && "$ARTIFACT_WORKFLOW_BLOB" =~ $sha ]]
-          repo='https://api.github.com/repos/isyuricunha/Venaryo'
-          identity="$(read_metadata "$repo")"
-          if ! jq -e '.id == 1486835197 and .full_name == "isyuricunha/Venaryo"' <<< "$identity" > /dev/null; then
-            echo "The repository does not match the canonical Pages publisher." >&2
-            exit 1
-          fi
-          branch="$(read_metadata "$repo/branches/Venaryo")"
-          if ! root="$(jq -er 'select(.name == "Venaryo") | .commit.commit.tree.sha | strings' <<< "$branch")" ||
-             [[ ! "$root" =~ $sha ]]; then
-            echo "Could not read the current tree of the exact Venaryo branch." >&2
-            exit 1
-          fi
-          current="$(read_metadata "$repo/git/trees/$root?recursive=1")"
-          if ! jq -e --arg root "$root" --arg demo "$ARTIFACT_DEMO_TREE" \
-            --arg workflow "$ARTIFACT_WORKFLOW_BLOB" '
-              .sha == $root and .truncated == false and
-              ([.tree[] | select(.path == "demo" and .type == "tree") | .sha] == [$demo]) and
-              ([.tree[] | select(.path == ".github/workflows/venaryo-demo-pages.yml" and .type == "blob" and .mode == "100644") | .sha] == [$workflow])
-            ' <<< "$current" > /dev/null; then
-            echo "Cannot prove this artifact matches the current Venaryo demo and workflow. Use a current run." >&2
+             "$ARTIFACT_COMMIT" =~ $sha && "$ARTIFACT_COMMIT" == "$GITHUB_SHA" ]]
+          repo='repos/isyuricunha/Venaryo'
+          gh api "$repo" | jq -e '.id == 1486835197 and .full_name == "isyuricunha/Venaryo"' >/dev/null
+          current="$(gh api "$repo/branches/Venaryo" --jq 'select(.name == "Venaryo") | .commit.sha')"
+          [[ "$current" =~ $sha ]]
+          git cat-file -e "$current^{commit}"
+          git merge-base --is-ancestor "$ARTIFACT_COMMIT" "$current"
+          if ! git diff --no-renames --no-ext-diff --no-textconv --quiet "$ARTIFACT_COMMIT" "$current" -- \
+            packages/docs scripts/gen-env-docs.ts packages/core packages/crypto \
+            package.json pnpm-lock.yaml pnpm-workspace.yaml patches 'tsconfig*.json' \
+            .prettierrc .npmrc README.md docs .github/workflows/docs.yml \
+            .github/workflows/venaryo-demo-pages.yml; then
+            echo 'The documentation or its build inputs have changed. Use the current run.' >&2
             exit 1
           fi
       - name: Publish verified artifact

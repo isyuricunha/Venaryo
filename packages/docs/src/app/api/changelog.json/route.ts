@@ -1,3 +1,4 @@
+import { assetPath } from '@/lib/docs-path';
 import { getChangelogEntries } from '@/lib/source';
 
 export const revalidate = false;
@@ -8,7 +9,7 @@ export function GET() {
     title: page.data.title,
     description: page.data.description ?? null,
     date: new Date(page.data.date).toISOString().slice(0, 10),
-    url: page.url,
+    url: assetPath(page.url),
   }));
 
   return Response.json(entries, {

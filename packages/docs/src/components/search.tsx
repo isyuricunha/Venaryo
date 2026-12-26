@@ -12,6 +12,7 @@ import {
 } from 'fumadocs-ui/components/dialog/search';
 import { useDocsSearch } from 'fumadocs-core/search/client';
 import { create } from 'zbsearch';
+import { assetPath } from '@/lib/docs-path';
 import { useI18n } from 'fumadocs-ui/contexts/i18n';
 
 function initDB() {
@@ -26,6 +27,7 @@ export default function DefaultSearchDialog(props: SharedProps) {
   const { locale } = useI18n(); // (optional) for i18n
   const { search, setSearch, query } = useDocsSearch({
     type: 'static',
+    from: assetPath('/api/search'),
     initDB,
     locale,
   });

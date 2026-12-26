@@ -1,6 +1,6 @@
 # Venaryo screening room
 
-A public, static preview for [Venaryo on GitHub Pages](https://isyuricunha.github.io/Venaryo/). Visitors can choose among three original nine-second silent shorts, play, pause and seek, switch away and resume in the same tab, or explore how a self-hosted server delivers media. The clips play directly from this site. There is no connection to an instance, external catalog, addon, account, or transcoder. No analytics, cookies, or remote assets.
+A local, static preview of the Venaryo player. The [public Pages site](https://isyuricunha.github.io/Venaryo/docs/) now hosts the documentation instead. Visitors can choose among three original nine-second silent shorts, play, pause and seek, switch away and resume in the same tab, or explore how a self-hosted server delivers media. The clips play directly from this site. There is no connection to an instance, external catalog, addon, account, or transcoder. No analytics, cookies, or remote assets.
 
 Search by title or theme. Use the heart to add a short to **My list**, then switch between Alex and Sam to see separate histories, resume positions and lists. **Versions** switches between two H.264 MP4 encodes (800 × 450 and 416 × 234) at the same playback position. **Back to details** pauses the player. Reset one profile in the switcher or reload to clear both.
 
@@ -19,4 +19,4 @@ The public directory contains only the checked page, styles, script, mark, poste
 
 ## Publication
 
-In the repository's Pages settings, the source must be **GitHub Actions**. [.github/workflows/venaryo-demo-pages.yml](../.github/workflows/venaryo-demo-pages.yml) validates changes proposed to `Venaryo`; PRs do not upload or deploy anything. In `isyuricunha/Venaryo`, a push touching the demo or workflow on the `Venaryo` branch, or a manual run on that same branch, publishes only the tested `demo/public/` artifact. Before publishing, the workflow checks that the artifact’s commit has the same demo tree and workflow as the current branch tip. A change elsewhere in the repository does not invalidate the artifact. If the demo or workflow changed, use a run from the new revision instead of retrying the old one. Deploys wait in a dedicated queue; validation does not occupy it. Retrying all jobs creates a new artifact for that attempt. Retrying only deployment uses the artifact from the successful validation job. If that artifact has expired, retry all jobs. No tags, releases, images or server deploys are created by this workflow.
+The GitHub Pages workflow now publishes the [Venaryo documentation](../packages/docs/README.md). The screening room remains a standalone local demo; editing it does not publish a site or release an app.

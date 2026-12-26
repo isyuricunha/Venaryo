@@ -1,18 +1,19 @@
-/** Canonical origin. Also the `metadataBase` every relative URL resolves against. */
-export const SITE_URL = new URL(
+import { assetPath } from './docs-path';
+
+const origin = new URL(
   process.env.VENARYO_DOCS_ORIGIN || 'http://localhost:3000'
 ).origin;
 
-/**
- * Absolute canonical URL for a route.
- */
+/** Absolute URL of this site, including its deployment prefix. */
+export const SITE_URL = new URL(assetPath('/'), origin).href.replace(/\/$/, '');
+
 export function canonical(path: string): string {
-  return new URL(path.endsWith('/') ? path : `${path}/`, SITE_URL).href;
+  return new URL(assetPath(path.endsWith('/') ? path : path + '/'), origin).href;
 }
 
 export const sharedOpenGraph = {
   type: 'website',
   siteName: 'Venaryo',
   locale: 'en_US',
-  images: '/og/site.webp?v=2',
+  images: SITE_URL + '/og/site.webp?v=2',
 } as const;

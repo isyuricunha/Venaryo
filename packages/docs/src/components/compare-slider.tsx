@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { assetPath } from '@/lib/docs-path';
 import { cn } from '@/lib/cn';
 
 interface Side {
@@ -54,7 +55,7 @@ export function CompareSlider({
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src={after.src}
+        src={assetPath(after.src)}
         alt={after.alt}
         width={width}
         height={height}
@@ -64,7 +65,7 @@ export function CompareSlider({
       />
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src={before.src}
+        src={assetPath(before.src)}
         alt={before.alt}
         width={width}
         height={height}

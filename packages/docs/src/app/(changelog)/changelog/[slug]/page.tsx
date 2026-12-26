@@ -81,7 +81,7 @@ export async function generateMetadata(
     .update(JSON.stringify([title, description, version, date]))
     .digest('hex')
     .slice(0, 8);
-  const image = `/og/changelog/${slug}.webp?v=${hash}`;
+  const image = new URL(`og/changelog/${slug}.webp?v=${hash}`, canonical('/')).href;
 
   return {
     title: page.data.title,

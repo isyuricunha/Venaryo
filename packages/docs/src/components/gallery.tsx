@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { assetPath } from '@/lib/docs-path';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { ImageZoom } from 'fumadocs-ui/components/image-zoom';
 
@@ -101,7 +102,7 @@ export function Gallery({ slides }: { slides: GallerySlide[] }) {
             className="w-[94%] shrink-0 snap-center"
           >
             <ImageZoom
-              src={slide.src}
+              src={assetPath(slide.src)}
               alt={slide.alt}
               width={slide.width}
               height={slide.height}

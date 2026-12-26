@@ -1,0 +1,11 @@
+{
+  "name": "venaryo-docs-browser-smoke",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node test.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.62.0"
+  }
+}

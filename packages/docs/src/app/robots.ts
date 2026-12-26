@@ -7,7 +7,7 @@ export default function robots(): MetadataRoute.Robots {
   return {
     rules: {
       userAgent: '*',
-      disallow: '/',
+      allow: new URL(SITE_URL).pathname.replace(/\/$/, '') + '/',
     },
     sitemap: `${SITE_URL}/sitemap.xml`,
   };
