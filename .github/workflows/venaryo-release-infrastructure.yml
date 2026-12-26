@@ -37,6 +37,7 @@ jobs:
           node .github/release/test-core-browser-boundary.mjs
           bash -n .github/release/app-version.sh
           python3 -B .github/release/test-app-version.py
+          python3 -B .github/release/test-release-index.py
           python3 -B .github/release/test-app-feed.py
           python3 -B .github/release/test-app-links.py
           python3 -B .github/scripts/test-venaryo-release.py

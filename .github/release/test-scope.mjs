@@ -83,6 +83,9 @@ try {
   for (const file of [
     '.github/release/check-app-feed.py',
     '.github/release/app-version.sh',
+    '.github/release/release_index.py',
+    '.github/release/test-release-index.py',
+    '.github/workflows/venaryo-release-index.yml',
     '.github/release/scope.mjs',
     '.github/release/test-app-feed.py',
     '.github/release/test-app-workflows.mjs',

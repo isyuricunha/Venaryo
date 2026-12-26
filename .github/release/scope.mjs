@@ -12,6 +12,9 @@ import {
 // is allowed for native app scripts, server source, or build workflows.
 const releaseInfrastructure = new Set([
   '.github/release/app-version.sh',
+  '.github/release/release_index.py',
+  '.github/release/test-release-index.py',
+  '.github/workflows/venaryo-release-index.yml',
   '.github/release/config.mjs',
   '.github/release/conventional.mjs',
   '.github/release/final-gate.mjs',

@@ -1,0 +1,36 @@
+name: Venaryo release index
+
+on:
+  # Publications using GITHUB_TOKEN do not trigger a release event.
+  workflow_run:
+    workflows: [Venaryo release, Android Release, Desktop Release]
+    types: [completed]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions: {}
+concurrency:
+  group: venaryo-release-index
+  cancel-in-progress: false
+
+jobs:
+  index:
+    if: >-
+      github.repository == 'isyuricunha/Venaryo'
+      && github.repository_id == '1486835197'
+      && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/Venaryo')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: refs/heads/Venaryo
+          persist-credentials: false
+          sparse-checkout: .github/release
+      - run: python3 -B .github/release/test-release-index.py
+      - run: python3 -B .github/release/release_index.py
+        env:
+          GH_TOKEN: ${{ github.token }}
