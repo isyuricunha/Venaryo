@@ -3,7 +3,7 @@
 use std::mem::{offset_of, size_of, zeroed};
 use std::sync::{Arc, LazyLock};
 
-use aiostreams_desktop_core::upscale::{Display, DisplayProbe};
+use venaryo_desktop_core::upscale::{Display, DisplayProbe};
 use windows::Win32::Foundation::HMODULE;
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
 use windows::Win32::Graphics::Direct3D11::{

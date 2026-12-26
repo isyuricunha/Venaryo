@@ -8,10 +8,6 @@ use std::ptr::{self, NonNull};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use aiostreams_desktop_core::bridge::{Outbound, VideoFrame};
-use aiostreams_desktop_core::mpv::Mpv;
-use aiostreams_desktop_core::playback::Fit;
-use aiostreams_desktop_core::render::RenderContext;
 use block2::RcBlock;
 use dispatch2::DispatchQueue;
 use muda::accelerator::Accelerator;
@@ -45,6 +41,10 @@ use objc2_quartz_core::{
 use tao::dpi::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize};
 use tao::platform::macos::WindowExtMacOS;
 use tao::window::{Icon, Window};
+use venaryo_desktop_core::bridge::{Outbound, VideoFrame};
+use venaryo_desktop_core::mpv::Mpv;
+use venaryo_desktop_core::playback::Fit;
+use venaryo_desktop_core::render::RenderContext;
 
 mod video;
 
@@ -275,7 +275,7 @@ impl Held {
 define_class!(
     /// Draws mpv's frames when mpv says one is ready, on the main thread.
     #[unsafe(super(CAOpenGLLayer, CALayer, NSObject))]
-    #[name = "AIOStreamsVideoLayer"]
+    #[name = "VenaryoVideoLayer"]
     #[ivars = LayerIvars]
     pub struct VideoLayer;
 
@@ -333,7 +333,7 @@ define_class!(
 define_class!(
     /// mpv's swapchain over MoltenVK presents into this.
     #[unsafe(super(CAMetalLayer, CALayer, NSObject))]
-    #[name = "AIOStreamsMetalLayer"]
+    #[name = "VenaryoMetalLayer"]
     pub struct MetalLayer;
 
     impl MetalLayer {
@@ -438,7 +438,7 @@ define_class!(
     /// takes clicks and drags on it while it sits over the page.
     #[unsafe(super(NSView, NSResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "AIOStreamsVideoView"]
+    #[name = "VenaryoVideoView"]
     #[ivars = ViewIvars]
     pub struct VideoView;
 

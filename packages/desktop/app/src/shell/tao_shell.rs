@@ -5,8 +5,6 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Instant;
 
-use aiostreams_desktop_core::bridge::{self, Outbound, origin};
-use aiostreams_desktop_core::discord;
 use tao::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopWindowTarget};
@@ -16,6 +14,8 @@ use tao::platform::macos::WindowBuilderExtMacOS;
 #[cfg(windows)]
 use tao::platform::windows::{WindowBuilderExtWindows, WindowExtWindows};
 use tao::window::{Fullscreen, ResizeDirection, Window, WindowBuilder};
+use venaryo_desktop_core::bridge::{self, Outbound, origin};
+use venaryo_desktop_core::discord;
 #[cfg(windows)]
 use wry::WebViewBuilderExtWindows;
 use wry::http::{Request, Response};
@@ -30,7 +30,7 @@ use crate::{
     App, Edge, UserEvent, allowed_navigation, handle, platform, receive_script, serve,
     start_downloads, start_external, start_player, start_torrents,
 };
-use aiostreams_desktop_core::downloads::Command as DownloadCommand;
+use venaryo_desktop_core::downloads::Command as DownloadCommand;
 
 #[cfg(target_os = "macos")]
 const CLOSE_WAIT: std::time::Duration = std::time::Duration::from_secs(3);

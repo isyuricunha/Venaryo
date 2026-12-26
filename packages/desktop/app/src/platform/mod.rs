@@ -33,7 +33,7 @@ pub fn total_memory() -> Option<u64> {
 /// Only the Mac app picks what draws the video, and switches the display's HDR for it.
 #[cfg(not(target_os = "macos"))]
 mod fixed_video {
-    use aiostreams_desktop_core::playback::Fit;
+    use venaryo_desktop_core::playback::Fit;
 
     pub fn update_hdr(_gamma: Option<String>, _primaries: Option<String>) {}
 
@@ -57,7 +57,7 @@ pub use fixed_video::*;
 /// Only Windows has a graphics card upscaler that mpv can ask for.
 #[cfg(not(windows))]
 mod no_super_resolution {
-    use aiostreams_desktop_core::upscale::DisplayProbe;
+    use venaryo_desktop_core::upscale::DisplayProbe;
 
     pub fn check_super_resolution() {}
 

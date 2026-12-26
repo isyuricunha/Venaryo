@@ -9,7 +9,7 @@ license = "AGPL-3.0-only"
 publish = false
 
 [workspace.dependencies]
-aiostreams-desktop-core = { path = "core" }
+venaryo-desktop-core = { path = "core" }
 libloading = "0.9"
 log = "0.4"
 serde = { version = "1", features = ["derive"] }

@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use aiostreams_desktop_core::now_playing::{self, MediaKey, Snapshot};
+use venaryo_desktop_core::now_playing::{self, MediaKey, Snapshot};
 use windows::Foundation::{TimeSpan, TypedEventHandler, Uri};
 use windows::Media::{
     MediaPlaybackStatus, MediaPlaybackType, PlaybackPositionChangeRequestedEventArgs,

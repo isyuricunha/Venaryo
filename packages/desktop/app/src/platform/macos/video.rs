@@ -8,8 +8,6 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use aiostreams_desktop_core::mpv::{Kind, Mpv};
-use aiostreams_desktop_core::playback::Fit;
 use block2::RcBlock;
 use dispatch2::{DispatchQueue, DispatchTime};
 use objc2::rc::Retained;
@@ -23,6 +21,8 @@ use objc2_foundation::{
     NSProcessInfo, NSString,
 };
 use objc2_quartz_core::{CALayer, CAOpenGLLayer};
+use venaryo_desktop_core::mpv::{Kind, Mpv};
+use venaryo_desktop_core::playback::Fit;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Output {

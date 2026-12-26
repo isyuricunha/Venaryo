@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>io.github.viren070.aiostreams</id>
+  <id>io.github.isyuricunha.venaryo</id>
   <name>Venaryo</name>
   <summary>Browse and play your libraries</summary>
   <developer id="io.github.viren070">
@@ -15,9 +15,9 @@
       signs in to Jellyfin servers.
     </p>
   </description>
-  <launchable type="desktop-id">io.github.viren070.aiostreams.desktop</launchable>
-  <url type="homepage">https://github.com/Viren070/AIOStreams</url>
-  <url type="bugtracker">https://github.com/Viren070/AIOStreams/issues</url>
+  <launchable type="desktop-id">io.github.isyuricunha.venaryo.desktop</launchable>
+  <url type="homepage">https://github.com/isyuricunha/Venaryo</url>
+  <url type="bugtracker">https://github.com/isyuricunha/Venaryo/issues</url>
   <screenshots>
     <screenshot type="default">
       <image>https://raw.githubusercontent.com/Viren070/AIOStreams/main/packages/desktop/linux/screenshots/home.png</image>

@@ -14,16 +14,16 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
-use aiostreams_desktop_core::bridge::{Inbound, Outbound, PROTOCOL_VERSION, VideoFrame, origin};
-use aiostreams_desktop_core::downloads::{self, Downloads};
-use aiostreams_desktop_core::engine;
-use aiostreams_desktop_core::external::{self, External};
-use aiostreams_desktop_core::playback::{self, PlayerState};
-use aiostreams_desktop_core::player::Player;
-use aiostreams_desktop_core::{discord, licenses, now_playing, thumbnails};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use updates::{Command, Updater};
+use venaryo_desktop_core::bridge::{Inbound, Outbound, PROTOCOL_VERSION, VideoFrame, origin};
+use venaryo_desktop_core::downloads::{self, Downloads};
+use venaryo_desktop_core::engine;
+use venaryo_desktop_core::external::{self, External};
+use venaryo_desktop_core::playback::{self, PlayerState};
+use venaryo_desktop_core::player::Player;
+use venaryo_desktop_core::{discord, licenses, now_playing, thumbnails};
 
 #[derive(Debug)]
 pub enum UserEvent {
@@ -91,7 +91,7 @@ fn args() -> Args {
 
 fn app_dir(base: Option<PathBuf>) -> PathBuf {
     base.unwrap_or_else(std::env::temp_dir)
-        .join("AIOStreams Desktop")
+        .join("Venaryo Desktop")
 }
 
 /// A portable copy's own folder. Velopack runs the app from `<root>/current`,
@@ -293,7 +293,7 @@ fn main() {
         None => (app_dir(dirs::config_dir()), app_dir(dirs::data_local_dir())),
     };
     let download_folder = match (&portable, dirs::video_dir()) {
-        (None, Some(videos)) => videos.join("AIOStreams"),
+        (None, Some(videos)) => videos.join("Venaryo"),
         _ => data_dir.join("downloads"),
     };
     let logs = data_dir.join("logs");

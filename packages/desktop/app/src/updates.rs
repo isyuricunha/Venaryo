@@ -3,10 +3,10 @@
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::time::Duration;
 
-use aiostreams_desktop_core::bridge::{Outbound, UpdateChannel};
 use velopack::locator::{LocationContext, auto_locate_app_manifest};
 use velopack::sources::HttpSource;
 use velopack::{UpdateCheck, UpdateInfo, UpdateManager, UpdateOptions};
+use venaryo_desktop_core::bridge::{Outbound, UpdateChannel};
 
 const RELEASES: &str = "https://github.com/isyuricunha/Venaryo/releases/download";
 const RECHECK: Duration = Duration::from_secs(6 * 60 * 60);
@@ -26,12 +26,12 @@ const ARCH: &str = if cfg!(target_arch = "aarch64") {
 
 /// Each channel's feed lives on one release that every build of it replaces.
 fn feed(channel: UpdateChannel) -> String {
-    if let Ok(url) = std::env::var("AIOSTREAMS_UPDATE_FEED") {
+    if let Ok(url) = std::env::var("VENARYO_UPDATE_FEED") {
         return url;
     }
     match channel {
-        UpdateChannel::Stable => format!("{RELEASES}/desktop/"),
-        UpdateChannel::Nightly => format!("{RELEASES}/desktop-nightly/"),
+        UpdateChannel::Stable => format!("{RELEASES}/venaryo-desktop/"),
+        UpdateChannel::Nightly => format!("{RELEASES}/venaryo-desktop-nightly/"),
     }
 }
 

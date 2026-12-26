@@ -1,9 +1,9 @@
-# AIOStreams Desktop
+# Venaryo Desktop
 
-This is the inherited AIOStreams client project. Its application and package identifiers remain unchanged for compatibility. Upstream client builds are not Venaryo server releases; see the [Venaryo README](../../README.md) to install the server.
+Based on the AIOStreams client, with Venaryo-specific application IDs and data paths. Download the [Venaryo Desktop release](https://github.com/isyuricunha/Venaryo/releases/tag/venaryo-desktop); server releases are separate.
 
 
-The AIOStreams app (`packages/web`) in a native window, playing through mpv. It
+The Venaryo app (`packages/web`) in a native window, playing through mpv. It
 runs on Windows, Linux and macOS, with downloads for each, and is in alpha. This file
 covers building it and how it works; using it is in the docs'
 [Desktop app guide](https://aiostreams.org/apps/desktop).
@@ -115,14 +115,14 @@ There are three downloads, each for x64 and arm64:
 
 - **AppImage:** `scripts/make-appdir.sh` builds the app in an Arch container
   (`ghcr.io/pkgforge-dev/archlinux`) and bundles it, with GTK, WebKitGTK and every library they
-  load, into `AIOStreams.AppDir` with [quick-sharun](https://github.com/pkgforge-dev/Anylinux-AppImages),
+  load, into `Venaryo.AppDir` with [quick-sharun](https://github.com/pkgforge-dev/Anylinux-AppImages),
   so it runs on any distribution. The GPU drivers, VA-API's included, come from the system
   (`USE_HOST_DRIVERS`). `vpk pack --packDir` makes the AppImage from it, which updates
   itself; the app runs from `usr/bin`, where Velopack looks for itself.
 - **.deb:** `scripts/make-deb.sh` packs a release build made on Ubuntu 24.04 with the libs and the
   page, and apt brings GTK, WebKitGTK and the rest. It installs an AppArmor profile that lets
   WebKit's sandbox run on Ubuntu 24.04 and later, which restrict the user namespaces it needs.
-- **Flatpak:** `scripts/make-flatpak.sh` builds it from `linux/io.github.viren070.aiostreams.yml`
+- **Flatpak:** `scripts/make-flatpak.sh` builds it from `linux/io.github.isyuricunha.venaryo.yml`
   after the page: the GNOME 51 runtime, with libmpv and the libraries it needs built in. It needs
   `flatpak` 1.15.6 or newer, `flatpak-builder`, `python3-aiohttp`, `python3-tomlkit` and the
   Flathub remote. Ubuntu 24.04's Flatpak is older; `ppa:flatpak/stable` has a newer one. Under
@@ -149,7 +149,7 @@ takes libmpv from and each architecture's checksum, and the script checks it. It
 `libmpv.2.dylib`, built for macOS 11 with the MoltenVK and AVFoundation outputs upstream mpv lacks,
 FFmpeg's dylibs, which the seek bar's thumbnails decode with too, MoltenVK and each library's
 licence. A debug build also finds Homebrew's or MacPorts' libmpv. `scripts/make-app-macos.sh`
-assembles `AIOStreams.app` from a release build.
+assembles `Venaryo.app` from a release build.
 `scripts/check-macos.sh` lints the macOS code for both architectures from Linux, without a Mac.
 
 ### Flags
@@ -182,10 +182,10 @@ through their desktop entry.
 
 mpv reads `mpv.conf`, `input.conf`, scripts and shaders from:
 
-- Windows: `%APPDATA%\AIOStreams Desktop\mpv`, or `data\mpv` in a portable copy.
-- Linux: `~/.config/AIOStreams Desktop/mpv`, or
-  `~/.var/app/io.github.viren070.aiostreams/config/AIOStreams Desktop/mpv` in the Flatpak.
-- macOS: `~/Library/Application Support/AIOStreams Desktop/mpv`.
+- Windows: `%APPDATA%\Venaryo Desktop\mpv`, or `data\mpv` in a portable copy.
+- Linux: `~/.config/Venaryo Desktop/mpv`, or
+  `~/.var/app/io.github.isyuricunha.venaryo/config/Venaryo Desktop/mpv` in the Flatpak.
+- macOS: `~/Library/Application Support/Venaryo Desktop/mpv`.
 
 A commented `mpv.conf` is written on first run. Keys the page does not use are passed to mpv, so
 `input.conf` bindings such as shader toggles work. The app keeps `idle`, `keep-open`, `force-window`,
@@ -196,10 +196,10 @@ playback itself.
 
 Each day the app runs gets a log file, and the last seven are kept:
 
-- Windows: `%LOCALAPPDATA%\AIOStreams Desktop\logs`, or `data\logs` in a portable copy.
-- Linux: `~/.local/share/AIOStreams Desktop/logs`, or
-  `~/.var/app/io.github.viren070.aiostreams/data/AIOStreams Desktop/logs` in the Flatpak.
-- macOS: `~/Library/Application Support/AIOStreams Desktop/logs`.
+- Windows: `%LOCALAPPDATA%\Venaryo Desktop\logs`, or `data\logs` in a portable copy.
+- Linux: `~/.local/share/Venaryo Desktop/logs`, or
+  `~/.var/app/io.github.isyuricunha.venaryo/data/Venaryo Desktop/logs` in the Flatpak.
+- macOS: `~/Library/Application Support/Venaryo Desktop/logs`.
 
 There is a line per event: startup versions and paths, each file loaded and how it played and ended,
 changes to tracks and decoding settings, mpv's warnings and errors (repeats collapsed), and errors
@@ -219,32 +219,23 @@ architecture has two channels, such as `win-x64` and `win-x64-nightly` (likewise
 and each channel's feed lives on one release that every build replaces, so the app always finds it
 at the same address:
 
-| Channel | Built by                                              | Feed and latest installers    |
-| ------- | ----------------------------------------------------- | ----------------------------- |
-| Stable  | a `desktop-v*` release, cut by release-please         | the `desktop` release         |
-| Nightly | every push to `main` that changes the app or its page | the `desktop-nightly` release |
+| Channel | Built by | Feed |
+| --- | --- | --- |
+| Stable | Desktop-owned changes on `Venaryo`, or an authorized manual build | [venaryo-desktop](https://github.com/isyuricunha/Venaryo/releases/tag/venaryo-desktop) |
+| Nightly | Reserved channel (when published) | [venaryo-desktop-nightly](https://github.com/isyuricunha/Venaryo/releases/tag/venaryo-desktop-nightly) |
 
-The installer is `venaryo-desktop-win-<arch>.exe` and the portable copy
-`venaryo-desktop-win-<arch>.zip`; on macOS, `venaryo-desktop-osx-<arch>.pkg` and a zip of the
-app; on Linux, `venaryo-desktop-linux-<arch>.AppImage`, `.deb`. `-nightly` is added for nightlies, and a stable release also gets them attached. release-please treats `packages/desktop` as its own component, so commits here bump
-the desktop version, not AIOStreams'. A nightly's version is the next patch with
-`-nightly.<UTC timestamp>`, so it updates past the last release, and moving back to stable is allowed
-to go down a version.
+The public installers and portable downloads use the `venaryo-desktop-*` names.
+The Venaryo Velopack package ID is `venaryo-desktop`; the new, fork-owned
+feeds are separate from the retired AIOStreams-identity builds. Install the
+new Venaryo app separately; old data is not migrated automatically. The
+existing AIOStreams API and deep-link protocol remain compatible. The server and Android release triggers are separate.
 
-release-please only counts commits under `packages/desktop` towards the desktop app, so page changes
-alone would never release it. When the web app or the UI kit changes, the Web App Updates workflow
-opens or updates a `chore(desktop): update the web app` pull request that moves `web-app.lock`
-forward and carries their `feat` and `fix` commits in its message; merging it lets release-please cut
-a desktop release that lists them. `web-app.lock` only records how far the changelog goes: every
-build bundles the page from its own commit, so the app and page always match.
-
-A copy follows the channel it was installed from; Settings → Desktop app switches it. It checks at
+Stable copies use the Venaryo desktop release feed; Settings → Desktop app checks for updates. It checks at
 start and every six hours, downloads in the background, and applies on the next start or when asked.
-A failed check only shows in Settings and never holds up the app. `AIOSTREAMS_UPDATE_FEED` points it
+A failed check only shows in Settings and never holds up the app. `VENARYO_UPDATE_FEED` points it
 at another feed, such as a local folder served over HTTP, for testing.
 
-The .deb and the Flatpak are not Velopack's, so they do not update themselves, and Settings says
-so; installing a newer one over either updates it and keeps its data. Its metainfo lists the desktop releases from
+The .deb is not a Velopack package, so it does not update itself; installing a newer one keeps its data. Flatpak is not currently published. Its metainfo lists the desktop releases from
 `CHANGELOG.md` (`linux/metainfo-releases.py`), which software centres show.
 
 The macOS app is signed ad hoc, not with a Developer ID, so the first open is refused until it is

@@ -4,7 +4,6 @@ use std::cell::RefCell;
 use std::ptr::NonNull;
 use std::sync::{Arc, Mutex};
 
-use aiostreams_desktop_core::now_playing::{self, MediaKey};
 use block2::RcBlock;
 use dispatch2::DispatchQueue;
 use objc2::AnyThread;
@@ -21,6 +20,7 @@ use objc2_media_player::{
     MPNowPlayingPlaybackState, MPRemoteCommand, MPRemoteCommandCenter, MPRemoteCommandEvent,
     MPRemoteCommandHandlerStatus,
 };
+use venaryo_desktop_core::now_playing::{self, MediaKey};
 
 const SKIP_SECONDS: f64 = 10.0;
 

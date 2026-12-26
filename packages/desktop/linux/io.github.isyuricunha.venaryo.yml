@@ -1,4 +1,4 @@
-app-id: io.github.viren070.aiostreams
+app-id: io.github.isyuricunha.venaryo
 runtime: org.gnome.Platform
 runtime-version: '51'
 sdk: org.gnome.Sdk
@@ -15,7 +15,7 @@ add-extensions:
     add-ld-path: .
     download-if: have-intel-gpu
     enable-if: have-intel-gpu
-command: aiostreams-desktop
+command: venaryo-desktop
 finish-args:
   - --socket=wayland
   - --socket=fallback-x11
@@ -29,7 +29,7 @@ finish-args:
   # on Flatpak before 1.19.
   - --device=input
   # The media widget and media keys.
-  - --own-name=org.mpris.MediaPlayer2.aiostreams
+  - --own-name=org.mpris.MediaPlayer2.venaryo
   # Discord's socket, for showing what plays on the user's profile.
   - --filesystem=xdg-run/discord-ipc-0
   - --filesystem=xdg-run/app/com.discordapp.Discord:create
@@ -48,7 +48,7 @@ modules:
     build-commands:
       - make -j$FLATPAK_BUILDER_N_JOBS PREFIX=/app
       - make install PREFIX=/app
-      - install -Dm644 COPYRIGHT -t /app/lib/aiostreams-desktop/licenses/luajit
+      - install -Dm644 COPYRIGHT -t /app/lib/venaryo-desktop/licenses/luajit
     sources:
       - type: git
         url: https://github.com/LuaJIT/LuaJIT.git
@@ -57,7 +57,7 @@ modules:
   - name: libXpresent
     buildsystem: autotools
     post-install:
-      - install -Dm644 $FLATPAK_BUILDER_BUILDDIR/COPYING -t /app/lib/aiostreams-desktop/licenses/libXpresent
+      - install -Dm644 $FLATPAK_BUILDER_BUILDDIR/COPYING -t /app/lib/venaryo-desktop/licenses/libXpresent
     sources:
       - type: git
         url: https://gitlab.freedesktop.org/xorg/lib/libxpresent.git
@@ -71,7 +71,7 @@ modules:
       - -Dvulkan=enabled
       - -Ddemos=false
     post-install:
-      - install -Dm644 $FLATPAK_BUILDER_BUILDDIR/LICENSE -t /app/lib/aiostreams-desktop/licenses/libplacebo
+      - install -Dm644 $FLATPAK_BUILDER_BUILDDIR/LICENSE -t /app/lib/venaryo-desktop/licenses/libplacebo
     sources:
       - type: git
         url: https://github.com/haasn/libplacebo.git
@@ -88,7 +88,7 @@ modules:
       # uchardet 0.0.8 declares a CMake version this SDK no longer accepts.
       - -DCMAKE_POLICY_VERSION_MINIMUM=3.5
     post-install:
-      - install -Dm644 $FLATPAK_BUILDER_BUILDDIR/COPYING -t /app/lib/aiostreams-desktop/licenses/uchardet
+      - install -Dm644 $FLATPAK_BUILDER_BUILDDIR/COPYING -t /app/lib/venaryo-desktop/licenses/uchardet
     sources:
       # freedesktop.org's site refuses downloads from CI runners; its GitLab lets git through.
       - type: git
@@ -102,7 +102,7 @@ modules:
       - --libdir=lib
       - -Db_ndebug=true
     post-install:
-      - install -Dm644 $FLATPAK_BUILDER_BUILDDIR/COPYING -t /app/lib/aiostreams-desktop/licenses/libass
+      - install -Dm644 $FLATPAK_BUILDER_BUILDDIR/COPYING -t /app/lib/venaryo-desktop/licenses/libass
     sources:
       - type: git
         url: https://github.com/AIOStreams/libass.git
@@ -139,39 +139,39 @@ modules:
       - -Dvdpau=enabled
       - -Dvdpau-gl-x11=enabled
     post-install:
-      - cd $FLATPAK_BUILDER_BUILDDIR && install -Dm644 Copyright LICENSE.GPL LICENSE.LGPL LICENSE.MPVKit -t /app/lib/aiostreams-desktop/licenses/mpv
+      - cd $FLATPAK_BUILDER_BUILDDIR && install -Dm644 Copyright LICENSE.GPL LICENSE.LGPL LICENSE.MPVKit -t /app/lib/venaryo-desktop/licenses/mpv
     sources:
       - type: git
         url: https://github.com/AIOStreams/mpv.git
         tag: aiostreams-20261116
         commit: aeb726b441fd36b1ad4c2d34699e9e2ac0bb8a5f
 
-  - name: aiostreams-desktop
+  - name: venaryo-desktop
     buildsystem: simple
     build-options:
       append-path: /usr/lib/sdk/rust-stable/bin
       env:
-        CARGO_HOME: /run/build/aiostreams-desktop/cargo
+        CARGO_HOME: /run/build/venaryo-desktop/cargo
     build-commands:
       - cargo --offline fetch --manifest-path desktop/Cargo.toml
       # With --ccache, compiled crates stay in the builder's cache for the next build.
       - target=${CCACHE_DIR:+$CCACHE_DIR/cargo-}target;
-        cargo --offline build --release --manifest-path desktop/Cargo.toml -p aiostreams-desktop --target-dir "$target" &&
-        install -Dm755 "$target/release/aiostreams-desktop" -t /app/lib/aiostreams-desktop
-      - cp -r web /app/lib/aiostreams-desktop/web
+        cargo --offline build --release --manifest-path desktop/Cargo.toml -p venaryo-desktop --target-dir "$target" &&
+        install -Dm755 "$target/release/venaryo-desktop" -t /app/lib/venaryo-desktop
+      - cp -r web /app/lib/venaryo-desktop/web
       - mkdir -p /app/bin /app/lib/codecs-extra /app/lib/intel-vaapi-driver
-      - ln -s ../lib/aiostreams-desktop/aiostreams-desktop /app/bin/aiostreams-desktop
-      - install -Dm644 desktop/linux/io.github.viren070.aiostreams.desktop -t /app/share/applications
-      - python3 desktop/linux/metainfo-releases.py desktop/linux/io.github.viren070.aiostreams.metainfo.xml desktop/CHANGELOG.md desktop/Cargo.toml
-      - install -Dm644 desktop/linux/io.github.viren070.aiostreams.metainfo.xml -t /app/share/metainfo
-      - install -Dm644 desktop/app/icons/venaryo.png /app/share/icons/hicolor/512x512/apps/io.github.viren070.aiostreams.png
-      - install -Dm644 LICENSE desktop/THIRD-PARTY.md -t /app/share/licenses/io.github.viren070.aiostreams
-      - python3 desktop/linux/license-index.py /app/lib/aiostreams-desktop/licenses
+      - ln -s ../lib/venaryo-desktop/venaryo-desktop /app/bin/venaryo-desktop
+      - install -Dm644 desktop/linux/io.github.isyuricunha.venaryo.desktop -t /app/share/applications
+      - python3 desktop/linux/metainfo-releases.py desktop/linux/io.github.isyuricunha.venaryo.metainfo.xml desktop/CHANGELOG.md desktop/Cargo.toml
+      - install -Dm644 desktop/linux/io.github.isyuricunha.venaryo.metainfo.xml -t /app/share/metainfo
+      - install -Dm644 desktop/app/icons/venaryo.png /app/share/icons/hicolor/512x512/apps/io.github.isyuricunha.venaryo.png
+      - install -Dm644 LICENSE desktop/THIRD-PARTY.md -t /app/share/licenses/io.github.isyuricunha.venaryo
+      - python3 desktop/linux/license-index.py /app/lib/venaryo-desktop/licenses
       # The crates' licences, which CI makes beforehand.
       - crates=desktop/licences/$(uname -m)-unknown-linux-gnu;
         if [ -f "$crates.json" ]; then
-          install -Dm644 "$crates.json" /app/lib/aiostreams-desktop/third-party-licenses.json &&
-          install -Dm644 "$crates.html" /app/share/licenses/io.github.viren070.aiostreams/third-party-licenses.html;
+          install -Dm644 "$crates.json" /app/lib/venaryo-desktop/third-party-licenses.json &&
+          install -Dm644 "$crates.html" /app/share/licenses/io.github.isyuricunha.venaryo/third-party-licenses.html;
         fi
     sources:
       - type: dir

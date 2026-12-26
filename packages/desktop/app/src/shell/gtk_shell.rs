@@ -1,12 +1,12 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use aiostreams_desktop_core::bridge::{self, Inbound, Outbound, origin};
-use aiostreams_desktop_core::discord;
-use aiostreams_desktop_core::external::External;
-use aiostreams_desktop_core::player::Player;
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib};
+use venaryo_desktop_core::bridge::{self, Inbound, Outbound, origin};
+use venaryo_desktop_core::discord;
+use venaryo_desktop_core::external::External;
+use venaryo_desktop_core::player::Player;
 use webkit6::prelude::*;
 use webkit6::{
     LoadEvent, NavigationPolicyDecision, PolicyDecisionType, UserContentInjectedFrames,
@@ -21,7 +21,7 @@ use crate::{
     App, Edge, Served, UserEvent, allowed_navigation, handle, platform, receive_script, serve,
     start_downloads, start_external, start_player, start_torrents,
 };
-use aiostreams_desktop_core::downloads::{Command as DownloadCommand, Downloads};
+use venaryo_desktop_core::downloads::{Command as DownloadCommand, Downloads};
 
 /// The bridge posts through `window.ipc`, as wry names it on the other platforms.
 const IPC_SHIM: &str = "window.ipc = { postMessage: (message) => window.webkit.messageHandlers.ipc.postMessage(message) };";
@@ -262,7 +262,7 @@ pub fn run(app: App) {
         bridge,
     } = app;
     // The window's app id and class, which desktops match to its entry and icon.
-    glib::set_prgname(Some("io.github.viren070.aiostreams"));
+    glib::set_prgname(Some("io.github.isyuricunha.venaryo"));
     glib::set_application_name("Venaryo");
     // From 4.16 GTK draws with Vulkan, which stutters mpv's OpenGL frames in fullscreen.
     let minor = gtk4::minor_version();

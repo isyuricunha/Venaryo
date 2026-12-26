@@ -1,5 +1,5 @@
 [package]
-name = "aiostreams-desktop"
+name = "venaryo-desktop"
 description = "The Venaryo app in a native window, playing through mpv"
 version.workspace = true
 edition.workspace = true
@@ -7,11 +7,11 @@ license.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "aiostreams-desktop"
+name = "venaryo-desktop"
 path = "src/main.rs"
 
 [dependencies]
-aiostreams-desktop-core.workspace = true
+venaryo-desktop-core.workspace = true
 log.workspace = true
 serde.workspace = true
 serde_json.workspace = true

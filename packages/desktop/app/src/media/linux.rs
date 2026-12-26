@@ -3,16 +3,16 @@
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use aiostreams_desktop_core::now_playing::{self, MediaKey, Snapshot};
 use gtk4::gio::{self, DBusConnection};
 use gtk4::glib::variant::ToVariant;
 use gtk4::glib::{self, Variant, VariantDict};
+use venaryo_desktop_core::now_playing::{self, MediaKey, Snapshot};
 
-const BUS_NAME: &str = "org.mpris.MediaPlayer2.aiostreams";
+const BUS_NAME: &str = "org.mpris.MediaPlayer2.venaryo";
 const PATH: &str = "/org/mpris/MediaPlayer2";
 const ROOT: &str = "org.mpris.MediaPlayer2";
 const PLAYER: &str = "org.mpris.MediaPlayer2.Player";
-const TRACK_PREFIX: &str = "/io/github/viren070/aiostreams/track/";
+const TRACK_PREFIX: &str = "/io/github/isyuricunha/venaryo/track/";
 /// A position this far from where playback should be is announced as a seek.
 const SEEK_MS: f64 = 1500.0;
 
@@ -250,7 +250,7 @@ fn update(shown: &mut Shown, snapshot: Option<&Snapshot>) -> bool {
 fn root_property(name: &str) -> Variant {
     match name {
         "Identity" => "Venaryo".to_variant(),
-        "DesktopEntry" => "io.github.viren070.aiostreams".to_variant(),
+        "DesktopEntry" => "io.github.isyuricunha.venaryo".to_variant(),
         "SupportedUriSchemes" | "SupportedMimeTypes" => Vec::<String>::new().to_variant(),
         _ => false.to_variant(),
     }

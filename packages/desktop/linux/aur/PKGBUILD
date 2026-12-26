@@ -5,7 +5,7 @@ pkgver=@VERSION@
 pkgrel=1
 pkgdesc='Venaryo in a native window, playing through mpv'
 arch=('x86_64' 'aarch64')
-url='https://github.com/Viren070/AIOStreams'
+url='https://github.com/isyuricunha/Venaryo'
 license=('AGPL-3.0-only')
 depends=(
   'alsa-lib'

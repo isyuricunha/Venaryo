@@ -6,7 +6,7 @@ desktop=$(cd "$(dirname "$0")/.." && pwd)
 linux="$desktop/linux"
 # Builder state wants a native Linux filesystem.
 work=${FLATPAK_WORK:-$linux}
-id=io.github.viren070.aiostreams
+id=io.github.isyuricunha.venaryo
 
 if [ ! -f "$desktop/../web/dist-standalone/index.html" ]; then
   echo "Build the web app first: pnpm -F web build:standalone" >&2

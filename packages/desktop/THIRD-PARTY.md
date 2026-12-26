@@ -1,6 +1,6 @@
 # Third-party software
 
-AIOStreams Desktop is licensed under the AGPL-3.0. It ships with:
+Venaryo Desktop, based on AIOStreams Desktop, is licensed under the AGPL-3.0. It ships with:
 
 - **libmpv**, from [mpv](https://mpv.io), licensed under the GPL-2.0-or-later.
   - Windows: `libmpv-2.dll` and FFmpeg's DLLs beside it. macOS: `libmpv.2.dylib` with FFmpeg's,
@@ -30,4 +30,4 @@ none of them.
 The Flatpak builds its own libmpv, from AIOStreams' forks of mpv and libass with libplacebo,
 LuaJIT, uchardet and libXpresent, and takes FFmpeg, GTK 4 and WebKitGTK from its runtime. Its mpv
 carries the MPVKit patches too, so it is licensed under the GPL-3.0. Each of those libraries'
-licence text is in `lib/aiostreams-desktop/licenses`.
+licence text is in `lib/venaryo-desktop/licenses`.

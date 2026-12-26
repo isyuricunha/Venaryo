@@ -8,6 +8,11 @@ on:
       - 'packages/desktop/app/**'
       - 'packages/desktop/core/**'
       - 'packages/desktop/about.*'
+      - 'packages/desktop/scripts/**'
+      - 'packages/desktop/linux/**'
+      - 'packages/desktop/macos/**'
+      - '.github/workflows/desktop-build.yml'
+      - '.github/workflows/desktop-release.yml'
       - '.github/workflows/desktop-check.yml'
   push:
     branches: [Venaryo]
@@ -53,6 +58,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: packages/desktop
+      - if: runner.os == 'Linux'
+        run: python3 -B scripts/test-release-feed.py
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked

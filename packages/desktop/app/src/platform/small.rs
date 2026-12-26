@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use aiostreams_desktop_core::bridge::{Outbound, VideoFrame};
+use venaryo_desktop_core::bridge::{Outbound, VideoFrame};
 
 /// As the page's card moves.
 const MOVE: Duration = Duration::from_millis(220);

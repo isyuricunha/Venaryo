@@ -47,10 +47,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "aiostreams-desktop"
+name = "venaryo-desktop"
 version = "0.29.1"
 dependencies = [
- "aiostreams-desktop-core",
+ "venaryo-desktop-core",
  "base64 0.22.1",
  "block2",
  "dirs",
@@ -82,7 +82,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "aiostreams-desktop-core"
+name = "venaryo-desktop-core"
 version = "0.29.1"
 dependencies = [
  "aiostreams-container",

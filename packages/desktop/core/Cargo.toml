@@ -1,5 +1,5 @@
 [package]
-name = "aiostreams-desktop-core"
+name = "venaryo-desktop-core"
 description = "The OS-independent part of the desktop shell: libmpv, the page bridge, settings"
 version.workspace = true
 edition.workspace = true

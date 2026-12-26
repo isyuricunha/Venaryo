@@ -3,12 +3,12 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use aiostreams_desktop_core::logs::mask_links;
 use log::{Level, LevelFilter, Log, Metadata, Record};
+use venaryo_desktop_core::logs::mask_links;
 
 use crate::platform;
 
-const PREFIX: &str = "aiostreams-desktop-";
+const PREFIX: &str = "venaryo-desktop-";
 /// Days of logs kept, one file for each day the app was started.
 const KEEP: usize = 7;
 
@@ -17,7 +17,7 @@ struct FileLogger {
     level: LevelFilter,
 }
 
-/// `aiostreams_desktop_core::player` logs as `player`, the app itself as `app`, the
+/// `venaryo_desktop_core::player` logs as `player`, the app itself as `app`, the
 /// engines' host as `engine`.
 fn short_target(target: &str) -> &str {
     if is_host(target) {

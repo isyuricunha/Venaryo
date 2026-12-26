@@ -5,11 +5,11 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleExecutable</key>
-	<string>aiostreams-desktop</string>
+	<string>venaryo-desktop</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
-	<string>io.github.viren070.aiostreams</string>
+	<string>io.github.isyuricunha.venaryo</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
@@ -44,7 +44,7 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>io.github.viren070.aiostreams</string>
+			<string>io.github.isyuricunha.venaryo</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>aiostreams</string>

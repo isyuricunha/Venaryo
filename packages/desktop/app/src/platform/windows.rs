@@ -5,12 +5,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use super::small::{Small, event};
-use aiostreams_desktop_core::bridge::{Outbound, VideoFrame};
-use aiostreams_desktop_core::mpv::Mpv;
-use aiostreams_desktop_core::upscale::DisplayProbe;
 use tao::dpi::{PhysicalPosition, PhysicalSize};
 use tao::platform::windows::{IconExtWindows, WindowExtWindows};
 use tao::window::{Icon, Window};
+use venaryo_desktop_core::bridge::{Outbound, VideoFrame};
+use venaryo_desktop_core::mpv::Mpv;
+use venaryo_desktop_core::upscale::DisplayProbe;
 
 use windows_sys::Win32::Foundation::SYSTEMTIME;
 use windows_sys::Win32::Foundation::{
@@ -55,7 +55,7 @@ pub use super_resolution::{check_super_resolution, super_resolution};
 
 /// The id on the Start menu shortcut Velopack makes, which gives the system's
 /// media controls the app's name and icon.
-const APP_ID: &str = "velopack.aiostreams-desktop";
+const APP_ID: &str = "velopack.venaryo-desktop";
 
 /// Set before any window opens.
 pub fn claim_app_id() {
@@ -70,7 +70,7 @@ pub const PIP: bool = true;
 pub const WEB_DATA_DIR: &str = "WebView2";
 
 /// The main window's class, which a second launch looks the first one up by.
-pub const WINDOW_CLASS: &str = "AIOStreamsDesktop";
+pub const WINDOW_CLASS: &str = "VenaryoDesktop";
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
@@ -85,7 +85,7 @@ fn instance_key(data_dir: &Path) -> String {
     let hash = key.bytes().fold(0xcbf29ce484222325u64, |h, b| {
         (h ^ u64::from(b)).wrapping_mul(0x100000001b3)
     });
-    format!("AIOStreamsDesktop-{hash:016x}")
+    format!("VenaryoDesktop-{hash:016x}")
 }
 
 /// One copy per data folder, whose WebView2 profile two copies cannot share: a
@@ -235,7 +235,7 @@ pub fn register_links() {
             );
         }
     };
-    set(&root, None, "URL:AIOStreams");
+    set(&root, None, "URL:Venaryo");
     set(&root, Some("URL Protocol"), "");
     set(
         &format!(r"{root}\DefaultIcon"),
@@ -400,7 +400,7 @@ impl VideoSurface {
     pub fn new(window: &Window) -> Result<Self, String> {
         let (parent, size) = (window.hwnd(), window.inner_size());
         let (width, height) = (size.width, size.height);
-        let class = wide("AIOStreamsVideo");
+        let class = wide("VenaryoVideo");
         unsafe {
             let instance = GetModuleHandleW(std::ptr::null());
             let wc = WNDCLASSW {

@@ -8,7 +8,7 @@ set -euo pipefail
 desktop=$(cd "$(dirname "$0")/.." && pwd)
 out=$(realpath -m "$1")
 arch=$(uname -m)
-id=io.github.viren070.aiostreams
+id=io.github.isyuricunha.venaryo
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$desktop/Cargo.toml" | head -1)
 libs=$desktop/vendor/linux-$arch
 web=$desktop/../web/dist-standalone
@@ -17,21 +17,22 @@ web=$desktop/../web/dist-standalone
 
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
-lib=$root/usr/lib/aiostreams-desktop
-install -Dm755 "$desktop/target/release/aiostreams-desktop" "$lib/aiostreams-desktop"
-strip "$lib/aiostreams-desktop"
+lib=$root/usr/lib/venaryo-desktop
+install -Dm755 "$desktop/target/release/venaryo-desktop" "$lib/venaryo-desktop"
+strip "$lib/venaryo-desktop"
 cp -r "$libs"/. "$lib/"
 cp -r "$web" "$lib/web"
 mkdir -p "$root/usr/bin"
-ln -s ../lib/aiostreams-desktop/aiostreams-desktop "$root/usr/bin/aiostreams-desktop"
+ln -s ../lib/venaryo-desktop/venaryo-desktop "$root/usr/bin/venaryo-desktop"
 install -Dm644 "$desktop/linux/$id.desktop" -t "$root/usr/share/applications"
 install -Dm644 "$desktop/linux/$id.metainfo.xml" -t "$root/usr/share/metainfo"
 install -Dm644 "$desktop/app/icons/venaryo.png" "$root/usr/share/icons/hicolor/512x512/apps/$id.png"
-doc=$root/usr/share/doc/aiostreams-desktop
+doc=$root/usr/share/doc/venaryo-desktop
 install -Dm644 "$desktop/THIRD-PARTY.md" -t "$doc"
 cat >"$doc/copyright" <<EOF
-AIOStreams desktop app, licensed under the AGPL-3.0-only: https://github.com/Viren070/AIOStreams
-The libraries in /usr/lib/aiostreams-desktop keep their own licences, in licenses/ there.
+Venaryo desktop app, based on AIOStreams, licensed under the AGPL-3.0-only: https://github.com/isyuricunha/Venaryo
+Upstream project: https://github.com/Viren070/AIOStreams
+The libraries in /usr/lib/venaryo-desktop keep their own licences, in licenses/ there.
 EOF
 crates=$desktop/licences/$arch-unknown-linux-gnu
 if [ -f "$crates.json" ]; then
@@ -42,43 +43,43 @@ fi
 # Ubuntu 24.04 and later let a program create user namespaces only with an AppArmor
 # profile allowing it, and WebKit's sandbox needs them.
 mkdir -p "$root/DEBIAN" "$root/etc/apparmor.d"
-cat >"$root/etc/apparmor.d/aiostreams-desktop" <<'EOF'
+cat >"$root/etc/apparmor.d/venaryo-desktop" <<'EOF'
 abi <abi/4.0>,
 include <tunables/global>
 
-profile aiostreams-desktop /usr/lib/aiostreams-desktop/aiostreams-desktop flags=(unconfined) {
+profile venaryo-desktop /usr/lib/venaryo-desktop/venaryo-desktop flags=(unconfined) {
   userns,
 
-  include if exists <local/aiostreams-desktop>
+  include if exists <local/venaryo-desktop>
 }
 EOF
-echo /etc/apparmor.d/aiostreams-desktop >"$root/DEBIAN/conffiles"
+echo /etc/apparmor.d/venaryo-desktop >"$root/DEBIAN/conffiles"
 cat >"$root/DEBIAN/postinst" <<'EOF'
 #!/bin/sh
 set -e
 if [ "$1" = configure ] && command -v apparmor_parser >/dev/null && [ -d /sys/kernel/security/apparmor ]; then
-	apparmor_parser -r -T -W /etc/apparmor.d/aiostreams-desktop || true
+	apparmor_parser -r -T -W /etc/apparmor.d/venaryo-desktop || true
 fi
 EOF
 cat >"$root/DEBIAN/prerm" <<'EOF'
 #!/bin/sh
 set -e
 if [ "$1" = remove ] && command -v apparmor_parser >/dev/null && [ -d /sys/kernel/security/apparmor ]; then
-	apparmor_parser -R /etc/apparmor.d/aiostreams-desktop 2>/dev/null || true
+	apparmor_parser -R /etc/apparmor.d/venaryo-desktop 2>/dev/null || true
 fi
 EOF
 chmod 755 "$root/DEBIAN/postinst" "$root/DEBIAN/prerm"
 
 shlib=$(mktemp -d)
 mkdir "$shlib/debian"
-printf 'Source: aiostreams-desktop\n\nPackage: aiostreams-desktop\nArchitecture: any\n' >"$shlib/debian/control"
-depends=$(cd "$shlib" && dpkg-shlibdeps -O --ignore-missing-info "-l$lib" "$lib/aiostreams-desktop" "$lib"/*.so.* |
+printf 'Source: venaryo-desktop\n\nPackage: venaryo-desktop\nArchitecture: any\n' >"$shlib/debian/control"
+depends=$(cd "$shlib" && dpkg-shlibdeps -O --ignore-missing-info "-l$lib" "$lib/venaryo-desktop" "$lib"/*.so.* |
   sed -n 's/^shlibs:Depends=//p')
 rm -rf "$shlib"
 [ -n "$depends" ] || { echo "dpkg-shlibdeps found no dependencies" >&2 && exit 1; }
 # mpv's TLS needs the system's certificates, which nothing else here depends on.
 cat >"$root/DEBIAN/control" <<EOF
-Package: aiostreams-desktop
+Package: venaryo-desktop
 Version: $version
 Architecture: $(dpkg --print-architecture)
 Maintainer: Viren070 <viren070@protonmail.com>
@@ -86,7 +87,7 @@ Installed-Size: $(du -sk --exclude=DEBIAN "$root" | cut -f1)
 Depends: $depends, ca-certificates
 Section: video
 Priority: optional
-Homepage: https://github.com/Viren070/AIOStreams
+Homepage: https://github.com/isyuricunha/Venaryo
 Description: Venaryo in a native window, playing through mpv
  The Venaryo app as a desktop app: browse your servers and libraries and
  play them with libmpv, with hardware decoding through VA-API or NVDEC.
