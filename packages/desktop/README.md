@@ -54,7 +54,7 @@ works, and AIOStreams servers get the extras. Switching servers happens in the p
 - **The bridge** carries the page's mpv commands and property changes to the app, and sends back the
   properties the page watches: position, tracks, pause and the rest. See [Bridge](#bridge).
 - **[Velopack](https://velopack.io)** installs and updates the Windows and macOS apps and the Linux
-  AppImage, Linux also ships as a .deb and a [Flatpak](https://flatpak.org), and
+  AppImage, Linux also ships as a .deb, and
   **[cargo-about](https://github.com/EmbarkStudios/cargo-about)** lists the licences it ships under.
 
 The code is a Cargo workspace, outside the pnpm build:
@@ -133,7 +133,7 @@ There are three downloads, each for x64 and arm64:
 does for the AppImage and the .deb. Where WebKit's sandbox can't start, the app turns it off and
 logs why. `linux/aur/PKGBUILD` is a template that repackages the .deb for Arch: each stable
 release attaches it with its version and checksums filled in, and its `.SRCINFO`, as
-`aiostreams-desktop-bin.tar.gz`.
+`venaryo-desktop-bin.tar.gz`.
 
 ### macOS
 
@@ -224,9 +224,9 @@ at the same address:
 | Stable  | a `desktop-v*` release, cut by release-please         | the `desktop` release         |
 | Nightly | every push to `main` that changes the app or its page | the `desktop-nightly` release |
 
-The installer is `aiostreams-desktop-win-<arch>.exe` and the portable copy
-`aiostreams-desktop-win-<arch>.zip`; on macOS, `aiostreams-desktop-osx-<arch>.pkg` and a zip of the
-app; on Linux, `aiostreams-desktop-linux-<arch>.AppImage`, `.deb` and `.flatpak`. `-nightly` is added for nightlies, and a stable release also gets them attached. release-please treats `packages/desktop` as its own component, so commits here bump
+The installer is `venaryo-desktop-win-<arch>.exe` and the portable copy
+`venaryo-desktop-win-<arch>.zip`; on macOS, `venaryo-desktop-osx-<arch>.pkg` and a zip of the
+app; on Linux, `venaryo-desktop-linux-<arch>.AppImage`, `.deb`. `-nightly` is added for nightlies, and a stable release also gets them attached. release-please treats `packages/desktop` as its own component, so commits here bump
 the desktop version, not AIOStreams'. A nightly's version is the next patch with
 `-nightly.<UTC timestamp>`, so it updates past the last release, and moving back to stable is allowed
 to go down a version.
