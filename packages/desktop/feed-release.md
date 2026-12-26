@@ -1,4 +1,4 @@
-The latest AIOStreams desktop app. Pick the download for your computer; once installed, the app keeps itself up to date.
+The latest Venaryo desktop app. Pick the download for your computer; once installed, the app keeps itself up to date.
 
 ### Windows
 
