@@ -139,7 +139,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          sparse-checkout: packages/desktop/scripts
+          fetch-depth: 0
+          sparse-checkout: |
+            packages/desktop/scripts
+            .github/release/app-version.sh
+          sparse-checkout-cone-mode: false
           persist-credentials: false
       - name: Test publication ordering and validate release identity
         id: preflight
@@ -152,6 +156,8 @@ jobs:
             echo "reuse=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          git fetch --tags origin
+          bash .github/release/app-version.sh desktop "$RELEASE" "$GITHUB_RUN_NUMBER" "$GITHUB_SHA" "$RUNNER_TEMP/validated-version"
           python3 -B packages/desktop/scripts/release-publication.py preflight "$VERSION" "$CHANNEL" "$RELEASE" >> "$GITHUB_OUTPUT"
 
   windows:
@@ -664,9 +670,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          fetch-depth: 0
           sparse-checkout: |
             packages/desktop/feed-release.md
             packages/desktop/scripts
+            .github/release/app-version.sh
           sparse-checkout-cone-mode: false
           persist-credentials: false
       # Recheck on an archive-job-only rerun: a prior successful preflight may
@@ -684,6 +692,8 @@ jobs:
       - name: Validate every artifact, archive, then promote metadata
         shell: bash
         run: |
+          git fetch --tags origin
+          bash .github/release/app-version.sh desktop "$RELEASE" "$GITHUB_RUN_NUMBER" "$GITHUB_SHA" "$RUNNER_TEMP/publish-version"
           python3 -B packages/desktop/scripts/release-publication.py publish "$VERSION" "$CHANNEL" "$RELEASE" staged packages/desktop/feed-release.md "$RUNNER_TEMP"
 
   # Arch's recipe for this release's .debs, as the AUR would hold it.

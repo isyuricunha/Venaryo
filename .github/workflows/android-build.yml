@@ -36,9 +36,13 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: Prepare or recover the Android version
         id: archive
-        run: python3 packages/android/scripts/verify-release-feed.py packages/android/out "$VERSION" --suffix="$SUFFIX" --mode=prepare
+        run: |
+          git fetch --tags origin
+          bash .github/release/app-version.sh android "$RELEASE" "$GITHUB_RUN_NUMBER" "$GITHUB_SHA" "$RUNNER_TEMP/validated-version"
+          python3 packages/android/scripts/verify-release-feed.py packages/android/out "$VERSION" --suffix="$SUFFIX" --mode=prepare
       - uses: pnpm/action-setup@v6
         if: steps.archive.outputs.archived != 'true'
       - uses: actions/setup-node@v7
@@ -163,4 +167,6 @@ jobs:
           sed -e "s|@BASE@|$base|g" -e "s|@SUFFIX@|$SUFFIX|g" packages/android/feed-release.md >notes-version.md
           base="https://github.com/${{ github.repository }}/releases/download/$FEED"
           sed -e "s|@BASE@|$base|g" -e "s|@SUFFIX@|$SUFFIX|g" packages/android/feed-release.md >notes.md
+          git fetch --tags origin
+          bash .github/release/app-version.sh android "$RELEASE" "$GITHUB_RUN_NUMBER" "$GITHUB_SHA" "$RUNNER_TEMP/publish-version"
           python3 packages/android/scripts/verify-release-feed.py packages/android/out "$VERSION" --suffix="$SUFFIX" --mode=publish

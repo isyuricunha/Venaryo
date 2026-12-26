@@ -87,6 +87,15 @@ class Version(unittest.TestCase):
         self.assert_blocked("desktop", "desktop-v99.0.0", 20, "newer app commit", candidate)
         self.assert_version("android", "", 20, "0.1.20", candidate)
 
+    def test_exact_reserved_version_rechecked_after_newer_app_commit(self):
+        for product in ("desktop", "android"):
+            original = self.commit("queued candidate")
+            requested = product + "-v9.0.0"
+            self.assert_version(product, requested, 21, "9.0.0", original)
+            self.commit("newer publishes before queued job")
+            self.git("tag", product + "-v1.2.0")
+            self.assert_blocked(product, requested, 21, "newer app commit", original)
+
     def test_same_commit_multiple_tags_and_numeric_version_order(self):
         self.git("tag", "desktop-v1.10.0")
         self.git("tag", "desktop-v1.9.999")
