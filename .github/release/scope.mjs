@@ -12,6 +12,31 @@ import {
 // is allowed for native app scripts, server source, or build workflows.
 const releaseInfrastructure = new Set([
   '.github/release/app-version.sh',
+  '.github/release/config.mjs',
+  '.github/release/conventional.mjs',
+  '.github/release/final-gate.mjs',
+  '.github/release/publish.mjs',
+  '.github/release/test-core-browser-boundary.mjs',
+  '.github/workflows/release.yml',
+  '.github/workflows/venaryo-container-check.yml',
+  '.github/workflows/web-translations.yml',
+  '.github/workflows/smart-tv-check.yml',
+  '.github/workflows/venaryo-engine-check.yml',
+  '.github/workflows/android-check.yml',
+  '.github/workflows/desktop-check.yml',
+  '.github/scripts/test-engine-runtime.py',
+  '.github/scripts/test_engine_branch.py',
+  '.github/scripts/test_engine_pins.py',
+  '.github/scripts/test-venaryo-browser-search.py',
+  '.github/scripts/test-venaryo-browser-startup.py',
+  '.github/scripts/test-venaryo-forwarded-proto.py',
+  '.github/scripts/test-venaryo-ivybridge.sh',
+  '.github/scripts/test-venaryo-multi-playback.py',
+  '.github/scripts/test-venaryo-packaged-media.sh',
+  '.github/scripts/test-venaryo-public-title.py',
+  '.github/scripts/test-venaryo-subrip.py',
+  '.github/scripts/test-venaryo-surround.py',
+  '.github/scripts/venaryo-check-format.sh',
   '.github/release/check-app-feed.py',
   '.github/release/scope.mjs',
   '.github/release/web-lock.mjs',
@@ -42,10 +67,14 @@ const releaseInfrastructure = new Set([
 // Rsbuild embeds the web workspace in both native apps. UI components,
 // styles and Tailwind preset are build inputs. Core contributes only these
 // three browser runtime modules (its other web imports are type-only).
-const sharedFiles = new Set([
+export const webCoreRuntimeFiles = [
   'packages/core/src/utils/languages.ts',
   'packages/core/src/utils/language-list.ts',
   'packages/core/src/utils/http/header-presets.ts',
+];
+
+const sharedFiles = new Set([
+  ...webCoreRuntimeFiles,
   'packages/frontend/public/logo.png',
   'packages/frontend/public/favicon.ico',
   'packages/frontend/public/icon0.svg',
@@ -104,33 +133,121 @@ function documentationOnly(file) {
   return docsFiles.has(file) || /^(?:packages\/docs|docs|demo)\//.test(file);
 }
 
+const containerValidationInputs = new Set([
+  '.github/workflows/venaryo-container-check.yml',
+  '.github/scripts/test-venaryo-packaged-media.sh',
+]);
+
+function typedTestOnly(file) {
+  return (
+    /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(file) ||
+    /\/(?:__tests__|__fixtures__)\//.test(file)
+  );
+}
+
+function backendValidationOnly(file) {
+  if (webValidationOnly(file)) return true;
+  return (
+    /^packages\/(?:core|server|frontend)\//.test(file) &&
+    (typedTestOnly(file) ||
+      /^packages\/(?:core|server|frontend)\/(?:tests?|e2e|fixtures)\//.test(
+        file
+      ) ||
+      /^packages\/(?:core|server|frontend)\/(?:vitest|playwright)\.config\.[cm]?[jt]s$/.test(
+        file
+      ))
+  );
+}
+
+function nativeValidationOnly(file) {
+  return (
+    /^packages\/android\/(?:app|bridge|logs|playback|libs|mpv|exoplayer|downloads|natives)\/src\/(?:test|androidTest|testFixtures)(?:[A-Z][A-Za-z0-9]*)?\//.test(
+      file
+    ) ||
+    /^packages\/android\/natives\/rust\/tests\//.test(file) ||
+    /^packages\/desktop\/(?:(?:app|core)\/)?tests\//.test(file)
+  );
+}
+
+const pureManifestScripts = {
+  'package.json': ['test:release'],
+  'packages/core/package.json': ['test', 'test:watch'],
+  'packages/server/package.json': ['test', 'test:watch'],
+  'packages/frontend/package.json': ['test', 'test:watch', 'typecheck', 'lint'],
+  'packages/web/package.json': ['test:venaryo', 'typecheck', 'lint'],
+  'packages/ui/package.json': ['typecheck'],
+};
+
+function manifestValidationOnly(file, before, after, cwd) {
+  const ignored = pureManifestScripts[file];
+  if (!ignored) return false;
+  const old = gitFile(cwd, before, file);
+  const current = gitFile(cwd, after, file);
+  if (old === null || current === null) return false;
+  function project(text) {
+    const json = JSON.parse(text);
+    if (!json || typeof json !== 'object' || Array.isArray(json))
+      throw new Error('Invalid package manifest: ' + file);
+    if (json.scripts !== undefined) {
+      if (
+        !json.scripts ||
+        typeof json.scripts !== 'object' ||
+        Array.isArray(json.scripts)
+      )
+        throw new Error('Invalid package scripts: ' + file);
+      json.scripts = Object.fromEntries(
+        Object.entries(json.scripts).filter(([key]) => !ignored.includes(key))
+      );
+      if (!Object.keys(json.scripts).length) delete json.scripts;
+    }
+    return json;
+  }
+  return isDeepStrictEqual(project(old), project(current));
+}
+
 export function owns(scope, file) {
   if (
     ![
       'server',
       'server-validation',
+      'container-validation',
       'android',
       'desktop',
       'release-infrastructure',
     ].includes(scope)
   )
     throw new Error('Unknown release scope');
+  if (
+    scope === 'server-validation' &&
+    file === '.github/scripts/test-venaryo-packaged-media.sh'
+  )
+    return true;
+  if (scope === 'container-validation' && containerValidationInputs.has(file))
+    return true;
   if (scope === 'release-infrastructure')
     return releaseInfrastructure.has(file);
   if (releaseInfrastructure.has(file) || documentationOnly(file)) return false;
   if (
-    scope === 'server' &&
+    (scope === 'server' || scope === 'container-validation') &&
     (file === 'pnpm-lock.yaml' || file.startsWith('patches/'))
   )
     return false; // Evaluated using the server's actual dependency projection.
-  if (scope === 'server' || scope === 'server-validation') {
+  if (
+    scope === 'server' ||
+    scope === 'server-validation' ||
+    scope === 'container-validation'
+  ) {
     return (
-      (scope === 'server-validation' || !webValidationOnly(file)) &&
+      (scope === 'server-validation' || !backendValidationOnly(file)) &&
       !/^(?:packages\/(?:android|desktop)\/|\.github\/workflows\/(?:android|desktop)-[^/]+\.ya?ml$)/.test(
         file
       )
     );
   }
+  if (nativeValidationOnly(file)) return false;
+  // The licensed product, unlike its download notes/README, actually ships this file.
+  if (scope === 'desktop' && file === 'packages/desktop/THIRD-PARTY.md')
+    return true;
   return (
     sharedWebSource(file) ||
     (file.startsWith('packages/' + scope + '/') && !file.endsWith('.md')) ||
@@ -267,14 +384,18 @@ export function changed(scope, before, after, cwd) {
     ],
     { cwd, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 }
   );
-  const files = names.split('\0').filter(Boolean);
+  let files = names.split('\0').filter(Boolean);
+  if (scope !== 'server-validation' && scope !== 'release-infrastructure')
+    files = files.filter(
+      (file) => !manifestValidationOnly(file, before, after, cwd)
+    );
   if (
     (scope === 'android' || scope === 'desktop') &&
     sharedDependencyChange(files, before, after, cwd)
   )
     return true;
   if (
-    scope === 'server' &&
+    (scope === 'server' || scope === 'container-validation') &&
     releaseDependencyChange(files, before, after, cwd, 'server')
   )
     return true;

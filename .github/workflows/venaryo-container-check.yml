@@ -19,7 +19,7 @@ jobs:
     name: Select server release inputs
     uses: ./.github/workflows/venaryo-product-scope.yml
     with:
-      product: server
+      product: container-validation
 
   native:
     needs: scope

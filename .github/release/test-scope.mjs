@@ -159,6 +159,129 @@ try {
   after = commit();
   check(before, after, [true, false, false]);
   before = after;
+  for (const file of [
+    'packages/core/src/utils/example.spec.ts',
+    'packages/server/src/air-date.test.ts',
+    'packages/core/test/setup.ts',
+    'packages/server/test/fixtures/cache-warm-plan.ts',
+    'packages/frontend/src/components/example.test.tsx',
+    'packages/frontend/vitest.config.ts',
+  ]) {
+    write(file, 'backend validation');
+    after = commit();
+    check(before, after, [false, false, false]);
+    assert.equal(changed('server-validation', before, after, cwd), true);
+    before = after;
+  }
+  for (const file of [
+    'packages/android/app/src/test/kotlin/FooTest.kt',
+    'packages/android/bridge/src/androidTest/kotlin/BridgeTest.kt',
+    'packages/android/natives/rust/tests/recovery.rs',
+    'packages/desktop/app/tests/recovery.rs',
+    'packages/desktop/core/tests/fixtures/state.json',
+  ]) {
+    write(file);
+    after = commit();
+    check(before, after, [false, false, false]);
+    before = after;
+  }
+  write('packages/core/src/builtins/base/nab/test.ts');
+  after = commit();
+  check(before, after, [true, false, false]);
+  before = after;
+  write('packages/desktop/THIRD-PARTY.md');
+  after = commit();
+  check(before, after, [false, true, false]);
+  before = after;
+  for (const file of [
+    '.github/workflows/release.yml',
+    '.github/release/conventional.mjs',
+    '.github/release/publish.mjs',
+    '.github/release/config.mjs',
+    '.github/release/final-gate.mjs',
+    '.github/workflows/venaryo-container-check.yml',
+    '.github/workflows/web-translations.yml',
+    '.github/workflows/smart-tv-check.yml',
+    '.github/workflows/venaryo-engine-check.yml',
+    '.github/workflows/android-check.yml',
+    '.github/workflows/desktop-check.yml',
+    '.github/scripts/test-venaryo-packaged-media.sh',
+  ]) {
+    write(file, 'infrastructure-only check update');
+    after = commit();
+    check(before, after, [false, false, false]);
+    assert.equal(changed('release-infrastructure', before, after, cwd), true);
+    if (
+      file === '.github/workflows/venaryo-container-check.yml' ||
+      file === '.github/scripts/test-venaryo-packaged-media.sh'
+    )
+      assert.equal(changed('container-validation', before, after, cwd), true);
+    if (file === '.github/scripts/test-venaryo-packaged-media.sh')
+      assert.equal(changed('server-validation', before, after, cwd), true);
+    before = after;
+  }
+  for (const [file, script] of [
+    ['package.json', 'test:release'],
+    ['packages/web/package.json', 'test:venaryo'],
+    ['packages/core/package.json', 'test'],
+  ]) {
+    write(
+      file,
+      JSON.stringify({ scripts: { [script]: 'old test', build: 'build' } })
+    );
+    before = commit();
+    write(
+      file,
+      JSON.stringify({ scripts: { [script]: 'new test', build: 'build' } })
+    );
+    after = commit();
+    check(before, after, [false, false, false]);
+    assert.equal(changed('server-validation', before, after, cwd), true);
+    before = after;
+    write(
+      file,
+      JSON.stringify({ scripts: { [script]: 'new test', build: 'new build' } })
+    );
+    after = commit();
+    check(
+      before,
+      after,
+      file === 'package.json' ? [true, false, false] : [true, true, true]
+    );
+    before = after;
+    write(
+      file,
+      JSON.stringify({
+        scripts: {
+          [script]: 'new test',
+          build: 'new build',
+          newUnknownScript: 'unknown',
+        },
+      })
+    );
+    after = commit();
+    check(
+      before,
+      after,
+      file === 'package.json' ? [true, false, false] : [true, true, true]
+    );
+    before = after;
+  }
+  write('packages/desktop/core/tests/fixtures/state.json', 'new fixture');
+  write('packages/desktop/app/src/real.rs');
+  after = commit();
+  check(before, after, [false, true, false]);
+  before = after;
+  write('packages/android/app/src/test/kotlin/FooTest.kt', 'new tests');
+  write('packages/android/app/src/main/kotlin/Real.kt');
+  after = commit();
+  check(before, after, [false, false, true]);
+  before = after;
+  write('packages/core/src/utils/example.spec.ts', 'new tests');
+  write('packages/core/src/playback/runtime.ts');
+  after = commit();
+  check(before, after, [true, false, false]);
+  before = after;
   write('packages/android/feature.kt');
   write('packages/server/feature.ts');
   after = commit();

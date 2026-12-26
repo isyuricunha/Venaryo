@@ -218,6 +218,20 @@ try {
     '1.0.0',
     '.github/workflows/venaryo-demo-pages.yml'
   );
+  await simulate(
+    'Venaryo',
+    'feat!: backend test only',
+    false,
+    '1.0.0',
+    'packages/server/src/air-date.test.ts'
+  );
+  await simulate(
+    'Venaryo',
+    'feat!: release orchestration only',
+    false,
+    '1.0.0',
+    '.github/workflows/release.yml'
+  );
   await simulate('main', 'feat: current Venaryo feature', false);
 } finally {
   rmSync(dir, { recursive: true, force: true });

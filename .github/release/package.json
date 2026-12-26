@@ -9,5 +9,8 @@
     "conventional-changelog-conventionalcommits": "9.3.1",
     "js-yaml": "4.3.3",
     "semantic-release": "25.0.9"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
   }
 }

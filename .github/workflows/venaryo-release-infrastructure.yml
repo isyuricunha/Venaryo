@@ -34,11 +34,20 @@ jobs:
           npm ci --prefix .github/release --ignore-scripts --no-audit --no-fund
           node .github/release/test-scope.mjs
           node .github/release/test-web-lock.mjs
+          node .github/release/test-core-browser-boundary.mjs
           bash -n .github/release/app-version.sh
           python3 -B .github/release/test-app-version.py
           python3 -B .github/release/test-app-feed.py
           python3 -B .github/release/test-app-links.py
           python3 -B .github/scripts/test-venaryo-release.py
+          python3 -B -m unittest discover -s .github/scripts -p 'test_engine_*.py'
+          bash -n .github/scripts/test-venaryo-packaged-media.sh
+          bash -n .github/scripts/venaryo-check-format.sh
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          for script in Path(".github/scripts").glob("test-venaryo-*.py"):
+              compile(script.read_bytes(), str(script), "exec")
+          PYTHON
       - name: Validate native release publication without network writes
         run: |
           python3 -B packages/android/scripts/test-release-feed.py

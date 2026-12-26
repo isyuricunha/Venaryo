@@ -74,6 +74,38 @@ for (const product of ['desktop', 'android']) {
   );
 }
 
+assert.ok(
+  version.steps.some((step) =>
+    step.run?.includes('test-core-browser-boundary.mjs')
+  )
+);
+const desktopCheck = workflow('desktop-check');
+assert.ok(desktopCheck.on.push.paths.includes('packages/desktop/app/**'));
+assert.ok(desktopCheck.on.push.paths.includes('packages/desktop/core/**'));
+assert.ok(
+  desktopCheck.on.push.paths.includes('packages/desktop/THIRD-PARTY.md')
+);
+assert.ok(
+  desktopCheck.jobs.check.steps.some(
+    (step) => step.run === 'cargo test --locked'
+  )
+);
+const androidCheck = workflow('android-check');
+assert.ok(androidCheck.on.push.paths.includes('packages/android/**'));
+assert.ok(
+  androidCheck.jobs.build.steps.some((step) =>
+    step.run?.includes('testDebugUnitTest')
+  )
+);
+assert.ok(
+  androidCheck.jobs.build.steps.some((step) =>
+    step.run?.includes('assembleDebugAndroidTest')
+  )
+);
+assert.equal(
+  workflow('venaryo-container-check').jobs.scope.with.product,
+  'container-validation'
+);
 const validation = workflow('venaryo-release-infrastructure');
 assert.deepEqual(validation.on.push.branches, ['Venaryo']);
 assert.deepEqual(validation.on.pull_request.branches, ['Venaryo']);

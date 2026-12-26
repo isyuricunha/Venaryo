@@ -27,7 +27,7 @@ jobs:
           persist-credentials: false
       - name: Check whether release dependency inputs changed
         id: dependency-scope
-        if: github.event_name == 'push' && (inputs.product == 'android' || inputs.product == 'desktop' || inputs.product == 'server')
+        if: github.event_name == 'push' && (inputs.product == 'android' || inputs.product == 'desktop' || inputs.product == 'server' || inputs.product == 'container-validation')
         env:
           BEFORE: ${{ github.event.before }}
           AFTER: ${{ github.sha }}

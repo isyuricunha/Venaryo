@@ -63,7 +63,18 @@ jobs:
           python3 -B packages/android/scripts/test-release-feed.py
           python3 -B .github/release/test-app-links.py
       - working-directory: packages/android
-        run: ./gradlew :app:assembleDebug
+        run: ./gradlew :app:assembleDebug testDebugUnitTest
+      - name: Compile Android instrumentation tests when present
+        working-directory: packages/android
+        shell: bash
+        run: |
+          if find app bridge logs playback libs mpv exoplayer downloads natives -mindepth 2 -maxdepth 2 -type d -name 'androidTest*' -print -quit | grep -q .; then
+            ./gradlew assembleDebugAndroidTest
+          fi
+      - name: Run Rust integration tests when present
+        if: hashFiles('packages/android/natives/rust/tests/**') != ''
+        working-directory: packages/android/natives/rust
+        run: cargo test --locked
       - if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

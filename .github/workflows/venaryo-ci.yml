@@ -52,6 +52,7 @@ jobs:
           npm ci --prefix .github/release --ignore-scripts --no-audit --no-fund
           node .github/release/test-scope.mjs
           node .github/release/test-web-lock.mjs
+          node .github/release/test-core-browser-boundary.mjs
           python3 -B .github/release/test-app-feed.py
           python3 -B .github/release/test-app-links.py
           python3 -B .github/release/test-app-version.py
