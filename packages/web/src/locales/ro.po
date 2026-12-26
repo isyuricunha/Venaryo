@@ -5618,6 +5618,10 @@ msgstr "Modul mai vechi de afișare al mpv, pentru Mac-urile unde celelalte eșu
 msgid "The open-source software in this app, and the licence of each."
 msgstr "Software-ul open-source din această aplicație și licența fiecăruia."
 
+#: src/app/settings/about.tsx
+msgid "The original project that Venaryo is based on."
+msgstr ""
+
 #: src/features/remote/remote-sheet.tsx
 msgid "The other device could not be reached"
 msgstr "Celălalt dispozitiv nu a putut fi contactat"

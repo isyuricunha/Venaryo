@@ -27,9 +27,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe('Venaryo release identity', () => {
   it('uses canonical browser links and an immutable repository ID for API reads', () => {
     expect(PROJECT_URL).toBe('https://github.com/isyuricunha/Venaryo');
-    expect(DOCS_BASE_URL).toBe(
-      'https://github.com/isyuricunha/Venaryo/blob/Venaryo/packages/docs/content/docs'
-    );
+    expect(DOCS_BASE_URL).toBe('https://isyuricunha.github.io/Venaryo/docs');
     expect(DOCS_CHANGELOG_URL).toBe(
       'https://github.com/isyuricunha/Venaryo/releases'
     );

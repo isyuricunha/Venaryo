@@ -5563,6 +5563,10 @@ msgstr "Il vecchio metodo di rendering di mpv, pensato per i Mac su cui le altre
 msgid "The open-source software in this app, and the licence of each."
 msgstr "Software open-source in questa app e le relative licenze."
 
+#: src/app/settings/about.tsx
+msgid "The original project that Venaryo is based on."
+msgstr ""
+
 #: src/features/remote/remote-sheet.tsx
 msgid "The other device could not be reached"
 msgstr "L'altro dispositivo non è raggiungibile"

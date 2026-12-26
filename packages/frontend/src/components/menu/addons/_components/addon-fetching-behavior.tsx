@@ -1,5 +1,6 @@
 import React, { useCallback, useState } from 'react';
 import { useUserData } from '@/context/userData';
+import { DOCS_BASE_URL } from '@/lib/venaryo-release';
 import { SettingsCard } from '../../../shared/settings-card';
 import {
   ItemActions,
@@ -171,8 +172,7 @@ export function AddonFetchingBehaviorCard() {
   const descriptions = {
     default:
       'Fetch from all addons simultaneously and wait for all addons to finish fetching before returning results.',
-    groups:
-      'Organise addons into groups with conditions. Each group can be evaluated based on results from previous groups. Read the [docs](https://aiostreams.org/guides/groups) for more information.',
+    groups: `Organise addons into groups with conditions. Each group can be evaluated based on results from previous groups. Read the [docs](${DOCS_BASE_URL}/guides/groups/) for more information.`,
     dynamic:
       'All addons start fetching at the same time. As soon as any addon returns results, the exit condition is evaluated. If the condition is met, results are returned immediately and any remaining addon results are ignored.',
   };
@@ -295,7 +295,7 @@ export function AddonFetchingBehaviorCard() {
             <p>
               Write the condition using{' '}
               <a
-                href="https://aiostreams.org/reference/stream-expressions"
+                href={`${DOCS_BASE_URL}/reference/stream-expressions/`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-[--brand] hover:underline"

@@ -639,7 +639,7 @@ const SERVICE_DETAILS: Record<
         id: 'note',
         name: '',
         description:
-          "These streams only play in clients with their own usenet engine, which connect to the servers below themselves: the AIOStreams apps, Stremio on some platforms and versions, and Nuvio's beta. Running your own instance? The AIOStreams service streams from the server instead, on any client. [Which to choose](https://aiostreams.org/guides/usenet#client-or-server).",
+          "These streams only play in clients with their own usenet engine, which connect to the servers below themselves: the AIOStreams apps, Stremio on some platforms and versions, and Nuvio's beta. Running your own instance? The AIOStreams service streams from the server instead, on any client. [Upstream AIOStreams Usenet guide](https://aiostreams.org/guides/usenet/#client-or-server).",
         type: 'alert',
         intent: 'warning',
       },
@@ -663,7 +663,7 @@ const SERVICE_DETAILS: Record<
       {
         id: 'note',
         name: 'Configuration Help',
-        description: `**URL:** Use internal URL for local setups (e.g., http://nzbdav:3000), otherwise use a public URL.\n\n**Public URL:** Only needed if URL is local but streams need to be publicly accessible. Leave blank if URL is public or using a proxy.\n\n**Security Note:** WebDAV credentials are exposed in stream URLs unless proxied. To proxy, provide the Auth Token below (built-in proxy only).\n\nFor detailed setup instructions, see the [Usenet guide](https://aiostreams.org/guides/usenet#nzbdav-altmount-and-stremthru-newz).`,
+        description: `**URL:** Use internal URL for local setups (e.g., http://nzbdav:3000), otherwise use a public URL.\n\n**Public URL:** Only needed if URL is local but streams need to be publicly accessible. Leave blank if URL is public or using a proxy.\n\n**Security Note:** WebDAV credentials are exposed in stream URLs unless proxied. To proxy, provide the Auth Token below (built-in proxy only).\n\nFor detailed setup instructions, see the [Upstream AIOStreams Usenet guide](https://aiostreams.org/guides/usenet/#nzbdav-altmount-and-stremthru-newz).`,
         type: 'alert',
         intent: 'info',
         required: false,
@@ -821,7 +821,7 @@ const SERVICE_DETAILS: Record<
       {
         id: 'note',
         name: 'Configuration Help',
-        description: `**URL:** Use internal URL for local setups (e.g., http://altmount:8000), otherwise use a public URL.\n\n**Public URL:** Only needed if URL is local but streams need to be publicly accessible. Leave blank if URL is public or using a proxy.\n\n**Security Note:** WebDAV credentials are exposed in stream URLs unless proxied. To proxy, provide the Auth Token below (built-in proxy only).\n\nFor detailed setup instructions, see the [Usenet guide](https://aiostreams.org/guides/usenet#nzbdav-altmount-and-stremthru-newz).`,
+        description: `**URL:** Use internal URL for local setups (e.g., http://altmount:8000), otherwise use a public URL.\n\n**Public URL:** Only needed if URL is local but streams need to be publicly accessible. Leave blank if URL is public or using a proxy.\n\n**Security Note:** WebDAV credentials are exposed in stream URLs unless proxied. To proxy, provide the Auth Token below (built-in proxy only).\n\nFor detailed setup instructions, see the [Upstream AIOStreams Usenet guide](https://aiostreams.org/guides/usenet/#nzbdav-altmount-and-stremthru-newz).`,
         type: 'alert',
         intent: 'info',
         required: false,

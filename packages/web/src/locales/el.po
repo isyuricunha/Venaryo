@@ -5596,6 +5596,10 @@ msgstr "Ο παλαιότερος τρόπος απόδοσης του mpv, γι
 msgid "The open-source software in this app, and the licence of each."
 msgstr "Το λογισμικό ανοιχτού κώδικα αυτής της εφαρμογής και η άδεια χρήσης του καθενός."
 
+#: src/app/settings/about.tsx
+msgid "The original project that Venaryo is based on."
+msgstr ""
+
 #: src/features/remote/remote-sheet.tsx
 msgid "The other device could not be reached"
 msgstr "Δεν ήταν δυνατή η επικοινωνία με την άλλη συσκευή"

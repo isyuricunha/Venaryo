@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useUserData } from '@/context/userData';
+import { DOCS_BASE_URL } from '@/lib/venaryo-release';
 import { useStatus } from '@/context/status';
 import { SettingsCard } from '../../../../shared/settings-card';
 import { Button, IconButton } from '@aiostreams/ui/button';
@@ -99,7 +100,7 @@ export function Variants() {
           Use it for a second formatter, a different debrid account, or a
           tighter filter set without maintaining a second config.{' '}
           <a
-            href="https://aiostreams.org/reference/config-expressions"
+            href={`${DOCS_BASE_URL}/reference/config-expressions/`}
             target="_blank"
             rel="noreferrer"
             className="underline"

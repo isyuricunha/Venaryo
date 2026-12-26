@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { StatusResponse, Template, UserData } from '@aiostreams/core';
 import { redactPresetOptions } from '../../../../../core/src/utils/template-sanitise';
 import { useStatus } from '@/context/status';
+import { DOCS_BASE_URL } from '@/lib/venaryo-release';
 import { MAX_COMMUNITY_TAGS, parseTags } from '@/lib/tags';
 import { TextInput } from '@aiostreams/ui/text-input';
 import { Textarea } from '@aiostreams/ui/textarea';
@@ -228,7 +229,7 @@ export function TemplateExportModal({
               <p>
                 See the{' '}
                 <a
-                  href="https://aiostreams.org/guides/templates"
+                  href={`${DOCS_BASE_URL}/reference/templates/`}
                   target="_blank"
                   className="text-[--brand] hover:text-brand-300/80 hover:underline"
                   rel="noopener noreferrer"

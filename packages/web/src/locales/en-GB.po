@@ -5559,6 +5559,10 @@ msgstr "The older way mpv draws, for Macs where the others fail. Some Dolby Visi
 msgid "The open-source software in this app, and the licence of each."
 msgstr "The open-source software in this app, and the licence of each."
 
+#: src/app/settings/about.tsx
+msgid "The original project that Venaryo is based on."
+msgstr "The original project that Venaryo is based on."
+
 #: src/features/remote/remote-sheet.tsx
 msgid "The other device could not be reached"
 msgstr "The other device could not be reached"

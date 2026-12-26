@@ -51,7 +51,7 @@ const links = () => [
   {
     name: t`Documentation`,
     help: t`How to use the app and what each setting does.`,
-    url: `${DOCS_URL}/apps`,
+    url: `${DOCS_URL}/apps/`,
   },
 ];
 
@@ -186,6 +186,11 @@ function credits(
   shell: ShellInfo | null
 ): { name: string; help: string; url: string }[] {
   return [
+    {
+      name: 'AIOStreams',
+      help: t`The original project that Venaryo is based on.`,
+      url: 'https://github.com/Viren070/AIOStreams',
+    },
     {
       name: 'Seanime',
       help: t`The interface is built on its components.`,

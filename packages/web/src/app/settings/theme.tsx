@@ -32,7 +32,7 @@ import { DOCS_URL } from './_components/common';
 
 const KEEP_CSS_MS = 15_000;
 
-const CSS_DOCS_URL = `${DOCS_URL}/reference/web-app-css`;
+const CSS_DOCS_URL = `${DOCS_URL}/reference/web-app-css/`;
 
 /** The presets' names, which the shared palette keeps in English. */
 const presetName = (name: string) =>

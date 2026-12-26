@@ -1,5 +1,6 @@
 import { Button } from '@aiostreams/ui/button';
 import { useNavigate } from '@tanstack/react-router';
+import { DOCS_BASE_URL } from '@/lib/venaryo-release';
 
 export function IndexPage() {
   const navigate = useNavigate();
@@ -36,7 +37,9 @@ export function IndexPage() {
         </Button>
         <Button
           intent="gray-outline"
-          onClick={() => window.open('https://aiostreams.org', '_blank')}
+          onClick={() =>
+            window.open(`${DOCS_BASE_URL}/`, '_blank', 'noopener,noreferrer')
+          }
         >
           Documentation
         </Button>

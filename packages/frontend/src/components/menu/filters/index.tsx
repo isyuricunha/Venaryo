@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { useUserData } from '@/context/userData';
+import { DOCS_BASE_URL } from '@/lib/venaryo-release';
 import {
   FaBolt,
   FaClock,
@@ -2165,7 +2166,7 @@ export function useFilterSections(): {
               <p className="text-sm text-[--muted]">
                 This filter uses AIOStreams'{' '}
                 <a
-                  href="https://aiostreams.org/reference/stream-expressions"
+                  href={`${DOCS_BASE_URL}/reference/stream-expressions/`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="text-[--brand] hover:underline"
@@ -2203,7 +2204,7 @@ export function useFilterSections(): {
               <p className="text-sm text-[--muted]">
                 For detailed syntax and available functions, see the{' '}
                 <a
-                  href="https://aiostreams.org/reference/stream-expressions#function-reference"
+                  href={`${DOCS_BASE_URL}/reference/stream-expressions/#function-reference`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="text-[--brand] hover:underline"

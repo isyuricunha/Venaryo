@@ -5632,6 +5632,10 @@ msgstr "Metode rendering lama mpv, untuk Mac yang tidak dapat menggunakan metode
 msgid "The open-source software in this app, and the licence of each."
 msgstr "Perangkat lunak sumber terbuka dalam aplikasi ini beserta lisensinya masing-masing."
 
+#: src/app/settings/about.tsx
+msgid "The original project that Venaryo is based on."
+msgstr ""
+
 #: src/features/remote/remote-sheet.tsx
 msgid "The other device could not be reached"
 msgstr "Perangkat lain tidak dapat dihubungi"

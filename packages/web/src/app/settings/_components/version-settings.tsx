@@ -40,9 +40,10 @@ import {
   type BadgeSettings,
 } from '@/lib/badges';
 import { SettingsRow } from './settings-card';
+import { DOCS_URL } from './common';
 import { BadgeChip, badgePackQuery } from '@/features/versions/version-badges';
 
-const DOCS = 'https://aiostreams.org/reference/version-badges';
+const DOCS = `${DOCS_URL}/reference/version-badges/`;
 
 const names = (list: string[]) =>
   new Intl.ListFormat(formatLocale(), { type: 'conjunction' }).format(list);

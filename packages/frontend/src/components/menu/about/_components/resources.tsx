@@ -85,13 +85,13 @@ export function Resources({
       </h3>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
         <ResourceRow
-          href={`${githubUrl}/blob/Venaryo/README.md`}
+          href={`${DOCS_BASE_URL}/`}
           icon={<BookOpenIcon className="w-4 h-4" />}
           label="Documentation"
           hint="Every option, explained"
         />
         <ResourceRow
-          href={`${DOCS_BASE_URL}/configuration/setup.mdx`}
+          href={`${DOCS_BASE_URL}/configuration/setup/`}
           icon={<RocketIcon className="w-4 h-4" />}
           label="Setup guide"
           hint="Walkthrough for a first install"

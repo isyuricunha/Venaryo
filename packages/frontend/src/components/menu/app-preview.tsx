@@ -1,5 +1,5 @@
 import { ExternalLink } from 'lucide-react';
-import { PROJECT_URL } from '@/lib/venaryo-release';
+import { DOCS_BASE_URL, PROJECT_URL } from '@/lib/venaryo-release';
 import home from '@/assets/app/home.webp';
 import title from '@/assets/app/title.webp';
 
@@ -14,8 +14,8 @@ const LINKS = [
     label: 'About Venaryo',
   },
   {
-    href: 'https://aiostreams.org/download',
-    label: 'Upstream client downloads',
+    href: `${DOCS_BASE_URL}/download/`,
+    label: 'Venaryo client downloads',
   },
 ];
 

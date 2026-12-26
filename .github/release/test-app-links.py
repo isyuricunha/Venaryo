@@ -35,6 +35,114 @@ class AppLinks(unittest.TestCase):
         self.assertRegex(frontend, r"DESKTOP_ASSET_URL\}linux-\$\{arch \?\? 'x64'\}\.AppImage")
         self.assertNotRegex(frontend, r"DESKTOP_ASSET_URL[^\n]+\.flatpak")
 
+    def test_web_documentation_and_upstream_credit(self):
+        root = "packages/web/src/app/settings/"
+        common = source(root + "_components/common.tsx")
+        about = source(root + "about.tsx")
+        theme = source(root + "theme.tsx")
+        versions = source(root + "_components/version-settings.tsx")
+        self.assertIn(
+            "export const DOCS_URL = 'https://isyuricunha.github.io/Venaryo/docs';",
+            common,
+        )
+        for text, suffix in (
+            (about, "apps/"),
+            (theme, "reference/web-app-css/"),
+            (versions, "reference/version-badges/"),
+        ):
+            self.assertIn("${DOCS_URL}/" + suffix, text)
+            self.assertNotIn("https://aiostreams.org", text)
+        credits = about.split("function credits(", 1)[1]
+        names = re.findall(r"name: '([^']+)'", credits)
+        self.assertEqual(
+            names, ["AIOStreams", "Seanime", "Jellyfin", "mpv", "FFmpeg", "MPVKit"]
+        )
+        self.assertIn("https://github.com/Viren070/AIOStreams'", credits)
+        self.assertIn("<LicensesSetting />", about)
+        self.assertIn("https://github.com/Viren070/AIOStreams/releases/download", about)
+        for filename, text in (
+            ("en-GB.po", "The original project that Venaryo is based on."),
+            ("pt-BR.po", "Projeto original que deu origem ao Venaryo."),
+        ):
+            catalog = source("packages/web/src/locales/" + filename)
+            self.assertIn(
+                'msgid "The original project that Venaryo is based on."\n'
+                + f'msgstr "{text}"',
+                catalog,
+            )
+
+    def test_configuration_documentation_uses_published_pages_routes(self):
+        root = "packages/frontend/src/"
+        links = source(root + "lib/venaryo-release.ts")
+        self.assertIn(
+            "export const DOCS_BASE_URL = 'https://isyuricunha.github.io/Venaryo/docs';",
+            links,
+        )
+        self.assertNotIn("/blob/Venaryo/packages/docs/content/docs", links)
+        expected = {
+            "components/menu/about/_components/resources.tsx": (
+                "/", "/configuration/setup/"
+            ),
+            "components/menu/addons/_components/addon-fetching-behavior.tsx": (
+                "/guides/groups/", "/reference/stream-expressions/"
+            ),
+            "components/menu/app-preview.tsx": ("/download/",),
+            "components/menu/filters/index.tsx": (
+                "/reference/stream-expressions/",
+                "/reference/stream-expressions/#function-reference",
+            ),
+            "components/menu/formatter/formatter-selection.tsx": (
+                "/reference/custom-formatter/",
+            ),
+            "components/menu/miscellaneous/_components/variants/index.tsx": (
+                "/reference/config-expressions/",
+            ),
+            "components/menu/profiles/trackers.tsx": (
+                "/reference/addon-protocol/watch-state/",
+            ),
+            "components/menu/save-install.tsx": ("/apps",),
+            "components/shared/templates/export-modal.tsx": (
+                "/reference/templates/",
+            ),
+            "routes/index-page.tsx": ("/",),
+        }
+        for path, suffixes in expected.items():
+            text = source(root + path)
+            for suffix in suffixes:
+                with self.subTest(path=path, suffix=suffix):
+                    self.assertIn("${DOCS_BASE_URL}" + suffix, text)
+            if path != "components/menu/save-install.tsx":
+                self.assertNotIn("https://aiostreams.org", text)
+        install = source(root + "components/menu/save-install.tsx")
+        for suffix in ("/#get-the-app", "/smart-tv/#lg-tvs", "/smart-tv/#samsung-tvs"):
+            self.assertIn("${DOCS_APPS_URL}" + suffix, install)
+        self.assertIn("AIOStreams public instances (upstream)", install)
+        self.assertEqual(
+            re.findall(r'https://aiostreams\.org/[^"\s]+', install),
+            ["https://aiostreams.org/getting-started/public-instances/"],
+        )
+
+    def test_inherited_provider_help_identifies_upstream_guides(self):
+        constants = source("packages/core/src/utils/constants.ts")
+        self.assertIn(
+            "[Upstream AIOStreams Usenet guide]"
+            "(https://aiostreams.org/guides/usenet/#client-or-server)",
+            constants,
+        )
+        self.assertEqual(
+            constants.count(
+                "[Upstream AIOStreams Usenet guide]"
+                "(https://aiostreams.org/guides/usenet/#nzbdav-altmount-and-stremthru-newz)"
+            ),
+            2,
+        )
+        feature = source("packages/core/src/utils/feature.ts")
+        self.assertIn(
+            "[Upstream AIOStreams setup guide]"
+            "(https://aiostreams.org/guides/qbittorrent/)",
+            feature,
+        )
+
     def test_native_updaters_use_only_fork_channels(self):
         desktop = source("packages/desktop/app/src/updates.rs")
         self.assertIn("https://github.com/isyuricunha/Venaryo/releases/download", desktop)

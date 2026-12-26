@@ -8,8 +8,7 @@ export const PROJECT_URL = 'https://github.com/isyuricunha/Venaryo';
 // GitHub's immutable repository ID avoids depending on a slug redirect for API reads.
 export const RELEASES_API =
   'https://api.github.com/repositories/1486835197/releases';
-export const DOCS_BASE_URL =
-  PROJECT_URL + '/blob/Venaryo/packages/docs/content/docs';
+export const DOCS_BASE_URL = 'https://isyuricunha.github.io/Venaryo/docs';
 export const DOCS_CHANGELOG_URL = PROJECT_URL + '/releases';
 
 function parts(tag: string) {

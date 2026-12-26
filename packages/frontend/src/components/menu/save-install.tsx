@@ -15,6 +15,7 @@ import {
 } from '@/lib/api';
 import { JellyfinApiKeys } from './jellyfin-api-keys';
 import { profileLabel } from '@/lib/audiences';
+import { DOCS_BASE_URL } from '@/lib/venaryo-release';
 import { profilesOf } from '../../../../core/src/utils/profiles';
 import { Alert } from '@aiostreams/ui/alert';
 import { SettingsCard, SettingsRows } from '../shared/settings-card';
@@ -635,12 +636,12 @@ function AppOffNotice() {
           Settings → Media server, or you can use the app with another instance.
         </p>
         <a
-          href="https://aiostreams.org/getting-started/public-instances"
+          href="https://aiostreams.org/getting-started/public-instances/"
           target="_blank"
           rel="noopener noreferrer"
           className="inline-flex items-center gap-1 text-xs text-[--brand] hover:underline"
         >
-          Public instances
+          AIOStreams public instances (upstream)
           <ExternalLink className="h-3 w-3" />
         </a>
       </div>
@@ -791,7 +792,7 @@ export function AppBlock({
           size="sm"
           intent="gray-outline"
           rounded
-          onClick={open(`${DOCS_APPS_URL}#get-the-app`)}
+          onClick={open(`${DOCS_APPS_URL}/#get-the-app`)}
         >
           All apps
         </Button>
@@ -1102,7 +1103,7 @@ const DESKTOP_DOWNLOAD_URL =
   'https://github.com/isyuricunha/Venaryo/releases/tag/venaryo-desktop';
 const DESKTOP_ASSET_URL =
   'https://github.com/isyuricunha/Venaryo/releases/download/venaryo-desktop/venaryo-desktop-';
-const DOCS_APPS_URL = 'https://aiostreams.org/apps';
+const DOCS_APPS_URL = `${DOCS_BASE_URL}/apps`;
 const ANDROID_DOWNLOAD_URL =
   'https://github.com/isyuricunha/Venaryo/releases/download/venaryo-android/venaryo-android-arm64-v8a.apk';
 
@@ -1123,11 +1124,11 @@ const APP_PLATFORMS = [
     label: 'Android TV & Fire TV',
     url: 'https://github.com/isyuricunha/Venaryo/releases/tag/venaryo-android',
   },
-  { id: 'lg', label: 'LG TV', url: `${DOCS_APPS_URL}/smart-tv#lg-tvs` },
+  { id: 'lg', label: 'LG TV', url: `${DOCS_APPS_URL}/smart-tv/#lg-tvs` },
   {
     id: 'samsung',
     label: 'Samsung TV',
-    url: `${DOCS_APPS_URL}/smart-tv#samsung-tvs`,
+    url: `${DOCS_APPS_URL}/smart-tv/#samsung-tvs`,
   },
 ] as const;
 

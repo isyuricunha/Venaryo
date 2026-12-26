@@ -5618,6 +5618,10 @@ msgstr "الطريقة الأقدم التي يرسم بها mpv، لأجهزة 
 msgid "The open-source software in this app, and the licence of each."
 msgstr "البرمجيات مفتوحة المصدر في هذا التطبيق، وترخيص كل منها."
 
+#: src/app/settings/about.tsx
+msgid "The original project that Venaryo is based on."
+msgstr ""
+
 #: src/features/remote/remote-sheet.tsx
 msgid "The other device could not be reached"
 msgstr "تعذّر الوصول إلى الجهاز الآخر"

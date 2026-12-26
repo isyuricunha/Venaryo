@@ -5596,6 +5596,10 @@ msgstr "Kaedah paparan mpv yang lebih lama untuk sistem Mac."
 msgid "The open-source software in this app, and the licence of each."
 msgstr "Perisian sumber terbuka dalam aplikasi ini, dan lesen masing-masing."
 
+#: src/app/settings/about.tsx
+msgid "The original project that Venaryo is based on."
+msgstr ""
+
 #: src/features/remote/remote-sheet.tsx
 msgid "The other device could not be reached"
 msgstr "Peranti lain tidak dapat dihubungi"

@@ -7,6 +7,7 @@ import {
   FormatterDefinition,
 } from '../../../../../core/src/utils/formatter-definitions';
 import { useUserData } from '@/context/userData';
+import { DOCS_BASE_URL } from '@/lib/venaryo-release';
 import { UserData } from '@aiostreams/core';
 import { SettingsCard } from '../../shared/settings-card';
 import { FormatterEditor } from './editor';
@@ -387,7 +388,7 @@ export function FormatterSelection() {
                 Type <span className="font-mono">{'{debug.jsonf}'}</span> to see
                 all available variables. See the{' '}
                 <a
-                  href="https://aiostreams.org/reference/custom-formatter"
+                  href={`${DOCS_BASE_URL}/reference/custom-formatter/`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="text-[--brand] hover:text-brand-300/80 hover:underline"
