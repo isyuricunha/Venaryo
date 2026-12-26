@@ -5,7 +5,7 @@ Venaryo's application and release history are maintained in [isyuricunha/Venaryo
 | Use of a name | Policy |
 | --- | --- |
 | Display identity | The default addon display name, server display fallback, web titles, installable web manifest labels, and repository documentation say Venaryo. User-configured names and logos remain authoritative. |
-| Public release information | Only published, canonical Venaryo tags belong in the application's update feed. Desktop/mobile AIOStreams client packages retain their original names and upstream attribution; no fork-owned native binary is implied. |
+| Public release information | Only published, canonical Venaryo tags belong in the application's update feed. Desktop and Android have separate, fork-owned stable GitHub feeds. Upstream AIOStreams TV packages, where linked, remain labeled as upstream and are not Venaryo releases. |
 | Wire or discovery contract | Do not rename Jellyfin extension routes, capability keys, client identifiers, HTTP headers, or existing manifest IDs to match display branding. A current client may rely on the exact value to negotiate playback. |
 | Build identifiers | The workspace scopes and service key (including `@aiostreams/*` and Compose service `aiostreams`) remain compatible. These are not distribution claims. |
 | Configuration or stored state | Existing environment variable names, profile IDs, database schemas, session keys, storage mounts, encrypted configurations, and browser history keys keep their meaning. A rebrand does not require resetting, moving, or re-encrypting user data. |

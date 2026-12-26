@@ -66,8 +66,7 @@ The sign-in form remains available for administrative recovery.
 The source owner's web profile alone receives the copy-link action. This is
 a UI permission, not DRM. Direct playback can expose a URL in network tools.
 Invited email accounts can request a reset link under Settings → Account.
-Settings → About offers upstream stable packages for desktop, Android,
-webOS and Tizen. The default of 50 additional profiles per configuration
+Settings → About links to Venaryo Desktop and Android packages. Any webOS or Tizen package identified as upstream is maintained by AIOStreams, not Venaryo. The default of 50 additional profiles per configuration
 does not override explicit limits or the independent Discord signup quota.
 
 ### Email invitation and password reset
