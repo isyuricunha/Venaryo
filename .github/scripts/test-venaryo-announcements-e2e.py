@@ -186,10 +186,17 @@ def content(title, **kwargs):
                  "banner": False, "target": None, "startsAt": None, "expiresAt": None}, **kwargs)
 
 
+def transition(admin, notice, action, *, status=(200,)):
+    path = f"{ADMIN}/{notice['id']}"
+    return req(admin, "DELETE" if action == "delete" else "POST",
+               path if action == "delete" else path + "/" + action,
+               body={"expectedUpdatedAt": notice["updatedAt"]}, status=status)
+
+
 def create(admin, payload, publish=False):
     n = req(admin, "POST", ADMIN, body=payload, status=(200, 201))["data"]["notice"]
     if publish:
-        n = req(admin, "POST", f"{ADMIN}/{n['id']}/publish")["data"]["notice"]
+        n = transition(admin, n, "publish")["data"]["notice"]
     return n
 
 
@@ -224,7 +231,7 @@ def check_api(pw, proc, f, password):
     payload = content("Synthetic announcement", banner=True, severity="critical")
     draft = create(admin, payload)
     assert active_ids(feed(anon, a)) == [plain["id"]]
-    n = req(admin, "POST", f"{ADMIN}/{draft['id']}/publish")["data"]["notice"]
+    n = transition(admin, draft, "publish")["data"]["notice"]
     assert feed(anon, a)["unreadCount"] == 2 and feed(anon, b)["unreadCount"] == 2
     assert feed(anon, a, "?limit=1&offset=1")["banner"]["id"] == n["id"]
     read(anon, a, n)
@@ -234,10 +241,10 @@ def check_api(pw, proc, f, password):
     a2 = authenticate(anon, f, "viewer", f["current"])
     assert feed(anon, a2)["unreadCount"] == 1 and feed(anon, a2)["banner"] is None
     assert feed(anon, b)["unreadCount"] == 2 and feed(anon, b)["banner"]["id"] == n["id"]
-    req(admin, "POST", f"{ADMIN}/{n['id']}/publish")
+    transition(admin, n, "publish")
     assert feed(anon, a)["unreadCount"] == 1
     amended = req(admin, "PUT", f"{ADMIN}/{n['id']}",
-                  body=dict(payload, body="Updated maintenance details."))["data"]["notice"]
+                  body=dict(payload, body="Updated maintenance details.", expectedUpdatedAt=n["updatedAt"]))["data"]["notice"]
     assert amended["revision"] > n["revision"]
     read(anon, a, n, status=(409,))
     assert feed(anon, a)["unreadCount"] == 2
@@ -247,9 +254,9 @@ def check_api(pw, proc, f, password):
     assert late["type"] == "linked-created"
     late_session = authenticate(anon, late)
     assert feed(anon, late_session)["unreadCount"] == 2
-    req(admin, "POST", f"{ADMIN}/{n['id']}/withdraw")
+    withdrawn = transition(admin, amended, "withdraw")["data"]["notice"]
     assert all(n["id"] not in active_ids(feed(anon, s)) for s in (a, b, late_session))
-    republished = req(admin, "POST", f"{ADMIN}/{n['id']}/publish")["data"]["notice"]
+    republished = transition(admin, withdrawn, "publish")["data"]["notice"]
     assert feed(anon, a)["unreadCount"] == 1
     read(anon, a, republished)
     now = int(time.time() * 1000)
@@ -263,21 +270,47 @@ def check_api(pw, proc, f, password):
         time.sleep(0.15)
     print("PASS: publication/republish/edit, independent reads and later account, schedule/expiry", flush=True)
     targets = [("series", "imdb", "tt8900001", "Same title"),
-               ("movie", "tmdb", "890002", "Same title"), ("series", "kitsu", "890002", "Same title")]
+               ("movie", "tmdb", "890002", "Same title"), ("series", "kitsu", "890002", "Same title"),
+               ("series", "tmdb", "111", "Catalog canonical"), ("series", "tmdb", "222", "Different item")]
     notices = []
     for index, (kind, provider, value, label) in enumerate(targets):
         target = {"kind":kind,"provider":provider,"id":value,"label":label}
-        entry = create(admin, content(f"Scoped note {index}", target=target), True)
+        headline = "Atenção à segunda versão" if index == 0 else f"Scoped note {index}"
+        guidance = "A versão 2 leva a outra série. As outras versões deste episódio estão corretas." if index == 0 else "Somente no título selecionado."
+        entry = create(admin, content(headline, target=target, body=guidance), True)
         notices.append(entry)
         assert active_ids(feed(anon, a, f"/Title?kind={kind}&{provider}={value}")) == [entry["id"]]
         wrong_kind = "series" if kind == "movie" else "movie"
         assert not active_ids(feed(anon, a, f"/Title?kind={wrong_kind}&{provider}={value}"))
     assert not active_ids(feed(anon, a, "/Title?kind=series&tmdb=890002"))
     assert not any(n["id"] in active_ids(feed(anon, a)) for n in notices)
+    transition(admin, future, "withdraw")
     req(anon, "POST", VIEW + "/read-all", token=a["AccessToken"])
     assert active_ids(feed(anon, a, "/Title?kind=series&imdb=tt8900001")) == [notices[0]["id"]]
-    req(admin, "DELETE", f"{ADMIN}/{short['id']}", status=(200, 204))
+    transition(admin, short, "delete", status=(200, 204))
     assert short["id"] not in active_ids(req(admin, "GET", ADMIN)["data"])
+    # Two operators racing on a title-to-global change must never accidentally
+    # publish the expanded audience or withdraw/delete someone else's revision.
+    second = new_request()
+    operator(second, password)
+    first = create(admin, content("Race fixture", target={"kind":"series","provider":"imdb","id":"tt8900001","label":"Fixture"}))
+    broad_data = content("Not authorized for publication")
+    second_edit = req(second, "PUT", f"{ADMIN}/{first['id']}",
+                      body=dict(broad_data, expectedUpdatedAt=first["updatedAt"]))["data"]["notice"]
+    req(admin, "POST", f"{ADMIN}/{first['id']}/publish", body={}, status=(400, 422))
+    transition(admin, first, "publish", status=(409,))
+    transition(admin, first, "delete", status=(409,))
+    assert second_edit["id"] not in active_ids(feed(anon, b))
+    assert next(r for r in req(second, "GET", ADMIN)["data"]["items"] if r["id"] == first["id"])["status"] == "draft"
+    published = transition(second, second_edit, "publish")["data"]["notice"]
+    changed = req(second, "PUT", f"{ADMIN}/{published['id']}", body=dict(broad_data,
+                  body="Operator B changed this first.", expectedUpdatedAt=published["updatedAt"]))["data"]["notice"]
+    transition(admin, published, "withdraw", status=(409,))
+    assert changed["id"] in active_ids(feed(anon, b))
+    withdrawn = transition(second, changed, "withdraw")["data"]["notice"]
+    transition(second, withdrawn, "delete")
+    second.dispose()
+    print("PASS: stale publish, withdraw and delete cannot change another operator's revision", flush=True)
     # Existing protocol probes and public paths still use their pre-feature shape.
     assert req(anon, "GET", "/jellyfin/System/Info/Public")["Id"]
     assert req(anon, "GET", "/jellyfin/Users/Me", token=a["AccessToken"])["Id"] == a["User"]["Id"]
@@ -299,6 +332,8 @@ def scoped_catalog_and_egress(context, origin, asset):
         "33" * 16: ("Series", {"Kitsu": "890002"}),
         "44" * 16: ("Series", {"Imdb": "tt8900002"}),
         "55" * 16: ("Episode", {}),
+        "77" * 16: ("Series", {"Tmdb": "222"}),
+        "88" * 16: ("Series", {"Tmdb": "222"}),
     }
     def handle(route):
         request = route.request
@@ -324,10 +359,17 @@ def scoped_catalog_and_egress(context, origin, asset):
         item_id = q.get("ids", [""])[0]
         if u.path.endswith("/Items") and item_id in catalog:
             kind, ids = catalog[item_id]
-            dto = {"Id": item_id, "Name": "The same fixture title", "Type": kind,
-                   "Overview": "Synthetic media metadata for the isolated notice test.",
+            dto = {"Id": item_id, "Name": "O Mistério do Farol", "Type": kind,
+                   "Overview": "Uma luz no farol marca o início de uma investigação na costa.",
                    "ProductionYear": 2020, "ProviderIds": ids, "MediaType": "Video",
                    "MediaStreams": [], "UserData": {}}
+            if kind in ("Movie","Series") and item_id != "88"*16:
+                provider, value = next(iter(ids.items()))
+                # Top-level identity is authoritative even when arbitrary enrichment disagrees.
+                dto["VenaryoNoticeTarget"] = {"kind":kind.lower(), "provider":provider.lower(),
+                                               "id":"111" if item_id == "77"*16 else value}
+            if item_id == "88"*16:
+                dto["Name"] = "Only unverified enrichment"
             if kind == "Episode":
                 dto.update(SeriesId="11" * 16, SeasonId="66" * 16, IndexNumber=1)
             return route.fulfill(json={"Items": [dto], "TotalRecordCount": 1, "StartIndex": 0})
@@ -342,7 +384,13 @@ def fits_width(page, label):
     assert sizes[1] <= sizes[0] + 1, f"{label} overflow at {sizes[0]}px (content {sizes[1]}px)"
 
 
-def admin_ui(browser, origin, password, admin):
+def capture(page, out, name):
+    if out is not None:
+        out.mkdir(parents=True, exist_ok=True)
+        page.screenshot(path=str(out / (name + ".png")), animations="disabled")
+
+
+def admin_ui(browser, origin, password, admin, out=None):
     with browser.new_context(base_url=origin, viewport={"width": 390, "height": 844},
                              locale="en-US", service_workers="block") as ctx:
         scoped_catalog_and_egress(ctx, origin, b"")
@@ -355,10 +403,12 @@ def admin_ui(browser, origin, password, admin):
         headline, message = page.get_by_label("Headline"), page.get_by_label(re.compile(r"^Message"))
         headline.fill("Written in the dashboard")
         message.fill("This operator is using a disposable server.")
+        page.get_by_role("checkbox", name=re.compile("Show a banner")).check()
         page.get_by_role("button", name="Save draft", exact=True).click()
         expect(page.get_by_text("Written in the dashboard", exact=True).first).to_be_visible()
         current = next(n for n in req(admin, "GET", ADMIN)["data"]["items"]
                        if n["title"] == "Written in the dashboard")
+        assert current['banner'] is True
         row = page.locator(f'[data-notice-id="{current["id"]}"]')
         expect(row).to_be_visible()
         row.get_by_role("button", name="Edit", exact=True).click()
@@ -373,10 +423,56 @@ def admin_ui(browser, origin, password, admin):
             edited = next(n for n in req(admin, "GET", ADMIN)["data"]["items"] if n["id"] == current["id"])
             assert edited["status"] == expected and edited["body"] == "Edited via the dashboard."
         fits_width(page, "admin list")
-    print("PASS: real mobile admin draft/edit/publish/withdraw", flush=True)
+        capture(page, out, "operator-list-390")
+        # This database starts without the search index. The operator can still target
+        # a real catalog ID without guessing by name or accidentally showing a banner.
+        new.click()
+        page.get_by_label("Headline").fill("Aviso sobre a segunda versão")
+        page.get_by_label(re.compile(r"^Message")).fill("A segunda versão leva a outra série. As outras versões estão corretas.")
+        page.get_by_role("checkbox", name=re.compile("Show a banner")).check()
+        page.get_by_role("radio", name=re.compile("^One title")).check()
+        expect(page.get_by_role("checkbox", name=re.compile("Show a banner"))).to_have_count(0)
+        page.get_by_text("Use a provider ID instead", exact=True).click()
+        page.get_by_label("Media type").select_option("series")
+        page.get_by_label("Catalog provider").select_option("tmdb")
+        page.get_by_label("Provider ID", exact=True).fill("890009")
+        page.get_by_label("Title for your records").fill("O Mistério do Farol")
+        page.get_by_role("button", name="Use this title", exact=True).click()
+        capture(page, out, "operator-target-390")
+        if out is not None:
+            page.set_viewport_size({"width":1366, "height":900})
+            page.get_by_label("Headline").scroll_into_view_if_needed()
+            capture(page, out, "operator-editor-1366")
+            page.set_viewport_size({"width":390, "height":844})
+        page.get_by_role("button", name="Save draft", exact=True).click()
+        expect(page.get_by_text("Aviso sobre a segunda versão", exact=True).first).to_be_visible()
+        titled = next(n for n in req(admin, "GET", ADMIN)["data"]["items"] if n["title"] == "Aviso sobre a segunda versão")
+        assert titled["target"]["provider"] == "tmdb" and titled["target"]["id"] == "890009" and not titled["banner"]
+        row = page.locator(f'[data-notice-id="{titled["id"]}"]')
+        row.get_by_role("button", name="Publish", exact=True).click()
+        dialog = page.get_by_role("dialog").or_(page.get_by_role("alertdialog"))
+        expect(dialog).to_be_visible()
+        # Acting as a second authenticated operator while the first confirmation
+        # is still open must NOT publish a silently enlarged audience.
+        editable = {k: titled[k] for k in ("title","body","severity","banner","target","startsAt","expiresAt")}
+        changed = req(admin, "PUT", f"{ADMIN}/{titled['id']}",
+                      body=dict(editable, target=None, expectedUpdatedAt=titled["updatedAt"]))["data"]["notice"]
+        with page.expect_response(lambda r: r.url.endswith("/publish") and r.request.method == "POST") as stale:
+            dialog.get_by_role("button", name="Publish", exact=True).click()
+        assert stale.value.status == 409
+        expect(dialog).to_be_hidden()
+        expect(page.get_by_text(re.compile("review the updated announcement", re.IGNORECASE)).first).to_be_visible()
+        assert next(n for n in req(admin, "GET", ADMIN)["data"]["items"] if n["id"] == changed["id"])["status"] == "draft"
+        req(admin, "PUT", f"{ADMIN}/{titled['id']}", body=dict(editable, expectedUpdatedAt=changed["updatedAt"]))
+        page.reload(wait_until="domcontentloaded")
+        row.get_by_role("button", name="Publish", exact=True).click()
+        dialog.get_by_role("button", name="Publish", exact=True).click()
+        expect(dialog).to_be_hidden()
+        assert next(n for n in req(admin, "GET", ADMIN)["data"]["items"] if n["id"] == titled["id"])["status"] == "published"
+    print("PASS: real mobile operator, optional banner and exact title selection/publication", flush=True)
 
 
-def player_ui(browser, origin, admin, session, w, h, video_bytes):
+def player_ui(browser, origin, admin, session, w, h, video_bytes, out=None):
     from urllib.parse import urlencode
     with browser.new_context(base_url=origin, viewport={"width": w, "height": h}, locale="pt-BR",
                              is_mobile=w < 600, has_touch=w < 900,
@@ -385,14 +481,16 @@ def player_ui(browser, origin, admin, session, w, h, video_bytes):
         viewer = ctx.request
         page = ctx.new_page()
         saved_session(page, origin, session)
-        plain = create(admin, content(f"Inbox only {w}"), True)
-        banner = create(admin, content(f"Banner {w}", banner=True, severity="critical"), True)
+        plain = create(admin, content(f"Na caixa de avisos · {w}", body="Você pode ler este recado quando quiser."), True)
+        banner = create(admin, content(f"Boas-vindas ao Venaryo · {w}", banner=True, severity="critical",
+                                      body="Os recados da equipe agora ficam no sino, ao lado do seu perfil."), True)
         base = origin + "/jellyfin/web/#"
         page.goto(base + "/", wait_until="domcontentloaded")
         component = page.locator('[data-ui="notice-banner"]')
         expect(component).to_contain_text(banner["title"], timeout=20000)
         expect(component).not_to_contain_text(plain["title"])
         fits_width(page, "home")
+        capture(page, out, f"home-{w}")
         # Follow the actual navigation via keyboard. Use the visible element
         # only, because the responsive shell mounts desktop and mobile rails.
         nav = page.locator('[data-name="notices"]:visible, [data-vertical-menu-item="notices"]:visible').first
@@ -408,6 +506,7 @@ def player_ui(browser, origin, admin, session, w, h, video_bytes):
         expect(inbox).to_contain_text(plain["title"])
         expect(inbox).to_contain_text(banner["title"])
         fits_width(page, "inbox")
+        capture(page, out, f"inbox-{w}")
         card = inbox.locator(f'li[data-notice-id="{plain["id"]}"]')
         control = card.locator('[data-action="mark-notice-read"]')
         control.focus()
@@ -415,9 +514,9 @@ def player_ui(browser, origin, admin, session, w, h, video_bytes):
         expect(control).to_have_count(0)
         other = next(i for i in feed(viewer, session)["items"] if i["id"] == plain["id"])
         assert other["read"], "Receipt not visible to a different API client"
-        for itemid, expected in [("11"*16, "Scoped note 0"), ("44"*16, None),
+        for itemid, expected in [("11"*16, "Atenção à segunda versão"), ("44"*16, None),
                                  ("22"*16, "Scoped note 1"), ("33"*16, "Scoped note 2"),
-                                 ("55"*16, "Scoped note 0")]:
+                                 ("55"*16, "Atenção à segunda versão"), ("77"*16, "Scoped note 3")]:
             if not expected:
                 # Verify the empty state after the endpoint answers for the new
                 # title, not during the preceding skeleton/loading interval.
@@ -434,6 +533,17 @@ def player_ui(browser, origin, admin, session, w, h, video_bytes):
             else:
                 expect(region).to_have_count(0)
             fits_width(page, "title")
+            if itemid == "11"*16:
+                capture(page, out, f"series-details-{w}")
+        # ProviderIds alone are untrusted enrichment. Even an exact name/ID in them
+        # must not inherit a known warning. Wait for that item's heading to mount.
+        mistaken_queries = []
+        page.on("request", lambda r: mistaken_queries.append(r.url)
+                if "/Venaryo/Notices/Title?" in r.url and "tmdb=222" in r.url else None)
+        page.goto(base + "/item/" + "88"*16)
+        expect(page.get_by_role("heading", name="Only unverified enrichment").first).to_be_visible()
+        expect(page.locator('[data-ui="item-notices"]:visible')).to_have_count(0)
+        assert not mistaken_queries
         # A currently published banner must not overlay playback; assert actual
         # decoded progress with a short, silent local clip, not a 200 alone.
         page.goto(base + "/play/link?" + urlencode({"url": origin + "/notice-fixture.webm",
@@ -444,6 +554,44 @@ def player_ui(browser, origin, admin, session, w, h, video_bytes):
         assert feed(viewer, session)["unreadCount"] > 0
     print(f"PASS: {w}×{h} banner, inbox, exact film/series/anime/episode and playing frames", flush=True)
 
+
+
+def count_expiry(browser, origin, admin, session):
+    # The expiring notice is deliberately absent from the first page. Counting
+    # DOM rows or subtracting only locally loaded notices cannot give a correct total.
+    anchor = create(admin, content("Older expiring notice"), True)
+    for index in range(22):
+        create(admin, content(f"New persistent notice {index + 1}"), True)
+    deadline = int(time.time() * 1000) + 10000
+    req(admin, "PUT", f"{ADMIN}/{anchor['id']}",
+        body=dict(content(anchor["title"], expiresAt=deadline), expectedUpdatedAt=anchor["updatedAt"]))
+    with browser.new_context(base_url=origin, viewport={"width":390,"height":844},
+                             locale="en-US", service_workers="block") as ctx:
+        scoped_catalog_and_egress(ctx, origin, b"")
+        before = feed(ctx.request, session)
+        assert anchor["id"] not in active_ids(before) and len(before["items"]) == 20
+        assert before["countValidUntil"] == deadline and before["unreadCount"] > len(before["items"])
+        page = ctx.new_page()
+        saved_session(page, origin, session)
+        page.goto(origin+"/jellyfin/web/#/notices", wait_until="domcontentloaded")
+        count_label = page.locator('[data-ui="notice-unread-count"]:visible')
+        expect(count_label).to_contain_text(str(before["unreadCount"]))
+        nav = page.locator('[data-name="notices"]:visible').first
+        expect(nav).to_have_accessible_name(re.compile(rf"\({before['unreadCount']}\)"))
+        ctx.set_offline(True)
+        expect(count_label).to_have_count(0, timeout=16000)
+        expect(nav).not_to_have_accessible_name(re.compile(r"\(\d+\)"))
+        expect(page.locator('[data-action="mark-all-notices-read"]:visible')).to_have_count(0)
+        # Verify actual server time as well as the client clock; this cannot pass
+        # through an offline message that hides everything immediately.
+        page.wait_for_function("(at) => Date.now() >= at", arg=deadline, timeout=16000)
+        with page.expect_response(lambda r: urlsplit(r.url).path.endswith("/Venaryo/Notices")
+                                  and r.status == 200, timeout=18000):
+            ctx.set_offline(False)
+        after = feed(ctx.request, session)
+        assert after["unreadCount"] == before["unreadCount"] - 1
+        expect(count_label).to_contain_text(str(after["unreadCount"]))
+    print("PASS: off-page expiration suppresses stale unread totals offline; reconnection refreshes exact count", flush=True)
 
 
 def saved_session(page, origin, session):
@@ -517,6 +665,7 @@ def main():
     import tempfile
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--api-only", action="store_true", help="skip Chromium and FFmpeg")
+    parser.add_argument("--evidence-dir", type=Path, help="optional destination for screenshots of synthetic notices")
     parser.add_argument("--previous-root", type=Path, help="optional previously released checkout with web/core built; exercises both rollout directions")
     parser.add_argument("--released-client-dist", action="append", type=Path, help="web directory from a verified released desktop/Android binary (repeatable with --previous-root)")
     args = parser.parse_args()
@@ -536,13 +685,14 @@ def main():
                     with browser.new_context(base_url=fixture["origin"], service_workers="block") as dc:
                         scoped_catalog_and_egress(dc, fixture["origin"], b"")
                         dp = dc.new_page()
-                        with dp.expect_response(lambda r: r.url.endswith("/Users/Me") and r.status == 200):
+                        with dp.expect_response(lambda r: urlsplit(r.url).path.lower().endswith("/users/me") and r.status == 200):
                             dp.goto(fixture["origin"] + landing, wait_until="domcontentloaded")
                         dp.goto(fixture["origin"] + landing.split("#")[0] + "#/notices")
                         expect(dp.locator('[data-ui="notice-inbox"]:visible')).to_contain_text("Silent inbox maintenance")
-                    admin_ui(browser, fixture["origin"], password, admin)
+                    admin_ui(browser, fixture["origin"], password, admin, args.evidence_dir)
                     for width, height in ((320, 720), (390, 844), (768, 1024), (1366, 768)):
-                        player_ui(browser, fixture["origin"], admin, viewer, width, height, path.read_bytes())
+                        player_ui(browser, fixture["origin"], admin, viewer, width, height, path.read_bytes(), args.evidence_dir)
+                    count_expiry(browser, fixture["origin"], admin, viewer)
                     if args.previous_root:
                         rollout(pw, browser, args.previous_root, fixture, viewer, path.read_bytes(), args.released_client_dist)
                 finally:
