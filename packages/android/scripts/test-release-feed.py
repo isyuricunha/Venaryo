@@ -57,6 +57,9 @@ class FakeRepo:
         for name, raw in self.rows[tag][1].items():
             (folder / name).write_bytes(raw)
 
+    def ordered_archives(self, version):
+        return [tag for tag in self.rows if tag.endswith("-android-v" + version)]
+
     def manifest(self, tag):
         return self.rows[tag][1]["update.json"].decode()
 
@@ -106,6 +109,17 @@ class AndroidReleaseFeed(unittest.TestCase):
             self.assertEqual(len(repo.rows), 4)
             self.assertFalse(feed.valid_archive(archive, "0.1.26", ""))
             self.assertFalse(feed.valid_archive(archive, version, "-nightly"))
+            del repo.rows[channel][1]["update.json"]
+            self.assertEqual(feed.feed_state(repo, channel, "")[2], 27)
+            pointer["latest"]["versionCode"] = 25
+            repo.rows[channel][1]["update.json"] = json.dumps(pointer).encode()
+            with self.assertRaises(ValueError):
+                feed.feed_state(repo, channel, "")
+            del repo.rows[channel][1]["update.json"]
+            del repo.rows[feed.BRIDGE][1][pointer["apks"]["arm64-v8a"]["name"]]
+            with self.assertRaisesRegex(ValueError, "bridge APK"):
+                feed.publish(repo, folder, archive, channel, version, "",
+                             "Venaryo Android v" + version, "archive", "feed")
 
     def test_all_abis_and_modified_asset(self):
         for suffix in ("", "-nightly"):

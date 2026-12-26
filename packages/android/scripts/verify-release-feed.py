@@ -396,6 +396,9 @@ def feed_state(repo, feed, suffix):
         metadata(raw, "0.1.25")
         raw = json.dumps(envelope["latest"])
     current = metadata(raw, json.loads(raw)["version"], suffix)
+    if "latest" in envelope and (current["versionCode"] <= envelope["versionCode"]
+                                 or not current["archiveTag"].startswith("venaryo-v")):
+        raise ValueError("Invalid Android transition target")
     highest = max(highest, version_key(current["version"]))
     highcode = current["versionCode"]
     return release, highest, highcode, current
@@ -488,6 +491,12 @@ def publish(repo, folder, archive, feed, version, suffix, title, archive_notes, 
         envelope = metadata(repo.manifest(BRIDGE), "0.1.25")
         if envelope["archiveTag"] != BRIDGE or envelope["versionCode"] >= candidate["versionCode"]:
             raise ValueError("Invalid Android bridge")
+        # Refuse to promote a feed if legacy clients would receive a missing
+        # APK, a changed digest or a file of the wrong size.
+        for entry in envelope["apks"].values():
+            asset = bridge["assets"].get(entry["name"])
+            if not asset or asset["size"] != entry["size"] or asset["digest"] != "sha256:" + entry["sha256"]:
+                raise ValueError("Android bridge APK does not match its manifest")
         envelope["latest"] = candidate
 
     archived = repo.release(archive)

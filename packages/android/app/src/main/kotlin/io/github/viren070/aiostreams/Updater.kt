@@ -130,7 +130,8 @@ class Updater(
                 source.readUtf8()
             }).jsonObject
             // Older clients only understand the legacy archive tag at the root.
-            val update = manifest["latest"]?.jsonObject ?: manifest
+            val latest = manifest["latest"]?.jsonObject
+            val update = latest ?: manifest
             val version = update["version"]!!.jsonPrimitive.content
             check(Regex("[0-9]+\\.[0-9]+\\.[0-9]+").matches(version)) { activity.getString(R.string.update_damaged) }
             val code = update["versionCode"]!!.jsonPrimitive
@@ -141,6 +142,13 @@ class Updater(
             ).matches(archive)
             check(ordered || archive == "venaryo-android-v$version$suffix" || archive == "android-v$version$suffix") {
                 activity.getString(R.string.update_damaged)
+            }
+            if (latest != null) {
+                val bridgeCode = manifest["versionCode"]!!.jsonPrimitive
+                check(ordered && manifest["archiveTag"]!!.jsonPrimitive.content == "venaryo-android-v0.1.25" &&
+                    !bridgeCode.isString && bridgeCode.long in 1L until code.long) {
+                    activity.getString(R.string.update_damaged)
+                }
             }
             // Android installs nothing older, so leaving nightlies waits for the next release.
             if (code.long <= BuildConfig.VERSION_CODE) return@execute report("current")

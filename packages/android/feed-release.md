@@ -8,4 +8,4 @@ The latest Venaryo Android app, for Android 7.0 and later on phones, tablets and
 
 Not sure which? Phones from the last several years take the first; if Android says the app isn't compatible, take the second. Android asks once to allow installing apps from your browser or file manager.
 
-`update.json` points installed copies to immutable APKs in the matching versioned GitHub release. This channel keeps the friendly download filenames and the update manifest; versioned releases retain the actual update files.
+**Updating from 0.1.24 or earlier?** The automatic updater installs 0.1.25 first. Reopen Venaryo to receive the current release. The APK links above install this version directly.
