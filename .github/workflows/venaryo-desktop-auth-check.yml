@@ -1,0 +1,45 @@
+name: Venaryo Desktop auth smoke
+
+on:
+  pull_request:
+    branches: [Venaryo]
+    paths:
+      - 'packages/desktop/scripts/test-discord-macos.py'
+      - '.github/workflows/venaryo-desktop-auth-check.yml'
+  push:
+    branches: [Venaryo]
+    paths:
+      - 'packages/desktop/scripts/test-discord-macos.py'
+      - '.github/workflows/venaryo-desktop-auth-check.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-auth-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    name: Native synthetic auth (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Test the local mock and pinned identity checks
+        run: python3 -B packages/desktop/scripts/test-discord-macos.py --self-test
+      - name: Test WebCrypto and app callback on released Venaryo 0.1.7
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B packages/desktop/scripts/test-discord-macos.py --arch ${{ matrix.arch }}
