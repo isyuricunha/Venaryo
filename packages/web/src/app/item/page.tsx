@@ -92,7 +92,9 @@ export function ItemPage({
           refreshing={item.isFetching}
           onRefresh={() => void item.refetch()}
         />
-        <TitleNotices item={data} requestedId={itemId} />
+        {!item.isPlaceholderData && (
+          <TitleNotices item={data} requestedId={itemId} />
+        )}
       </PageMessage>
     );
   }
@@ -132,7 +134,9 @@ export function ItemPage({
         ) : (
           <ItemTrailerContext.Provider value={trailer.context}>
             <Header item={data} season={season} hero={hero} />
-            <TitleNotices item={data} requestedId={itemId} />
+            {!item.isPlaceholderData && (
+              <TitleNotices item={data} requestedId={itemId} />
+            )}
             {data.Type === 'Series' && (
               <Seasons
                 series={data}
