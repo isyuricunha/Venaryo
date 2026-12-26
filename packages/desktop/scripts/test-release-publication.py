@@ -4,6 +4,8 @@ import copy
 import importlib.util
 import json
 import shutil
+import subprocess
+import time
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -355,6 +357,118 @@ class DesktopPublication(unittest.TestCase):
         self.client.fail = None
         self.publish()
         self.assertEqual(self.client.releases[self.feed]["name"], "Venaryo Desktop v0.1.20")
+
+
+
+class DesktopRestTransport(unittest.TestCase):
+    repo_name = 'isyuricunha/Venaryo'
+    sha = 'a' * 40
+    feed = 'venaryo-desktop'
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.notes = self.root / 'notes.md'
+        self.notes.write_text('release notes')
+        self.file = self.root / 'venaryo-desktop-win-x64.exe'
+        self.file.write_bytes(b'fixture')
+        self.content_digest = 'sha256:' + pub.verify_feed.digest(self.file)
+        self.title = 'Venaryo Desktop v0.1.20'
+        self.release = dict(id=73, tag_name=self.feed, target_commitish=self.sha,
+                            draft=True, name=self.title, prerelease=False)
+        self.client = pub.Github(self.repo_name, self.sha, False)
+        self.endpoint = f'repos/{self.repo_name}/releases'
+
+    def test_created_id_visible_late_without_listing_or_duplicate_post(self):
+        absent = subprocess.CalledProcessError(1, ['gh'], stderr='gh: Not Found (HTTP 404)')
+        uploaded = dict(id=74, name=self.file.name, digest=self.content_digest,
+                        size=self.file.stat().st_size, state='uploaded')
+        finished = dict(self.release, draft=False)
+        responses = [json.dumps(self.release), absent, json.dumps(self.release),
+                     json.dumps(self.release), json.dumps([[]]), json.dumps(uploaded),
+                     json.dumps([[]]), json.dumps([[uploaded]]), json.dumps(self.release),
+                     json.dumps(finished), json.dumps(self.release), json.dumps(finished)]
+        with patch.object(pub, 'gh', side_effect=responses) as command:
+            with patch.object(time, 'sleep') as sleep:
+                self.client.create(self.feed, self.title, self.notes)
+                self.client.upload(self.feed, self.file)
+                self.client.finish(self.feed, self.title, self.notes)
+            self.assertEqual(sleep.call_count, 3)
+        calls = [call.args for call in command.call_args_list]
+        self.assertEqual(calls[0][:4], ('api', '--method', 'POST', self.endpoint))
+        self.assertIn('draft=true', calls[0])
+        self.assertIn('make_latest=false', calls[0])
+        self.assertEqual(calls[1], ('api', self.endpoint + '/73'))
+        binary = [call for call in calls if call[:3] == ('api', '--method', 'POST')][1]
+        self.assertEqual(binary[3], 'https://uploads.github.com/' + self.endpoint + '/73/assets?name=' + self.file.name)
+        self.assertIn('Content-Type: application/octet-stream', binary)
+        self.assertIn(f'Content-Length: {self.file.stat().st_size}', binary)
+        self.assertEqual(binary[-2:], ('--input', str(self.file)))
+        edits = [call for call in calls if call[:3] == ('api', '--method', 'PATCH')]
+        self.assertEqual(len(edits), 1)
+        self.assertEqual(edits[0][3], self.endpoint + '/73')
+        self.assertIn('draft=false', edits[0])
+        self.assertNotIn(self.endpoint + '?per_page=100', [call[-1] for call in calls])
+
+    def test_interrupted_rolling_draft_pins_id_from_listing_and_replaces_only_matching_asset(self):
+        old = dict(id=91, name=self.file.name, digest='sha256:' + '0'*64)
+        new = dict(id=92, name=self.file.name, digest=self.content_digest,
+                   size=self.file.stat().st_size, state='uploaded')
+        responses = [json.dumps([[self.release]]), json.dumps(self.release),
+                     json.dumps([[old]]), '', json.dumps([[old]]), json.dumps([[]]),
+                     json.dumps(new), json.dumps([[new]])]
+        with patch.object(pub, 'gh', side_effect=responses) as command:
+            with patch.object(time, 'sleep') as sleep:
+                self.assertEqual(self.client.release(self.feed)['id'], 73)
+                self.client.upload(self.feed, self.file, replace=True)
+            sleep.assert_called_once_with(1)
+        calls = [call.args for call in command.call_args_list]
+        self.assertEqual(calls[3], ('api', '--method', 'DELETE', self.endpoint + '/assets/91'))
+        self.assertTrue(calls[6][3].startswith('https://uploads.github.com/' + self.endpoint + '/73/assets?name='))
+        self.assertEqual(sum(call[:3] == ('api', '--method', 'POST') for call in calls), 1)
+
+    def test_create_timeout_never_repeats_post_or_uploads(self):
+        missing = subprocess.CalledProcessError(1, ['gh'], stderr='gh: Not Found (HTTP 404)')
+        with patch.object(pub, 'gh', side_effect=[json.dumps(self.release)] + [missing]*6) as command:
+            with patch.object(time, 'sleep') as sleep:
+                with self.assertRaisesRegex(ValueError, 'not visible'):
+                    self.client.create(self.feed, self.title, self.notes)
+            self.assertEqual(sleep.call_count, 5)
+        self.assertEqual(sum(c.args[:3] == ('api', '--method', 'POST') for c in command.call_args_list), 1)
+        self.assertEqual(command.call_count, 7)
+
+    def test_wrong_id_and_public_archive_never_mutated(self):
+        with patch.object(pub, 'gh', side_effect=[json.dumps([[self.release]]), json.dumps(dict(self.release, id=99))]) as command:
+            self.client.release(self.feed)
+            with self.assertRaisesRegex(ValueError, 'ID changed'):
+                self.client.release(self.feed)
+            self.assertEqual(command.call_count, 2)
+        archive = 'desktop-v0.1.20'
+        published = dict(self.release, tag_name=archive, draft=False)
+        with patch.object(pub, 'gh', side_effect=[json.dumps([[published]]), json.dumps(published)]) as command:
+            with self.assertRaisesRegex(ValueError, 'published desktop archive'):
+                self.client.upload(archive, self.file, replace=True)
+            with self.assertRaisesRegex(ValueError, 'published desktop archive'):
+                self.client.finish(archive, self.title, self.notes)
+            self.assertEqual(command.call_count, 2)
+
+    def test_upload_rejects_wrong_digest_or_id(self):
+        good = dict(id=74, name=self.file.name, digest=self.content_digest,
+                    size=self.file.stat().st_size, state='uploaded')
+        # Neither an inconsistent upload response nor a different visible asset
+        # may be mistaken for the bytes selected by the verified staging step.
+        for response, visible in ((dict(good, digest='sha256:' + '0'*64), None),
+                                  (good, dict(good, id=75))):
+            client = pub.Github(self.repo_name, self.sha, False)
+            responses = [json.dumps([[self.release]]), json.dumps([[]]), json.dumps(response)]
+            if visible is not None:
+                responses.append(json.dumps([[visible]]))
+            with patch.object(pub, 'gh', side_effect=responses) as command:
+                with self.assertRaisesRegex(ValueError, 'asset returned|identity or digest changed'):
+                    client.upload(self.feed, self.file)
+                self.assertEqual(sum(c.args[:3] == ('api', '--method', 'POST') for c in command.call_args_list), 1)
+                self.assertFalse(any(c.args[:3] == ('api', '--method', 'PATCH') for c in command.call_args_list))
 
 
 if __name__ == "__main__":

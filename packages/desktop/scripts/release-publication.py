@@ -8,6 +8,8 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
+from urllib.parse import quote
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -129,18 +131,49 @@ class Github:
             raise ValueError("Invalid publication repository or revision")
         self.repo = repo
         self.sha = sha
-        self.prerelease = f"--prerelease={str(prerelease).lower()}"
+        self.prerelease = str(prerelease).lower()
+        self._release_ids = {}
 
     def list_releases(self):
         pages = json.loads(gh("api", "--paginate", "--slurp", f"repos/{self.repo}/releases?per_page=100"))
         return [release for page in pages for release in page]
 
+    def remember(self, tag, release):
+        if not isinstance(release, dict):
+            raise ValueError('Invalid GitHub desktop release response')
+        release_id = release.get('id')
+        if type(release_id) is not int or release_id <= 0 or release.get('tag_name') != tag:
+            raise ValueError('GitHub returned an unexpected desktop release identity')
+        if tag in self._release_ids and self._release_ids[tag] != release_id:
+            raise ValueError('Desktop release ID changed')
+        self._release_ids[tag] = release_id
+        return release
+
     def release(self, tag):
-        # Never confuse an unavailable API or denied access with an absent release.
-        matches = [release for release in self.list_releases() if release["tag_name"] == tag]
+        if tag in self._release_ids:
+            release_id = self._release_ids[tag]
+            for delay in (0, 1, 2, 4, 8, 16):
+                if delay:
+                    time.sleep(delay)
+                try:
+                    row = json.loads(gh('api', f'repos/{self.repo}/releases/{release_id}'))
+                except subprocess.CalledProcessError as error:
+                    if not re.search(r'\(HTTP 404\)', error.stderr or ''):
+                        raise
+                    continue
+                return self.remember(tag, row)
+            raise ValueError('Created desktop release ID is not visible yet')
+        # A new process can recover an interrupted draft by its exact tag.
+        matches = [release for release in self.list_releases() if release['tag_name'] == tag]
         if len(matches) > 1:
-            raise ValueError(f"Duplicate release: {tag}")
-        return matches[0] if matches else None
+            raise ValueError(f'Duplicate release: {tag}')
+        return self.remember(tag, matches[0]) if matches else None
+
+    def require_release(self, tag):
+        row = self.release(tag)
+        if row is None:
+            raise ValueError(f'Desktop release is missing: {tag}')
+        return row
 
     def asset_records(self, release):
         if release is None:
@@ -210,19 +243,86 @@ class Github:
         gh("release", "download", tag, "--pattern", "*", "--dir", str(directory))
 
     def create(self, tag, title, notes):
-        verify_tag = ["--verify-tag"] if tag.startswith("desktop-v") else []
-        gh("release", "create", tag, "--target", self.sha, "--latest=false", "--draft", self.prerelease,
-           *verify_tag, "--title", title, "--notes-file", str(notes))
+        if tag.startswith('desktop-v') and self.tag_commit(tag) != self.sha:
+            raise ValueError('Versioned archive tag is not reserved for this commit')
+        # The creation result supplies the exact draft ID even when GitHub's
+        # paginated release listing has not caught up with the write.
+        row = json.loads(gh('api', '--method', 'POST', f'repos/{self.repo}/releases',
+                            '-f', 'tag_name=' + tag, '-f', 'target_commitish=' + self.sha,
+                            '-f', 'name=' + title, '-f', 'body=' + Path(notes).read_text(),
+                            '-F', 'draft=true', '-F', 'prerelease=' + self.prerelease,
+                            '-f', 'make_latest=false'))
+        self.remember(tag, row)
+        if (row.get('draft') is not True or row.get('target_commitish') != self.sha
+                or row.get('prerelease') is not (self.prerelease == 'true')):
+            raise ValueError('Created desktop release is not the intended private draft')
+        visible = self.require_release(tag)
+        if visible.get('draft') is not True or visible.get('target_commitish') != self.sha:
+            raise ValueError('Created desktop draft changed')
 
     def upload(self, tag, file, replace=False):
-        args = ["release", "upload", tag, str(file)]
-        if replace:
-            args.append("--clobber")
-        gh(*args)
+        release = self.require_release(tag)
+        if tag.startswith('desktop-v') and (release.get('draft') is not True or not self.same_sha(release, tag)):
+            raise ValueError('Refusing to change a nonmatching or published desktop archive')
+        name = filename(file.name)
+        expected = 'sha256:' + verify_feed.digest(file)
+        before = self.asset_records(release).get(name)
+        if replace != (before is not None):
+            raise ValueError('Desktop asset existence changed before upload')
+        if before is not None:
+            old_id = before.get('id')
+            if type(old_id) is not int or old_id <= 0:
+                raise ValueError('Invalid desktop asset ID')
+            gh('api', '--method', 'DELETE', f'repos/{self.repo}/releases/assets/{old_id}')
+            for delay in (0, 1, 2, 4, 8, 16):
+                if delay:
+                    time.sleep(delay)
+                old = self.asset_records(release).get(name)
+                if old is None:
+                    break
+                if old.get('id') != old_id:
+                    raise ValueError('Desktop asset was replaced by another writer')
+            else:
+                raise ValueError('Deleted desktop asset remains visible')
+        url = f'https://uploads.github.com/repos/{self.repo}/releases/{release["id"]}/assets?name={quote(name, safe="")}'
+        uploaded = json.loads(gh('api', '--method', 'POST', url, '-H', 'Content-Type: application/octet-stream', '-H', f'Content-Length: {file.stat().st_size}', '--input', str(file)))
+        uploaded_id = uploaded.get('id')
+        if (type(uploaded_id) is not int or uploaded_id <= 0 or uploaded.get('name') != name
+                or uploaded.get('size') != file.stat().st_size or uploaded.get('state') != 'uploaded'
+                or uploaded.get('digest') not in (None, expected)):
+            raise ValueError('Unexpected desktop asset returned from upload')
+        for delay in (0, 1, 2, 4, 8, 16):
+            if delay:
+                time.sleep(delay)
+            visible = self.asset_records(release).get(name)
+            if visible is None:
+                continue
+            if visible.get('id') != uploaded_id or visible.get('digest') not in (None, expected):
+                raise ValueError('Desktop uploaded asset identity or digest changed')
+            if visible.get('digest') == expected and visible.get('size') == file.stat().st_size and visible.get('state') == 'uploaded':
+                return
+        raise ValueError('Desktop uploaded asset digest is not visible yet')
 
     def finish(self, tag, title, notes):
-        gh("release", "edit", tag, "--title", title, "--notes-file", str(notes),
-           "--draft=false", self.prerelease, "--latest=false")
+        release = self.require_release(tag)
+        if tag.startswith('desktop-v') and (release.get('draft') is not True or not self.same_sha(release, tag)):
+            raise ValueError('Refusing to edit a nonmatching or published desktop archive')
+        updated = json.loads(gh('api', '--method', 'PATCH', f'repos/{self.repo}/releases/{release["id"]}',
+                                '-f', 'name=' + title, '-f', 'body=' + Path(notes).read_text(),
+                                '-F', 'draft=false', '-F', 'prerelease=' + self.prerelease,
+                                '-f', 'make_latest=false'))
+        self.remember(tag, updated)
+        if (updated.get('draft') is not False or updated.get('name') != title
+                or updated.get('prerelease') is not (self.prerelease == 'true')):
+            raise ValueError('Desktop publication response did not match the requested release')
+        for delay in (0, 1, 2, 4, 8, 16):
+            if delay:
+                time.sleep(delay)
+            visible = self.require_release(tag)
+            if (visible.get('draft') is False and visible.get('name') == title
+                    and visible.get('prerelease') is (self.prerelease == 'true')):
+                return
+        raise ValueError('Desktop publication is not visible yet')
 
 
 def ensure_archive(client, archive, files, hashes, title, notes):
