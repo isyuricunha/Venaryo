@@ -27,6 +27,5 @@ Not sure which? Apple menu → About This Mac shows "Chip" on Apple silicon and 
 
 - **AppImage:** runs on any distribution and keeps itself up to date. Make the file executable (`chmod +x` and its name, or Properties → Permissions), then open it.
 - **.deb:** for Ubuntu 24.04, Linux Mint 22, Debian 13 and later. Install it with `sudo apt install ./` and the file's name; download the newer file and install it the same way to update.
-- **Flatpak:** install it with `flatpak install --user` and the file's name, or open it in your software centre. It does not update itself yet: install the newer file over it to update.
 
 The other files are what installed copies update from.

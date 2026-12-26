@@ -224,9 +224,9 @@ jobs:
             --packAuthors Venaryo --icon packages/desktop/app/icons/venaryo.ico `
             --channel $env:CHANNEL --runtime win-${{ matrix.arch }} --outputDir releases
           if ($LASTEXITCODE -ne 0) { throw 'vpk pack failed' }
-          $name = "aiostreams-desktop-$env:CHANNEL"
-          Move-Item "releases/aiostreams-desktop-$env:CHANNEL-Setup.exe" "releases/$name.exe" -Force
-          Move-Item "releases/aiostreams-desktop-$env:CHANNEL-Portable.zip" "releases/$name.zip" -Force
+          $name = "venaryo-desktop-$env:CHANNEL"
+          Move-Item "releases/venaryo-desktop-$env:CHANNEL-Setup.exe" "releases/$name.exe" -Force
+          Move-Item "releases/venaryo-desktop-$env:CHANNEL-Portable.zip" "releases/$name.zip" -Force
 
       - name: Publish to the feed
         run: |
@@ -243,7 +243,7 @@ jobs:
 
       - name: Attach to the release
         if: ${{ inputs.release != '' }}
-        run: gh release upload ${{ inputs.release }} "releases/aiostreams-desktop-$env:CHANNEL.exe" "releases/aiostreams-desktop-$env:CHANNEL.zip" --clobber
+        run: gh release upload ${{ inputs.release }} "releases/venaryo-desktop-$env:CHANNEL.exe" "releases/venaryo-desktop-$env:CHANNEL.zip" --clobber
 
   macos:
     name: macOS ${{ matrix.arch }}
@@ -342,7 +342,7 @@ jobs:
             --packAuthors Venaryo --channel "$CHANNEL" --runtime osx-${{ matrix.arch }} \
             --outputDir releases
           ls -l releases
-          name="aiostreams-desktop-$CHANNEL"
+          name="venaryo-desktop-$CHANNEL"
           mv releases/*"-$CHANNEL-Setup.pkg" "releases/$name.pkg"
           # Velopack adds its updater after the bundle was sealed. The installer is fine,
           # since installed files are not quarantined, but a downloaded zip is checked.
@@ -374,7 +374,7 @@ jobs:
 
       - name: Attach to the release
         if: ${{ inputs.release != '' }}
-        run: gh release upload "${{ inputs.release }}" "releases/aiostreams-desktop-$CHANNEL.pkg" "releases/aiostreams-desktop-$CHANNEL.zip" --clobber
+        run: gh release upload "${{ inputs.release }}" "releases/venaryo-desktop-$CHANNEL.pkg" "releases/venaryo-desktop-$CHANNEL.zip" --clobber
 
   flatpak:
     name: Linux Flatpak ${{ matrix.arch }}
@@ -447,14 +447,14 @@ jobs:
           grep -q "^version = \"$VERSION\"" packages/desktop/Cargo.toml
           sh packages/desktop/scripts/make-flatpak.sh
           mkdir -p releases
-          mv "$FLATPAK_WORK/io.github.viren070.aiostreams.flatpak" "releases/aiostreams-desktop-$CHANNEL.flatpak"
+          mv "$FLATPAK_WORK/io.github.viren070.aiostreams.flatpak" "releases/venaryo-desktop-$CHANNEL.flatpak"
 
       - name: Publish to the feed
-        run: gh release upload "$FEED" "releases/aiostreams-desktop-$CHANNEL.flatpak" --clobber
+        run: gh release upload "$FEED" "releases/venaryo-desktop-$CHANNEL.flatpak" --clobber
 
       - name: Attach to the release
         if: ${{ inputs.release != '' }}
-        run: gh release upload "${{ inputs.release }}" "releases/aiostreams-desktop-$CHANNEL.flatpak" --clobber
+        run: gh release upload "${{ inputs.release }}" "releases/venaryo-desktop-$CHANNEL.flatpak" --clobber
 
   # Everything the app loads bundled into one file, which updates itself through Velopack.
   appimage:
@@ -523,7 +523,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xvfb xauth
-          ./packages/desktop/scripts/smoke-linux.sh "releases/aiostreams-desktop-$CHANNEL.AppImage"
+          ./packages/desktop/scripts/smoke-linux.sh "releases/venaryo-desktop-$CHANNEL.AppImage"
 
       - name: Publish to the feed
         run: |
@@ -545,7 +545,7 @@ jobs:
 
       - name: Attach to the release
         if: ${{ inputs.release != '' }}
-        run: gh release upload "${{ inputs.release }}" "releases/aiostreams-desktop-$CHANNEL.AppImage" --clobber
+        run: gh release upload "${{ inputs.release }}" "releases/venaryo-desktop-$CHANNEL.AppImage" --clobber
 
   # For Ubuntu 24.04, Debian 13 and later, whose GTK and WebKitGTK it uses.
   deb:
@@ -606,19 +606,19 @@ jobs:
           cargo build --release
 
       - name: Pack
-        run: ./packages/desktop/scripts/make-deb.sh "releases/aiostreams-desktop-$CHANNEL.deb"
+        run: ./packages/desktop/scripts/make-deb.sh "releases/venaryo-desktop-$CHANNEL.deb"
 
       - name: Smoke test
         run: |
-          sudo apt-get install -y "./releases/aiostreams-desktop-$CHANNEL.deb"
+          sudo apt-get install -y "./releases/venaryo-desktop-$CHANNEL.deb"
           ./packages/desktop/scripts/smoke-linux.sh aiostreams-desktop
 
       - name: Publish to the feed
-        run: gh release upload "$FEED" "releases/aiostreams-desktop-$CHANNEL.deb" --clobber
+        run: gh release upload "$FEED" "releases/venaryo-desktop-$CHANNEL.deb" --clobber
 
       - name: Attach to the release
         if: ${{ inputs.release != '' }}
-        run: gh release upload "${{ inputs.release }}" "releases/aiostreams-desktop-$CHANNEL.deb" --clobber
+        run: gh release upload "${{ inputs.release }}" "releases/venaryo-desktop-$CHANNEL.deb" --clobber
 
   # Arch's recipe for this release's .debs, as the AUR would hold it.
   pkgbuild:
@@ -638,20 +638,20 @@ jobs:
 
       - name: Fill in the version and checksums
         run: |
-          gh release download "$RELEASE" -p 'aiostreams-desktop-linux-*.deb' -D debs
-          x64=$(sha256sum debs/aiostreams-desktop-linux-x64.deb | cut -d' ' -f1)
-          arm64=$(sha256sum debs/aiostreams-desktop-linux-arm64.deb | cut -d' ' -f1)
-          mkdir -p aiostreams-desktop-bin
+          gh release download "$RELEASE" -p 'venaryo-desktop-linux-*.deb' -D debs
+          x64=$(sha256sum debs/venaryo-desktop-linux-x64.deb | cut -d' ' -f1)
+          arm64=$(sha256sum debs/venaryo-desktop-linux-arm64.deb | cut -d' ' -f1)
+          mkdir -p venaryo-desktop-bin
           sed -e "s/@VERSION@/$VERSION/" -e "s/@SHA256_X86_64@/$x64/" -e "s/@SHA256_AARCH64@/$arm64/" \
-            packages/desktop/linux/aur/PKGBUILD >aiostreams-desktop-bin/PKGBUILD
+            packages/desktop/linux/aur/PKGBUILD >venaryo-desktop-bin/PKGBUILD
           # makepkg also fetches the x64 .deb by the recipe's own URL and checks its sum.
-          docker run --rm -v "$PWD/aiostreams-desktop-bin:/pkg" archlinux:latest bash -c '
+          docker run --rm -v "$PWD/venaryo-desktop-bin:/pkg" archlinux:latest bash -c '
             set -e
             pacman -Sy --noconfirm --needed base-devel >/dev/null
             useradd -m builder && cp /pkg/PKGBUILD /home/builder/ && chown builder /home/builder/PKGBUILD
             su builder -c "cd && makepkg --verifysource >&2 && makepkg --printsrcinfo" >/pkg/.SRCINFO'
-          cat aiostreams-desktop-bin/PKGBUILD aiostreams-desktop-bin/.SRCINFO
-          tar -czf aiostreams-desktop-bin.tar.gz aiostreams-desktop-bin
+          cat venaryo-desktop-bin/PKGBUILD venaryo-desktop-bin/.SRCINFO
+          tar -czf venaryo-desktop-bin.tar.gz venaryo-desktop-bin
 
       - name: Attach to the release
-        run: gh release upload "$RELEASE" aiostreams-desktop-bin.tar.gz --clobber
+        run: gh release upload "$RELEASE" venaryo-desktop-bin.tar.gz --clobber
