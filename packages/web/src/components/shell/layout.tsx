@@ -30,6 +30,7 @@ import { Sidebar, type SidebarItem } from '@aiostreams/ui/shared/sidebar';
 import { cn } from '@aiostreams/ui/core/styling';
 import { useMediaQuery } from '@aiostreams/ui/hooks/media-query';
 import { useSession } from '@/lib/jellyfin/session';
+import { useNoticesNav } from '@/features/notices/inbox';
 import { useLiveTvShown } from '@/features/live-tv/live-tv';
 import { useCanSwitch } from '@/lib/profiles';
 import { navigate, to } from '@/lib/paths';
@@ -149,6 +150,10 @@ export function WebLayout() {
   useServerEvents(playing);
   const playback = usePlayback();
   const trailerCovers = useTrailerCovers();
+  const notices = useNoticesNav(
+    pathname,
+    !playing && !playback && !trailerCovers
+  );
   usePlayerLeaving();
   // Another user, or signing out, takes what played with the pages.
   React.useEffect(() => closePlayback, [user.Id]);
@@ -250,6 +255,7 @@ export function WebLayout() {
       onClick: () => navigate(to.favourites()),
     },
     ...(live ? [live] : []),
+    ...(notices ? [notices] : []),
     calendar,
     activity,
     playlists,

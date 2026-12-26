@@ -55,7 +55,7 @@ export function MobileNav({
             <NavTab
               key={item.id}
               data-ui="mobile-nav-item"
-              data-shown={onBar(item) || undefined}
+              data-shown={onBar(item) || item.id === 'notices' || undefined}
               item={item}
               icon={Icon && <Icon className={named ? 'text-xl' : 'text-2xl'} />}
               onClick={select(item)}

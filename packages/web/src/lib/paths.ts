@@ -9,6 +9,7 @@ import type { BaseItemDto } from './jellyfin/types';
 
 export const to = {
   home: '/',
+  notices: '/notices',
   history: '/history',
   downloads: '/downloads',
   calendar: (month?: string) =>

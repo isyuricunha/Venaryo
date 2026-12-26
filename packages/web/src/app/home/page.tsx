@@ -57,6 +57,7 @@ import { NoCatalogs } from '@/components/media/no-catalogs';
 import { FILL_WINDOW, PAGE_TOP } from '@/components/shell/page';
 import type { BaseItemDto } from '@/lib/jellyfin/types';
 import { currentHost } from '@/lib/hosts';
+import { NoticeBanner } from '@/features/notices/inbox';
 
 const HERO_ITEMS = 8;
 const HERO_MAX = 10;
@@ -150,6 +151,7 @@ export function HomePage() {
 
   const rows = (
     <>
+      <NoticeBanner />
       <EpisodeRow
         id="resume"
         title={t`Continue watching`}

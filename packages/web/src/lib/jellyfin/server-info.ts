@@ -10,6 +10,7 @@ export type Feature =
   | 'configSignIn'
   | 'users'
   | 'history'
+  | 'notices'
   | 'playedUpTo'
   | 'dropped'
   | 'refreshVersions'

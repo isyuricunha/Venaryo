@@ -15,6 +15,7 @@ import { navigate, setNavigator, to } from './lib/paths';
 import { lastCatalog } from './lib/settings';
 import { openStartPage } from './lib/start-page';
 import { HomePage } from './app/home/page';
+import { NoticesPage } from './features/notices/inbox';
 import { DiscoverIndex, DiscoverPage } from './app/discover/page';
 import { FavouritesPage } from './app/favourites/page';
 import { CalendarPage } from './app/calendar/page';
@@ -51,6 +52,12 @@ const homeRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: '/',
   staticData: { page: () => <HomePage /> },
+});
+
+const noticesRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: '/notices',
+  staticData: { page: () => <NoticesPage /> },
 });
 
 const historyRoute = createRoute({
@@ -262,6 +269,7 @@ function PlayRouteView(): null {
 const routeTree = rootRoute.addChildren([
   shellRoute.addChildren([
     homeRoute,
+    noticesRoute,
     historyRoute,
     downloadsRoute,
     favouritesRoute,
