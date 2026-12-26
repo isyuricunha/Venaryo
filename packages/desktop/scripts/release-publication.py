@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -99,12 +100,20 @@ def validate_identity(version, channel, archive):
     return suffix, f"venaryo-desktop{suffix}", f"Venaryo Desktop v{version}" + (" nightly" if suffix else "")
 
 
-def feed_guard(release, version, suffix):
+def feed_guard(release, version, suffix, assets=None):
     if release is None:
         return
     match = re.fullmatch(r"Venaryo Desktop v([0-9]+\.[0-9]+\.[0-9]+)" + (" nightly" if suffix else ""), release["name"])
     if not match or version_tuple(match.group(1)) > version_tuple(version):
         raise ValueError("Existing desktop feed has unexpected identity or newer version")
+    # A partial promotion can leave the visible title behind its uploaded
+    # immutable packages. Reject an older queued run in that state too.
+    for name in assets or {}:
+        package = re.fullmatch(r"venaryo-desktop-([0-9]+\.[0-9]+\.[0-9]+)-"
+                               r"(?:win|osx|linux)-(?:x64|arm64)" + re.escape(suffix)
+                               + r"-(?:full|delta)\.nupkg", name)
+        if package and version_tuple(package.group(1)) > version_tuple(version):
+            raise ValueError("A newer desktop version is already staged")
 
 
 def gh(*args):
@@ -149,6 +158,9 @@ class Github:
             return release["target_commitish"] == self.sha
         return json.loads(gh("api", f"repos/{self.repo}/commits/{tag}"))["sha"] == self.sha
 
+    def download(self, tag, directory):
+        gh("release", "download", tag, "--pattern", "*", "--dir", str(directory))
+
     def create(self, tag, title, notes):
         gh("release", "create", tag, "--target", self.sha, "--latest=false", "--draft", self.prerelease,
            "--title", title, "--notes-file", str(notes))
@@ -171,7 +183,7 @@ def ensure_archive(client, archive, files, hashes, title, notes):
         raise ValueError("Versioned archive belongs to a different commit")
     remote = client.assets(release)
     if any(name in remote and remote[name] != hashes[name] for name in files):
-        raise ValueError("Versioned archive contains different immutable bytes")
+        raise ValueError("Incomplete archive draft differs: retry with its original staged artifacts; do not overwrite its bytes")
     if release is not None and not release["draft"] and not files.keys() <= remote.keys():
         raise ValueError("Published desktop archive is incomplete; refusing to alter it")
     if release is None:
@@ -197,20 +209,87 @@ def notes_for(template, repo, tag, suffix, out):
     return out
 
 
+def preflight(client, version, channel, archive):
+    suffix, feed, _ = validate_identity(version, channel, archive)
+    rolling = client.release(feed)
+    feed_guard(rolling, version, suffix, client.assets(rolling))
+    client.guard_tag(archive)
+    existing = client.release(archive)
+    if existing is not None and not client.same_sha(existing, archive):
+        raise ValueError("Versioned archive belongs to a different commit")
+    return existing is not None and not existing["draft"]
+
+
+def recover_archive(client, archive, release, directory, version, suffix):
+    """Use the original published bytes, even after Actions artifacts expire."""
+    remote = client.assets(release)
+    if not remote:
+        raise ValueError("Published desktop archive is empty")
+    for name, digest in remote.items():
+        filename(name)
+        if not digest or not re.fullmatch(r"sha256:[a-f0-9]{64}", digest):
+            raise ValueError("Missing authoritative GitHub archive digest")
+    downloaded = directory / "downloaded"
+    downloaded.mkdir()
+    client.download(archive, downloaded)
+    files = {file.name: file for file in downloaded.iterdir()}
+    if files.keys() != remote.keys():
+        raise ValueError("Published desktop archive download is incomplete")
+    for name, file in files.items():
+        if not file.is_file() or file.is_symlink() or "sha256:" + verify_feed.digest(file) != remote[name]:
+            raise ValueError(f"Published archive digest mismatch: {name}")
+    staged = directory / "staged"
+    staged.mkdir()
+    for channel in CHANNELS:
+        name = channel + suffix
+        channel_dir = staged / ("desktop-stage-" + name)
+        channel_dir.mkdir()
+        for file in file_set(downloaded, name, version):
+            (channel_dir / file.name).hardlink_to(file)
+        if channel.startswith("linux-"):
+            deb = staged / ("desktop-stage-deb-" + name)
+            deb.mkdir()
+            asset = f"venaryo-desktop-{name}.deb"
+            (deb / asset).hardlink_to(downloaded / asset)
+    recovered = collect(staged, version, suffix)
+    if remote.keys() - recovered.keys() - {"venaryo-desktop-bin.tar.gz"}:
+        raise ValueError("Unexpected assets in published archive")
+    current = client.release(archive)
+    if current is None or current["draft"] or not client.same_sha(current, archive) or client.assets(current) != remote:
+        raise ValueError("Published archive changed during recovery")
+    return recovered
+
+
 def publish(client, directory, version, channel, archive, template, work):
     suffix, feed, title = validate_identity(version, channel, archive)
-    files = collect(directory, version, suffix)
+    reusable = preflight(client, version, channel, archive)
+    if reusable:
+        # The complete, immutable version is authoritative, not a rebuild or a
+        # previously successful workflow's now-expired Actions artifacts.
+        release = client.release(archive)
+        if release is None or release["draft"] or not client.same_sha(release, archive):
+            raise ValueError("Published archive changed after preflight")
+        with tempfile.TemporaryDirectory(prefix="desktop-archive-", dir=work) as tmp:
+            files = recover_archive(client, archive, release, Path(tmp), version, suffix)
+            publish_files(client, files, version, suffix, feed, title, archive, template, work, True)
+    else:
+        files = collect(directory, version, suffix)
+        publish_files(client, files, version, suffix, feed, title, archive, template, work, False)
+
+
+def publish_files(client, files, version, suffix, feed, title, archive, template, work, recovered):
     hashes = {name: "sha256:" + verify_feed.digest(file) for name, file in files.items()}
     rolling = client.release(feed)
-    feed_guard(rolling, version, suffix)
     remote = client.assets(rolling)
+    feed_guard(rolling, version, suffix, remote)
     # Packages of previous versions may still be referenced by old clients.
     # If an immutable package differs, do not change either public release.
     if any(name.endswith(".nupkg") and name in remote and remote[name] != hashes[name] for name in files):
         raise ValueError("Existing rolling feed package bytes differ")
     archive_notes = notes_for(template, client.repo, archive, suffix, Path(work) / "archive-notes.md")
     rolling_notes = notes_for(template, client.repo, feed, suffix, Path(work) / "rolling-notes.md")
-    ensure_archive(client, archive, files, hashes, title, archive_notes)
+    if not recovered:
+        ensure_archive(client, archive, files, hashes, title, archive_notes)
 
     # No update pointer or visible title is changed before the complete archive
     # has been validated. The calling workflow serializes all desktop promotions.
@@ -251,11 +330,8 @@ def main():
     suffix, feed, _ = validate_identity(args.version, args.channel, args.archive)
     client = Github(os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_SHA"], bool(suffix))
     if args.command == "preflight":
-        feed_guard(client.release(feed), args.version, suffix)
-        client.guard_tag(args.archive)
-        archive = client.release(args.archive)
-        if archive is not None and not client.same_sha(archive, args.archive):
-            raise ValueError("Versioned archive belongs to a different commit")
+        reusable = preflight(client, args.version, args.channel, args.archive)
+        print('reuse=' + str(reusable).lower())
     else:
         publish(client, args.directory, args.version, args.channel, args.archive, args.template, args.work)
 

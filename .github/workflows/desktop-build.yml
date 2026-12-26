@@ -32,6 +32,8 @@ env:
 jobs:
   # The page every build ships, built once.
   web:
+    needs: feed
+    if: needs.feed.outputs.reuse != 'true'
     permissions:
       contents: read
     runs-on: ubuntu-latest
@@ -54,10 +56,13 @@ jobs:
           name: web
           path: packages/web/dist-standalone
           retention-days: 1
+          overwrite: true
 
   # The Rust crates' licences, a page and a list for the app per target, made once for
   # every build; cargo-about fails on a licence that about.toml does not accept.
   licences:
+    needs: feed
+    if: needs.feed.outputs.reuse != 'true'
     permissions:
       contents: read
     runs-on: ubuntu-latest
@@ -115,9 +120,12 @@ jobs:
           name: licences
           path: packages/desktop/licences
           retention-days: 1
+          overwrite: true
 
   # Read-only preflight: no public release or title changes during builds.
   feed:
+    outputs:
+      reuse: ${{ steps.preflight.outputs.reuse }}
     permissions:
       contents: read
     runs-on: ubuntu-24.04
@@ -134,22 +142,24 @@ jobs:
           sparse-checkout: packages/desktop/scripts
           persist-credentials: false
       - name: Test publication ordering and validate release identity
+        id: preflight
         shell: bash
         run: |
           python3 -B packages/desktop/scripts/test-release-publication.py
           if [[ "$PLATFORMS" != all ]]; then
             # Partial builds are validation only.
             test -z "$RELEASE"
+            echo "reuse=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          python3 -B packages/desktop/scripts/release-publication.py preflight "$VERSION" "$CHANNEL" "$RELEASE"
+          python3 -B packages/desktop/scripts/release-publication.py preflight "$VERSION" "$CHANNEL" "$RELEASE" >> "$GITHUB_OUTPUT"
 
   windows:
     permissions:
       contents: read
     name: Windows ${{ matrix.arch }}
     needs: [web, feed, licences]
-    if: inputs.platforms == 'all' || inputs.platforms == 'windows'
+    if: needs.feed.outputs.reuse != 'true' && (inputs.platforms == 'all' || inputs.platforms == 'windows')
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:
@@ -251,13 +261,14 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
+          overwrite: true
 
   macos:
     permissions:
       contents: read
     name: macOS ${{ matrix.arch }}
     needs: [web, feed, licences]
-    if: inputs.platforms == 'all' || inputs.platforms == 'macos'
+    if: needs.feed.outputs.reuse != 'true' && (inputs.platforms == 'all' || inputs.platforms == 'macos')
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
@@ -383,6 +394,7 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
+          overwrite: true
 
   flatpak:
     permissions:
@@ -473,7 +485,7 @@ jobs:
       contents: read
     name: Linux AppImage ${{ matrix.arch }}
     needs: [web, feed, licences]
-    if: inputs.platforms == 'all' || inputs.platforms == 'linux'
+    if: needs.feed.outputs.reuse != 'true' && (inputs.platforms == 'all' || inputs.platforms == 'linux')
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:
@@ -550,6 +562,7 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
+          overwrite: true
 
   # For Ubuntu 24.04, Debian 13 and later, whose GTK and WebKitGTK it uses.
   deb:
@@ -557,7 +570,7 @@ jobs:
       contents: read
     name: Linux .deb ${{ matrix.arch }}
     needs: [web, feed, licences]
-    if: inputs.platforms == 'all' || inputs.platforms == 'linux'
+    if: needs.feed.outputs.reuse != 'true' && (inputs.platforms == 'all' || inputs.platforms == 'linux')
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
@@ -628,11 +641,17 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
+          overwrite: true
 
   archive:
     name: Publish verified desktop archive and update feed
-    needs: [windows, macos, appimage, deb]
-    if: inputs.release != '' && inputs.platforms == 'all'
+    needs: [feed, windows, macos, appimage, deb]
+    if: >-
+      always() && !cancelled() && inputs.release != '' && inputs.platforms == 'all'
+      && needs.feed.result == 'success'
+      && (needs.feed.outputs.reuse == 'true'
+          || (needs.windows.result == 'success' && needs.macos.result == 'success'
+              && needs.appimage.result == 'success' && needs.deb.result == 'success'))
     permissions:
       contents: write
     runs-on: ubuntu-24.04
@@ -650,7 +669,14 @@ jobs:
             packages/desktop/scripts
           sparse-checkout-cone-mode: false
           persist-credentials: false
+      # Recheck on an archive-job-only rerun: a prior successful preflight may
+      # predate the published archive, and the build artifacts may have expired.
+      - name: Recheck whether the authoritative archive already exists
+        id: recovery
+        shell: bash
+        run: python3 -B packages/desktop/scripts/release-publication.py preflight "$VERSION" "$CHANNEL" "$RELEASE" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v8
+        if: steps.recovery.outputs.reuse != 'true'
         with:
           pattern: desktop-stage-*
           path: staged
@@ -662,7 +688,7 @@ jobs:
 
   # Arch's recipe for this release's .debs, as the AUR would hold it.
   pkgbuild:
-    needs: [deb, archive]
+    needs: archive
     if: inputs.release != '' && inputs.platforms == 'all' && inputs.channel == 'stable'
     permissions:
       contents: write

@@ -3,6 +3,7 @@
 import copy
 import importlib.util
 import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -19,6 +20,7 @@ class FakeGithub:
     def __init__(self):
         self.releases = {}
         self.writes = []
+        self.bytes = {}
         self.fail = None
 
     def release(self, tag):
@@ -33,11 +35,16 @@ class FakeGithub:
     def same_sha(self, release, tag):
         return release["sha"] == self.sha
 
+    def download(self, tag, directory):
+        for name, data in self.bytes[tag].items():
+            (directory / name).write_bytes(data)
+
     def create(self, tag, title, notes):
         if tag in self.releases:
             raise ValueError("release exists")
         self.writes.append(("create", tag, title))
         self.releases[tag] = dict(name=title, draft=True, assets={}, sha=self.sha)
+        self.bytes[tag] = {}
 
     def upload(self, tag, file, replace=False):
         self.writes.append(("upload", tag, file.name))
@@ -49,6 +56,7 @@ class FakeGithub:
         if replace and tag.startswith("desktop-v"):
             raise AssertionError("immutable archive overwritten")
         assets[file.name] = "sha256:" + pub.verify_feed.digest(file)
+        self.bytes.setdefault(tag, {})[file.name] = file.read_bytes()
 
     def finish(self, tag, title, notes):
         self.writes.append(("finish", tag, title))
@@ -151,12 +159,21 @@ class DesktopPublication(unittest.TestCase):
             self.publish()
         self.assertEqual(self.client.writes, [])
 
+    def test_staged_newer_package_rejects_older_promotion(self):
+        self.client.releases[self.feed] = dict(
+            name="Venaryo Desktop v0.1.19", draft=False,
+            assets={"venaryo-desktop-0.1.21-win-x64-full.nupkg": "sha256:already-staged"},
+            sha=self.client.sha)
+        with self.assertRaisesRegex(ValueError, "newer desktop version"):
+            self.publish()
+        self.assertEqual(self.client.writes, [])
+
     def test_archive_conflict_and_rolling_nupkg_conflict_do_not_write(self):
         self.publish()
         self.client.writes.clear()
         name = "venaryo-desktop-0.1.20-win-x64-full.nupkg"
         self.client.releases[self.archive]["assets"][name] = "sha256:bad"
-        with self.assertRaisesRegex(ValueError, "different immutable bytes"):
+        with self.assertRaisesRegex(ValueError, "authoritative GitHub archive digest|Published archive digest mismatch"):
             self.publish()
         self.assertEqual(self.client.writes, [])
         self.client.releases[self.archive]["assets"][name] = self.client.releases[self.feed]["assets"][name]
@@ -188,6 +205,47 @@ class DesktopPublication(unittest.TestCase):
         self.publish()
         self.assertFalse(self.client.releases[self.archive]["draft"])
         self.assertFalse(self.client.releases[self.feed]["draft"])
+
+    def test_rebuild_conflict_and_expired_artifacts_use_original_archive(self):
+        self.client.fail = (self.feed, "releases.linux-x64.json")
+        with self.assertRaises(RuntimeError):
+            self.publish()
+        original = copy.deepcopy(self.client.releases[self.archive]["assets"])
+        self.client.writes.clear()
+        self.client.fail = None
+        # Simulate rerun-all producing different bytes. Do not even inspect them.
+        (self.staged / "desktop-stage-win-x64" / "venaryo-desktop-win-x64.exe").write_bytes(b"rebuilt bytes")
+        self.assertTrue(pub.preflight(self.client, self.version, "stable", self.archive))
+        self.publish()
+        self.assertEqual(self.client.releases[self.feed]["assets"], original)
+        self.assertTrue(all(event[1] != self.archive for event in self.client.writes))
+        # Simulate rerun-failed after all Actions artifacts expired.
+        shutil.rmtree(self.staged)
+        self.client.writes.clear()
+        self.publish()
+        self.assertEqual(self.client.releases[self.feed]["assets"], original)
+        self.assertTrue(all(event[1] != self.archive for event in self.client.writes))
+
+    def test_draft_mismatch_requires_original_stage_and_never_changes_feed(self):
+        self.client.fail = (self.archive, "releases.linux-x64.json")
+        with self.assertRaises(RuntimeError):
+            self.publish()
+        self.client.fail = None
+        self.client.writes.clear()
+        # The draft's uploaded assets no longer match; do not silently replace.
+        self.client.releases[self.archive]["assets"]["RELEASES-win-x64"] = "sha256:bad"
+        with self.assertRaisesRegex(ValueError, "original staged artifacts"):
+            self.publish()
+        self.assertNotIn(self.feed, self.client.releases)
+        self.assertEqual(self.client.writes, [])
+
+    def test_archive_download_tampering_blocks_without_feed_writes(self):
+        self.publish()
+        self.client.writes.clear()
+        self.client.bytes[self.archive]["venaryo-desktop-win-x64.exe"] = b"tampered"
+        with self.assertRaisesRegex(ValueError, "digest mismatch"):
+            self.publish()
+        self.assertEqual(self.client.writes, [])
 
     def test_existing_feed_title_waits_until_all_descriptors_succeed(self):
         self.client.releases[self.feed] = dict(name="Venaryo Desktop v0.1.19", draft=False, assets={}, sha=self.client.sha)

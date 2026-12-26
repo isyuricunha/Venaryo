@@ -27,38 +27,54 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ inputs.version }}
+      RELEASE: ${{ inputs.release }}
       FEED: ${{ inputs.channel == 'nightly' && 'venaryo-android-nightly' || 'venaryo-android' }}
       TITLE: ${{ inputs.channel == 'nightly' && format('Venaryo Android v{0} nightly', inputs.version) || format('Venaryo Android v{0}', inputs.version) }}
       SUFFIX: ${{ inputs.channel == 'nightly' && '-nightly' || '' }}
       PRERELEASE: ${{ inputs.channel == 'nightly' }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Prepare or recover the Android version
+        id: archive
+        run: python3 packages/android/scripts/verify-release-feed.py packages/android/out "$VERSION" --suffix="$SUFFIX" --mode=prepare
       - uses: pnpm/action-setup@v6
+        if: steps.archive.outputs.archived != 'true'
       - uses: actions/setup-node@v7
+        if: steps.archive.outputs.archived != 'true'
         with:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile --filter "@aiostreams/web..."
+        if: steps.archive.outputs.archived != 'true'
       - run: pnpm -F @aiostreams/web build:standalone
+        if: steps.archive.outputs.archived != 'true'
         env:
           LEAVE_OUT: webgpu-player,wasm
           APTABASE_APP_KEY: ${{ vars.APTABASE_APP_KEY }}
           APTABASE_HOST: ${{ vars.APTABASE_HOST }}
       - uses: actions/setup-java@v6
+        if: steps.archive.outputs.archived != 'true'
         with:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v6
+        if: steps.archive.outputs.archived != 'true'
       - uses: dtolnay/rust-toolchain@stable
+        if: steps.archive.outputs.archived != 'true'
         with:
           targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
       - uses: taiki-e/install-action@v2
+        if: steps.archive.outputs.archived != 'true'
         with:
           tool: cargo-ndk,cargo-about@0.9.3
       - uses: Swatinem/rust-cache@v2
+        if: steps.archive.outputs.archived != 'true'
         with:
           workspaces: packages/android/natives/rust
       - name: Install the SDK platform, NDK and CMake
+        if: steps.archive.outputs.archived != 'true'
         run: |
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$sdkmanager" --licenses >/dev/null
@@ -66,8 +82,10 @@ jobs:
           pinned() { sed -n "s/^$1 = \"\(.*\)\"/\1/p" packages/android/gradle/libs.versions.toml; }
           "$sdkmanager" --install "platforms;android-37.2" "ndk;$(pinned android-ndk)" "cmake;$(pinned android-cmake)" >/dev/null
       - name: Build
+        if: steps.archive.outputs.archived != 'true'
         working-directory: packages/android
         env:
+          VERSION_CODE: ${{ steps.archive.outputs.code }}
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -79,8 +97,8 @@ jobs:
           fi
           export ANDROID_KEYSTORE="$RUNNER_TEMP/release.keystore"
           echo "$KEYSTORE_BASE64" | base64 -d >"$ANDROID_KEYSTORE"
-          # Minutes since 2024, so every build, either channel, counts past the one before.
-          code=$(( ($(date -u +%s) - 1704067200) / 60 ))
+          # Prepared once; archived reruns do not rebuild or change versionCode.
+          code="$VERSION_CODE"
           # Without the configuration cache, which would keep the passwords.
           build() {
             ./gradlew --no-configuration-cache :app:assembleRelease \
@@ -114,15 +132,20 @@ jobs:
           jq -n --arg version "$VERSION" --argjson code "$code" --argjson apks "$apks" \
             '{version: $version, versionCode: $code, apks: $apks}' >out/update.json
           cat out/update.json
+      - name: Give APKs immutable update names
+        if: steps.archive.outputs.archived != 'true'
+        run: python3 packages/android/scripts/verify-release-feed.py packages/android/out "$VERSION" --suffix="$SUFFIX" --mode=immutable
       - name: Verify Android update manifest and application identity
         run: |
           set -euo pipefail
+          python3 packages/android/scripts/test-release-feed.py
           python3 packages/android/scripts/verify-release-feed.py packages/android/out "$VERSION" --suffix="$SUFFIX"
           aapt=$(find "$ANDROID_HOME/build-tools" -name aapt2 -type f | sort -V | tail -1)
           test -x "$aapt"
           for file in packages/android/out/*.apk; do
             "$aapt" dump badging "$file" > "$RUNNER_TEMP/badging.txt"
             grep -F "package: name='io.github.isyuricunha.venaryo'" "$RUNNER_TEMP/badging.txt"
+            grep -F "versionCode='${{ steps.archive.outputs.code }}'" "$RUNNER_TEMP/badging.txt"
             grep -F "application-label:'Venaryo'" "$RUNNER_TEMP/badging.txt"
           done
       - uses: actions/upload-artifact@v7
@@ -130,42 +153,14 @@ jobs:
           name: venaryo-android-${{ inputs.version }}
           path: packages/android/out
           compression-level: 0
-      - name: Reject a stale update feed
+          overwrite: true
+          retention-days: 7
+      - name: Archive and publish the Android feed
         run: |
-          current=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.tag_name == \"$FEED\") | .name")
-          python3 .github/release/check-app-feed.py "$VERSION" "$current" android
-      - name: Keep this version's own release
-        env:
-          RELEASE: ${{ inputs.release }}
-          VERSION: ${{ inputs.version }}
-        run: |
-          # The feed always holds the newest build. This keeps every version under
-          # its own tag too, so a particular one can be downloaded later.
-          tag="${RELEASE:-android-v$VERSION$SUFFIX}"
-          # The notes must point at this tag's files, not at the feed's newest.
+          set -euo pipefail
+          tag="${RELEASE:-venaryo-android-v$VERSION$SUFFIX}"
           base="https://github.com/${{ github.repository }}/releases/download/$tag"
           sed -e "s|@BASE@|$base|g" -e "s|@SUFFIX@|$SUFFIX|g" packages/android/feed-release.md >notes-version.md
-          if gh release view "$tag" >/dev/null 2>&1; then
-            test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
-            for file in packages/android/out/*.apk packages/android/out/*.apk.xz; do
-              expected="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
-              actual=$(gh release view "$tag" --json assets --jq ".assets[] | select(.name == \"$(basename "$file")\") | .digest")
-              test "$actual" = "$expected"
-            done
-          else
-            gh release create "$tag" --target "$GITHUB_SHA" --prerelease="$PRERELEASE" --latest=false \
-              --title "Venaryo Android v$VERSION$SUFFIX" --notes-file notes-version.md \
-              packages/android/out/*.apk packages/android/out/*.apk.xz
-          fi
-      - name: Publish to the feed
-        run: |
           base="https://github.com/${{ github.repository }}/releases/download/$FEED"
           sed -e "s|@BASE@|$base|g" -e "s|@SUFFIX@|$SUFFIX|g" packages/android/feed-release.md >notes.md
-          if gh release view "$FEED" >/dev/null 2>&1; then
-            gh release edit "$FEED" --prerelease="$PRERELEASE" --title "$TITLE" --notes-file notes.md
-          else
-            gh release create "$FEED" --target "$GITHUB_SHA" --prerelease="$PRERELEASE" --latest=false --title "$TITLE" --notes-file notes.md
-          fi
-          # The APKs first, so update.json never names one that isn't there yet.
-          gh release upload "$FEED" packages/android/out/*.apk packages/android/out/*.apk.xz --clobber
-          gh release upload "$FEED" packages/android/out/update.json --clobber
+          python3 packages/android/scripts/verify-release-feed.py packages/android/out "$VERSION" --suffix="$SUFFIX" --mode=publish
