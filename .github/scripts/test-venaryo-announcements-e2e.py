@@ -432,7 +432,7 @@ def admin_ui(browser, origin, password, admin, out=None):
         page.get_by_role("checkbox", name=re.compile("Show a banner")).check()
         page.get_by_role("radio", name=re.compile("^One title")).check()
         expect(page.get_by_role("checkbox", name=re.compile("Show a banner"))).to_have_count(0)
-        page.get_by_text("Use a provider ID instead", exact=True).click()
+        page.get_by_text("Enter an exact catalog ID", exact=True).click()
         page.get_by_label("Media type").select_option("series")
         page.get_by_label("Catalog provider").select_option("tmdb")
         page.get_by_label("Provider ID", exact=True).fill("890009")
@@ -470,6 +470,23 @@ def admin_ui(browser, origin, password, admin, out=None):
         expect(dialog).to_be_hidden()
         assert next(n for n in req(admin, "GET", ADMIN)["data"]["items"] if n["id"] == titled["id"])["status"] == "published"
     print("PASS: real mobile operator, optional banner and exact title selection/publication", flush=True)
+
+
+def username_login_ui(browser, proc, origin):
+    name = "notices-ui-viewer"
+    fresh = ipc(proc, {"type":"create-linked-viewer", "name":name})
+    with browser.new_context(base_url=origin, locale="en-US", service_workers="block") as ctx:
+        scoped_catalog_and_egress(ctx, origin, b"")
+        page = ctx.new_page()
+        page.goto(origin + "/jellyfin/web/#/", wait_until="domcontentloaded")
+        page.get_by_role("textbox").first.fill(name)
+        page.locator('input[type="password"]:visible').first.fill(fresh["password"])
+        page.get_by_role("button", name="Sign in", exact=True).click()
+        bell = page.locator('[data-name="notices"]:visible').first
+        expect(bell).to_be_visible()
+        bell.click()
+        expect(page.locator('[data-ui="notice-inbox"]:visible')).to_contain_text("Silent inbox maintenance")
+    print("PASS: username/password through the published player sign-in form reached the inbox", flush=True)
 
 
 def player_ui(browser, origin, admin, session, w, h, video_bytes, out=None):
@@ -690,6 +707,7 @@ def main():
                         dp.goto(fixture["origin"] + landing.split("#")[0] + "#/notices")
                         expect(dp.locator('[data-ui="notice-inbox"]:visible')).to_contain_text("Silent inbox maintenance")
                     admin_ui(browser, fixture["origin"], password, admin, args.evidence_dir)
+                    username_login_ui(browser, proc, fixture["origin"])
                     for width, height in ((320, 720), (390, 844), (768, 1024), (1366, 768)):
                         player_ui(browser, fixture["origin"], admin, viewer, width, height, path.read_bytes(), args.evidence_dir)
                     count_expiry(browser, fixture["origin"], admin, viewer)
