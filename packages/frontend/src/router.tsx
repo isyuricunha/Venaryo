@@ -11,6 +11,7 @@ import {
   SettingsPage,
   UsersPage,
   MailSettingsPage,
+  NoticesPage,
   DiscordSettingsPage,
   InvitesPage,
   TasksPage,
@@ -314,6 +315,12 @@ const dashboardDiscordRoute = createRoute({
   component: DiscordSettingsPage,
 });
 
+const dashboardNoticesRoute = createRoute({
+  getParentRoute: () => dashboardRoute,
+  path: 'notices',
+  component: NoticesPage,
+});
+
 const dashboardMailRoute = createRoute({
   getParentRoute: () => dashboardRoute,
   path: 'mail',
@@ -499,6 +506,7 @@ const routeTree = rootRoute.addChildren([
     dashboardUsersRoute,
     dashboardTasksRoute,
     dashboardMailRoute,
+    dashboardNoticesRoute,
     dashboardDiscordRoute,
     dashboardInvitesRoute,
     dashboardCacheRoute,

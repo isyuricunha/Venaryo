@@ -1,0 +1,357 @@
+import React from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { BiBell, BiPlus } from 'react-icons/bi';
+import { Button } from '@aiostreams/ui/button';
+import { Card } from '@aiostreams/ui/card';
+import {
+  ConfirmationDialog,
+  useConfirmationDialog,
+} from '@aiostreams/ui/shared/confirmation-dialog';
+import { toast } from 'sonner';
+import { DashboardPage } from '@/app/dashboard/dashboard-page';
+import { DashboardQueryBoundary } from '@/components/shared/dashboard-query-boundary';
+import { api } from '@/lib/api';
+import { Editor } from './editor';
+import {
+  kindLabel,
+  PROVIDERS,
+  SEVERITY_LABELS,
+  visibility,
+  type AdminNotice,
+} from './model';
+import { noticesKey, PAGE_SIZE, transition, useNotices } from './queries';
+
+type Action = 'publish' | 'withdraw' | 'delete';
+const actionLabels = {
+  publish: 'Publish',
+  withdraw: 'Withdraw',
+  delete: 'Delete',
+};
+const date = (ms: number) =>
+  new Intl.DateTimeFormat(undefined, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(ms);
+const statusStyle = {
+  Live: 'border-green-500/35 text-[--green]',
+  Scheduled: 'border-sky-500/35 text-[--blue]',
+  Draft: 'border-[--border] text-[--muted]',
+  Withdrawn: 'border-[--border] text-[--muted]',
+  Expired: 'border-[--border] text-[--muted]',
+};
+function Placement({ item }: { item: AdminNotice }) {
+  return item.target ? (
+    <>
+      {item.target.label}{' '}
+      <span className="text-[--muted]">
+        · {kindLabel(item.target.kind)} · {PROVIDERS[item.target.provider]}{' '}
+        {item.target.id}
+      </span>
+    </>
+  ) : (
+    <>{item.banner ? 'Everyone · Inbox and banner' : 'Everyone · Inbox only'}</>
+  );
+}
+
+export function NoticesPage() {
+  const cache = useQueryClient();
+  // undefined is the list; null creates a new draft.
+  const [editing, setEditing] = React.useState<AdminNotice | null | undefined>(
+    undefined
+  );
+  const [offset, setOffset] = React.useState(0);
+  const [intent, setIntent] = React.useState<{
+    action: Action;
+    item: AdminNotice;
+  } | null>(null);
+  const [error, setError] = React.useState('');
+  const [now, setNow] = React.useState(Date.now);
+  React.useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30000);
+    return () => clearInterval(timer);
+  }, []);
+  const list = useNotices(offset);
+  React.useEffect(() => {
+    if (list.data && list.data.total <= offset && offset > 0)
+      setOffset(
+        Math.max(0, Math.floor((list.data.total - 1) / PAGE_SIZE) * PAGE_SIZE)
+      );
+  }, [list.data, offset]);
+  const newButton = React.useRef<HTMLButtonElement>(null);
+  const lastButton = React.useRef<string | null>(null);
+  const restoreFocus = () => {
+    requestAnimationFrame(() => {
+      const candidate =
+        lastButton.current && document.getElementById(lastButton.current);
+      (candidate || newButton.current)?.focus();
+    });
+  };
+  const actionMutation = useMutation({
+    mutationFn: async ({
+      item,
+      action,
+    }: {
+      item: AdminNotice;
+      action: Action;
+    }) => {
+      if (action === 'delete') {
+        await api(`DELETE /dashboard/notices/${encodeURIComponent(item.id)}`);
+        return;
+      }
+      await transition(item.id, action);
+    },
+    onSuccess: (_, v) => {
+      toast.success(
+        v.action === 'publish'
+          ? 'Notice published'
+          : v.action === 'withdraw'
+            ? 'Notice withdrawn'
+            : 'Notice deleted'
+      );
+      setError('');
+      void cache.invalidateQueries({ queryKey: noticesKey });
+    },
+    onError: (err) =>
+      setError(
+        err instanceof Error ? err.message : 'The notice could not be updated.'
+      ),
+  });
+  const confirming = useConfirmationDialog({
+    title: intent ? `${actionLabels[intent.action]} this notice?` : 'Confirm',
+    description: intent && (
+      <>
+        <strong className="break-words">{intent.item.title}</strong>
+        <br />
+        {intent.action === 'delete' ? (
+          'This permanently removes the notice.'
+        ) : intent.action === 'withdraw' ? (
+          'Viewers will no longer see this notice. You can publish it again later.'
+        ) : (
+          <>
+            It will appear{' '}
+            {intent.item.target
+              ? 'only on the selected title page'
+              : 'for everyone'}
+            {intent.item.startsAt !== null && intent.item.startsAt > now
+              ? ' at the scheduled start time.'
+              : ' as soon as it is published.'}
+          </>
+        )}
+      </>
+    ),
+    actionText: intent ? actionLabels[intent.action] : 'Confirm',
+    actionIntent: intent?.action === 'publish' ? 'primary' : 'alert-subtle',
+    onConfirm: () => {
+      if (intent && !actionMutation.isPending) actionMutation.mutate(intent);
+    },
+  });
+  const ask = (action: Action, item: AdminNotice) => {
+    setIntent({ item, action });
+    setError('');
+    confirming.open();
+  };
+  return (
+    <DashboardPage
+      actions={
+        editing === undefined ? (
+          <Button
+            ref={newButton}
+            leftIcon={<BiPlus aria-hidden />}
+            onClick={() => {
+              setEditing(null);
+              setError('');
+              lastButton.current = null;
+            }}
+          >
+            New notice
+          </Button>
+        ) : null
+      }
+    >
+      <ConfirmationDialog {...confirming} />
+      {editing !== undefined ? (
+        <Editor
+          key={editing?.id ?? 'new'}
+          notice={editing}
+          onCancel={() => {
+            setEditing(undefined);
+            restoreFocus();
+          }}
+          onSaved={(item) => {
+            toast.success(
+              editing
+                ? 'Notice updated'
+                : 'Draft saved. Publish it when you are ready.'
+            );
+            if (!editing) setOffset(0);
+            lastButton.current = 'edit-notice-' + item.id;
+            void cache.invalidateQueries({ queryKey: noticesKey });
+            setEditing(undefined);
+            restoreFocus();
+          }}
+        />
+      ) : (
+        <>
+          {error && (
+            <p
+              role="alert"
+              className="mb-3 rounded-lg border border-red-500/40 px-3 py-2 text-sm"
+            >
+              {error}
+            </p>
+          )}
+          <DashboardQueryBoundary
+            query={list}
+            errorTitle="Could not load announcements"
+          >
+            {({ items, total }) =>
+              items.length === 0 ? (
+                <Card className="flex min-h-44 flex-col items-center justify-center gap-2 p-6 text-center">
+                  <BiBell size={26} aria-hidden className="text-[--muted]" />
+                  <h2 className="font-semibold">No notices yet</h2>
+                  <p className="max-w-sm text-sm text-[--muted]">
+                    Create a notice for everyone, or leave a note on one movie
+                    or series without interrupting the rest of the catalog.
+                  </p>
+                </Card>
+              ) : (
+                <section className="space-y-3" aria-label="Saved notices">
+                  <h2 className="text-base font-semibold">
+                    Saved notices{' '}
+                    <span className="text-sm font-normal text-[--muted]">
+                      ({total})
+                    </span>
+                  </h2>
+                  {items.map((item) => {
+                    const status = visibility(item, now);
+                    const pastEnd =
+                      item.expiresAt !== null && item.expiresAt <= now;
+                    return (
+                      <Card
+                        key={item.id}
+                        data-notice-id={item.id}
+                        className="space-y-3 p-4 sm:p-5"
+                      >
+                        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                          <span
+                            className={`rounded-full border px-2 py-0.5 text-xs font-medium ${statusStyle[status]}`}
+                          >
+                            {status}
+                          </span>
+                          <span className="text-xs text-[--muted]">
+                            {SEVERITY_LABELS[item.severity]}
+                          </span>
+                        </div>
+                        <div className="min-w-0">
+                          <h3 className="break-words text-base font-semibold">
+                            {item.title}
+                          </h3>
+                          <p className="mt-1 whitespace-pre-wrap break-words text-sm line-clamp-3">
+                            {item.body}
+                          </p>
+                        </div>
+                        <div className="min-w-0 space-y-1 break-words text-sm">
+                          <p>
+                            <Placement item={item} />
+                          </p>
+                          <p className="text-xs text-[--muted]">
+                            {item.startsAt !== null
+                              ? 'Starts ' + date(item.startsAt) + ' · '
+                              : ''}
+                            {item.expiresAt !== null
+                              ? 'Ends ' + date(item.expiresAt) + ' · '
+                              : ''}
+                            Updated {date(item.updatedAt)}
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            size="sm"
+                            id={'edit-notice-' + item.id}
+                            intent="gray-subtle"
+                            disabled={actionMutation.isPending}
+                            onClick={() => {
+                              lastButton.current = 'edit-notice-' + item.id;
+                              setEditing(item);
+                              setError('');
+                            }}
+                          >
+                            Edit
+                          </Button>
+                          {item.status !== 'published' && !pastEnd && (
+                            <Button
+                              size="sm"
+                              intent="primary"
+                              disabled={actionMutation.isPending}
+                              onClick={() => ask('publish', item)}
+                            >
+                              Publish
+                            </Button>
+                          )}
+                          {item.status === 'published' ? (
+                            <Button
+                              size="sm"
+                              intent="warning-outline"
+                              disabled={actionMutation.isPending}
+                              onClick={() => ask('withdraw', item)}
+                            >
+                              Withdraw
+                            </Button>
+                          ) : (
+                            <Button
+                              size="sm"
+                              intent="gray-basic"
+                              disabled={actionMutation.isPending}
+                              onClick={() => ask('delete', item)}
+                            >
+                              Delete
+                            </Button>
+                          )}
+                        </div>
+                        {pastEnd && item.status !== 'published' && (
+                          <p className="text-xs text-[--muted]">
+                            Change or clear the past end time to publish this
+                            notice.
+                          </p>
+                        )}
+                      </Card>
+                    );
+                  })}
+                  {total > PAGE_SIZE && (
+                    <nav
+                      className="flex flex-wrap items-center justify-between gap-2"
+                      aria-label="Notice pages"
+                    >
+                      <Button
+                        size="sm"
+                        intent="gray-subtle"
+                        disabled={offset === 0}
+                        onClick={() =>
+                          setOffset(Math.max(0, offset - PAGE_SIZE))
+                        }
+                      >
+                        Previous page
+                      </Button>
+                      <span className="text-xs text-[--muted]">
+                        {offset + 1}–{Math.min(total, offset + PAGE_SIZE)} of{' '}
+                        {total}
+                      </span>
+                      <Button
+                        size="sm"
+                        intent="gray-subtle"
+                        disabled={offset + PAGE_SIZE >= total}
+                        onClick={() => setOffset(offset + PAGE_SIZE)}
+                      >
+                        Next page
+                      </Button>
+                    </nav>
+                  )}
+                </section>
+              )
+            }
+          </DashboardQueryBoundary>
+        </>
+      )}
+    </DashboardPage>
+  );
+}

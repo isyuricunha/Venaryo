@@ -1,6 +1,7 @@
 import type { IconType } from 'react-icons';
 import {
   BiBarChartAlt2,
+  BiBell,
   BiBlock,
   BiBug,
   BiChip,
@@ -94,6 +95,12 @@ export const DASHBOARD_PAGES = {
     description: 'SMTP relay, profile invites and password resets.',
     icon: BiMailSend,
   },
+  notices: {
+    href: '/dashboard/notices',
+    title: 'Announcements',
+    description: 'Publish a notice for everyone or for one title.',
+    icon: BiBell,
+  },
   discord: {
     href: '/dashboard/discord',
     title: 'Discord',
@@ -186,7 +193,7 @@ export const DASHBOARD_GROUPS: {
   { label: 'Activity', pages: ['streams', 'analytics', 'logs', 'reports'] },
   {
     label: 'Users',
-    pages: ['users', 'mail', 'invites', 'discord', 'community'],
+    pages: ['users', 'mail', 'invites', 'discord', 'notices', 'community'],
   },
   { label: 'Media', pages: ['engine', 'media-info', 'blocklist'] },
   { label: 'Server', pages: ['system', 'tasks', 'cache', 'settings'] },
