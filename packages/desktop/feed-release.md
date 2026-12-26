@@ -22,8 +22,8 @@ Not sure which? Apple menu → About This Mac shows "Chip" on Apple silicon and 
 
 | Your PC | Download |
 | --- | --- |
-| Most PCs (Intel or AMD) | [AppImage](@BASE@/aiostreams-desktop-linux-x64@SUFFIX@.AppImage) · [.deb](@BASE@/aiostreams-desktop-linux-x64@SUFFIX@.deb) · [Flatpak](@BASE@/aiostreams-desktop-linux-x64@SUFFIX@.flatpak) |
-| Arm PCs, such as Apple silicon Macs running Asahi Linux | [AppImage](@BASE@/aiostreams-desktop-linux-arm64@SUFFIX@.AppImage) · [.deb](@BASE@/aiostreams-desktop-linux-arm64@SUFFIX@.deb) · [Flatpak](@BASE@/aiostreams-desktop-linux-arm64@SUFFIX@.flatpak) |
+| Most PCs (Intel or AMD) | [AppImage](@BASE@/aiostreams-desktop-linux-x64@SUFFIX@.AppImage) · [.deb](@BASE@/aiostreams-desktop-linux-x64@SUFFIX@.deb) |
+| Arm PCs, such as Apple silicon Macs running Asahi Linux | [AppImage](@BASE@/aiostreams-desktop-linux-arm64@SUFFIX@.AppImage) · [.deb](@BASE@/aiostreams-desktop-linux-arm64@SUFFIX@.deb) |
 
 - **AppImage:** runs on any distribution and keeps itself up to date. Make the file executable (`chmod +x` and its name, or Properties → Permissions), then open it.
 - **.deb:** for Ubuntu 24.04, Linux Mint 22, Debian 13 and later. Install it with `sudo apt install ./` and the file's name; download the newer file and install it the same way to update.

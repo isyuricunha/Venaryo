@@ -379,7 +379,9 @@ jobs:
   flatpak:
     name: Linux Flatpak ${{ matrix.arch }}
     needs: [web, feed, licences]
-    if: inputs.platforms == 'all' || inputs.platforms == 'linux'
+    # Off until the packaging is fixed: its sources fail a digest check, and the
+    # other Linux formats ship the same app. Restore a condition to bring it back.
+    if: false
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     strategy:
