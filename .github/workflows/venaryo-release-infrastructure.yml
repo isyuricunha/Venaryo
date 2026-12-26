@@ -31,7 +31,9 @@ jobs:
           package-manager-cache: false
       - name: Validate scopes, versions, and release guards
         run: |
+          npm ci --prefix .github/release --ignore-scripts --no-audit --no-fund
           node .github/release/test-scope.mjs
+          node .github/release/test-web-lock.mjs
           bash -n .github/release/app-version.sh
           python3 -B .github/release/test-app-version.py
           python3 -B .github/release/test-app-feed.py
@@ -44,6 +46,5 @@ jobs:
           python3 -B packages/desktop/scripts/test-release-publication.py
       - name: Validate workflow graph and Semantic Release dry runs
         run: |
-          npm ci --prefix .github/release --ignore-scripts --no-audit --no-fund
           node .github/release/test-app-workflows.mjs
           node .github/release/test-dry-run.mjs

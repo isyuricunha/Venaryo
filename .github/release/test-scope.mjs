@@ -82,17 +82,83 @@ try {
   after = commit();
   check(before, after, [false, false, false]);
   before = after;
+  for (const file of ['packages/core/src.ts', 'packages/server/server.ts']) {
+    write(file);
+    after = commit();
+    check(before, after, [true, false, false]);
+    before = after;
+  }
   for (const file of [
-    'packages/core/src.ts',
-    'packages/web/ui.ts',
-    'pnpm-lock.yaml',
-    'packages/server/server.ts',
+    'packages/web/src/app/player/page.tsx',
+    'packages/web/src/locales/pt-BR.po',
+    'packages/web/src/locales/messages.pot',
+    'packages/web/rsbuild.config.ts',
+    'packages/ui/src/button/index.tsx',
+    'packages/ui/theme.css',
+    'packages/core/src/utils/language-list.ts',
+    'packages/core/src/utils/languages.ts',
+    'packages/core/src/utils/http/header-presets.ts',
+    'packages/frontend/public/logo.png',
+    'packages/frontend/public/favicon.ico',
+    'pnpm-workspace.yaml',
+    'tsconfig.base.json',
+  ]) {
+    write(file);
+    after = commit();
+    check(before, after, [true, true, true]);
+    assert.equal(changed('server-validation', before, after, cwd), true);
+    before = after;
+  }
+  for (const file of [
+    'packages/web/src/lib/player.test.ts',
+    'packages/web/scripts/playback-recovery.mjs',
+    'packages/web/README.md',
+    'packages/ui/src/button.spec.tsx',
+    'packages/web/eslint.config.mjs',
+  ]) {
+    write(file);
+    after = commit();
+    check(before, after, [false, false, false]);
+    assert.equal(changed('server-validation', before, after, cwd), true);
+    before = after;
+  }
+  for (const file of [
+    'packages/web/Dockerfile',
+    'packages/web/nginx.conf',
+    'packages/web/manifest.json',
+    'packages/frontend/public/web-app-manifest-192x192.png',
+    'packages/frontend/src/app.tsx',
+    'packages/core/src/playback/backend.ts',
   ]) {
     write(file);
     after = commit();
     check(before, after, [true, false, false]);
     before = after;
   }
+  for (const file of [
+    'packages/docs/src/content/page.mdx',
+    'docs/install.md',
+    'README.md',
+    '.github/workflows/docs.yml',
+    '.github/workflows/venaryo-demo-pages.yml',
+    'demo/index.html',
+    'scripts/gen-env-docs.ts',
+  ]) {
+    write(file, 'documentation-only update');
+    after = commit();
+    check(before, after, [false, false, false]);
+    assert.equal(changed('server-validation', before, after, cwd), false);
+    before = after;
+  }
+  write('packages/docs/src/content/page.mdx', 'mixed documentation update');
+  write('packages/web/src/app/settings/about.tsx');
+  after = commit();
+  check(before, after, [true, true, true]);
+  before = after;
+  write('packages/core/src/config/runtime.ts');
+  after = commit();
+  check(before, after, [true, false, false]);
+  before = after;
   write('packages/android/feature.kt');
   write('packages/server/feature.ts');
   after = commit();

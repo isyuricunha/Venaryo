@@ -7,7 +7,12 @@ const require = createRequire(import.meta.url);
 const { load } = require('js-yaml');
 const callerPath = (name) => './.github/workflows/' + name + '.yml';
 const workflow = (name) =>
-  load(readFileSync(new URL('../workflows/' + name + '.yml', import.meta.url), 'utf8'));
+  load(
+    readFileSync(
+      new URL('../workflows/' + name + '.yml', import.meta.url),
+      'utf8'
+    )
+  );
 
 for (const product of ['desktop', 'android']) {
   const caller = workflow(product + '-release');
@@ -39,7 +44,8 @@ assert.equal(version.needs, undefined);
 assert.equal(version.concurrency, undefined);
 assert.ok(
   version.steps.some(
-    (step) => step.with?.['fetch-depth'] === 0 && step.with?.ref === '${{ github.sha }}'
+    (step) =>
+      step.with?.['fetch-depth'] === 0 && step.with?.ref === '${{ github.sha }}'
   )
 );
 assert.ok(version.steps.some((step) => step.run?.includes('app-version.sh')));
@@ -78,9 +84,30 @@ assert.ok(
     step.run?.includes('test-app-workflows.mjs')
   )
 );
+const serverCI = workflow('venaryo-ci');
+assert.equal(serverCI.jobs.scope.with.product, 'server-validation');
+assert.equal(serverCI.jobs['release-scope'].with.product, 'server');
+assert.deepEqual(serverCI.jobs.quality.needs, ['scope', 'release-scope']);
+assert.equal(
+  serverCI.jobs.quality.steps.find(
+    (step) => step.name === 'Server-owned changes in this push'
+  ).if,
+  "github.event_name == 'push' && needs.release-scope.outputs.eligible == 'true'"
+);
+const classifier = workflow('venaryo-product-scope');
+assert.equal(classifier.permissions.contents, 'read');
+assert.ok(
+  classifier.jobs.classify.steps.some(
+    (step) =>
+      step.name === 'Install pinned release scope parser' &&
+      step.if === "steps.dependency-scope.outputs.needed == 'true'"
+  )
+);
 const serverRelease = workflow('release');
 assert.ok(
   !serverRelease.on.workflow_run.workflows.includes(validation.name),
   'the independent release validation must never authorize a server release'
 );
-console.log('PASS serialized release slot, exact SHA, native rechecks, read-only validation, and isolated release triggers');
+console.log(
+  'PASS serialized release slot, exact SHA, native rechecks, read-only validation, and isolated release triggers'
+);

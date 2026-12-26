@@ -190,6 +190,34 @@ try {
     '1.0.0',
     '.github/workflows/venaryo-app-release.yml'
   );
+  await simulate(
+    'Venaryo',
+    'feat!: web test only',
+    false,
+    '1.0.0',
+    'packages/web/src/lib/player.test.ts'
+  );
+  await simulate(
+    'Venaryo',
+    'fix: current Venaryo shared UI',
+    '1.0.1',
+    '1.0.0',
+    'packages/ui/src/button/index.tsx'
+  );
+  await simulate(
+    'Venaryo',
+    'feat!: documentation-only site change',
+    false,
+    '1.0.0',
+    'packages/docs/src/content/page.mdx'
+  );
+  await simulate(
+    'Venaryo',
+    'feat: documentation publication workflow',
+    false,
+    '1.0.0',
+    '.github/workflows/venaryo-demo-pages.yml'
+  );
   await simulate('main', 'feat: current Venaryo feature', false);
 } finally {
   rmSync(dir, { recursive: true, force: true });

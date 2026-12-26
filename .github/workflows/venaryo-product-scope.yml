@@ -25,6 +25,34 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Check whether release dependency inputs changed
+        id: dependency-scope
+        if: github.event_name == 'push' && (inputs.product == 'android' || inputs.product == 'desktop' || inputs.product == 'server')
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        shell: bash
+        run: |
+          if [[ "$BEFORE" == 0000000000000000000000000000000000000000 ]]; then
+            echo 'needed=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          [[ "$BEFORE" =~ ^[a-f0-9]{40}$ && "$AFTER" =~ ^[a-f0-9]{40}$ ]]
+          if git diff --quiet "$BEFORE" "$AFTER" -- pnpm-lock.yaml patches/; then
+            echo 'needed=false' >> "$GITHUB_OUTPUT"
+          else
+            status=$?
+            [[ "$status" == 1 ]] || exit "$status"
+            echo 'needed=true' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        if: steps.dependency-scope.outputs.needed == 'true'
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install pinned release scope parser
+        if: steps.dependency-scope.outputs.needed == 'true'
+        run: npm ci --prefix .github/release --ignore-scripts --no-audit --no-fund
       - name: Classify exact push range
         id: classify
         env:

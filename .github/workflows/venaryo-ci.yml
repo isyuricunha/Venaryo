@@ -16,13 +16,19 @@ concurrency:
 
 jobs:
   scope:
+    name: Select server validation inputs
+    uses: ./.github/workflows/venaryo-product-scope.yml
+    with:
+      product: server-validation
+
+  release-scope:
     name: Select server release inputs
     uses: ./.github/workflows/venaryo-product-scope.yml
     with:
       product: server
 
   quality:
-    needs: scope
+    needs: [scope, release-scope]
     if: needs.scope.outputs.eligible == 'true'
     name: quality
     runs-on: ubuntu-24.04
@@ -33,7 +39,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Server-owned changes in this push
-        if: github.event_name == 'push' && needs.scope.outputs.eligible == 'true'
+        if: github.event_name == 'push' && needs.release-scope.outputs.eligible == 'true'
         run: echo 'The exact push range changed server release inputs.'
       - uses: ./.github/actions/venaryo-node
       - name: Check formatting of changed JS and TypeScript
@@ -43,11 +49,12 @@ jobs:
       - name: Check the release gate against synthetic GitHub responses
         run: |
           python3 -B .github/scripts/test-venaryo-release.py
+          npm ci --prefix .github/release --ignore-scripts --no-audit --no-fund
           node .github/release/test-scope.mjs
+          node .github/release/test-web-lock.mjs
           python3 -B .github/release/test-app-feed.py
           python3 -B .github/release/test-app-links.py
           python3 -B .github/release/test-app-version.py
-          npm ci --prefix .github/release --ignore-scripts --no-audit --no-fund
           node .github/release/test-dry-run.mjs
       - name: Build type declarations and check client types
         run: |

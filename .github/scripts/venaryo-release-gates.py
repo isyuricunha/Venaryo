@@ -60,6 +60,8 @@ def verify(sha, get=api, *, require_scope=False):
                 raise EvidenceUnavailable('Server quality was not selected on this push.')
             markers = [step for step in quality[0].get('steps', [])
                        if step['name'] == 'Server-owned changes in this push']
+            if len(markers) == 1 and markers[0]['status'] == 'completed' and markers[0]['conclusion'] == 'skipped':
+                raise EvidenceUnavailable('This push changed validation inputs but no server release inputs.')
             if (len(markers) != 1 or markers[0]['status'] != 'completed'
                     or markers[0]['conclusion'] != 'success'):
                 raise ValueError('Missing server release intent.')

@@ -62,6 +62,8 @@ class Evidence(unittest.TestCase):
         scope['conclusion'] = 'skipped'
         self.assertIsNone(self.candidate(self.event()))
         scope['conclusion'] = 'success'
+        scope['steps'][0]['conclusion'] = 'skipped'
+        self.assertIsNone(self.candidate(self.event()))
         scope['steps'].clear()
         with self.assertRaisesRegex(ValueError, 'Missing server release intent'):
             self.candidate(self.event())
