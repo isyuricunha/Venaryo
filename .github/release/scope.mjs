@@ -22,6 +22,14 @@ const releaseInfrastructure = new Set([
   '.github/workflows/web-translations.yml',
   '.github/workflows/smart-tv-check.yml',
   '.github/workflows/venaryo-engine-check.yml',
+  '.github/workflows/venaryo-engine-update.yml',
+  '.github/workflows/update-header-presets.yml',
+  '.github/workflows/smart-tv-build.yml',
+  '.github/scripts/engine-update-branch.sh',
+  '.github/scripts/engine_pins.py',
+  'scripts/update-header-presets.mjs',
+  '.prettierrc',
+  'packages/frontend/eslint.config.mjs',
   '.github/workflows/android-check.yml',
   '.github/workflows/desktop-check.yml',
   '.github/scripts/test-engine-runtime.py',
@@ -122,19 +130,31 @@ function sharedWebSource(file) {
   );
 }
 
-// These paths affect published documentation, not the server runtime or
-// native installers. Their dedicated Pages/docs checks are independent.
+// Published documentation and repository-only metadata are not runtime
+// inputs. Actual app artwork lives in packages/frontend/public or the native
+// packages; the root branding directory is used by the README only.
 const docsFiles = new Set([
   'README.md',
   'packages/frontend/README.md',
-  'packages/smart-tv/README.md',
+  '.github/FUNDING.yml',
   '.github/workflows/docs.yml',
   '.github/workflows/venaryo-demo-pages.yml',
   'scripts/gen-env-docs.ts',
 ]);
 
 function documentationOnly(file) {
-  return docsFiles.has(file) || /^(?:packages\/docs|docs|demo)\//.test(file);
+  return (
+    docsFiles.has(file) ||
+    /^(?:packages\/docs|docs|demo|branding|\.vscode|\.github\/ISSUE_TEMPLATE)\//.test(
+      file
+    )
+  );
+}
+
+// The inherited webOS/Tizen project has an independent check/build caller.
+// Its standalone payload is not embedded in the server, Android or Desktop.
+function separateTvProduct(file) {
+  return file.startsWith('packages/smart-tv/');
 }
 
 const containerValidationInputs = new Set([
@@ -147,6 +167,9 @@ const containerValidationInputs = new Set([
 const serverValidationInputs = new Set([
   '.github/actions/venaryo-node/action.yml',
   '.github/scripts/test-venaryo-packaged-media.sh',
+  '.github/scripts/venaryo-check-format.sh',
+  '.prettierrc',
+  'packages/frontend/eslint.config.mjs',
 ]);
 
 function typedTestOnly(file) {
@@ -235,7 +258,12 @@ export function owns(scope, file) {
     return true;
   if (scope === 'release-infrastructure')
     return releaseInfrastructure.has(file);
-  if (releaseInfrastructure.has(file) || documentationOnly(file)) return false;
+  if (
+    releaseInfrastructure.has(file) ||
+    documentationOnly(file) ||
+    separateTvProduct(file)
+  )
+    return false;
   if (
     (scope === 'server' || scope === 'container-validation') &&
     (file === 'pnpm-lock.yaml' || file.startsWith('patches/'))

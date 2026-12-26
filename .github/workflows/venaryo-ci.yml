@@ -65,8 +65,10 @@ jobs:
           pnpm -F frontend typecheck
           pnpm -F web typecheck
       # Lingui resolves imported types using the declarations built above.
-      - name: Run web lint
-        run: pnpm -F web lint
+      - name: Run client lint
+        run: |
+          pnpm -F web lint
+          pnpm -F frontend lint
       - name: Audit production dependencies for high or critical advisories
         run: pnpm audit --prod --audit-level high
 

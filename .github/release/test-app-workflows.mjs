@@ -134,6 +134,20 @@ assert.equal(
   ).if,
   "github.event_name == 'push' && needs.release-scope.outputs.eligible == 'true'"
 );
+assert.ok(
+  serverCI.jobs.quality.steps.some((step) =>
+    step.run?.includes('pnpm -F frontend lint')
+  )
+);
+const tvCheck = workflow('smart-tv-check');
+assert.ok(tvCheck.on.push.paths.includes('packages/smart-tv/**'));
+assert.ok(tvCheck.on.push.paths.includes('.github/workflows/smart-tv-*.yml'));
+assert.equal(tvCheck.jobs.build.uses, callerPath('smart-tv-build'));
+const engineCheck = workflow('venaryo-engine-check');
+assert.ok(engineCheck.on.push.paths.includes('.github/scripts/*engine*'));
+assert.ok(
+  engineCheck.on.push.paths.includes('.github/workflows/venaryo-engine-*.yml')
+);
 const classifier = workflow('venaryo-product-scope');
 assert.equal(classifier.permissions.contents, 'read');
 assert.ok(

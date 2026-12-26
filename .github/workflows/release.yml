@@ -32,8 +32,8 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 0
-      # A commit that only touches the apps ships them, not the server, so it must
-      # not publish a server release. Anything else, including docs, still counts.
+      # Only exact server payload/build changes authorize publication. Native-only,
+      # documentation-only and validation-only pushes cannot release the server.
       - name: Require five successful native jobs and an unchanged branch tip
         id: candidate
         env:

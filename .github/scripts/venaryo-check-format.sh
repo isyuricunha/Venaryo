@@ -2,6 +2,9 @@
 # Enforce formatting for changed source rather than reformatting the upstream
 # tree. Filenames come from Git as NUL-delimited data, never shell code.
 set -euo pipefail
+# Validate the formatter config even when a config-only push contains no JS/TS.
+printf 'const value = { example: 1 };\n' |
+  pnpm exec prettier --config .prettierrc --stdin-filepath fixture.ts >/dev/null
 base=${FORMAT_BASE:-}
 case "$base" in
   '') base=$(git rev-parse --verify --quiet HEAD^ || git hash-object -t tree /dev/null) ;;

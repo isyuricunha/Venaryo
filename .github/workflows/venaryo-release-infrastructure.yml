@@ -44,6 +44,8 @@ jobs:
           bash -n .github/scripts/test-venaryo-packaged-media.sh
           bash -n .github/scripts/test-venaryo-ivybridge.sh
           bash -n .github/scripts/venaryo-check-format.sh
+          bash -n .github/scripts/engine-update-branch.sh
+          node --check scripts/update-header-presets.mjs
           python3 - <<'PYTHON'
           from pathlib import Path
           for script in Path(".github/scripts").glob("test-venaryo-*.py"):

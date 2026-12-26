@@ -9,7 +9,33 @@ import {
 } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { changed } from './scope.mjs';
+import { fileURLToPath } from 'node:url';
+import { changed, owns } from './scope.mjs';
+
+// Audit all checked-in Markdown, not merely the known regression examples.
+// New shipped license/manual Markdown must be reviewed and added explicitly;
+// ordinary documentation must never publish any of these products.
+const trackedMarkdown = execFileSync(
+  'git',
+  ['ls-files', '-z', '--', '*.md', '*.mdx'],
+  { cwd: fileURLToPath(new URL('../../', import.meta.url)), encoding: 'utf8' }
+)
+  .split('\0')
+  .filter(Boolean);
+assert.ok(trackedMarkdown.length > 0, 'Missing Markdown inventory');
+for (const file of trackedMarkdown) {
+  const eligible = [
+    'server',
+    'container-validation',
+    'desktop',
+    'android',
+  ].filter((scope) => owns(scope, file));
+  assert.deepEqual(
+    eligible,
+    file === 'packages/desktop/THIRD-PARTY.md' ? ['desktop'] : [],
+    'Review Markdown release inputs: ' + file
+  );
+}
 
 const cwd = mkdtempSync(path.join(os.tmpdir(), 'venaryo-release-paths-'));
 const env = {
@@ -129,6 +155,12 @@ try {
     'packages/frontend/public/web-app-manifest-192x192.png',
     'packages/frontend/src/app.tsx',
     'packages/core/src/playback/backend.ts',
+    'scripts/engine-pins.env',
+    'Dockerfile',
+    'scripts/docker/use-debian-snapshot.sh',
+    'scripts/docker/publish-index.sh',
+    'scripts/docker/verify-platforms.jq',
+    '.github/workflows/deploy-docker.yml',
   ]) {
     write(file);
     after = commit();
@@ -143,13 +175,24 @@ try {
     '.github/workflows/venaryo-demo-pages.yml',
     'demo/index.html',
     'scripts/gen-env-docs.ts',
+    '.github/ISSUE_TEMPLATE/1-app.yml',
+    '.github/FUNDING.yml',
+    '.vscode/settings.json',
+    'branding/venaryo-preview.webp',
+    'branding/SVG/Logo Gradient.svg',
+    'packages/smart-tv/boot.js',
+    'packages/smart-tv/scripts/build.mjs',
+    'packages/smart-tv/package.json',
     'packages/frontend/README.md',
     'packages/smart-tv/README.md',
+    'packages/smart-tv/CHANGELOG.md',
+    'packages/smart-tv/feed-release.md',
   ]) {
     write(file, 'documentation-only update');
     after = commit();
     check(before, after, [false, false, false]);
     assert.equal(changed('server-validation', before, after, cwd), false);
+    assert.equal(changed('container-validation', before, after, cwd), false);
     before = after;
   }
   write('packages/docs/src/content/page.mdx', 'mixed documentation update');
@@ -212,6 +255,15 @@ try {
     '.github/scripts/test-venaryo-ivybridge.sh',
     'scripts/docker/test-image-index.py',
     '.github/actions/venaryo-node/action.yml',
+    '.github/scripts/venaryo-check-format.sh',
+    '.prettierrc',
+    'packages/frontend/eslint.config.mjs',
+    '.github/workflows/update-header-presets.yml',
+    '.github/workflows/venaryo-engine-update.yml',
+    '.github/workflows/smart-tv-build.yml',
+    '.github/scripts/engine-update-branch.sh',
+    '.github/scripts/engine_pins.py',
+    'scripts/update-header-presets.mjs',
   ]) {
     write(file, 'infrastructure-only check update');
     after = commit();
@@ -226,7 +278,10 @@ try {
       assert.equal(changed('container-validation', before, after, cwd), true);
     if (
       file === '.github/scripts/test-venaryo-packaged-media.sh' ||
-      file === '.github/actions/venaryo-node/action.yml'
+      file === '.github/actions/venaryo-node/action.yml' ||
+      file === '.github/scripts/venaryo-check-format.sh' ||
+      file === '.prettierrc' ||
+      file === 'packages/frontend/eslint.config.mjs'
     )
       assert.equal(changed('server-validation', before, after, cwd), true);
     before = after;
