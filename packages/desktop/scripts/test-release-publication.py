@@ -158,6 +158,8 @@ class DesktopPublication(unittest.TestCase):
         self.assertEqual(set(expected), set(self.client.releases[self.feed]["assets"]))
         self.assertFalse(self.client.releases[self.archive]["draft"])
         self.assertFalse(self.client.releases[self.feed]["draft"])
+        self.assertEqual(self.client.releases[self.archive]["name"], "Venaryo Desktop v0.1.20")
+        self.assertEqual(self.client.releases[self.feed]["name"], "Venaryo Desktop - Updates (v0.1.20)")
 
     def test_missing_or_corrupt_channel_never_writes(self):
         bad = self.staged / "desktop-stage-win-x64" / "venaryo-desktop-win-x64.exe"
@@ -356,8 +358,68 @@ class DesktopPublication(unittest.TestCase):
         self.assertFalse(self.client.releases[self.archive]["draft"])
         self.client.fail = None
         self.publish()
-        self.assertEqual(self.client.releases[self.feed]["name"], "Venaryo Desktop v0.1.20")
+        self.assertEqual(self.client.releases[self.feed]["name"], "Venaryo Desktop - Updates (v0.1.20)")
 
+
+    def test_title_migration_reuses_archive_without_replacing_assets(self):
+        self.publish()
+        self.client.releases[self.feed]["name"] = "Venaryo Desktop v0.1.20"
+        archived = copy.deepcopy(self.client.releases[self.archive])
+        current = copy.deepcopy(self.client.releases[self.feed]["assets"])
+        self.client.writes.clear()
+        shutil.rmtree(self.staged)
+        self.publish()
+        self.assertEqual(self.client.releases[self.archive], archived)
+        self.assertEqual(self.client.releases[self.feed]["assets"], current)
+        self.assertEqual(self.client.writes, [("finish", self.feed,
+            "Venaryo Desktop - Updates (v0.1.20)")])
+
+    def test_title_guards_accept_legacy_and_new_but_enforce_exact_channel(self):
+        cases = [
+            ("", "Venaryo Desktop v0.1.20", "Venaryo Desktop - Updates (v0.1.20)"),
+            ("-nightly", "Venaryo Desktop v0.1.20 nightly", "Venaryo Desktop - Nightly Channel (v0.1.20)"),
+        ]
+        for suffix, legacy, current in cases:
+            with self.subTest(channel=suffix):
+                self.assertEqual(pub.rolling_title(self.version, suffix), current)
+                for title in (legacy, current):
+                    self.assertEqual(pub.rolling_version(title, suffix), self.version)
+                    pub.feed_guard({"name": title}, self.version, suffix)
+                    with self.assertRaisesRegex(ValueError, "unexpected identity or newer version"):
+                        pub.feed_guard({"name": title}, "0.1.19", suffix)
+                    other = "-nightly" if suffix == "" else ""
+                    with self.assertRaisesRegex(ValueError, "unexpected identity or newer version"):
+                        pub.feed_guard({"name": title}, self.version, other)
+                for title in (current + " extra", "Venaryo Android - Stable Channel (v0.1.20)", None):
+                    with self.assertRaisesRegex(ValueError, "unexpected identity or newer version"):
+                        pub.feed_guard({"name": title}, self.version, suffix)
+        self.assertEqual(pub.validate_identity(self.version, "stable", self.archive),
+                         ("", self.feed, "Venaryo Desktop v0.1.20"))
+        self.assertEqual(pub.validate_identity(self.version, "nightly", self.archive + "-nightly"),
+                         ("-nightly", self.feed + "-nightly", "Venaryo Desktop v0.1.20 nightly"))
+
+    def test_rolling_title_retention_preserves_current_descriptor_closure(self):
+        old = "venaryo-desktop-0.1.1-win-x64-full.nupkg"
+        protected = "venaryo-desktop-0.1.2-win-x64-full.nupkg"
+        descriptor = "releases.win-x64.json"
+        old_digest = "sha256:" + "a"*64
+        protected_digest = "sha256:" + "b"*64
+        meta_digest = "sha256:" + "c"*64
+        old_stamp = "2026-10-01T00:00:00Z"
+        for version, assets in (
+            ("0.1.1", {old: old_digest}), ("0.1.2", {protected: protected_digest}),
+            ("0.1.18", {}), ("0.1.19", {}),
+            (self.version, {descriptor: meta_digest, protected: protected_digest}),
+        ):
+            self.client.releases["desktop-v"+version] = dict(name=version, draft=False,
+                assets=assets, sha=self.client.sha, published_at=old_stamp)
+        for title in ("Venaryo Desktop v0.1.20", "Venaryo Desktop - Updates (v0.1.20)"):
+            self.client.releases[self.feed] = dict(name=title, draft=False, sha=self.client.sha,
+                assets={old: old_digest, protected: protected_digest, descriptor: meta_digest})
+            planned = pub.retention_plan(self.client, self.client.release(self.feed), {"new.nupkg": None},
+                self.version, "", datetime(2026, 12, 26, tzinfo=timezone.utc))[1]
+            self.assertEqual(planned, [old])
+        self.assertEqual(self.client.writes, [])
 
 
 class DesktopRestTransport(unittest.TestCase):

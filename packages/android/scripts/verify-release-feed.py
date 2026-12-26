@@ -328,22 +328,43 @@ def observe_absent(repo, tag, name, old_id):
     raise ValueError("Android previous asset deletion was not observable: " + name)
 
 
+def rolling_title(version, suffix):
+    version_key(version)
+    if suffix not in ("", "-nightly"):
+        raise ValueError("Invalid Android channel")
+    channel = "Nightly Channel" if suffix else "Updates"
+    return f"Venaryo Android - {channel} (v{version})"
+
+
+def rolling_version(title, suffix):
+    """Read the old and current feed titles, but never another product/channel."""
+    if suffix not in ("", "-nightly"):
+        raise ValueError("Invalid Android channel")
+    channel = "Nightly Channel" if suffix else "Updates"
+    patterns = (
+        r"Venaryo Android v(" + SEMVER + r")" + (" nightly" if suffix else ""),
+        r"Venaryo Android - " + channel + r" \(v(" + SEMVER + r")\)",
+    )
+    for pattern in patterns:
+        match = re.fullmatch(pattern, title or "")
+        if match:
+            return match[1]
+    raise ValueError("Unexpected Android feed title")
+
+
 def feed_state(repo, feed, suffix):
     """The pointer or previous release title provides a monotonic watermark."""
     release = repo.release(feed)
     if release is None:
         return None, (), 0, None
-    title = re.fullmatch(r"Venaryo Android v(" + SEMVER + r")" +
-                         (" nightly" if suffix else ""), release["name"] or "")
-    if not title:
-        raise ValueError("Unexpected Android feed title")
-    highest = version_key(title[1])
+    title_version = rolling_version(release["name"], suffix)
+    highest = version_key(title_version)
     if "update.json" in release["assets"]:
         raw = repo.manifest(feed)
     else:
         # --clobber may temporarily remove the pointer. Recover the prior code
         # from its published archive, never infer zero on a partially updated feed.
-        archives = [tag for tag in archive_tags(title[1], suffix)
+        archives = [tag for tag in archive_tags(title_version, suffix)
                     if (candidate := repo.release(tag)) and not candidate.get("draft")
                     and "update.json" in candidate["assets"]]
         if len(archives) != 1:
@@ -423,6 +444,9 @@ def prepare(repo, folder, archive, feed, version, suffix):
 
 def publish(repo, folder, archive, feed, version, suffix, title, archive_notes, feed_notes):
     candidate = verify(folder, version, suffix)
+    feed_title = rolling_title(version, suffix)
+    if title != f"Venaryo Android v{version}" + (" nightly" if suffix else ""):
+        raise ValueError("Unexpected Android archive title")
     if candidate["archiveTag"] != archive:
         raise ValueError("Candidate manifest references a different release")
     imm, aliases, manifest = files(folder, candidate, suffix)
@@ -457,8 +481,8 @@ def publish(repo, folder, archive, feed, version, suffix, title, archive_notes, 
     reject_stale(current, version, candidate)
     rolling = current[0]
     if not rolling:
-        repo.create(feed, title, feed_notes, [], suffix)
-        rolling = observe(repo, feed, draft=True, title=title)
+        repo.create(feed, feed_title, feed_notes, [], suffix)
+        rolling = observe(repo, feed, draft=True, title=feed_title)
     installed = rolling["assets"]
     # The prior pointer remains valid through its immutable archive; the
     # rolling tag carries only friendly aliases and its replacement manifest.
@@ -468,8 +492,8 @@ def publish(repo, folder, archive, feed, version, suffix, title, archive_notes, 
             repo.upload(feed, path, clobber=path.name in installed)
     observe(repo, feed, rolling_paths)
     repo.assert_tag(archive)
-    repo.edit(feed, title, feed_notes, suffix)
-    observe(repo, feed, rolling_paths, draft=False, title=title)
+    repo.edit(feed, feed_title, feed_notes, suffix)
+    observe(repo, feed, rolling_paths, draft=False, title=feed_title)
 
 
 if __name__ == "__main__":

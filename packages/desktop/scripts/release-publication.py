@@ -105,11 +105,38 @@ def validate_identity(version, channel, archive):
     return suffix, f"venaryo-desktop{suffix}", f"Venaryo Desktop v{version}" + (" nightly" if suffix else "")
 
 
+def rolling_title(version, suffix):
+    version_tuple(version)
+    if suffix not in {"", "-nightly"}:
+        raise ValueError("Unknown desktop release channel")
+    label = "Nightly Channel" if suffix else "Updates"
+    return f"Venaryo Desktop - {label} (v{version})"
+
+
+def rolling_version(title, suffix):
+    """Accept the previous display title and the current channel-specific title."""
+    if suffix not in {"", "-nightly"}:
+        raise ValueError("Unknown desktop release channel")
+    if not isinstance(title, str):
+        return None
+    label = "Nightly Channel" if suffix else "Updates"
+    version = r"([0-9]+\.[0-9]+\.[0-9]+)"
+    patterns = (
+        rf"Venaryo Desktop v{version}" + (" nightly" if suffix else ""),
+        rf"Venaryo Desktop - {label} \(v{version}\)",
+    )
+    for pattern in patterns:
+        match = re.fullmatch(pattern, title)
+        if match:
+            return match.group(1)
+    return None
+
+
 def feed_guard(release, version, suffix, assets=None):
     if release is None:
         return
-    match = re.fullmatch(r"Venaryo Desktop v([0-9]+\.[0-9]+\.[0-9]+)" + (" nightly" if suffix else ""), release["name"])
-    if not match or version_tuple(match.group(1)) > version_tuple(version):
+    current = rolling_version(release["name"], suffix)
+    if current is None or version_tuple(current) > version_tuple(version):
         raise ValueError("Existing desktop feed has unexpected identity or newer version")
     # A partial promotion can leave the visible title behind its uploaded
     # immutable packages. Reject an older queued run in that state too.
@@ -482,9 +509,9 @@ def retention_plan(client, rolling, files, version, suffix, now=None, limit=MAX_
         protected = set(wanted)
         previous = sorted((v for v in archives if version_tuple(v) < version_tuple(version)), key=version_tuple)
         preserve = set(previous[-2:])
-        current = re.fullmatch(r"Venaryo Desktop v([0-9]+\.[0-9]+\.[0-9]+)" + (" nightly" if suffix else ""), rolling["name"])
-        if current and current.group(1) in archives:
-            preserve.add(current.group(1))
+        current = rolling_version(rolling["name"], suffix)
+        if current in archives:
+            preserve.add(current)
         # Recent archived descriptor closures protect in-flight clients.
         for v, release in archives.items():
             published = instant(release.get("published_at"))
@@ -515,7 +542,8 @@ def retention_plan(client, rolling, files, version, suffix, now=None, limit=MAX_
     return records, sorted(obsolete)
 
 
-def publish_files(client, files, version, suffix, feed, title, archive, template, work, recovered):
+def publish_files(client, files, version, suffix, feed, archive_title, archive, template, work, recovered):
+    feed_title = rolling_title(version, suffix)
     hashes = {name: "sha256:" + verify_feed.digest(file) for name, file in files.items()}
     rolling = client.release(feed)
     remote = client.assets(rolling)
@@ -528,7 +556,7 @@ def publish_files(client, files, version, suffix, feed, title, archive, template
     archive_notes = notes_for(template, client.repo, archive, suffix, Path(work) / "archive-notes.md")
     rolling_notes = notes_for(template, client.repo, feed, suffix, Path(work) / "rolling-notes.md")
     if not recovered:
-        ensure_archive(client, archive, files, hashes, title, archive_notes)
+        ensure_archive(client, archive, files, hashes, archive_title, archive_notes)
     if obsolete:
         client.prune(feed, records, obsolete)
         for name in obsolete:
@@ -537,7 +565,7 @@ def publish_files(client, files, version, suffix, feed, title, archive, template
     # No update pointer or visible title is changed before the complete archive
     # has been validated. The calling workflow serializes all desktop promotions.
     if rolling is None:
-        client.create(feed, title, rolling_notes)
+        client.create(feed, feed_title, rolling_notes)
     descriptors = lambda name: name.startswith(("assets.", "releases.", "RELEASES-"))
     for group in (False, True):
         for name, file in sorted(files.items()):
@@ -546,9 +574,9 @@ def publish_files(client, files, version, suffix, feed, title, archive, template
         current = client.assets(client.release(feed))
         if any(current.get(name) != hashes[name] for name in files if descriptors(name) == group):
             raise ValueError("Rolling desktop asset verification failed")
-    client.finish(feed, title, rolling_notes)
+    client.finish(feed, feed_title, rolling_notes)
     published = client.release(feed)
-    if published is None or published["draft"] or published["name"] != title:
+    if published is None or published["draft"] or published["name"] != feed_title:
         raise ValueError("Rolling desktop feed publication was not confirmed")
 
 

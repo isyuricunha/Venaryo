@@ -119,12 +119,12 @@ class AndroidReleaseFeed(unittest.TestCase):
             feed.publish(repo, root / "retry", "venaryo-android-v0.1.2", tag, "0.1.2", "",
                          "Venaryo Android v0.1.2", "archive notes", "feed notes")
             self.assertEqual(json.loads(repo.manifest(tag)), newer)
-            self.assertEqual(repo.events[-2:], [("upload", "update.json"), ("title", "Venaryo Android v0.1.2")])
+            self.assertEqual(repo.events[-2:], [("upload", "update.json"), ("title", "Venaryo Android - Updates (v0.1.2)")])
             # A complete rerun uploads nothing.
             before = len(repo.events)
             feed.publish(repo, root / "retry", "venaryo-android-v0.1.2", tag, "0.1.2", "",
                          "Venaryo Android v0.1.2", "archive notes", "feed notes")
-            self.assertEqual(repo.events[before:], [("title", "Venaryo Android v0.1.2")])
+            self.assertEqual(repo.events[before:], [("title", "Venaryo Android - Updates (v0.1.2)")])
             with self.assertRaisesRegex(ValueError, "newer"):
                 feed.prepare(repo, root / "stale", "venaryo-android-v0.1.1", tag, "0.1.1", "")
             repo.sha = "wrong"
@@ -354,6 +354,56 @@ class AndroidReleaseFeed(unittest.TestCase):
                     patch.object(feed, "gh", return_value=json.dumps(dict(response, digest="sha256:" + "f" * 64))):
                 with self.assertRaisesRegex(ValueError, "upload response"):
                     repo.upload(tag, path)
+
+    def test_rolling_and_archive_titles_are_distinct_and_compatible(self):
+        for suffix, channel in (("", "Updates"), ("-nightly", "Nightly Channel")):
+            with self.subTest(suffix=suffix), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                repo = FakeRepo()
+                version = "0.1.15"
+                data = fixture(root, version, 1569835, suffix)
+                archive = data["archiveTag"]
+                tag = "venaryo-android" + suffix
+                former_title = "Venaryo Android v" + version + (" nightly" if suffix else "")
+                distinct_title = f"Venaryo Android - {channel} (v{version})"
+                feed.publish(repo, root, archive, tag, version, suffix,
+                             former_title, "archive", "feed")
+                self.assertEqual(repo.rows[archive][0], former_title)
+                self.assertEqual(repo.rows[tag][0], distinct_title)
+                raw = repo.rows[tag][1]["update.json"]
+                self.assertEqual(raw, repo.rows[archive][1]["update.json"])
+                for title in (former_title, distinct_title):
+                    # Current release migration and future retries both retain the
+                    # version watermark, even when the pointer is momentarily absent.
+                    repo.rows[tag][0] = title
+                    for has_pointer in (True, False):
+                        if has_pointer:
+                            repo.rows[tag][1]["update.json"] = raw
+                        else:
+                            repo.rows[tag][1].pop("update.json", None)
+                        state = feed.feed_state(repo, tag, suffix)
+                        self.assertEqual(state[1:3], ((0, 1, 15), 1569835))
+                        with self.assertRaisesRegex(ValueError, "newer"):
+                            feed.reject_stale(state, "0.1.14")
+                repo.rows[tag][1]["update.json"] = raw
+                opposite = "Nightly Channel" if channel == "Updates" else "Updates"
+                for invalid in (f"Venaryo Android - {opposite} (v{version})",
+                                f"Venaryo Desktop - {channel} (v{version})",
+                                distinct_title + " extra"):
+                    repo.rows[tag][0] = invalid
+                    with self.assertRaisesRegex(ValueError, "Unexpected Android feed title"):
+                        feed.feed_state(repo, tag, suffix)
+                # A title-only migration of an already published version changes
+                # no release bytes, tags, assets, pointers or version codes.
+                repo.rows[tag][0] = former_title
+                before = dict(repo.rows[tag][1])
+                event_index = len(repo.events)
+                feed.publish(repo, root, archive, tag, version, suffix,
+                             former_title, "archive", "feed")
+                self.assertEqual(repo.rows[tag][0], distinct_title)
+                self.assertEqual(repo.rows[archive][0], former_title)
+                self.assertEqual(repo.rows[tag][1], before)
+                self.assertEqual(repo.events[event_index:], [("title", distinct_title)])
 
 
 if __name__ == "__main__":
