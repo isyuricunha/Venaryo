@@ -37,18 +37,21 @@ export const noticeTitleQuery = z
     ),
   })
   .transform((q, ctx) => {
-    const ids: Partial<Record<NoticeProvider, string>> = {};
+    const identities: Array<[NoticeProvider, string]> = [];
     for (const p of noticeProviders) {
       const v = (q as Record<string, unknown>)[p];
-      if (typeof v === 'string') ids[p] = v;
+      if (typeof v === 'string') identities.push([p, v]);
     }
-    if (!Object.keys(ids).length)
+    if (identities.length !== 1) {
       ctx.addIssue({
         code: 'custom',
-        message: 'At least one canonical provider ID is required',
+        message: 'Exactly one canonical provider ID is required',
       });
+      return z.NEVER;
+    }
+    const [provider, id] = identities[0];
     return {
-      target: { kind: q.kind, ids } satisfies NoticeQueryTarget,
+      target: { kind: q.kind, provider, id } satisfies NoticeQueryTarget,
       page: { limit: q.limit, offset: q.offset },
     };
   });

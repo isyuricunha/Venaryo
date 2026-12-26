@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { DbDriver } from '../driver/types.js';
 import { getDb } from '../db.js';
-import { join, raw, sql, type SqlFragment } from '../sql.js';
+import { raw, sql, type SqlFragment } from '../sql.js';
 import type {
   AdminNotice,
   NoticeInput,
@@ -14,10 +14,7 @@ import type {
 
 type Owner = { uuid: string; profile: string };
 type Page = { limit: number; offset: number };
-export interface NoticeQueryTarget {
-  kind: NoticeKind;
-  ids: Partial<Record<NoticeProvider, string>>;
-}
+export type NoticeQueryTarget = Omit<NoticeTarget, 'label'>;
 type Row = {
   id: string;
   title: string;
@@ -85,14 +82,8 @@ const recent = raw(
 const fields = raw(
   'n.id,n.title,n.body,n.severity,n.banner,n.target_kind,n.provider,n.provider_id,n.target_label,n.starts_at,n.expires_at,n.published_at,n.revision'
 );
-const byTarget = (t: NoticeQueryTarget) => {
-  const pairs = Object.entries(t.ids)
-    .filter(([, v]) => !!v)
-    .map(([p, v]) => sql`(n.provider=${p} AND n.provider_id=${v})`);
-  return pairs.length
-    ? sql`n.target_kind=${t.kind} AND (${join(pairs, ' OR ')})`
-    : raw('1=0');
-};
+const byTarget = (t: NoticeQueryTarget) =>
+  sql`n.target_kind=${t.kind} AND n.provider=${t.provider} AND n.provider_id=${t.id}`;
 const same = (current: AdminNotice, v: NoticeInput) =>
   current.title === v.title &&
   current.body === v.body &&

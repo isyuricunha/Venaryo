@@ -149,30 +149,24 @@ describe('instance notices, profile receipts and exact title scope', () => {
         target: { kind: 'series', provider, id, label: 'Harry Potter' },
       });
       assert.equal(
-        (await repo.title(a, { kind: 'movie', ids: { [provider]: id } }, page))
-          .total,
+        (await repo.title(a, { kind: 'movie', provider, id }, page)).total,
         0
       );
       assert.deepEqual(
-        (
-          await repo.title(a, { kind: 'series', ids: { [provider]: id } }, page)
-        ).items.map((n) => n.id),
+        (await repo.title(a, { kind: 'series', provider, id }, page)).items.map(
+          (n) => n.id
+        ),
         [t.id]
       );
       assert.equal(
-        (
-          await repo.title(
-            a,
-            { kind: 'series', ids: { [provider]: id + '2' } },
-            page
-          )
-        ).total,
+        (await repo.title(a, { kind: 'series', provider, id: id + '2' }, page))
+          .total,
         0
       );
       await repo.mark(a, t.id, t.revision);
       assert.equal(
-        (await repo.title(a, { kind: 'series', ids: { [provider]: id } }, page))
-          .items[0].read,
+        (await repo.title(a, { kind: 'series', provider, id }, page)).items[0]
+          .read,
         true
       );
       await repo.remove(t.id, t.updatedAt);
@@ -188,18 +182,33 @@ describe('instance notices, profile receipts and exact title scope', () => {
     assert.equal((await repo.inbox(a, page)).total, 0);
     assert.equal((await repo.inbox(a, page)).banner, null);
     assert.equal(
-      (await repo.title(a, { kind: 'movie', ids: { tvdb: '99' } }, page)).total,
+      (await repo.title(a, { kind: 'movie', provider: 'tvdb', id: '99' }, page))
+        .total,
       0
     );
-    assert.equal(
+    const unrelated = await publish({
+      target: {
+        kind: 'movie',
+        provider: 'imdb',
+        id: 'tt1234567',
+        label: 'Doppelgänger',
+      },
+    });
+    assert.deepEqual(
+      (
+        await repo.title(a, { kind: 'movie', provider: 'tmdb', id: '99' }, page)
+      ).items.map((n) => n.id),
+      [n.id]
+    );
+    assert.deepEqual(
       (
         await repo.title(
           a,
-          { kind: 'movie', ids: { imdb: 'tt1234567', tmdb: '99' } },
+          { kind: 'movie', provider: 'imdb', id: 'tt1234567' },
           page
         )
-      ).items[0].id,
-      n.id
+      ).items.map((n) => n.id),
+      [unrelated.id]
     );
   });
   it('counts unread and finds an opted-in banner independently of the current page; read-all marks only visible global revisions', async () => {
@@ -222,8 +231,13 @@ describe('instance notices, profile receipts and exact title scope', () => {
     assert.equal((await repo.inbox(b, page, future)).unreadCount, 1);
     assert.equal((await repo.inbox(a, page)).unreadCount, 3);
     assert.equal(
-      (await repo.title(b, { kind: 'series', ids: { kitsu: '88' } }, page))
-        .items[0].read,
+      (
+        await repo.title(
+          b,
+          { kind: 'series', provider: 'kitsu', id: '88' },
+          page
+        )
+      ).items[0].read,
       false
     );
     await assert.rejects(repo.mark(a, target.id, target.revision + 1), is(409));

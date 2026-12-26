@@ -275,3 +275,76 @@ it('publishes, reads, edits, withdraws and deletes via actual loopback HTTP with
     0
   );
 }, 30000);
+
+it('accepts exactly one canonical title ID per viewer query, without combining unrelated works', async () => {
+  const distinct = [
+    ['imdb', 'tt1234567'],
+    ['tmdb', '701'],
+    ['tvdb', '701'],
+    ['kitsu', '701'],
+    ['anilist', '701'],
+    ['mal', '701'],
+    ['anidb', '701'],
+    ['simkl', '701'],
+    ['trakt', '701'],
+  ] as const;
+  const published: Array<{ id: string; updatedAt: number }> = [];
+  try {
+    for (const [provider, id] of distinct) {
+      const input = {
+        title: 'Notice for ' + provider,
+        body: 'Synthetic, unrelated title.',
+        severity: 'info',
+        banner: false,
+        target: { kind: 'series', provider, id, label: 'Work ' + provider },
+        startsAt: null,
+        expiresAt: null,
+      };
+      const created = await request(adminPath, 'POST', admin(), input);
+      expect(created.status).toBe(201);
+      const draft = savedNotice.parse(created.body).data.notice;
+      const response = await request(
+        adminPath + '/' + draft.id + '/publish',
+        'POST',
+        admin(),
+        { expectedUpdatedAt: draft.updatedAt }
+      );
+      expect(response.status).toBe(200);
+      published.push(savedNotice.parse(response.body).data.notice);
+    }
+    const prefix = viewerPath + '/Title?kind=series';
+    for (const query of [
+      '',
+      '&imdb=tt1234567&tmdb=701',
+      '&tmdb=701&tvdb=701',
+      '&tmdb=701&tmdb=702',
+      '&tmdb=701&tmdb=701',
+      '&tmdb%5B%5D=701',
+      '&tmdb=701&unexpected=702',
+      '&tmdb=',
+    ]) {
+      const rejected = await request(prefix + query, 'GET', valid());
+      expect(rejected.status, query).toBe(400);
+      expect(rejected.body).not.toHaveProperty('items');
+    }
+    for (const [i, [provider, id]] of distinct.entries()) {
+      const result = await request(
+        prefix + '&' + provider + '=' + id + '&limit=1&offset=0',
+        'GET',
+        valid()
+      );
+      expect(result.status).toBe(200);
+      expect(result.body).toHaveProperty('total', 1);
+      expect(result.body).toHaveProperty('items.0.id', published[i].id);
+    }
+  } finally {
+    for (const { id, updatedAt } of published)
+      expect(
+        (
+          await request(adminPath + '/' + id, 'DELETE', admin(), {
+            expectedUpdatedAt: updatedAt,
+          })
+        ).status
+      ).toBe(200);
+  }
+}, 30000);
