@@ -145,7 +145,7 @@ export const DOWNLOADS: DownloadOption[] = [
     ],
     notes: [
       'The AppImage runs on any distribution and updates itself: make it executable, then open it.',
-      'Install the .deb with sudo apt install ./ and the file name, ; Flatpak is not currently published.',
+      'Install the .deb with sudo apt install ./ and the file name; Flatpak is not currently published.',
     ],
     guide: { label: 'Desktop app', href: '/apps/desktop' },
   },
@@ -249,7 +249,5 @@ export const DOWNLOADS: DownloadOption[] = [
     guide: { label: 'Using a browser', href: '/apps#in-a-browser' },
   },
 ];
-
-export const NIGHTLY: { name: string; href: string }[] = [];
 
 export const ALL_RELEASES = RELEASES;

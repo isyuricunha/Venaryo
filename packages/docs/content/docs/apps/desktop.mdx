@@ -6,7 +6,7 @@ description: The web app in a window of its own, with a video player that plays 
 import { Callout } from 'fumadocs-ui/components/callout';
 import { Steps, Step } from 'fumadocs-ui/components/steps';
 
-The desktop app is the [AIOStreams app](/apps) for Windows, Mac and Linux, in a window of its own, with [mpv](https://mpv.io) playing the video. It signs in to your configuration's [media server](/apps/media-server), so there is nothing to self-host. Your addons still run on your AIOStreams instance: the app sees what they find through the server, as libraries and versions, and never installs or runs an addon itself.
+The desktop app is the [Venaryo app](/apps) for Windows, Mac and Linux, in a window of its own, with [mpv](https://mpv.io) playing the video. It signs in to your configuration's [media server](/apps/media-server), so there is nothing to self-host. Your addons still run on your Venaryo instance: the app sees what they find through the server, as libraries and versions, and never installs or runs an addon itself.
 
 A browser only plays some formats, so many streams fail there. mpv plays nearly any stream as it is: MKV files, HEVC and AV1 video, Dolby and DTS surround audio, and styled subtitles.
 
@@ -102,7 +102,7 @@ It needs Windows 10 or 11, macOS 11 or later, or Linux.
     paste one into the app; the address with a sign-in picker is the easiest.
   </Step>
   <Step>
-    [Sign in](/apps#signing-in) as in any AIOStreams app: pick a user, then enter the password
+    [Sign in](/apps#signing-in) as in any Venaryo app: pick a user, then enter the password
     or PIN.
   </Step>
 </Steps>
@@ -187,22 +187,22 @@ Under **Settings → Audio**: how many channels your speakers take, and whether 
 
 Under **Settings → Desktop app**:
 
-- **Updates**: whether to follow releases or nightly builds, and whether an update is waiting. Windows, Mac and the Linux AppImage only.
+- **Updates**: check whether a stable release is waiting. Windows, Mac and the Linux AppImage only.
 - **Logs** and **Report a problem**: open the log folder, or send the app's versions and recent log to your server, and to the developer if you choose, with a code to give whoever looks into it. **Copy** puts the same on the clipboard.
 
 ## Updates
 
 The app checks for updates when it starts and every six hours, downloads them in the background, and applies them the next time it starts, or straight away if you ask. The portable copy updates itself too.
 
-Nightly builds come from every change, ahead of releases. They get fixes sooner but can break; switch back under **Settings → Desktop app → Updates**.
+Stable updates come from the Venaryo desktop release feed.
 
-On Linux, the AppImage updates itself like the other downloads. The .deb and the Flatpak do not yet: download the newer file and install it the same way, and your sign-ins and settings stay. For their nightly builds, take them from the [nightly release](https://github.com/isyuricunha/Venaryo/releases/tag/venaryo-desktop-nightly).
+On Linux, the AppImage updates itself like the other downloads. The .deb does not: download the newer file and install it the same way, and your sign-ins and settings stay. Flatpak is not currently published.
 
 <Callout type="info">
   Something wrong? The logs are the first thing to share. **Settings → Desktop
-  app → Report a problem** sends what is needed, or find them in `%LOCALAPPDATA%\AIOStreams Desktop\logs`
-  on Windows (`data\logs` in a portable copy), `~/Library/Application Support/AIOStreams Desktop/logs`
-  on a Mac, and `~/.local/share/AIOStreams Desktop/logs` on Linux (`~/.var/app/io.github.viren070.aiostreams/data/AIOStreams Desktop/logs` for the Flatpak).
+  app → Report a problem** sends what is needed, or find them in `%LOCALAPPDATA%\Venaryo Desktop\logs`
+  on Windows (`data\logs` in a portable copy), `~/Library/Application Support/Venaryo Desktop/logs`
+  on a Mac, and `~/.local/share/Venaryo Desktop/logs` on Linux (`~/.var/app/io.github.isyuricunha.venaryo/data/Venaryo Desktop/logs` for the Flatpak).
 </Callout>
 
 ## Credits

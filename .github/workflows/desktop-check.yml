@@ -59,7 +59,10 @@ jobs:
         with:
           workspaces: packages/desktop
       - if: runner.os == 'Linux'
-        run: python3 -B scripts/test-release-feed.py
+        run: |
+          python3 -B scripts/test-release-feed.py
+          python3 -B scripts/test-release-publication.py
+          python3 -B ../../.github/release/test-app-links.py
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked

@@ -32,6 +32,8 @@ env:
 jobs:
   # The page every build ships, built once.
   web:
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -56,6 +58,8 @@ jobs:
   # The Rust crates' licences, a page and a list for the app per target, made once for
   # every build; cargo-about fails on a licence that about.toml does not accept.
   licences:
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -112,36 +116,37 @@ jobs:
           path: packages/desktop/licences
           retention-days: 1
 
-  # The release the builds publish to, with notes on what to download.
+  # Read-only preflight: no public release or title changes during builds.
   feed:
-    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
       GH_TOKEN: ${{ github.token }}
-      FEED: ${{ inputs.channel == 'nightly' && 'venaryo-desktop-nightly' || 'venaryo-desktop' }}
-      TITLE: ${{ inputs.channel == 'nightly' && format('Venaryo Desktop v{0} nightly', inputs.version) || format('Venaryo Desktop v{0}', inputs.version) }}
-      SUFFIX: ${{ inputs.channel == 'nightly' && '-nightly' || '' }}
-      PRERELEASE: ${{ inputs.channel == 'nightly' }}
+      VERSION: ${{ inputs.version }}
+      RELEASE: ${{ inputs.release }}
+      CHANNEL: ${{ inputs.channel }}
+      PLATFORMS: ${{ inputs.platforms }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          sparse-checkout: |
-            packages/desktop/feed-release.md
-            .github/release/check-app-feed.py
-          sparse-checkout-cone-mode: false
-      - run: |
-          current=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.tag_name == \"$FEED\") | .name")
-          python3 .github/release/check-app-feed.py "${{ inputs.version }}" "$current" desktop
-          # Each build replaces its files under the same names, so the links stay good.
-          base="https://github.com/${{ github.repository }}/releases/download/$FEED"
-          sed -e "s|@BASE@|$base|g" -e "s|@SUFFIX@|$SUFFIX|g" packages/desktop/feed-release.md >notes.md
-          if gh release view "$FEED" >/dev/null 2>&1; then
-            gh release edit "$FEED" --prerelease="$PRERELEASE" --title "$TITLE" --notes-file notes.md
-          else
-            gh release create "$FEED" --target "$GITHUB_SHA" --prerelease="$PRERELEASE" --latest=false --title "$TITLE" --notes-file notes.md
+          sparse-checkout: packages/desktop/scripts
+          persist-credentials: false
+      - name: Test publication ordering and validate release identity
+        shell: bash
+        run: |
+          python3 -B packages/desktop/scripts/test-release-publication.py
+          if [[ "$PLATFORMS" != all ]]; then
+            # Partial builds are validation only.
+            test -z "$RELEASE"
+            exit 0
           fi
+          python3 -B packages/desktop/scripts/release-publication.py preflight "$VERSION" "$CHANNEL" "$RELEASE"
 
   windows:
+    permissions:
+      contents: read
     name: Windows ${{ matrix.arch }}
     needs: [web, feed, licences]
     if: inputs.platforms == 'all' || inputs.platforms == 'windows'
@@ -237,23 +242,19 @@ jobs:
       - name: Verify feed and installer aliases
         run: python packages/desktop/scripts/verify-release-feed.py releases "$env:CHANNEL" "${{ inputs.version }}"
 
-      - name: Publish to the feed
-        run: |
-          $version = [regex]::Escape('${{ inputs.version }}')
-          $files = Get-ChildItem releases -File | Where-Object {
-            $_.Name -like "*$env:CHANNEL*" -and ($_.Extension -ne '.nupkg' -or $_.Name -match "-$version-")
-          }
-          $metadata = $files | Where-Object { $_.Name -match '^(assets\.|releases\.|RELEASES-)' }
-          $packages = $files | Where-Object { $_.Name -notmatch '^(assets\.|releases\.|RELEASES-)' }
-          if (-not $metadata -or -not $packages) { throw 'Missing update metadata or packages' }
-          gh release upload $env:FEED $packages.FullName --clobber
-          if ($LASTEXITCODE -ne 0) { throw 'Package upload failed' }
-          gh release upload $env:FEED $metadata.FullName --clobber
-          if ($LASTEXITCODE -ne 0) { throw 'Metadata upload failed' }
-          # Retain previous update packages referenced by Velopack metadata.
-
+      - name: Stage verified release inputs
+        run: python -B packages/desktop/scripts/release-publication.py stage releases staged-release "$env:CHANNEL" "${{ inputs.version }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: desktop-stage-win-${{ matrix.arch }}${{ inputs.channel == 'nightly' && '-nightly' || '' }}
+          path: staged-release/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
 
   macos:
+    permissions:
+      contents: read
     name: macOS ${{ matrix.arch }}
     needs: [web, feed, licences]
     if: inputs.platforms == 'all' || inputs.platforms == 'macos'
@@ -373,28 +374,19 @@ jobs:
       - name: Verify feed and installer aliases
         run: python3 packages/desktop/scripts/verify-release-feed.py releases "$CHANNEL" "$VERSION"
 
-      - name: Publish to the feed
-        run: |
-          files=()
-          for file in releases/*"$CHANNEL"*; do
-            case "$file" in
-              *.nupkg) [[ "$file" == *"-$VERSION-"* ]] || continue ;;
-            esac
-            files+=("$file")
-          done
-          packages=(); metadata=()
-          for file in "${files[@]}"; do
-            case "$(basename "$file")" in
-              assets.*|releases.*|RELEASES-*) metadata+=("$file") ;;
-              *) packages+=("$file") ;;
-            esac
-          done
-          test "${#packages[@]}" -gt 0 && test "${#metadata[@]}" -gt 0
-          gh release upload "$FEED" "${packages[@]}" --clobber
-          gh release upload "$FEED" "${metadata[@]}" --clobber
-          # Retain previous update packages referenced by Velopack metadata.
+      - name: Stage verified release inputs
+        run: python3 -B packages/desktop/scripts/release-publication.py stage releases staged-release "$CHANNEL" "$VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: desktop-stage-osx-${{ matrix.arch }}${{ inputs.channel == 'nightly' && '-nightly' || '' }}
+          path: staged-release/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
 
   flatpak:
+    permissions:
+      contents: read
     name: Linux Flatpak ${{ matrix.arch }}
     needs: [web, feed, licences]
     # Off until the packaging is fixed: its sources fail a digest check, and the
@@ -467,12 +459,18 @@ jobs:
           mkdir -p releases
           mv "$FLATPAK_WORK/io.github.isyuricunha.venaryo.flatpak" "releases/venaryo-desktop-$CHANNEL.flatpak"
 
-      - name: Publish to the feed
-        run: gh release upload "$FEED" "releases/venaryo-desktop-$CHANNEL.flatpak" --clobber
-
+      # Flatpak remains disabled; a future validation build must not publish
+      # outside the complete desktop promotion job.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: desktop-flatpak-validation-${{ matrix.arch }}
+          path: releases/*.flatpak
+          if-no-files-found: error
 
   # Everything the app loads bundled into one file, which updates itself through Velopack.
   appimage:
+    permissions:
+      contents: read
     name: Linux AppImage ${{ matrix.arch }}
     needs: [web, feed, licences]
     if: inputs.platforms == 'all' || inputs.platforms == 'linux'
@@ -543,29 +541,20 @@ jobs:
       - name: Verify feed and installer aliases
         run: python3 packages/desktop/scripts/verify-release-feed.py releases "$CHANNEL" "$VERSION"
 
-      - name: Publish to the feed
-        run: |
-          files=()
-          for file in releases/*"$CHANNEL"*; do
-            case "$file" in
-              *.nupkg) [[ "$file" == *"-$VERSION-"* ]] || continue ;;
-            esac
-            files+=("$file")
-          done
-          packages=(); metadata=()
-          for file in "${files[@]}"; do
-            case "$(basename "$file")" in
-              assets.*|releases.*|RELEASES-*) metadata+=("$file") ;;
-              *) packages+=("$file") ;;
-            esac
-          done
-          test "${#packages[@]}" -gt 0 && test "${#metadata[@]}" -gt 0
-          gh release upload "$FEED" "${packages[@]}" --clobber
-          gh release upload "$FEED" "${metadata[@]}" --clobber
-          # Retain previous update packages referenced by Velopack metadata.
+      - name: Stage verified release inputs
+        run: python3 -B packages/desktop/scripts/release-publication.py stage releases staged-release "$CHANNEL" "$VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: desktop-stage-linux-${{ matrix.arch }}${{ inputs.channel == 'nightly' && '-nightly' || '' }}
+          path: staged-release/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
 
   # For Ubuntu 24.04, Debian 13 and later, whose GTK and WebKitGTK it uses.
   deb:
+    permissions:
+      contents: read
     name: Linux .deb ${{ matrix.arch }}
     needs: [web, feed, licences]
     if: inputs.platforms == 'all' || inputs.platforms == 'linux'
@@ -632,67 +621,51 @@ jobs:
           sudo apt-get install -y "./releases/venaryo-desktop-$CHANNEL.deb"
           ./packages/desktop/scripts/smoke-linux.sh venaryo-desktop
 
-      - name: Publish to the feed
-        run: gh release upload "$FEED" "releases/venaryo-desktop-$CHANNEL.deb" --clobber
-
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: desktop-stage-deb-linux-${{ matrix.arch }}${{ inputs.channel == 'nightly' && '-nightly' || '' }}
+          path: releases/*.deb
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
 
   archive:
-    name: Publish complete versioned desktop release
+    name: Publish verified desktop archive and update feed
     needs: [windows, macos, appimage, deb]
     if: inputs.release != '' && inputs.platforms == 'all'
+    permissions:
+      contents: write
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 45
     env:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ inputs.version }}
       RELEASE: ${{ inputs.release }}
-      FEED: ${{ inputs.channel == 'nightly' && 'venaryo-desktop-nightly' || 'venaryo-desktop' }}
-      SUFFIX: ${{ inputs.channel == 'nightly' && '-nightly' || '' }}
+      CHANNEL: ${{ inputs.channel }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          sparse-checkout: packages/desktop/feed-release.md
+          sparse-checkout: |
+            packages/desktop/feed-release.md
+            packages/desktop/scripts
           sparse-checkout-cone-mode: false
           persist-credentials: false
-      - name: Verify all channel versions and archive installers
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: desktop-stage-*
+          path: staged
+          merge-multiple: false
+      - name: Validate every artifact, archive, then promote metadata
         shell: bash
         run: |
-          set -euo pipefail
-          test "$RELEASE" = "desktop-v$VERSION$SUFFIX"
-          mkdir -p archive
-          for target in win-x64 win-arm64 osx-x64 osx-arm64 linux-x64 linux-arm64; do
-            channel="$target$SUFFIX"
-            gh release download "$FEED" -p "releases.$channel.json" -D "$RUNNER_TEMP"
-            jq -e --arg version "$VERSION" '.Assets | length > 0 and all(.PackageId == "venaryo-desktop") and any(.Type == "Full" and .Version == $version)' "$RUNNER_TEMP/releases.$channel.json"
-            case "$target" in
-              win-*) formats=(exe zip) ;;
-              osx-*) formats=(pkg zip) ;;
-              linux-*) formats=(AppImage deb) ;;
-            esac
-            for format in "${formats[@]}"; do
-              gh release download "$FEED" -p "venaryo-desktop-$channel.$format" -D archive
-            done
-          done
-          test "$(find archive -type f | wc -l)" -eq 12
-          base="https://github.com/${GITHUB_REPOSITORY}/releases/download/$RELEASE"
-          sed -e "s|@BASE@|$base|g" -e "s|@SUFFIX@|$SUFFIX|g" packages/desktop/feed-release.md >notes.md
-          if gh release view "$RELEASE" >/dev/null 2>&1; then
-            test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE" --jq .sha)" = "$GITHUB_SHA"
-            # Do not overwrite a public version with different artifacts.
-            for file in archive/*; do
-              expected="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
-              actual=$(gh release view "$RELEASE" --json assets --jq ".assets[] | select(.name == \"$(basename "$file")\") | .digest")
-              test "$actual" = "$expected"
-            done
-          else
-            gh release create "$RELEASE" --target "$GITHUB_SHA" --latest=false \
-              --title "Venaryo Desktop v$VERSION$SUFFIX" --notes-file notes.md archive/*
-          fi
+          python3 -B packages/desktop/scripts/release-publication.py publish "$VERSION" "$CHANNEL" "$RELEASE" staged packages/desktop/feed-release.md "$RUNNER_TEMP"
 
   # Arch's recipe for this release's .debs, as the AUR would hold it.
   pkgbuild:
     needs: [deb, archive]
-    if: inputs.release != '' && (inputs.platforms == 'all' || inputs.platforms == 'linux')
+    if: inputs.release != '' && inputs.platforms == 'all' && inputs.channel == 'stable'
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -720,7 +693,14 @@ jobs:
             useradd -m builder && cp /pkg/PKGBUILD /home/builder/ && chown builder /home/builder/PKGBUILD
             su builder -c "cd && makepkg --verifysource >&2 && makepkg --printsrcinfo" >/pkg/.SRCINFO'
           cat venaryo-desktop-bin/PKGBUILD venaryo-desktop-bin/.SRCINFO
-          tar -czf venaryo-desktop-bin.tar.gz venaryo-desktop-bin
+          tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - venaryo-desktop-bin | gzip -n > venaryo-desktop-bin.tar.gz
 
       - name: Attach to the release
-        run: gh release upload "$RELEASE" venaryo-desktop-bin.tar.gz --clobber
+        run: |
+          expected="sha256:$(sha256sum venaryo-desktop-bin.tar.gz | cut -d' ' -f1)"
+          actual=$(gh release view "$RELEASE" --json assets --jq '.assets[] | select(.name == "venaryo-desktop-bin.tar.gz") | .digest')
+          if test -n "$actual"; then
+            test "$actual" = "$expected"
+          else
+            gh release upload "$RELEASE" venaryo-desktop-bin.tar.gz
+          fi

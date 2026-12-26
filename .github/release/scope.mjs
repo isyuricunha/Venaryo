@@ -1,7 +1,20 @@
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
+const sharedAppFeeds = new Set([
+  '.github/release/check-app-feed.py',
+  '.github/release/app-version.sh',
+]);
+const sharedAppTests = new Set([
+  '.github/release/test-app-feed.py',
+  '.github/release/test-app-links.py',
+  '.github/release/test-app-version.py',
+]);
+
 export function owns(scope, file) {
+  if (sharedAppTests.has(file)) return false;
+  if (sharedAppFeeds.has(file))
+    return scope === 'desktop' || scope === 'android';
   if (scope === 'server') {
     return !/^(?:packages\/(?:android|desktop)\/|\.github\/workflows\/(?:android|desktop)-[^/]+\.ya?ml$)/.test(
       file

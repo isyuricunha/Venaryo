@@ -54,6 +54,18 @@ try {
   after = commit();
   check(before, after, [false, false, false]);
   before = after;
+  write('.github/release/check-app-feed.py');
+  after = commit();
+  check(before, after, [false, true, true]);
+  before = after;
+  write('.github/release/app-version.sh');
+  after = commit();
+  check(before, after, [false, true, true]);
+  before = after;
+  write('.github/release/test-app-feed.py');
+  after = commit();
+  check(before, after, [false, false, false]);
+  before = after;
   write('.github/workflows/desktop-check.yml');
   after = commit();
   check(before, after, [false, false, false]);

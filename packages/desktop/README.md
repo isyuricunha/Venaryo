@@ -222,7 +222,7 @@ at the same address:
 | Channel | Built by | Feed |
 | --- | --- | --- |
 | Stable | Desktop-owned changes on `Venaryo`, or an authorized manual build | [venaryo-desktop](https://github.com/isyuricunha/Venaryo/releases/tag/venaryo-desktop) |
-| Nightly | Reserved channel (when published) | [venaryo-desktop-nightly](https://github.com/isyuricunha/Venaryo/releases/tag/venaryo-desktop-nightly) |
+| Nightly | Reserved; not currently published | None |
 
 The public installers and portable downloads use the `venaryo-desktop-*` names.
 The Venaryo Velopack package ID is `venaryo-desktop`; the new, fork-owned

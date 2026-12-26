@@ -25,7 +25,7 @@ jobs:
 
   version:
     needs: scope
-    if: needs.scope.outputs.eligible == 'true' && (github.repository == 'isyuricunha/Venaryo' && github.ref == 'refs/heads/Venaryo')
+    if: needs.scope.outputs.eligible == 'true' && (github.repository == 'isyuricunha/Venaryo' && github.repository_id == '1486835197' && github.ref == 'refs/heads/Venaryo')
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -39,22 +39,7 @@ jobs:
         env:
           TAG: ${{ inputs.tag }}
           RUN: ${{ github.run_number }}
-        run: |
-          if [ -n "$TAG" ]; then
-            # The tag reaches the build's shell, so only a version tag passes.
-            if [[ ! "$TAG" =~ ^desktop-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-              echo "::error::A tag must look like desktop-v1.2.3, not '$TAG'"
-              exit 1
-            fi
-            if git show-ref --verify --quiet "refs/tags/$TAG"; then
-              test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$GITHUB_SHA" || { echo "::error::Tag targets a different commit"; exit 1; }
-            fi
-            echo "version=${TAG#desktop-v}" >> "$GITHUB_OUTPUT"
-            echo "release=$TAG" >> "$GITHUB_OUTPUT"
-          else
-            echo "version=0.1.$RUN" >> "$GITHUB_OUTPUT"
-            echo "release=desktop-v0.1.$RUN" >> "$GITHUB_OUTPUT"
-          fi
+        run: bash .github/release/app-version.sh desktop "$TAG" "$RUN" "$GITHUB_SHA" "$GITHUB_OUTPUT"
 
   build:
     needs: version

@@ -672,13 +672,13 @@ export function AppBlock({
             <div className="flex-shrink-0 h-12 w-12 rounded-lg bg-gray-900 flex items-center justify-center p-2 shadow-sm">
               <img
                 src="/logo.png?v=venaryo-b"
-                alt="AIOStreams"
+                alt="Venaryo"
                 className="h-full w-full object-contain"
               />
             </div>
             <div>
               <h3 className="text-lg font-semibold text-white">
-                Venaryo web player and compatible AIOStreams apps
+                Venaryo web player and native apps
               </h3>
               <p className="text-sm text-gray-400">
                 Browse your catalogs and play them in your browser, or in the
@@ -1190,7 +1190,7 @@ function desktopDownload(
     case 'linux':
       return {
         label: 'Download for Linux',
-        url: `${DESKTOP_ASSET_URL}linux-${arch ?? 'x64'}.flatpak`,
+        url: `${DESKTOP_ASSET_URL}linux-${arch ?? 'x64'}.AppImage`,
       };
     default:
       return { label: 'Download desktop app', url: DESKTOP_DOWNLOAD_URL };
@@ -2675,7 +2675,7 @@ export function useSaveInstall({ offerStremio = true } = {}) {
       <NumberInput
         label="Versions per item"
         help={`Up to ${jellyfinVersionCap} on this instance.`}
-        moreHelp={`For Jellyfin apps. The AIOStreams app lists up to ${jellyfinAppVersionCap} whatever this is set to; your result limits cap those. Version names come from your formatter.`}
+        moreHelp={`For Jellyfin apps. The Venaryo app lists up to ${jellyfinAppVersionCap} whatever this is set to; your result limits cap those. Version names come from your formatter.`}
         min={1}
         max={jellyfinVersionCap}
         value={Math.min(
@@ -2711,7 +2711,7 @@ export function useSaveInstall({ offerStremio = true } = {}) {
       <Switch
         label="Mark unaired episodes"
         help="Clients show upcoming episodes as unaired and won't offer to play them."
-        moreHelp="Some clients hide them altogether. When this is off, clients list them as normal episodes, and the AIOStreams app still marks them and asks before playing one."
+        moreHelp="Some clients hide them altogether. When this is off, clients list them as normal episodes, and the Venaryo app still marks them and asks before playing one."
         side="right"
         value={userData.jellyfin?.markUnaired ?? false}
         defaultValue={false}

@@ -59,7 +59,9 @@ jobs:
           # The NDK and CMake the native code builds with, as the version catalog pins them.
           pinned() { sed -n "s/^$1 = \"\(.*\)\"/\1/p" packages/android/gradle/libs.versions.toml; }
           "$sdkmanager" --install "platforms;android-37.2" "ndk;$(pinned android-ndk)" "cmake;$(pinned android-cmake)" >/dev/null
-      - run: python3 -B packages/android/scripts/test-release-feed.py
+      - run: |
+          python3 -B packages/android/scripts/test-release-feed.py
+          python3 -B .github/release/test-app-links.py
       - working-directory: packages/android
         run: ./gradlew :app:assembleDebug
       - if: github.event_name == 'workflow_dispatch'
