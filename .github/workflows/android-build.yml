@@ -139,10 +139,13 @@ jobs:
           # The feed always holds the newest build. This keeps every version under
           # its own tag too, so a particular one can be downloaded later.
           tag="${RELEASE:-android-v$VERSION$SUFFIX}"
+          # The notes must point at this tag's files, not at the feed's newest.
+          base="https://github.com/${{ github.repository }}/releases/download/$tag"
+          sed -e "s|@BASE@|$base|g" -e "s|@SUFFIX@|$SUFFIX|g" packages/android/feed-release.md >notes-version.md
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" packages/android/out/*.apk packages/android/out/*.apk.xz --clobber
           else
-            gh release create "$tag" --latest=false --title "Android $VERSION$SUFFIX" \
-              --notes-file notes.md \
+            gh release create "$tag" --prerelease="$PRERELEASE" --latest=false \
+              --title "Android $VERSION$SUFFIX" --notes-file notes-version.md \
               packages/android/out/*.apk packages/android/out/*.apk.xz
           fi
