@@ -8,17 +8,16 @@ No live URL, existing credentials, production DB or external media are accepted.
 import argparse
 import json
 import os
-from pathlib import Path
 import re
 import secrets
 import selectors
 import subprocess
 import time
 from contextlib import contextmanager
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from playwright.sync_api import sync_playwright, expect
-
+from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
 ADMIN = "/api/v1/dashboard/notices"
@@ -53,13 +52,95 @@ def ipc(proc, command=None):
     return json.loads(line)
 
 
+
 @contextmanager
-def isolated_app(root=ROOT):
+def mock_discord():
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+    class Mock(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+        def send_json(self, data):
+            raw = json.dumps(data).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+        def do_POST(self):
+            if self.path == "/oauth2/token":
+                self.rfile.read(int(self.headers.get("Content-Length", "0")))
+                return self.send_json({"access_token": "isolated-fixture-token"})
+            self.send_error(404)
+        def do_GET(self):
+            if self.path == "/users/@me":
+                return self.send_json({"id": "12345678900123456", "username": "NoticesViewer",
+                                       "email": "notices@example.test", "verified": True})
+            if self.path.endswith("/member"):
+                return self.send_json({"user":{"id":"12345678900123456"},
+                                       "roles":["800000000000000002"], "pending":False})
+            self.send_error(404)
+    with ThreadingHTTPServer(("127.0.0.1", 0), Mock) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}"
+        finally:
+            server.shutdown()
+            thread.join(timeout=2)
+
+
+def discord_viewer(pw, f, admin):
+    import base64
+    from urllib.parse import urlencode
+    origin = f["origin"]
+    scoped = pw.request.new_context(base_url=origin)
+    req(admin, "PUT", "/api/v1/dashboard/discord", body={
+        "enabled": True, "clientId": "800000000000000001", "clientSecret": secrets.token_urlsafe(16),
+        "guildId": "800000000000000003", "allowedRoleIds": "800000000000000002", "maxAccounts": 0})
+    basic = base64.b64encode((f["uuid"] + ":" + f["password"]).encode()).decode()
+    assert scoped.post("/api/v1/user/session", headers={"Authorization": "Basic "+basic},
+                       data={"remember": False}, max_redirects=0).status == 200
+    req(admin, "PUT", "/api/v1/dashboard/mail/inheritance", body={
+        "uuid": f["uuid"], "password": f["password"]})
+    # Requests to provider-facing endpoints are served by mock_discord. The test
+    # never follows the authorization redirect or sends data to Discord itself.
+    login = pw.request.new_context(base_url=origin)
+    start = login.get("/api/v1/auth/discord/start?next=/jellyfin/u/stream/web/", max_redirects=0)
+    assert start.status == 302
+    nonce = parse_qs(urlsplit(start.headers["location"]).query)["state"][0]
+    callback = login.get("/api/v1/auth/discord/callback?"+urlencode({
+        "iss":"https://discord.com", "code":"local-test-code", "state":nonce}), max_redirects=0)
+    assert callback.status == 302
+    loc = urlsplit(callback.headers["location"])
+    assert not loc.netloc or loc.netloc == urlsplit(origin).netloc
+    assert loc.path == "/jellyfin/u/noticesviewer/web/index.html"
+    token = parse_qs(loc.fragment)["discord-token"][0]
+    mounted = loc.path.removesuffix("/web/index.html")
+    me = req(login, "GET", mounted+"/Users/Me", token=token)
+    assert me["Name"] == "NoticesViewer"
+    result = req(login, "GET", mounted+"/Venaryo/Notices", token=token)
+    assert result["unreadCount"] > 0 and not any(row["read"] for row in result["items"])
+    one = result["items"][0]
+    req(login, "POST", mounted+"/Venaryo/Notices/"+one["id"]+"/read", token=token,
+        body={"revision": one["revision"]})
+    assert req(login, "GET", mounted+"/Venaryo/Notices", token=token)["unreadCount"] == result["unreadCount"]-1
+    login.dispose()
+    scoped.dispose()
+    print("PASS: local Discord OAuth callback created an isolated viewer with a working, scoped inbox", flush=True)
+    return loc.path + "?" + loc.query + "#" + loc.fragment if loc.query else loc.path + "#" + loc.fragment
+
+
+@contextmanager
+def isolated_app(root=ROOT, discord=None):
     operator_password = secrets.token_urlsafe(24)
     env = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "LD_LIBRARY_PATH") if k in os.environ}
     env.update(AIOSTREAMS_AUTH="admin:" + operator_password + ",reader:" + operator_password,
                AIOSTREAMS_AUTH_PERMISSIONS="admin=admin,reader=none",
                DISABLE_RATE_LIMITS="true")
+    if discord:
+        assert re.fullmatch(r"http://127\.0\.0\.1:\d+", discord)
+        env["AIOSTREAMS_DISCORD_API_URL"] = discord
     proc = subprocess.Popen(["node", "-e", BRIDGE], cwd=root / "packages/server",
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env)
     try:
@@ -174,7 +255,7 @@ def check_api(pw, proc, f, password):
     now = int(time.time() * 1000)
     future = create(admin, content("Future", startsAt=now + 60000, expiresAt=now + 120000), True)
     assert future["id"] not in active_ids(feed(anon, b))
-    short = create(admin, content("Short lived", expiresAt=now + 4000), True)
+    short = create(admin, content("Short lived", expiresAt=int(time.time()*1000) + 4000), True)
     assert short["id"] in active_ids(feed(anon, b))
     deadline = time.monotonic() + 7
     while short["id"] in active_ids(feed(anon, b)):
@@ -185,7 +266,7 @@ def check_api(pw, proc, f, password):
                ("movie", "tmdb", "890002", "Same title"), ("series", "kitsu", "890002", "Same title")]
     notices = []
     for index, (kind, provider, value, label) in enumerate(targets):
-        target = dict(kind=kind, provider=provider, id=value, label=label)
+        target = {"kind":kind,"provider":provider,"id":value,"label":label}
         entry = create(admin, content(f"Scoped note {index}", target=target), True)
         notices.append(entry)
         assert active_ids(feed(anon, a, f"/Title?kind={kind}&{provider}={value}")) == [entry["id"]]
@@ -271,7 +352,7 @@ def admin_ui(browser, origin, password, admin):
         new = page.get_by_role("button", name="New notice", exact=True)
         new.click()
         fits_width(page, "admin form")
-        headline, message = page.get_by_label("Headline"), page.get_by_label("Message", exact=True)
+        headline, message = page.get_by_label("Headline"), page.get_by_label(re.compile(r"^Message"))
         headline.fill("Written in the dashboard")
         message.fill("This operator is using a disposable server.")
         page.get_by_role("button", name="Save draft", exact=True).click()
@@ -281,7 +362,7 @@ def admin_ui(browser, origin, password, admin):
         row = page.locator(f'[data-notice-id="{current["id"]}"]')
         expect(row).to_be_visible()
         row.get_by_role("button", name="Edit", exact=True).click()
-        page.get_by_label("Message", exact=True).fill("Edited via the dashboard.")
+        page.get_by_label(re.compile(r"^Message")).fill("Edited via the dashboard.")
         page.get_by_role("button", name="Save changes", exact=True).click()
         for action in ("Publish", "Withdraw"):
             row.get_by_role("button", name=action, exact=True).click()
@@ -369,14 +450,19 @@ def saved_session(page, origin, session):
     servers = {"Servers": [{"Id": session["User"]["ServerId"], "ManualAddress": origin + "/jellyfin",
                             "AccessToken": session["AccessToken"], "UserId": session["User"]["Id"],
                             "DateLastAccessed": 0, "LastConnectionMode": 2}]}
-    page.add_init_script("if (!localStorage.getItem('jellyfin_credentials')) localStorage.setItem("
+    # Native packages ship a default server. Seed only this disposable server before
+    # the bundle starts; the browser additionally blocks traffic to every other origin.
+    base = json.dumps(origin + "/jellyfin")
+    page.add_init_script("const base=" + base + ";localStorage.setItem('aiostreams-web-server', JSON.stringify(base));"
+                         "localStorage.setItem('aiostreams-web-servers', JSON.stringify([{base,name:'QA',logo:null,lastUsed:1}]));"
+                         "if (!localStorage.getItem('jellyfin_credentials')) localStorage.setItem("
                          "'jellyfin_credentials'," + json.dumps(json.dumps(servers)) + ");")
 
 
-def cross_release(browser, root, origin, session, media, should_support):
+def cross_release(browser, dist, origin, session, media):
     """Pair an actual built client with a real isolated server of another revision."""
     from urllib.parse import urlencode
-    dist = (root / "packages/web/dist").resolve()
+    dist = dist.resolve()
     html = (dist / "index.html").read_text()
     assert (dist / "static").is_dir(), "Build packages/web before checking compatibility"
     with browser.new_context(base_url=origin, viewport={"width": 390, "height": 844},
@@ -387,8 +473,8 @@ def cross_release(browser, root, origin, session, media, should_support):
             path = urlsplit(route.request.url).path
             if path in ("/jellyfin/web/", "/jellyfin/web/index.html"):
                 return route.fulfill(content_type="text/html", body=html)
-            if path.startswith("/jellyfin-web/static/"):
-                asset = (dist / path.removeprefix("/jellyfin-web/")).resolve()
+            if path.startswith(("/jellyfin-web/static/", "/jellyfin/web/static/")):
+                asset = (dist / "static" / path.split("/static/", 1)[1]).resolve()
                 if asset.is_relative_to(dist) and asset.is_file():
                     return route.fulfill(path=asset)
                 return route.fulfill(status=404)
@@ -402,29 +488,28 @@ def cross_release(browser, root, origin, session, media, should_support):
         with page.expect_response(lambda r: urlsplit(r.url).path.lower() == me.lower()) as login:
             page.goto(origin + "/jellyfin/web/#/", wait_until="domcontentloaded")
         assert login.value.status == 200
-        if not should_support:
-            expect(page.locator("[data-ui=notice-banner]:visible, [data-name=notices]:visible")).to_have_count(0)
+        expect(page.locator("[data-ui=notice-banner]:visible, [data-name=notices]:visible")).to_have_count(0)
         page.goto(origin + "/jellyfin/web/#/play/link?" +
                   urlencode({"url": origin+"/notice-fixture.webm", "name": "Local QA"}))
         page.wait_for_function("() => [...document.querySelectorAll('video')].some("
                                "v=>v.currentTime>0.25 && v.videoWidth>0)", timeout=20000)
-        if not should_support:
-            assert not notices, "Unsupported clients/servers must not try the notices API"
+        assert not notices, "Unsupported clients/servers must not try the notices API"
 
 
-def rollout(pw, browser, before, new_fixture, new_session, video_bytes):
+def rollout(pw, browser, before, new_fixture, new_session, video_bytes, released_assets):
     before = before.resolve()
     old_sha = subprocess.check_output(["git","rev-parse","HEAD"], cwd=before, text=True).strip()
     new_sha = subprocess.check_output(["git","rev-parse","HEAD"], cwd=ROOT, text=True).strip()
     assert old_sha != new_sha, "Two different, explicit checkout revisions are required"
     # The public old client talks to the new service using its unchanged token/API contract.
-    cross_release(browser, before, new_fixture["origin"], new_session, video_bytes, False)
+    for dist in (released_assets or [before / "packages/web/dist"]):
+        cross_release(browser, dist, new_fixture["origin"], new_session, video_bytes)
     # A new client talking to the former service hides the feature, without failing sign-in or play.
     with isolated_app(before) as (_, previous, _):
         reqctx = pw.request.new_context(base_url=previous["origin"])
         previous_session = authenticate(reqctx, previous, "viewer", previous["current"])
         reqctx.dispose()
-        cross_release(browser, ROOT, previous["origin"], previous_session, video_bytes, False)
+        cross_release(browser, ROOT / "packages/web/dist", previous["origin"], previous_session, video_bytes)
     print("PASS: real old/new browser bundle pairings both authenticated and played local video", flush=True)
 
 
@@ -433,9 +518,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--api-only", action="store_true", help="skip Chromium and FFmpeg")
     parser.add_argument("--previous-root", type=Path, help="optional previously released checkout with web/core built; exercises both rollout directions")
+    parser.add_argument("--released-client-dist", action="append", type=Path, help="web directory from a verified released desktop/Android binary (repeatable with --previous-root)")
     args = parser.parse_args()
-    with isolated_app() as (proc, fixture, password), sync_playwright() as pw:
+    with mock_discord() as discord, isolated_app(discord=discord) as (proc, fixture, password), sync_playwright() as pw:
         admin, viewer, _ = check_api(pw, proc, fixture, password)
+        landing = discord_viewer(pw, fixture, admin)
         if not args.api_only:
             with tempfile.TemporaryDirectory(prefix="venaryo-notices-") as tmp:
                 path = Path(tmp) / "fixture.webm"
@@ -446,11 +533,18 @@ def main():
                                              args=["--disable-dev-shm-usage",
                                                    "--autoplay-policy=no-user-gesture-required"])
                 try:
+                    with browser.new_context(base_url=fixture["origin"], service_workers="block") as dc:
+                        scoped_catalog_and_egress(dc, fixture["origin"], b"")
+                        dp = dc.new_page()
+                        with dp.expect_response(lambda r: r.url.endswith("/Users/Me") and r.status == 200):
+                            dp.goto(fixture["origin"] + landing, wait_until="domcontentloaded")
+                        dp.goto(fixture["origin"] + landing.split("#")[0] + "#/notices")
+                        expect(dp.locator('[data-ui="notice-inbox"]:visible')).to_contain_text("Silent inbox maintenance")
                     admin_ui(browser, fixture["origin"], password, admin)
-                    for width, height in ((360, 800), (768, 1024), (1366, 768)):
+                    for width, height in ((320, 720), (390, 844), (768, 1024), (1366, 768)):
                         player_ui(browser, fixture["origin"], admin, viewer, width, height, path.read_bytes())
                     if args.previous_root:
-                        rollout(pw, browser, args.previous_root, fixture, viewer, path.read_bytes())
+                        rollout(pw, browser, args.previous_root, fixture, viewer, path.read_bytes(), args.released_client_dist)
                 finally:
                     browser.close()
         admin.dispose()
