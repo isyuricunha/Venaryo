@@ -1436,9 +1436,17 @@ msgstr "Tidak dapat memilih."
 msgid "Could not read that file"
 msgstr "Tidak dapat membaca fail tersebut"
 
+#: src/features/notices/inbox.tsx
+msgid "Could not refresh notices."
+msgstr ""
+
 #: src/lib/jellyfin/user-config.ts
 msgid "Could not save that setting"
 msgstr "Tidak dapat menyimpan tetapan tersebut"
+
+#: src/features/notices/inbox.tsx
+msgid "Could not save your read status. Try again."
+msgstr ""
 
 #: src/features/party/not-in-party.tsx
 msgid "Could not start a party"
@@ -1500,6 +1508,10 @@ msgstr "Krew"
 #: src/app/settings/theme.tsx
 msgid "Crimson"
 msgstr "Lembayung"
+
+#: src/app/item/_components/title-notices.tsx
+msgid "Critical"
+msgstr ""
 
 #: src/features/player/options.tsx
 msgid "Crop"
@@ -2285,6 +2297,10 @@ msgstr "Sembunyikan episod"
 msgid "Hide QR code"
 msgstr "Sembunyikan kod QR"
 
+#: src/features/notices/inbox.tsx
+msgid "Highlighted notice"
+msgstr ""
+
 #. Holding the next key down, as in Hold + Enter
 #: src/lib/input/keys.ts
 msgid "Hold"
@@ -2383,6 +2399,10 @@ msgstr "Import"
 msgid "Import a file"
 msgstr "Import"
 
+#: src/features/notices/inbox.tsx
+msgid "Important"
+msgstr ""
+
 #: src/lib/discord.ts
 msgid "In Activity"
 msgstr "Dalam Aktiviti"
@@ -2416,6 +2436,11 @@ msgstr "Dalam navigasi sahaja"
 #: src/app/item/_components/collection.tsx
 msgid "In this collection"
 msgstr "Dalam koleksi ini"
+
+#: src/app/item/_components/title-notices.tsx
+#: src/features/notices/inbox.tsx
+msgid "Information"
+msgstr ""
 
 #: src/lib/hosts/shell/index.ts
 msgid "Install"
@@ -2686,6 +2711,10 @@ msgstr "TV Langsung"
 msgid "Loading"
 msgstr "Memuatkan"
 
+#: src/features/notices/inbox.tsx
+msgid "Loading notices…"
+msgstr ""
+
 #: src/app/settings/_components/version-settings.tsx
 #: src/app/settings/streaming.tsx
 msgid "Loading…"
@@ -2740,6 +2769,18 @@ msgstr ""
 #: src/app.tsx
 msgid "Manage servers"
 msgstr "Urus pelayan"
+
+#: src/features/notices/inbox.tsx
+msgid "Mark all as read"
+msgstr ""
+
+#: src/features/notices/inbox.tsx
+msgid "Mark as read"
+msgstr ""
+
+#: src/features/notices/inbox.tsx
+msgid "Mark as read: {title}"
+msgstr ""
 
 #: src/features/versions/external-prompt.tsx
 msgid "Mark as watched"
@@ -2971,6 +3012,7 @@ msgstr ""
 msgid "New playlist"
 msgstr "Senarai main baharu"
 
+#: src/features/notices/inbox.tsx
 #: src/features/player/controls.tsx
 #: src/features/remote/remote-sheet.tsx
 #: src/lib/i18n.ts
@@ -3081,6 +3123,10 @@ msgstr "Tiada TV langsung di sini"
 #: src/features/party/chat.tsx
 msgid "No messages yet. Say hello."
 msgstr "Belum ada mesej. Ucapkan salam."
+
+#: src/features/notices/inbox.tsx
+msgid "No notices to show."
+msgstr ""
 
 #: src/features/remote/remote-sheet.tsx
 msgid "No other device is ready. Open the app on another device signed in here, and it shows up."
@@ -3265,6 +3311,22 @@ msgstr "Belum ada yang ditonton."
 #: src/features/party/in-party.tsx
 msgid "Nothing yet. Anything anyone plays now plays for everyone."
 msgstr "Belum ada apa-apa. Apa sahaja yang dimainkan sesiapa sekarang akan dimainkan untuk semua orang."
+
+#: src/features/notices/inbox.tsx
+msgid "Notice pages"
+msgstr ""
+
+#: src/features/notices/inbox.tsx
+msgid "Notices"
+msgstr ""
+
+#: src/features/notices/inbox.tsx
+msgid "Notices ({count})"
+msgstr ""
+
+#: src/app/item/_components/title-notices.tsx
+msgid "Notices for this title"
+msgstr ""
 
 #: src/app.tsx
 msgid "Notifications"
@@ -3451,6 +3513,10 @@ msgstr "Buka pautan"
 #: src/lib/i18n.ts
 msgid "Open main menu"
 msgstr "Buka menu utama"
+
+#: src/features/notices/inbox.tsx
+msgid "Open notices"
+msgstr ""
 
 #: src/features/playlists/playlists.tsx
 msgid "Open playlist"
@@ -4050,6 +4116,7 @@ msgctxt "Episode segments showing the next episode"
 msgid "Previews"
 msgstr "Pratonton"
 
+#: src/features/notices/inbox.tsx
 #: src/features/player/controls.tsx
 #: src/features/remote/remote-sheet.tsx
 #: src/lib/i18n.ts
@@ -4725,6 +4792,10 @@ msgstr "Alamat pelayan"
 msgid "server error"
 msgstr "Ralat Pelayan"
 
+#: src/features/notices/inbox.tsx
+msgid "Server notices"
+msgstr ""
+
 #: src/features/player/options.tsx
 msgid "Set by hand"
 msgstr "Tetap secara manual"
@@ -4794,6 +4865,10 @@ msgstr "Papar dalam folder"
 #: src/app/settings/playback.tsx
 msgid "Show messages over the video"
 msgstr "Paparkan mesej di atas video"
+
+#: src/app/item/_components/title-notices.tsx
+msgid "Show more notices"
+msgstr ""
 
 #: src/app/servers/page.tsx
 msgid "Show on the profile picker"
@@ -5876,6 +5951,10 @@ msgstr "Pelayan ini"
 msgid "This server can't list what you've watched."
 msgstr "Pelayan ini tidak dapat menyenaraikan apa yang telah anda tonton."
 
+#: src/features/notices/inbox.tsx
+msgid "This server does not offer notices."
+msgstr ""
+
 #: src/app/settings/_components/settings-card.tsx
 msgid "This server doesn't let your account change these."
 msgstr "Pelayan ini tidak membenarkan akaun anda menukar tetapan ini."
@@ -6045,8 +6124,10 @@ msgid "Troubleshooting"
 msgstr "Penyelesaian Masalah"
 
 #: src/app/downloads/page.tsx
+#: src/app/item/_components/title-notices.tsx
 #: src/app/sign-in/page.tsx
 #: src/components/media/random-pick.tsx
+#: src/features/notices/inbox.tsx
 #: src/features/party/not-in-party.tsx
 #: src/features/versions/version-list.tsx
 #: src/lib/playback/failover.ts
@@ -6138,6 +6219,14 @@ msgstr "Nyahsenyap"
 #: src/lib/i18n.ts
 msgid "Unnamed"
 msgstr "Tanpa nama"
+
+#: src/features/notices/inbox.tsx
+msgid "Unread"
+msgstr ""
+
+#: src/features/notices/inbox.tsx
+msgid "Unread: {unread}"
+msgstr ""
 
 #: src/app/discover/page.tsx
 msgid "Unwatched"
@@ -6411,6 +6500,11 @@ msgstr ""
 msgid "Waiting for peers to send…"
 msgstr "Menunggu kelulusan…"
 
+#: src/app/item/_components/title-notices.tsx
+#: src/features/notices/inbox.tsx
+msgid "Warning"
+msgstr ""
+
 #: src/lib/streams/index.ts
 #, fuzzy
 msgid "Wasted"
@@ -6478,6 +6572,10 @@ msgstr "Menonton {name}"
 #: src/features/party/not-in-party.tsx
 msgid "Watching {name}, {at} in"
 msgstr "Menonton {name}, pada masa {at}"
+
+#: src/app/item/_components/title-notices.tsx
+msgid "We couldn't load the latest notices."
+msgstr ""
 
 #: src/app/settings/about.tsx
 msgid "Web app"
@@ -6708,6 +6806,10 @@ msgstr "Anda telah meninggalkan sesi."
 #: src/app/live-tv/page.tsx
 msgid "You'll be reminded at {time}"
 msgstr "Anda akan diingatkan pada {time}"
+
+#: src/features/notices/inbox.tsx
+msgid "You're offline. Notices will refresh when you reconnect."
+msgstr ""
 
 #: src/app/settings/player.tsx
 msgid "Your {name}"

@@ -1448,9 +1448,17 @@ msgstr "Seçim yapılamadı."
 msgid "Could not read that file"
 msgstr "Bu dosya okunamadı"
 
+#: src/features/notices/inbox.tsx
+msgid "Could not refresh notices."
+msgstr ""
+
 #: src/lib/jellyfin/user-config.ts
 msgid "Could not save that setting"
 msgstr "Bu ayar kaydedilemedi"
+
+#: src/features/notices/inbox.tsx
+msgid "Could not save your read status. Try again."
+msgstr ""
 
 #: src/features/party/not-in-party.tsx
 msgid "Could not start a party"
@@ -1512,6 +1520,10 @@ msgstr "Yapım ekibi"
 #: src/app/settings/theme.tsx
 msgid "Crimson"
 msgstr "Kızıl"
+
+#: src/app/item/_components/title-notices.tsx
+msgid "Critical"
+msgstr ""
 
 #: src/features/player/options.tsx
 msgid "Crop"
@@ -2307,6 +2319,10 @@ msgstr "Bölümleri gizle"
 msgid "Hide QR code"
 msgstr "QR kodunu gizle"
 
+#: src/features/notices/inbox.tsx
+msgid "Highlighted notice"
+msgstr ""
+
 #. Holding the next key down, as in Hold + Enter
 #: src/lib/input/keys.ts
 msgid "Hold"
@@ -2407,6 +2423,10 @@ msgstr "İçe aktar"
 msgid "Import a file"
 msgstr "İçe aktar"
 
+#: src/features/notices/inbox.tsx
+msgid "Important"
+msgstr ""
+
 #: src/lib/discord.ts
 msgid "In Activity"
 msgstr "Etkinlikte"
@@ -2440,6 +2460,11 @@ msgstr ""
 #: src/app/item/_components/collection.tsx
 msgid "In this collection"
 msgstr "Bu koleksiyonda"
+
+#: src/app/item/_components/title-notices.tsx
+#: src/features/notices/inbox.tsx
+msgid "Information"
+msgstr ""
 
 #: src/lib/hosts/shell/index.ts
 msgid "Install"
@@ -2712,6 +2737,10 @@ msgstr ""
 msgid "Loading"
 msgstr "Yükleniyor"
 
+#: src/features/notices/inbox.tsx
+msgid "Loading notices…"
+msgstr ""
+
 #: src/app/settings/_components/version-settings.tsx
 #: src/app/settings/streaming.tsx
 msgid "Loading…"
@@ -2767,6 +2796,18 @@ msgstr ""
 #, fuzzy
 msgid "Manage servers"
 msgstr "Sunucuyu değiştir"
+
+#: src/features/notices/inbox.tsx
+msgid "Mark all as read"
+msgstr ""
+
+#: src/features/notices/inbox.tsx
+msgid "Mark as read"
+msgstr ""
+
+#: src/features/notices/inbox.tsx
+msgid "Mark as read: {title}"
+msgstr ""
 
 #: src/features/versions/external-prompt.tsx
 msgid "Mark as watched"
@@ -3002,6 +3043,7 @@ msgstr ""
 msgid "New playlist"
 msgstr "Yeni oynatma listesi"
 
+#: src/features/notices/inbox.tsx
 #: src/features/player/controls.tsx
 #: src/features/remote/remote-sheet.tsx
 #: src/lib/i18n.ts
@@ -3114,6 +3156,10 @@ msgstr ""
 #: src/features/party/chat.tsx
 msgid "No messages yet. Say hello."
 msgstr "Henüz mesaj yok. Merhaba de."
+
+#: src/features/notices/inbox.tsx
+msgid "No notices to show."
+msgstr ""
 
 #: src/features/remote/remote-sheet.tsx
 msgid "No other device is ready. Open the app on another device signed in here, and it shows up."
@@ -3302,6 +3348,22 @@ msgstr "Henüz izlenen içerik yok."
 msgid "Nothing yet. Anything anyone plays now plays for everyone."
 msgstr "Henüz içerik yok. Bundan sonra birinin başlattığı içerik herkes için oynatılır."
 
+#: src/features/notices/inbox.tsx
+msgid "Notice pages"
+msgstr ""
+
+#: src/features/notices/inbox.tsx
+msgid "Notices"
+msgstr ""
+
+#: src/features/notices/inbox.tsx
+msgid "Notices ({count})"
+msgstr ""
+
+#: src/app/item/_components/title-notices.tsx
+msgid "Notices for this title"
+msgstr ""
+
 #: src/app.tsx
 msgid "Notifications"
 msgstr "Bildirimler"
@@ -3488,6 +3550,10 @@ msgstr "Bağlantıyı aç"
 #: src/lib/i18n.ts
 msgid "Open main menu"
 msgstr "Ana menüyü aç"
+
+#: src/features/notices/inbox.tsx
+msgid "Open notices"
+msgstr ""
 
 #: src/features/playlists/playlists.tsx
 msgid "Open playlist"
@@ -4099,6 +4165,7 @@ msgctxt "Episode segments showing the next episode"
 msgid "Previews"
 msgstr "Önizlemeler"
 
+#: src/features/notices/inbox.tsx
 #: src/features/player/controls.tsx
 #: src/features/remote/remote-sheet.tsx
 #: src/lib/i18n.ts
@@ -4780,6 +4847,10 @@ msgstr "Sunucu adresi"
 msgid "server error"
 msgstr "sunucu hatası"
 
+#: src/features/notices/inbox.tsx
+msgid "Server notices"
+msgstr ""
+
 #: src/features/player/options.tsx
 msgid "Set by hand"
 msgstr "Elle ayarlandı"
@@ -4851,6 +4922,10 @@ msgstr "Klasörde göster"
 #: src/app/settings/playback.tsx
 msgid "Show messages over the video"
 msgstr "Mesajları videonun üzerinde göster"
+
+#: src/app/item/_components/title-notices.tsx
+msgid "Show more notices"
+msgstr ""
 
 #: src/app/servers/page.tsx
 #, fuzzy
@@ -5944,6 +6019,10 @@ msgstr "Bu sunucu"
 msgid "This server can't list what you've watched."
 msgstr "Bu sunucu izlediklerini listeleyemiyor."
 
+#: src/features/notices/inbox.tsx
+msgid "This server does not offer notices."
+msgstr ""
+
 #: src/app/settings/_components/settings-card.tsx
 #, fuzzy
 msgid "This server doesn't let your account change these."
@@ -6115,8 +6194,10 @@ msgid "Troubleshooting"
 msgstr "Sorun giderme"
 
 #: src/app/downloads/page.tsx
+#: src/app/item/_components/title-notices.tsx
 #: src/app/sign-in/page.tsx
 #: src/components/media/random-pick.tsx
+#: src/features/notices/inbox.tsx
 #: src/features/party/not-in-party.tsx
 #: src/features/versions/version-list.tsx
 #: src/lib/playback/failover.ts
@@ -6208,6 +6289,14 @@ msgstr "Sesi aç"
 #: src/lib/i18n.ts
 msgid "Unnamed"
 msgstr "Adsız"
+
+#: src/features/notices/inbox.tsx
+msgid "Unread"
+msgstr ""
+
+#: src/features/notices/inbox.tsx
+msgid "Unread: {unread}"
+msgstr ""
 
 #: src/app/discover/page.tsx
 msgid "Unwatched"
@@ -6486,6 +6575,11 @@ msgstr ""
 msgid "Waiting for peers to send…"
 msgstr "Onay bekleniyor…"
 
+#: src/app/item/_components/title-notices.tsx
+#: src/features/notices/inbox.tsx
+msgid "Warning"
+msgstr ""
+
 #: src/lib/streams/index.ts
 #, fuzzy
 msgid "Wasted"
@@ -6555,6 +6649,10 @@ msgstr "{name} izleniyor"
 #: src/features/party/not-in-party.tsx
 msgid "Watching {name}, {at} in"
 msgstr "{name}, {at} konumunda izleniyor"
+
+#: src/app/item/_components/title-notices.tsx
+msgid "We couldn't load the latest notices."
+msgstr ""
 
 #: src/app/settings/about.tsx
 msgid "Web app"
@@ -6786,6 +6884,10 @@ msgstr "Birlikte izlemeden ayrıldın."
 
 #: src/app/live-tv/page.tsx
 msgid "You'll be reminded at {time}"
+msgstr ""
+
+#: src/features/notices/inbox.tsx
+msgid "You're offline. Notices will refresh when you reconnect."
 msgstr ""
 
 #: src/app/settings/player.tsx

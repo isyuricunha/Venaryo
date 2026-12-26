@@ -1448,9 +1448,17 @@ msgstr "无法选择。"
 msgid "Could not read that file"
 msgstr "无法读取该文件"
 
+#: src/features/notices/inbox.tsx
+msgid "Could not refresh notices."
+msgstr ""
+
 #: src/lib/jellyfin/user-config.ts
 msgid "Could not save that setting"
 msgstr "无法保存该设置"
+
+#: src/features/notices/inbox.tsx
+msgid "Could not save your read status. Try again."
+msgstr ""
 
 #: src/features/party/not-in-party.tsx
 msgid "Could not start a party"
@@ -1512,6 +1520,10 @@ msgstr "制作人员"
 #: src/app/settings/theme.tsx
 msgid "Crimson"
 msgstr "深红色"
+
+#: src/app/item/_components/title-notices.tsx
+msgid "Critical"
+msgstr ""
 
 #: src/features/player/options.tsx
 msgid "Crop"
@@ -2308,6 +2320,10 @@ msgstr "隐藏剧集"
 msgid "Hide QR code"
 msgstr "隐藏二维码"
 
+#: src/features/notices/inbox.tsx
+msgid "Highlighted notice"
+msgstr ""
+
 #. Holding the next key down, as in Hold + Enter
 #: src/lib/input/keys.ts
 msgid "Hold"
@@ -2408,6 +2424,10 @@ msgstr "导入"
 msgid "Import a file"
 msgstr "导入"
 
+#: src/features/notices/inbox.tsx
+msgid "Important"
+msgstr ""
+
 #: src/lib/discord.ts
 msgid "In Activity"
 msgstr "在活动中"
@@ -2441,6 +2461,11 @@ msgstr ""
 #: src/app/item/_components/collection.tsx
 msgid "In this collection"
 msgstr "在此合集内"
+
+#: src/app/item/_components/title-notices.tsx
+#: src/features/notices/inbox.tsx
+msgid "Information"
+msgstr ""
 
 #: src/lib/hosts/shell/index.ts
 msgid "Install"
@@ -2713,6 +2738,10 @@ msgstr ""
 msgid "Loading"
 msgstr "正在加载"
 
+#: src/features/notices/inbox.tsx
+msgid "Loading notices…"
+msgstr ""
+
 #: src/app/settings/_components/version-settings.tsx
 #: src/app/settings/streaming.tsx
 msgid "Loading…"
@@ -2768,6 +2797,18 @@ msgstr ""
 #, fuzzy
 msgid "Manage servers"
 msgstr "更改服务器"
+
+#: src/features/notices/inbox.tsx
+msgid "Mark all as read"
+msgstr ""
+
+#: src/features/notices/inbox.tsx
+msgid "Mark as read"
+msgstr ""
+
+#: src/features/notices/inbox.tsx
+msgid "Mark as read: {title}"
+msgstr ""
 
 #: src/features/versions/external-prompt.tsx
 msgid "Mark as watched"
@@ -3003,6 +3044,7 @@ msgstr ""
 msgid "New playlist"
 msgstr "新建播放列表"
 
+#: src/features/notices/inbox.tsx
 #: src/features/player/controls.tsx
 #: src/features/remote/remote-sheet.tsx
 #: src/lib/i18n.ts
@@ -3115,6 +3157,10 @@ msgstr ""
 #: src/features/party/chat.tsx
 msgid "No messages yet. Say hello."
 msgstr "还没有消息，打个招呼吧。"
+
+#: src/features/notices/inbox.tsx
+msgid "No notices to show."
+msgstr ""
 
 #: src/features/remote/remote-sheet.tsx
 msgid "No other device is ready. Open the app on another device signed in here, and it shows up."
@@ -3303,6 +3349,22 @@ msgstr "尚未观看任何内容。"
 msgid "Nothing yet. Anything anyone plays now plays for everyone."
 msgstr "目前还没有内容。任何人现在播放的内容都会同步给所有人。"
 
+#: src/features/notices/inbox.tsx
+msgid "Notice pages"
+msgstr ""
+
+#: src/features/notices/inbox.tsx
+msgid "Notices"
+msgstr ""
+
+#: src/features/notices/inbox.tsx
+msgid "Notices ({count})"
+msgstr ""
+
+#: src/app/item/_components/title-notices.tsx
+msgid "Notices for this title"
+msgstr ""
+
 #: src/app.tsx
 msgid "Notifications"
 msgstr "通知"
@@ -3489,6 +3551,10 @@ msgstr "打开链接"
 #: src/lib/i18n.ts
 msgid "Open main menu"
 msgstr "打开主菜单"
+
+#: src/features/notices/inbox.tsx
+msgid "Open notices"
+msgstr ""
 
 #: src/features/playlists/playlists.tsx
 msgid "Open playlist"
@@ -4101,6 +4167,7 @@ msgctxt "Episode segments showing the next episode"
 msgid "Previews"
 msgstr "预览片段"
 
+#: src/features/notices/inbox.tsx
 #: src/features/player/controls.tsx
 #: src/features/remote/remote-sheet.tsx
 #: src/lib/i18n.ts
@@ -4784,6 +4851,10 @@ msgstr "服务器地址"
 msgid "server error"
 msgstr "服务器错误"
 
+#: src/features/notices/inbox.tsx
+msgid "Server notices"
+msgstr ""
+
 #: src/features/player/options.tsx
 msgid "Set by hand"
 msgstr "手动设置"
@@ -4855,6 +4926,10 @@ msgstr "在文件夹中显示"
 #: src/app/settings/playback.tsx
 msgid "Show messages over the video"
 msgstr "在视频上显示消息"
+
+#: src/app/item/_components/title-notices.tsx
+msgid "Show more notices"
+msgstr ""
 
 #: src/app/servers/page.tsx
 #, fuzzy
@@ -5951,6 +6026,10 @@ msgstr "此服务器"
 msgid "This server can't list what you've watched."
 msgstr "此服务器无法列出你已观看的内容。"
 
+#: src/features/notices/inbox.tsx
+msgid "This server does not offer notices."
+msgstr ""
+
 #: src/app/settings/_components/settings-card.tsx
 #, fuzzy
 msgid "This server doesn't let your account change these."
@@ -6122,8 +6201,10 @@ msgid "Troubleshooting"
 msgstr "故障排查"
 
 #: src/app/downloads/page.tsx
+#: src/app/item/_components/title-notices.tsx
 #: src/app/sign-in/page.tsx
 #: src/components/media/random-pick.tsx
+#: src/features/notices/inbox.tsx
 #: src/features/party/not-in-party.tsx
 #: src/features/versions/version-list.tsx
 #: src/lib/playback/failover.ts
@@ -6215,6 +6296,14 @@ msgstr "取消静音"
 #: src/lib/i18n.ts
 msgid "Unnamed"
 msgstr "未命名"
+
+#: src/features/notices/inbox.tsx
+msgid "Unread"
+msgstr ""
+
+#: src/features/notices/inbox.tsx
+msgid "Unread: {unread}"
+msgstr ""
 
 #: src/app/discover/page.tsx
 msgid "Unwatched"
@@ -6493,6 +6582,11 @@ msgstr ""
 msgid "Waiting for peers to send…"
 msgstr "正在等待批准…"
 
+#: src/app/item/_components/title-notices.tsx
+#: src/features/notices/inbox.tsx
+msgid "Warning"
+msgstr ""
+
 #: src/lib/streams/index.ts
 #, fuzzy
 msgid "Wasted"
@@ -6562,6 +6656,10 @@ msgstr "正在观看 {name}"
 #: src/features/party/not-in-party.tsx
 msgid "Watching {name}, {at} in"
 msgstr "正在观看 {name}，已播放 {at}"
+
+#: src/app/item/_components/title-notices.tsx
+msgid "We couldn't load the latest notices."
+msgstr ""
 
 #: src/app/settings/about.tsx
 msgid "Web app"
@@ -6795,6 +6893,10 @@ msgstr "你已离开一起观看。"
 
 #: src/app/live-tv/page.tsx
 msgid "You'll be reminded at {time}"
+msgstr ""
+
+#: src/features/notices/inbox.tsx
+msgid "You're offline. Notices will refresh when you reconnect."
 msgstr ""
 
 #: src/app/settings/player.tsx

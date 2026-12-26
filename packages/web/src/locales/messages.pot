@@ -1424,8 +1424,16 @@ msgstr ""
 msgid "Could not read that file"
 msgstr ""
 
+#: src/features/notices/inbox.tsx
+msgid "Could not refresh notices."
+msgstr ""
+
 #: src/lib/jellyfin/user-config.ts
 msgid "Could not save that setting"
+msgstr ""
+
+#: src/features/notices/inbox.tsx
+msgid "Could not save your read status. Try again."
 msgstr ""
 
 #: src/features/party/not-in-party.tsx
@@ -1487,6 +1495,10 @@ msgstr ""
 
 #: src/app/settings/theme.tsx
 msgid "Crimson"
+msgstr ""
+
+#: src/app/item/_components/title-notices.tsx
+msgid "Critical"
 msgstr ""
 
 #: src/features/player/options.tsx
@@ -2270,6 +2282,10 @@ msgstr ""
 msgid "Hide QR code"
 msgstr ""
 
+#: src/features/notices/inbox.tsx
+msgid "Highlighted notice"
+msgstr ""
+
 #. Holding the next key down, as in Hold + Enter
 #: src/lib/input/keys.ts
 msgid "Hold"
@@ -2367,6 +2383,10 @@ msgstr ""
 msgid "Import a file"
 msgstr ""
 
+#: src/features/notices/inbox.tsx
+msgid "Important"
+msgstr ""
+
 #: src/lib/discord.ts
 msgid "In Activity"
 msgstr ""
@@ -2399,6 +2419,11 @@ msgstr ""
 
 #: src/app/item/_components/collection.tsx
 msgid "In this collection"
+msgstr ""
+
+#: src/app/item/_components/title-notices.tsx
+#: src/features/notices/inbox.tsx
+msgid "Information"
 msgstr ""
 
 #: src/lib/hosts/shell/index.ts
@@ -2670,6 +2695,10 @@ msgstr ""
 msgid "Loading"
 msgstr ""
 
+#: src/features/notices/inbox.tsx
+msgid "Loading notices…"
+msgstr ""
+
 #: src/app/settings/_components/version-settings.tsx
 #: src/app/settings/streaming.tsx
 msgid "Loading…"
@@ -2723,6 +2752,18 @@ msgstr ""
 
 #: src/app.tsx
 msgid "Manage servers"
+msgstr ""
+
+#: src/features/notices/inbox.tsx
+msgid "Mark all as read"
+msgstr ""
+
+#: src/features/notices/inbox.tsx
+msgid "Mark as read"
+msgstr ""
+
+#: src/features/notices/inbox.tsx
+msgid "Mark as read: {title}"
 msgstr ""
 
 #: src/features/versions/external-prompt.tsx
@@ -2952,6 +2993,7 @@ msgstr ""
 msgid "New playlist"
 msgstr ""
 
+#: src/features/notices/inbox.tsx
 #: src/features/player/controls.tsx
 #: src/features/remote/remote-sheet.tsx
 #: src/lib/i18n.ts
@@ -3061,6 +3103,10 @@ msgstr ""
 
 #: src/features/party/chat.tsx
 msgid "No messages yet. Say hello."
+msgstr ""
+
+#: src/features/notices/inbox.tsx
+msgid "No notices to show."
 msgstr ""
 
 #: src/features/remote/remote-sheet.tsx
@@ -3242,6 +3288,22 @@ msgstr ""
 
 #: src/features/party/in-party.tsx
 msgid "Nothing yet. Anything anyone plays now plays for everyone."
+msgstr ""
+
+#: src/features/notices/inbox.tsx
+msgid "Notice pages"
+msgstr ""
+
+#: src/features/notices/inbox.tsx
+msgid "Notices"
+msgstr ""
+
+#: src/features/notices/inbox.tsx
+msgid "Notices ({count})"
+msgstr ""
+
+#: src/app/item/_components/title-notices.tsx
+msgid "Notices for this title"
 msgstr ""
 
 #: src/app.tsx
@@ -3427,6 +3489,10 @@ msgstr ""
 
 #: src/lib/i18n.ts
 msgid "Open main menu"
+msgstr ""
+
+#: src/features/notices/inbox.tsx
+msgid "Open notices"
 msgstr ""
 
 #: src/features/playlists/playlists.tsx
@@ -4020,6 +4086,7 @@ msgctxt "Episode segments showing the next episode"
 msgid "Previews"
 msgstr ""
 
+#: src/features/notices/inbox.tsx
 #: src/features/player/controls.tsx
 #: src/features/remote/remote-sheet.tsx
 #: src/lib/i18n.ts
@@ -4694,6 +4761,10 @@ msgstr ""
 msgid "server error"
 msgstr ""
 
+#: src/features/notices/inbox.tsx
+msgid "Server notices"
+msgstr ""
+
 #: src/features/player/options.tsx
 msgid "Set by hand"
 msgstr ""
@@ -4762,6 +4833,10 @@ msgstr ""
 
 #: src/app/settings/playback.tsx
 msgid "Show messages over the video"
+msgstr ""
+
+#: src/app/item/_components/title-notices.tsx
+msgid "Show more notices"
 msgstr ""
 
 #: src/app/servers/page.tsx
@@ -5831,6 +5906,10 @@ msgstr ""
 msgid "This server can't list what you've watched."
 msgstr ""
 
+#: src/features/notices/inbox.tsx
+msgid "This server does not offer notices."
+msgstr ""
+
 #: src/app/settings/_components/settings-card.tsx
 msgid "This server doesn't let your account change these."
 msgstr ""
@@ -5999,8 +6078,10 @@ msgid "Troubleshooting"
 msgstr ""
 
 #: src/app/downloads/page.tsx
+#: src/app/item/_components/title-notices.tsx
 #: src/app/sign-in/page.tsx
 #: src/components/media/random-pick.tsx
+#: src/features/notices/inbox.tsx
 #: src/features/party/not-in-party.tsx
 #: src/features/versions/version-list.tsx
 #: src/lib/playback/failover.ts
@@ -6089,6 +6170,14 @@ msgstr ""
 
 #: src/lib/i18n.ts
 msgid "Unnamed"
+msgstr ""
+
+#: src/features/notices/inbox.tsx
+msgid "Unread"
+msgstr ""
+
+#: src/features/notices/inbox.tsx
+msgid "Unread: {unread}"
 msgstr ""
 
 #: src/app/discover/page.tsx
@@ -6359,6 +6448,11 @@ msgstr ""
 msgid "Waiting for peers to send…"
 msgstr ""
 
+#: src/app/item/_components/title-notices.tsx
+#: src/features/notices/inbox.tsx
+msgid "Warning"
+msgstr ""
+
 #: src/lib/streams/index.ts
 msgid "Wasted"
 msgstr ""
@@ -6424,6 +6518,10 @@ msgstr ""
 
 #: src/features/party/not-in-party.tsx
 msgid "Watching {name}, {at} in"
+msgstr ""
+
+#: src/app/item/_components/title-notices.tsx
+msgid "We couldn't load the latest notices."
 msgstr ""
 
 #: src/app/settings/about.tsx
@@ -6654,6 +6752,10 @@ msgstr ""
 
 #: src/app/live-tv/page.tsx
 msgid "You'll be reminded at {time}"
+msgstr ""
+
+#: src/features/notices/inbox.tsx
+msgid "You're offline. Notices will refresh when you reconnect."
 msgstr ""
 
 #: src/app/settings/player.tsx

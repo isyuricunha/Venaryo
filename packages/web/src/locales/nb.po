@@ -1436,9 +1436,17 @@ msgstr "Kunne ikke velge en."
 msgid "Could not read that file"
 msgstr "Kunne ikke lese den filen"
 
+#: src/features/notices/inbox.tsx
+msgid "Could not refresh notices."
+msgstr ""
+
 #: src/lib/jellyfin/user-config.ts
 msgid "Could not save that setting"
 msgstr "Kunne ikke lagre den innstillingen"
+
+#: src/features/notices/inbox.tsx
+msgid "Could not save your read status. Try again."
+msgstr ""
 
 #: src/features/party/not-in-party.tsx
 msgid "Could not start a party"
@@ -1500,6 +1508,10 @@ msgstr "Stab"
 #: src/app/settings/theme.tsx
 msgid "Crimson"
 msgstr "Karmosinrød"
+
+#: src/app/item/_components/title-notices.tsx
+msgid "Critical"
+msgstr ""
 
 #: src/features/player/options.tsx
 msgid "Crop"
@@ -2285,6 +2297,10 @@ msgstr "Skjul episoder"
 msgid "Hide QR code"
 msgstr "Skjul QR-kode"
 
+#: src/features/notices/inbox.tsx
+msgid "Highlighted notice"
+msgstr ""
+
 #. Holding the next key down, as in Hold + Enter
 #: src/lib/input/keys.ts
 msgid "Hold"
@@ -2383,6 +2399,10 @@ msgstr "Importer"
 msgid "Import a file"
 msgstr "Importer"
 
+#: src/features/notices/inbox.tsx
+msgid "Important"
+msgstr ""
+
 #: src/lib/discord.ts
 msgid "In Activity"
 msgstr "I Aktivitet"
@@ -2416,6 +2436,11 @@ msgstr "Bare i navigasjonen"
 #: src/app/item/_components/collection.tsx
 msgid "In this collection"
 msgstr "I denne samlingen"
+
+#: src/app/item/_components/title-notices.tsx
+#: src/features/notices/inbox.tsx
+msgid "Information"
+msgstr ""
 
 #: src/lib/hosts/shell/index.ts
 msgid "Install"
@@ -2686,6 +2711,10 @@ msgstr "Direkte-TV"
 msgid "Loading"
 msgstr "Laster"
 
+#: src/features/notices/inbox.tsx
+msgid "Loading notices…"
+msgstr ""
+
 #: src/app/settings/_components/version-settings.tsx
 #: src/app/settings/streaming.tsx
 msgid "Loading…"
@@ -2741,6 +2770,18 @@ msgstr ""
 #, fuzzy
 msgid "Manage servers"
 msgstr "Bytt server"
+
+#: src/features/notices/inbox.tsx
+msgid "Mark all as read"
+msgstr ""
+
+#: src/features/notices/inbox.tsx
+msgid "Mark as read"
+msgstr ""
+
+#: src/features/notices/inbox.tsx
+msgid "Mark as read: {title}"
+msgstr ""
 
 #: src/features/versions/external-prompt.tsx
 msgid "Mark as watched"
@@ -2972,6 +3013,7 @@ msgstr ""
 msgid "New playlist"
 msgstr "Ny spilleliste"
 
+#: src/features/notices/inbox.tsx
 #: src/features/player/controls.tsx
 #: src/features/remote/remote-sheet.tsx
 #: src/lib/i18n.ts
@@ -3082,6 +3124,10 @@ msgstr "Ingen direkte-TV her"
 #: src/features/party/chat.tsx
 msgid "No messages yet. Say hello."
 msgstr "Ingen meldinger ennå. Si hei."
+
+#: src/features/notices/inbox.tsx
+msgid "No notices to show."
+msgstr ""
 
 #: src/features/remote/remote-sheet.tsx
 msgid "No other device is ready. Open the app on another device signed in here, and it shows up."
@@ -3266,6 +3312,22 @@ msgstr "Ingenting sett ennå."
 #: src/features/party/in-party.tsx
 msgid "Nothing yet. Anything anyone plays now plays for everyone."
 msgstr "Ingenting ennå. Alt noen spiller nå, spilles for alle."
+
+#: src/features/notices/inbox.tsx
+msgid "Notice pages"
+msgstr ""
+
+#: src/features/notices/inbox.tsx
+msgid "Notices"
+msgstr ""
+
+#: src/features/notices/inbox.tsx
+msgid "Notices ({count})"
+msgstr ""
+
+#: src/app/item/_components/title-notices.tsx
+msgid "Notices for this title"
+msgstr ""
 
 #: src/app.tsx
 msgid "Notifications"
@@ -3452,6 +3514,10 @@ msgstr "Åpne lenke"
 #: src/lib/i18n.ts
 msgid "Open main menu"
 msgstr "Åpne hovedmenyen"
+
+#: src/features/notices/inbox.tsx
+msgid "Open notices"
+msgstr ""
 
 #: src/features/playlists/playlists.tsx
 msgid "Open playlist"
@@ -4051,6 +4117,7 @@ msgctxt "Episode segments showing the next episode"
 msgid "Previews"
 msgstr "Forhåndsvisninger"
 
+#: src/features/notices/inbox.tsx
 #: src/features/player/controls.tsx
 #: src/features/remote/remote-sheet.tsx
 #: src/lib/i18n.ts
@@ -4726,6 +4793,10 @@ msgstr "Serveradresse"
 msgid "server error"
 msgstr "serverfeil"
 
+#: src/features/notices/inbox.tsx
+msgid "Server notices"
+msgstr ""
+
 #: src/features/player/options.tsx
 msgid "Set by hand"
 msgstr "Satt manuelt"
@@ -4795,6 +4866,10 @@ msgstr "Vis i mappe"
 #: src/app/settings/playback.tsx
 msgid "Show messages over the video"
 msgstr "Vis meldinger over videoen"
+
+#: src/app/item/_components/title-notices.tsx
+msgid "Show more notices"
+msgstr ""
 
 #: src/app/servers/page.tsx
 msgid "Show on the profile picker"
@@ -5877,6 +5952,10 @@ msgstr "Denne serveren"
 msgid "This server can't list what you've watched."
 msgstr "Denne serveren kan ikke liste det du har sett."
 
+#: src/features/notices/inbox.tsx
+msgid "This server does not offer notices."
+msgstr ""
+
 #: src/app/settings/_components/settings-card.tsx
 msgid "This server doesn't let your account change these."
 msgstr "Denne serveren lar ikke kontoen din endre disse."
@@ -6046,8 +6125,10 @@ msgid "Troubleshooting"
 msgstr "Feilsøking"
 
 #: src/app/downloads/page.tsx
+#: src/app/item/_components/title-notices.tsx
 #: src/app/sign-in/page.tsx
 #: src/components/media/random-pick.tsx
+#: src/features/notices/inbox.tsx
 #: src/features/party/not-in-party.tsx
 #: src/features/versions/version-list.tsx
 #: src/lib/playback/failover.ts
@@ -6139,6 +6220,14 @@ msgstr "Slå på lyd"
 #: src/lib/i18n.ts
 msgid "Unnamed"
 msgstr "Uten navn"
+
+#: src/features/notices/inbox.tsx
+msgid "Unread"
+msgstr ""
+
+#: src/features/notices/inbox.tsx
+msgid "Unread: {unread}"
+msgstr ""
 
 #: src/app/discover/page.tsx
 msgid "Unwatched"
@@ -6412,6 +6501,11 @@ msgstr ""
 msgid "Waiting for peers to send…"
 msgstr "Venter på godkjenning …"
 
+#: src/app/item/_components/title-notices.tsx
+#: src/features/notices/inbox.tsx
+msgid "Warning"
+msgstr ""
+
 #: src/lib/streams/index.ts
 #, fuzzy
 msgid "Wasted"
@@ -6479,6 +6573,10 @@ msgstr "Ser på {name}"
 #: src/features/party/not-in-party.tsx
 msgid "Watching {name}, {at} in"
 msgstr "Ser på {name}, {at} inn"
+
+#: src/app/item/_components/title-notices.tsx
+msgid "We couldn't load the latest notices."
+msgstr ""
 
 #: src/app/settings/about.tsx
 msgid "Web app"
@@ -6709,6 +6807,10 @@ msgstr "Du forlot festen."
 #: src/app/live-tv/page.tsx
 msgid "You'll be reminded at {time}"
 msgstr "Du blir påminnet kl. {time}"
+
+#: src/features/notices/inbox.tsx
+msgid "You're offline. Notices will refresh when you reconnect."
+msgstr ""
 
 #: src/app/settings/player.tsx
 msgid "Your {name}"
