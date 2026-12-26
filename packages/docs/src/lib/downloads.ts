@@ -62,14 +62,14 @@ export const DOWNLOADS: DownloadOption[] = [
     requirement: 'Windows 10 or 11',
     files: [
       {
-        label: 'Installer',
+        label: 'Intel or AMD (x64)',
         detail: 'Most PCs',
-        href: desktop('venaryo-desktop-win-x64.exe'),
+        href: desktop('venaryo-desktop-win-x64-Setup.exe'),
       },
       {
-        label: 'Arm installer',
+        label: 'ARM64',
         detail: 'Snapdragon and other Arm PCs',
-        href: desktop('venaryo-desktop-win-arm64.exe'),
+        href: desktop('venaryo-desktop-win-arm64-Setup.exe'),
       },
       {
         label: 'Portable',

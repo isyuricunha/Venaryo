@@ -1,6 +1,6 @@
 # Venaryo for Android
 
-Based on the AIOStreams client, with its fork-owned Android application ID and existing bridge names. Download the [Venaryo Android release](https://github.com/isyuricunha/Venaryo/releases/tag/venaryo-android); server releases are separate.
+Based on the AIOStreams client, with its fork-owned Android application ID and existing bridge names. Download the [Venaryo Android release](https://github.com/isyuricunha/Venaryo/releases/tag/venaryo-android); server releases are separate. See the [Android setup and update guide](https://isyuricunha.github.io/Venaryo/docs/apps/android/).
 
 
 The Venaryo app (`packages/web`) in a WebView over native video. The page draws every screen,

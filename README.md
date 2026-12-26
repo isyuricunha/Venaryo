@@ -2,11 +2,11 @@
 
 **A self-hosted streaming server with a web player, personal watch history and shared catalogs.** Connect the addons you use, choose a version of a movie or episode, and pick up where you left off in your profile.
 
-[**Try the interactive demo**](https://isyuricunha.github.io/Venaryo/) · [Quick start](#quick-start) · [Viewer access](#viewer-access) · [Playback](#playback) · [Operations](#operations) · [Releases](https://github.com/isyuricunha/Venaryo/releases/latest)
+[**Venaryo documentation**](https://isyuricunha.github.io/Venaryo/docs/) · [Quick start](#quick-start) · [Viewer access](#viewer-access) · [Playback](#playback) · [Operations](#operations) · [Releases](https://github.com/isyuricunha/Venaryo/releases/latest)
 
 **Native apps:** [Desktop for Windows, macOS and Linux](https://github.com/isyuricunha/Venaryo/releases/tag/venaryo-desktop) · [Android and Android TV](https://github.com/isyuricunha/Venaryo/releases/tag/venaryo-android). The apps use their own GitHub release feeds; server releases and app releases are versioned independently.
 
-[![Venaryo interactive demo showing Afterglow and a collection of three original shorts](branding/venaryo-preview.webp)](https://isyuricunha.github.io/Venaryo/)
+![Venaryo screening room preview](branding/venaryo-preview.webp)
 
 <p align="center">
   <a href="https://github.com/isyuricunha/Venaryo/actions/workflows/venaryo-ci.yml?query=branch%3AVenaryo"><img src="https://github.com/isyuricunha/Venaryo/actions/workflows/venaryo-ci.yml/badge.svg?branch=Venaryo" alt="Venaryo CI"></a>
@@ -14,13 +14,13 @@
   <a href="LICENSE">AGPL-3.0-only</a>
 </p>
 
-## Take a minute to try it
+## Start here
 
-1. Open the [screening room](https://isyuricunha.github.io/Venaryo/), play **Afterglow** and pause halfway through.
-2. Choose **Versions → Data saver**. Resume at the same point with a smaller video. Use **Back to details** and the heart to save it.
-3. Search for **Tide Studies**, play it, then return to **History**. Switch from Alex to Sam to see a fresh list and history.
+- **Watching on someone else's server?** [Connect and sign in](https://isyuricunha.github.io/Venaryo/docs/getting-started/).
+- **Installing an app?** [Choose a stable Desktop or Android installer](https://isyuricunha.github.io/Venaryo/docs/download/).
+- **Running your own instance?** [Install the server](https://isyuricunha.github.io/Venaryo/docs/getting-started/deployment/) and [configure catalogs and sources](https://isyuricunha.github.io/Venaryo/docs/configuration/setup/).
 
-The demo plays three original nine-second silent films in two resolutions. It runs entirely in your tab and clears both sample profiles on reload. The [Pages project](demo/README.md) has no access to a live server, user accounts or external addons.
+The public site is documentation. The original [screening room demo](demo/README.md) remains in the repository for local use.
 
 ## Quick start
 
@@ -54,7 +54,7 @@ You supply the catalogs and sources. Keep configuration links, installation URLs
 
 Set `BASE_URL` in `.env` to the exact external HTTPS origin and configure a trusted reverse proxy. Keep port 3000 private. Uncomment both operator authentication entries in `compose.yaml` and set `AIOSTREAMS_AUTH` and `AIOSTREAMS_AUTH_PERMISSIONS` in `.env`. Assign permissions to **each** operator. An omitted operator defaults to admin. Recreate the service with `docker compose up -d --wait` and verify access from a signed-out browser.
 
-Compose passes only the settings referenced in the service configuration. See the [sample environment](.env.sample), [variable reference](packages/docs/content/docs/configuration/environment-variables.mdx) and [deployment guide](packages/docs/content/docs/getting-started/deployment.mdx).
+Compose passes only the settings referenced in the service configuration. See the [sample environment](.env.sample), [variable reference](https://isyuricunha.github.io/Venaryo/docs/configuration/environment-variables/) and [deployment guide](https://isyuricunha.github.io/Venaryo/docs/getting-started/deployment/).
 
 ## Viewer access
 
@@ -158,7 +158,7 @@ Native Linux amd64 and arm64 checks run before release. GitHub Pages, Semantic R
 
 ## Credits and license
 
-Venaryo is an independent fork of [AIOStreams](https://github.com/Viren070/AIOStreams) by Viren070 and contributors. It maintains its own web player, server changes and release process. The pinned [AIOStreams engine](https://github.com/AIOStreams/engine) handles torrent and Usenet operations. FFmpeg handles media conversion. Some technical names remain for [compatibility](docs/project-identity.md).
+Venaryo is an independent fork of [AIOStreams](https://github.com/Viren070/AIOStreams) by Viren070 and contributors. Visit the [original AIOStreams site](https://aiostreams.org/) for its documentation and release history. Venaryo maintains its own web player, server changes and release process. The pinned [AIOStreams engine](https://github.com/AIOStreams/engine) handles torrent and Usenet operations. FFmpeg handles media conversion. Some technical names remain for [compatibility](docs/project-identity.md).
 
 Venaryo is licensed under the [GNU Affero General Public License v3.0 only](LICENSE). Third-party components retain their respective licenses and notices.
 

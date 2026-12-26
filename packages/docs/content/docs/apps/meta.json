@@ -1,14 +1,11 @@
 {
-  "title": "Apps",
+  "title": "Watching",
   "pages": [
     "index",
     "desktop",
     "android",
     "smart-tv",
-    "live-tv",
-    "offline",
-    "watch-together",
-    "media-server",
-    "jellyfin"
+    "jellyfin",
+    "playback"
   ]
 }

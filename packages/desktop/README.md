@@ -4,9 +4,9 @@ Based on the AIOStreams client, with Venaryo-specific application IDs and data p
 
 
 The Venaryo app (`packages/web`) in a native window, playing through mpv. It
-runs on Windows, Linux and macOS, with downloads for each, and is in alpha. This file
+runs on Windows, Linux and macOS, with stable downloads for each. This file
 covers building it and how it works; using it is in the docs'
-[Desktop app guide](https://aiostreams.org/apps/desktop).
+[Desktop app guide](https://isyuricunha.github.io/Venaryo/docs/apps/desktop/).
 
 The window shows the web app's standalone build, which picks its own server: any Jellyfin server
 works, and AIOStreams servers get the extras. Switching servers happens in the page.

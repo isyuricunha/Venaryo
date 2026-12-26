@@ -1,153 +1,92 @@
 import Link from 'next/link';
 import type { Metadata } from 'next';
-import { FaGithub } from 'react-icons/fa6';
-import { SiJellyfin, SiStremio } from 'react-icons/si';
-import { DownloadPicker } from '@/components/download-picker';
-import { appVersions } from '@/lib/app-versions';
-import { ALL_RELEASES } from '@/lib/downloads';
+import {
+  ALL_RELEASES as releases,
+  DOWNLOADS,
+  type Platform,
+} from '@/lib/downloads';
 import { canonical, sharedOpenGraph } from '@/lib/site';
 
-const DESCRIPTION =
-  'Upstream AIOStreams client downloads for Windows, macOS, Linux, Android, Android TV, Fire TV and LG and Samsung TVs.';
-
 export const metadata: Metadata = {
-  title: 'Upstream client downloads',
-  description: DESCRIPTION,
+  title: 'Download Venaryo',
+  description: 'Stable installers for Windows, macOS, Linux and Android.',
   alternates: { canonical: canonical('/download') },
-  openGraph: {
-    ...sharedOpenGraph,
-    url: canonical('/download'),
-    title: 'Upstream client downloads',
-    description: DESCRIPTION,
-  },
+  openGraph: { ...sharedOpenGraph, url: canonical('/download') },
 };
 
-const STEPS = [
-  {
-    title: 'Make a configuration',
-    body: (
-      <>
-        On a{' '}
-        <Link href="/getting-started/public-instances" className="underline">
-          public instance
-        </Link>{' '}
-        or{' '}
-        <Link href="/getting-started/deployment" className="underline">
-          your own
-        </Link>
-        : add your services and addons, then save it with a password.
-      </>
-    ),
-  },
-  {
-    title: 'Install the app',
-    body: 'Every app is the same app, with the same pages and settings, made for its screen.',
-  },
-  {
-    title: 'Sign in',
-    body: (
-      <>
-        Press <strong>Open in app</strong> under{' '}
-        <strong>AIOStreams app → Setup</strong>, or approve a{' '}
-        <strong>Quick Connect</strong> code on a TV.{' '}
-        <Link href="/apps#signing-in" className="underline">
-          More on signing in
-        </Link>
-      </>
-    ),
-  },
-];
-
-const card = 'rounded-2xl border border-fd-border bg-fd-card/60 p-6';
+// Only these fork-owned packages belong on the stable download page.
+const guidance: Partial<Record<Platform, string>> = {
+  windows:
+    'Use the installer if you sign in through Discord. A portable ZIP does not register the browser return link.',
+  mac: 'About This Mac shows whether your computer has an Apple chip or an Intel processor.',
+  linux:
+    'The AppImage uses the Desktop update feed. To update a Debian installation, install the newer .deb over the existing one.',
+  android:
+    'Most newer phones use ARM 64-bit. For Android TV and Fire TV, use the architecture of the operating system.',
+};
+const choices = DOWNLOADS.filter(({ platform }) => guidance[platform]);
 
 export default function DownloadPage() {
   return (
-    <main className="relative w-full flex-1 overflow-hidden">
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[40rem] bg-[radial-gradient(ellipse_60%_50%_at_50%_0%,rgb(97_82_223/0.22),transparent)]"
-      />
-      <div className="mx-auto w-full max-w-6xl px-4 pb-24 pt-20 sm:px-6">
-        <div className="mb-10 flex flex-col items-center text-center">
-          <h1 className="text-5xl font-bold tracking-tight md:text-6xl">
-            Get the app
-          </h1>
-          <p className="mt-5 max-w-2xl text-lg text-fd-muted-foreground md:text-xl">
-            Your catalogs, streams and Live TV on your computer, phone and TV.
-            It signs in to an AIOStreams configuration, on a public instance or
-            your own.
-          </p>
-        </div>
-
-        <DownloadPicker versions={appVersions()} />
-
-        <section className="mt-24">
-          <h2 className="mb-8 text-center text-2xl font-semibold tracking-tight md:text-3xl">
-            From download to watching
-          </h2>
-          <ol className="grid gap-4 md:grid-cols-3">
-            {STEPS.map((step, i) => (
-              <li key={step.title} className={card}>
-                <span className="mb-4 block bg-gradient-to-br from-brand-400 to-brand-600 bg-clip-text text-4xl font-bold text-transparent">
-                  {i + 1}
-                </span>
-                <h3 className="mb-1 font-semibold">{step.title}</h3>
-                <p className="text-sm text-fd-muted-foreground">{step.body}</p>
-              </li>
-            ))}
-          </ol>
-        </section>
-
-        <section className="mt-6 grid gap-4 md:grid-cols-3">
-          <div className={card}>
-            <h2 className="mb-2 flex items-center gap-2 font-semibold">
-              <SiStremio /> In Stremio instead
-            </h2>
-            <p className="mb-4 text-sm text-fd-muted-foreground">
-              AIOStreams is also a Stremio addon, with nothing to download.
-              Install it from <strong>Stremio</strong> on the configure page.
+    <main className="mx-auto w-full max-w-4xl flex-1 px-5 py-14 sm:px-8 sm:py-20">
+      <h1 className="text-4xl font-semibold tracking-tight sm:text-5xl">
+        Download Venaryo
+      </h1>
+      <p className="mt-4 max-w-2xl text-lg text-fd-muted-foreground">
+        Choose a stable installer for the device where you watch. Have your
+        server address ready. If you watch in a browser, open that address
+        instead of installing an app.
+      </p>
+      <div className="mt-10 grid gap-4 md:grid-cols-2">
+        {choices.map(({ platform, name, files, guide }) => (
+          <section
+            key={platform}
+            id={platform}
+            className="scroll-mt-24 rounded-2xl border border-fd-border bg-fd-card p-5"
+          >
+            <h2 className="text-xl font-semibold">{name}</h2>
+            <p className="my-3 text-sm text-fd-muted-foreground">
+              {guidance[platform]}
             </p>
+            <ul className="space-y-2">
+              {files
+                .filter(({ href }) => !href.endsWith('.zip'))
+                .map(({ label, href }) => (
+                  <li key={href}>
+                    <a href={href} className="underline underline-offset-4">
+                      {label}
+                    </a>
+                  </li>
+                ))}
+            </ul>
             <Link
-              href="/getting-started"
-              className="text-sm font-medium hover:underline"
+              href={guide.href}
+              className="mt-5 inline-block text-sm font-medium underline underline-offset-4"
             >
-              Getting started →
+              {name} setup and updates
             </Link>
-          </div>
-          <div className={card}>
-            <h2 className="mb-2 flex items-center gap-2 font-semibold">
-              <SiJellyfin /> Have a Jellyfin server?
-            </h2>
-            <p className="mb-4 text-sm text-fd-muted-foreground">
-              The apps sign in to Jellyfin servers too, so your library can sit
-              in the same app as your configuration. Add it with{' '}
-              <strong>Change server</strong> under{' '}
-              <strong>Settings → Account</strong>.
-            </p>
-            <Link
-              href="/apps#jellyfin-servers"
-              className="text-sm font-medium hover:underline"
-            >
-              Jellyfin servers →
-            </Link>
-          </div>
-          <div className={card}>
-            <h2 className="mb-2 flex items-center gap-2 font-semibold">
-              <FaGithub /> All releases
-            </h2>
-            <p className="mb-4 text-sm text-fd-muted-foreground">
-              The desktop and Android apps are published separately from server
-              releases. Download stable builds and see previous versions on
-              GitHub.
-            </p>
-            <p className="flex flex-wrap gap-x-5 gap-y-1 text-sm font-medium">
-              <a href={ALL_RELEASES} className="hover:underline">
-                All releases →
-              </a>
-            </p>
-          </div>
-        </section>
+          </section>
+        ))}
       </div>
+      <section className="mt-8 border-t border-fd-border pt-6">
+        <h2 className="text-lg font-semibold">Release feeds</h2>
+        <p className="mt-2 text-sm leading-relaxed">
+          The{' '}
+          <a className="underline" href={`${releases}/tag/venaryo-desktop`}>
+            Desktop feed
+          </a>{' '}
+          and{' '}
+          <a className="underline" href={`${releases}/tag/venaryo-android`}>
+            Android feed
+          </a>{' '}
+          point to the current stable builds. Server and app version numbers are
+          independent. For a specific past build, use the{' '}
+          <a className="underline" href={releases}>
+            versioned releases
+          </a>
+          .
+        </p>
+      </section>
     </main>
   );
 }

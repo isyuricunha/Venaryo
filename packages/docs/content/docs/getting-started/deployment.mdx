@@ -1,80 +1,39 @@
 ---
-title: Self-host Venaryo
-description: Run the Venaryo server with Docker Compose, connect a client, and protect your data when updating.
+title: Install or update the server
+description: Run a local Docker installation and back it up before an update.
 ---
 
-## Docker
+The starter configuration runs on Linux amd64 or arm64 with Docker Compose v2. It uses SQLite and publishes port 3000 on loopback. You need Docker, curl and OpenSSL.
 
-Use the **Venaryo** branch of [this repository](https://github.com/isyuricunha/Venaryo/tree/Venaryo), not a Compose file from the original AIOStreams project. Install Docker with the Compose plugin, Git, OpenSSL, and Node.js 24. Work from a dedicated directory; reusing a live deployment's data is not a way to test a new build.
+## Start a new instance
 
-### Docker Compose (recommended)
-
-For a **new** installation, clone the project, create a private environment file, and generate a key:
+Run this from the directory where you want to keep a **new** installation. For an existing instance, keep your original key and skip to **Update an existing server**.
 
 ```sh
-git clone --branch Venaryo --single-branch https://github.com/isyuricunha/Venaryo.git venaryo
-cd venaryo
-(umask 077; cp -n .env.sample .env)
-openssl rand -hex 32
+(
+  set -eu
+  umask 077
+  mkdir venaryo
+  cd venaryo
+  curl -fsSL https://raw.githubusercontent.com/isyuricunha/Venaryo/Venaryo/compose.quickstart.yaml -o compose.yaml
+  printf 'SECRET_KEY=%s\n' "$(openssl rand -hex 32)" > .env
+  docker compose up -d --wait
+)
 ```
 
-Set `SECRET_KEY` to that value in `.env`. Set `BASE_URL=http://localhost:3000` for a local test and leave `DATABASE_URI=sqlite://./data/db.sqlite` for SQLite. Do not replace an existing key. Generate the build metadata from this Git checkout, then build and start the application. Metadata generation does not need installed dependencies or read `.env`. An untagged checkout reports `unreleased` and its commit.
+On that host, open `http://localhost:3000/stremio/configure` and [set up a catalog](/configuration/setup). The volume at `./data` holds the database. Keep it and the matching `SECRET_KEY` together in a private backup. Do not regenerate the key when updating: encrypted settings depend on it.
 
-```sh
-node scripts/generateMetadata.cjs &&
-docker build --target venaryo-local -t venaryo:local . &&
-docker compose up -d --no-build --pull never --wait &&
-docker compose ps
-```
+## Give another device access
 
-Open `http://localhost:3000/stremio/configure`. Add your own sources, save the configuration, and open the web player from **Save & Install**. Play a title; the health check alone cannot verify your providers. The Compose service key is still `aiostreams` and `./data` is mounted at `/app/data`. Those names preserve compatibility with existing installations.
+`localhost` on a phone means the phone itself. Give viewers your server's HTTPS address instead. Set `BASE_URL` to the exact external origin. Keep port 3000 private behind your trusted reverse proxy and enable the two commented operator-auth settings in the [starter Compose file](https://github.com/isyuricunha/Venaryo/blob/Venaryo/compose.quickstart.yaml). Assign explicit permissions to each operator: an omitted operator defaults to administrator. Only variables passed through the service's environment reach the container.
 
-### Keeping your instance private
+After changing Compose, run `docker compose up -d --wait` from the installation directory. From a signed-out browser, confirm viewer access works and configuration still requires operator credentials before handing out the address.
 
-The example binds port 3000 on loopback. `VENARYO_BIND` and `VENARYO_PORT` control the published host address and port, not the public client URL. For access from another device, configure a trusted HTTPS reverse proxy that can reach this port, set the exact public origin in `BASE_URL`, and configure operator authentication and access policy before giving other people the address. A proxy running in a different container cannot reach the application through its *own* loopback.
+## Update an existing server
 
-Never post a personal manifest, a watch link containing a token, or a full log. Hosting someone else's profile means taking custody of their source credentials.
+1. Read the [Venaryo release notes](https://github.com/isyuricunha/Venaryo/releases). Server tags use `venaryo-vX.Y.Z`; the corresponding image is `ghcr.io/isyuricunha/venaryo:vX.Y.Z`. Client releases have separate tags.
+2. Record the working image digest. Take a consistent database backup and keep the matching key and Compose configuration. Stop the service before copying SQLite files, or use SQLite's online backup facility. Verify the backup restores on a separate volume.
+3. Pin the new version or multi-platform digest in Compose. Run `docker compose pull && docker compose up -d --wait`. Sign in as a viewer, open a familiar title and verify audio, seeking and resume.
+4. If rollback requires reversing a migration, restore the previous database, key and image together. Never start two versions against one live database.
 
-### Updating
-
-Use an explicit commit or a verified [Venaryo release](https://github.com/isyuricunha/Venaryo/releases). Before updating, record the old commit and image ID/digest; keep the prior image available. Back up the environment and encryption key securely and take a consistent database backup. For SQLite, use its [online backup mechanism](https://sqlite.org/backup.html) or take a cold copy after a clean stop. For PostgreSQL, use [pg_dump](https://www.postgresql.org/docs/current/app-pgdump.html) or the appropriate native backup. Include other persistent data your enabled services require. Verify the backup can be restored in isolation.
-
-For a source build, regenerate the metadata and repeat the build and startup steps at the chosen revision. For an image-based install, first confirm the matching release actually lists the image and digest. Set `VENARYO_IMAGE` in `.env` to that immutable GHCR reference, then run:
-
-```sh
-docker compose pull
-docker compose up -d --no-build --wait
-```
-
-Before running a database migration, stop the old replicas and bring them all back on the same release. Profile PIN changes rely on every replica checking the committed configuration revision. Restoring a pre-upgrade backup also restores the older PINs and other settings in it.
-
-Verify a saved profile, catalog, watch history, and playback through the client you use. To roll back, return to the recorded image or checkout and compatible configuration; if the storage schema changed, restore the matching backup. Never point two writable instances at the same database to compare them.
-
-#### Torrentio / strem.fun blocks
-
-Providers can reject requests from a particular host or network. Check the provider response and terms; do not disable TLS or grant FFmpeg access to a private origin to work around an addon failure.
-
-## ElfHosted (paid, managed)
-
-An upstream hosting offer is not a Venaryo instance or release. This repository documents self-hosting; confirm the running application and version before entering credentials on any third-party host.
-
-## From source
-
-Use Node.js 24 and the version of pnpm declared in the root `package.json`. Follow the [development instructions](/guides/development), including the frozen dependency install. The full application build is run from the workspace root, not from an individual package.
-
-### Helper programs
-
-| Program | Role |
-| --- | --- |
-| `aiostreams-engine` | Separately maintained [torrent and Usenet engine](https://github.com/AIOStreams/engine). Use the revision pinned by this application; do not substitute the newest binary blindly. |
-| `impersonate` | Optional helper for client-profile request presets, not a media decoder. |
-| `ffprobe` | Reads track metadata. The supported media worker needs the executable in its application runtime. |
-| `ffmpeg` | Remuxes eligible sources or performs explicitly enabled software conversions. Install it in the same runtime, not just on the Docker host. |
-
-See the [runtime packaging notes](https://github.com/isyuricunha/Venaryo/blob/Venaryo/packages/docs/architecture/venaryo-runtime-packaging.md) and [environment reference](/configuration/environment-variables). A bundled binary or a reachable source does not grant permission to use the worker.
-
-### Quick Connect during an upgrade
-
-When upgrading from a version that cached Quick Connect approvals, request a new code on any device that has not finished signing in. Open codes from the previous version do not carry over. This change does not sign out devices that already completed sign-in.
-
-Quick Connect approvals now use the application's shared database. Keep replicas on the same database and version to approve and redeem a code on different replicas. Requests and approvals expire after ten minutes in their respective states; cleanup runs in bounded batches.
+Read the [account migration notes](https://github.com/isyuricunha/Venaryo/blob/Venaryo/docs/account-upgrade.md) before upgrading an installation with existing viewer accounts.

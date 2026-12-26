@@ -5,7 +5,7 @@ description: Complete reference for Venaryo environment variables and runtime se
 
 import { Callout } from 'fumadocs-ui/components/callout';
 
-AIOStreams has two kinds of configuration:
+Venaryo has two kinds of configuration:
 
 - **Bootstrap variables** — read from the environment **only**, before the
   database is available. They configure the things needed to start the process
@@ -21,10 +21,12 @@ AIOStreams has two kinds of configuration:
 <Callout type="info">
   Recommended approach: set only the **bootstrap** variables in your `.env`,
   then configure everything else from the dashboard. The
-  [`.env.sample`](https://github.com/Viren070/AIOStreams/blob/main/.env.sample)
+  [`.env.sample`](https://github.com/isyuricunha/Venaryo/blob/Venaryo/.env.sample)
   intentionally only contains bootstrap variables for this reason. Use
-  environment overrides for runtime settings only when you need to lock a value
+  environment overrides for runtime settings only when you need to lock a value.
 </Callout>
+
+Names such as `AIOSTREAMS_AUTH` are compatibility keys. Use the name shown in the table, even when its prefix differs from the app name. Some optional integrations list third-party URLs as their defaults. Check the destination before enabling one on a private server.
 
 ---
 
@@ -1596,7 +1598,7 @@ neither the environment variable nor a stored value is present.
 | `VENARYO_STARTUP_SOURCES`          | Startup Sources         | number   | `6`        | Total distinct sources including the first on a fresh automatic Play action. Set to 1 to disable alternate starts.                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `JELLYFIN_SEARCH_CONCURRENCY`      | Search Concurrency      | number   | `4`        | Maximum catalogs per search, also subject to the shared catalog concurrency limit.                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `JELLYFIN_CATALOG_CONCURRENCY`     | Catalog Concurrency     | number   | `8`        | How many catalog requests one configuration's media server sends to its addons at once. Most Jellyfin apps load every library's latest row together when the home screen opens; the rest wait their turn.                                                                                                                                                                                                                                                                                                                                       |
-| `JELLYFIN_UPCOMING_DAYS`           | Upcoming Days           | number   | `90`       | How far ahead the Upcoming row looks for the next episode of each show you are caught up on.                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `JELLYFIN_UPCOMING_DAYS`           | Upcoming Days           | number   | `90`       | How far ahead the Upcoming row looks for the next episode of each show you follow.                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `JELLYFIN_MAX_VERSIONS`            | Max Versions            | number   | `25`       | Upper bound on how many streams an item offers as versions in Jellyfin apps. Configurations can pick a lower number. Neither applies to the AIOStreams app, which has its own limit below.                                                                                                                                                                                                                                                                                                                                                      |
 | `JELLYFIN_MAX_APP_VERSIONS`        | Max App Versions        | number   | `500`      | How many versions the AIOStreams app lists for a title, whatever Max versions per item is set to. Those past that limit are kept only for a few minutes, so they cost far less, but each one still adds to the search and to the reply. Configurations limit their results with Result Limits.                                                                                                                                                                                                                                                  |
 | `JELLYFIN_MAX_PERSONAS`            | Max Profiles            | number   | `50`       | How many profiles a configuration may have on top of its owner. Each one is someone who signs in to the apps, with its own watch history and variants, and all of them share the configuration password, so they separate households rather than secure them. 0 leaves only the owner.                                                                                                                                                                                                                                                          |

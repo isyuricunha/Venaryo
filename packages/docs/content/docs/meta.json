@@ -1,13 +1,12 @@
 {
+  "title": "Venaryo guides",
   "pages": [
     "getting-started",
-    "configuration",
     "apps",
+    "configuration",
     "guides",
     "reference",
-    "faq",
     "troubleshooting",
-    "apis",
-    "migrations"
+    "credits"
   ]
 }

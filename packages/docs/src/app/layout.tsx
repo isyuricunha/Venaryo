@@ -29,16 +29,6 @@ export default function Layout({ children }: LayoutProps<'/'>) {
   return (
     <html lang="en" suppressHydrationWarning>
       <body className="flex flex-col min-h-screen">
-        <aside className="p-2 text-center text-sm">
-          Venaryo documentation preview. Historical AIOStreams releases, apps,
-          and hosting offers are upstream resources.{' '}
-          <a
-            className="underline"
-            href="https://github.com/isyuricunha/Venaryo/tree/Venaryo"
-          >
-            Venaryo installation and releases
-          </a>
-        </aside>
         <Provider>{children}</Provider>
       </body>
     </html>

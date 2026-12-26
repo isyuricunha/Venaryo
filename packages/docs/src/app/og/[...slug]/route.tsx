@@ -18,7 +18,7 @@ export async function GET(
     <DefaultImage
       title={page.data.title}
       description={page.data.description}
-      site="AIOStreams"
+      site="Venaryo"
       icon={<img src={ogLogo} width={56} height={56} alt="" />}
       primaryColor={ogBrand.wash}
       primaryTextColor={ogBrand.primaryText}

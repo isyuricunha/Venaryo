@@ -1,0 +1,24 @@
+---
+title: Viewer accounts and profiles
+description: Share your catalog without sharing your administrator login.
+---
+
+A saved configuration owns the catalogs and sources. A viewer account accesses what the operator shares; a profile keeps its own history, favorites and playback position. Do not give a viewer the operator password to get them past a sign-in screen.
+
+## Profiles and PINs
+
+Open **Profiles** in the configuration editor to manage names and optional PINs. A PIN unlocks its profile; it is not an account password or an administrator credential. Use **Profiles → Users & access** for account and profile administration. Removing access is different from deleting a viewer's history.
+
+## Invite a viewer
+
+In **Mail**, choose the saved source configuration the accounts will inherit. If you want to send email, configure and test your SMTP relay, then create the invitation in **Invites**. A viewer should open the latest invitation, create their account and use the server address you supply. Used, revoked or expired links need a new invitation. Email password resets require working mail delivery.
+
+## Enable Discord
+
+In **Discord**, use the callback address displayed for your public HTTPS origin. Set the Discord application, server membership requirements, allowed roles and account limit before enabling sign-in. An empty role list allows eligible members who meet the other checks; a zero limit removes the Discord account cap. Keep the client secret out of screenshots and reports.
+
+Sign in from a separate viewer account and verify that it sees the intended catalog and its own watch history. **Discord sign-in** authenticates a viewer. Desktop's optional Discord activity or presence setting does not sign anyone in.
+
+## Linked playback preferences
+
+Linked viewers inherit **Auto-play the first version** and **Find versions when a title opens** from their source configuration. Individual quick filters and badges remain personal. See the [account migration guide](https://github.com/isyuricunha/Venaryo/blob/Venaryo/docs/account-upgrade.md) before changing an existing installation.

@@ -2,18 +2,6 @@
   "title": "Guides",
   "pages": [
     "groups",
-    "usenet",
-    "torrents",
-    "qbittorrent",
-    "private-trackers",
-    "sonarr-radarr",
-    "release-blocklist",
-    "scored-sorting",
-    "seanime",
-    "sso",
-    "config-profiles",
-    "development",
-    "addon-development",
-    "translating"
+    "addon-development"
   ]
 }

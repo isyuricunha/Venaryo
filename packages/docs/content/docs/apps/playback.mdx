@@ -1,0 +1,20 @@
+---
+title: Play, switch and resume
+description: Pick a version of a title and understand what happens when it fails to play.
+---
+
+Open a movie or episode, then choose **Play**. Your server can select the first ranked version or show a list. To choose one yourself, open **Versions**. Look for audio language, subtitles and resolution in the listing. A missing language label means the addon didn't identify it; it doesn't mean the audio is English.
+
+A catalog entry proves that your catalog knows about a title. It doesn't guarantee that a playable version exists. A future episode date on a calendar is not a stream.
+
+## When a version stalls
+
+If automatic recovery is enabled, an eligible web session can try another version when one fails to open. The player gives a slow source time to start, but stops after a bounded set of attempts. Manually chosen versions, external players and live TV do not all use that policy. If the player offers **Retry** or **Other versions**, choose one rather than waiting indefinitely.
+
+**Continue Watching** uses the position your profile saved. A replacement version might have a different cut or running time, so check the position after switching. Audio and subtitle tracks also vary by version.
+
+## What the server can change
+
+In direct play the client reads the original media. A relay forwards the bytes. A remux changes the container without re-encoding the tracks; a transcode converts audio or video. The last two require server support and an eligible source. Neither makes a missing file or a denied request playable.
+
+For selection rules, see [version filters and badges](/reference/version-badges). Operators can consult the [recovery guide](https://github.com/isyuricunha/Venaryo/blob/Venaryo/docs/playback-recovery.md) for eligibility and time limits.

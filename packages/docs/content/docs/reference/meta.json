@@ -1,13 +1,12 @@
 {
   "title": "Reference",
   "pages": [
+    "version-badges",
+    "web-app-css",
     "stream-expressions",
     "config-expressions",
     "custom-formatter",
     "templates",
-    "addon-protocol",
-    "jellyfin-extensions",
-    "web-app-css",
-    "version-badges"
+    "addon-protocol"
   ]
 }

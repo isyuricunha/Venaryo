@@ -38,9 +38,7 @@ export async function GET(
         }}
       >
         <img src={ogLogo} width={56} height={56} alt="" />
-        <p style={{ fontSize: '48px', fontWeight: 600, margin: 0 }}>
-          AIOStreams
-        </p>
+        <p style={{ fontSize: '48px', fontWeight: 600, margin: 0 }}>Venaryo</p>
         <p
           style={{
             fontSize: '28px',

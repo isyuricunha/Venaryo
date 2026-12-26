@@ -11,12 +11,28 @@ import { z } from 'zod';
 export const docs = defineDocs({
   dir: 'content/docs',
   docs: {
+    // Keep upstream history in Git without publishing it as Venaryo guidance.
+    files: [
+      'getting-started/{index,deployment}.mdx',
+      'apps/{index,desktop,android,smart-tv,jellyfin,playback}.mdx',
+      'configuration/{accounts,setup,environment-variables}.mdx',
+      'reference/{config-expressions,custom-formatter,stream-expressions,templates,version-badges,web-app-css}.mdx',
+      'reference/addon-protocol/**/*.mdx',
+      'guides/{groups,addon-development}.mdx',
+      'credits.mdx',
+      'troubleshooting.mdx',
+    ],
     schema: pageSchema,
     postprocess: {
       includeProcessedMarkdown: true,
     },
   },
   meta: {
+    files: [
+      'meta.json',
+      '{getting-started,apps,configuration,guides,reference}/meta.json',
+      'reference/addon-protocol/meta.json',
+    ],
     schema: metaSchema,
   },
 });
@@ -24,6 +40,7 @@ export const docs = defineDocs({
 export const changelog = defineCollections({
   type: 'doc',
   dir: 'content/changelog',
+  files: ['venaryo-*.mdx'],
   schema: pageSchema.extend({
     date: z.iso.date().or(z.date()),
     version: z.string().optional(),

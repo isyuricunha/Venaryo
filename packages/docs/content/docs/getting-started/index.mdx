@@ -1,14 +1,20 @@
 ---
-title: Getting started with Venaryo
-description: Connect your catalogs and sources to your own media server and web player.
+title: Getting started
+description: Join a Venaryo server or set one up for your household.
 ---
 
-Venaryo gives you a web player for the sources you configure. It can also return streams to Stremio and expose a Jellyfin-compatible endpoint. It does not supply content or provider accounts.
+Venaryo runs on a server that you or someone you know manages. That server supplies the catalogs and sources you see. These documentation pages do not host a player or create accounts.
 
-1. [Run your own server](/getting-started/deployment). Keep its data and encryption key together when making backups.
-2. Open `/stremio/configure`, add a catalog and source, and save your configuration. Use the [setup reference](/configuration/setup) for the individual fields.
-3. Open **Save & Install** to launch the web player or connect a compatible client. Pick a title and a source. Device support and provider availability affect whether it will play.
+## Someone gave me access
 
-The [configuration options](/configuration/options) control filtering and ranking. Direct playback is the default. Read the [Venaryo playback guide](https://github.com/isyuricunha/Venaryo/blob/Venaryo/packages/docs/architecture/venaryo-playback.md) before enabling server-side processing.
+1. Open the **player address** or invitation from the person who runs your server. In a browser, use that address directly. For a native app, choose a [Venaryo download](/download).
+2. If you received an invitation, open it in a browser and finish creating your account first. Otherwise, use the sign-in method your operator enabled. A viewer password, a profile PIN and an operator login have different jobs.
+3. Choose your profile if prompted. Open a title and select **Play**. If the default has the wrong language, open **Versions** and pick a listing with the audio or subtitles you want.
 
-Some pages in this documentation describe features and clients inherited from AIOStreams. In particular, public AIOStreams instances and upstream app downloads are not hosted or published by Venaryo. Use the [repository](https://github.com/isyuricunha/Venaryo/tree/Venaryo) and [fork releases](https://github.com/isyuricunha/Venaryo/releases) for Venaryo itself.
+You can use the same server on another device. See [apps and sign-in](/apps) for choosing a client and [playback](/apps/playback) for changing versions or resuming an episode.
+
+## I want to host it
+
+Start with the [Docker installation](/getting-started/deployment). Once it opens locally, [configure catalogs and sources](/configuration/setup). Before inviting anyone, set up HTTPS and operator access, then choose how [viewer accounts and profiles](/configuration/accounts) will work.
+
+Venaryo builds on [AIOStreams by Viren070 and contributors](https://github.com/Viren070/AIOStreams). Its apps, server images and support are maintained in the [Venaryo repository](https://github.com/isyuricunha/Venaryo).

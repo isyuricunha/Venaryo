@@ -11,7 +11,8 @@ import { canonical, sharedOpenGraph } from '@/lib/site';
 
 export const metadata: Metadata = {
   title: 'Changelog',
-  description: 'Release notes for AIOStreams.',
+  description:
+    'Venaryo releases, stable app downloads and the server release history.',
   alternates: { canonical: canonical('/changelog') },
   openGraph: { ...sharedOpenGraph, url: canonical('/changelog') },
 };
@@ -25,19 +26,24 @@ export default function ChangelogIndex() {
       footer={{ enabled: false }}
       tableOfContent={{ enabled: false }}
     >
-      <DocsTitle>Changelog</DocsTitle>
+      <DocsTitle>Venaryo releases</DocsTitle>
       <DocsDescription className="mb-0">
-        Major releases, new features and breaking changes. Every change, down to
-        the commit, is in{' '}
+        For the full server and app history, open{' '}
         <Link
-          href="https://github.com/Viren070/AIOStreams/blob/main/CHANGELOG.md"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="underline underline-offset-4 hover:text-fd-foreground"
+          href="https://github.com/isyuricunha/Venaryo/releases"
+          className="underline"
         >
-          CHANGELOG.md
+          Venaryo releases on GitHub
         </Link>
-        .
+        . To install a client, choose its{' '}
+        <Link href="/download" className="underline">
+          stable download
+        </Link>
+        . The{' '}
+        <a href="https://aiostreams.org/changelog" className="underline">
+          original AIOStreams changelog
+        </a>{' '}
+        belongs to the upstream project.
       </DocsDescription>
 
       {entries.length === 0 ? (
