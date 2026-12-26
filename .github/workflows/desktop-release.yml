@@ -40,6 +40,11 @@ jobs:
           RUN: ${{ github.run_number }}
         run: |
           if [ -n "$TAG" ]; then
+            # The tag reaches the build's shell, so only a version tag passes.
+            if [[ ! "$TAG" =~ ^desktop-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::A tag must look like desktop-v1.2.3, not '$TAG'"
+              exit 1
+            fi
             echo "version=${TAG#desktop-v}" >> "$GITHUB_OUTPUT"
             echo "release=$TAG" >> "$GITHUB_OUTPUT"
           else
