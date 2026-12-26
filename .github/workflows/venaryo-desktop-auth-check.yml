@@ -39,7 +39,7 @@ jobs:
           persist-credentials: false
       - name: Test the local mock and pinned identity checks
         run: python3 -B packages/desktop/scripts/test-discord-macos.py --self-test
-      - name: Test WebCrypto and app callback on released Venaryo 0.1.7
+      - name: Test WebCrypto and app callback on released Venaryo 0.1.8
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -B packages/desktop/scripts/test-discord-macos.py --arch ${{ matrix.arch }}
