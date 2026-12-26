@@ -3,47 +3,16 @@ title: Groups
 description: Control when different sets of addons are queried using conditional group logic.
 ---
 
-import { Callout } from 'fumadocs-ui/components/callout';
-import { Steps, Step } from 'fumadocs-ui/components/steps';
-import { Tabs, Tab } from 'fumadocs-ui/components/tabs';
-
-The **Grouping** feature lets you control _when_ different sets of your addons are asked for streams. Group conditions let Venaryo stop waiting for fallback addons once earlier groups have supplied enough results.
-
-**Why use groups?**
-
-- Make your fastest or most reliable addons run first.
-- Only query slower or backup addons when the primary ones don't deliver.
-- Avoid waiting for all addons every time when most results come from one or two.
-
----
+Group your addons when you want to prefer one set of results over another. Group 1 supplies the initial results. The conditions on later groups determine whether to include more.
 
 ## How It Works
 
-<Steps>
-  <Step>
-    **Parallel fetch start** — AIOStreams begins fetching from **all groups**
-    simultaneously.
-  </Step>
-  <Step>
-    **Evaluate as results arrive** — as soon as Group 1 responds, AIOStreams
-    evaluates Group 2's condition: 
-      - If the condition is `false`, Group 2 (and all subsequent groups) are skipped immediately. 
-      - If `true`, Group 2's results are included and Group 3's condition is evaluated next.
-  </Step>
-  <Step>
-    **Early exit** — the moment a group's condition is `false`, all pending
-    results beyond that point are discarded. See [When a condition
-    fails](#when-a-condition-fails) to keep results that already arrived.
-  </Step>
-</Steps>
+| Fetch mode | When addons receive requests |
+| --- | --- |
+| **Parallel** (default) | The server starts every group together. It then evaluates the groups in order and stops waiting when a condition fails, subject to [the failure policy](#when-a-condition-fails). A skipped group may already have received the request. |
+| **Sequential** | The server waits for Group 1 and evaluates the next group's condition before sending any requests to that group. A failed condition stops the sequence. Choose this mode to keep unused fallback addons idle. |
 
-**Example:** AIOStreams fires off fetches for Groups 1, 2, and 3 concurrently.
-
-- Group 1 returns 3 streams → check Group 2's condition.
-- If you set Group 2 to run only when Group 1 found fewer than 5 streams, and Group 1 returned 3: the condition is `true` → Group 2 runs.
-- If Group 1 returned 6: the condition is `false` → Groups 2 and 3 are skipped.
-
----
+For example, put your primary addons in Group 1 and give Group 2 the condition `count(previousStreams) < 5`. If Group 1 returns three streams, Group 2 can contribute more. If it returns six, the default **Stop** policy keeps only the first group's results.
 
 ## Building Group Conditions
 

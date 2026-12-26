@@ -1,11 +1,9 @@
 ---
 title: Addon Development
-description: Build an addon for AIOStreams and Stremio, try it on your own instance and host it.
+description: Build and test an addon for Venaryo using the Stremio protocol and upstream AIOStreams extensions.
 ---
 
-An addon is a web service that answers a few JSON routes. AIOStreams adds one by its manifest URL,
-as Stremio does, so an addon written for one works in the other. The fields AIOStreams reads beyond
-Stremio's are on the [Addon Protocol](/reference/addon-protocol) pages.
+Addons answer a small set of JSON routes. Venaryo connects to one through its manifest URL, using the same base protocol as Stremio. The [addon protocol reference](/reference/addon-protocol) documents the extra fields inherited from AIOStreams. The SDK and examples linked below belong to the upstream project.
 
 ## With the SDK
 
@@ -138,12 +136,12 @@ Both Stremio and AIOStreams check each answer against the protocol:
 The SDK runs these checks for you, and its `validation: 'strict'` option turns each problem into an
 error while you develop.
 
-## Trying it in AIOStreams
+## Trying it in Venaryo
 
 <Steps>
   <Step>Start the addon and open its manifest URL in a browser to check it answers.</Step>
   <Step>
-    In AIOStreams, go to **Addons**, click **Add by URL** and paste the manifest URL.
+    In Venaryo, go to **Addons**, click **Add by URL** and paste the manifest URL.
   </Step>
   <Step>Click **Save changes** at the top of the page.</Step>
 </Steps>

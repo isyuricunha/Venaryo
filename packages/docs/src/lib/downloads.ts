@@ -64,12 +64,12 @@ export const DOWNLOADS: DownloadOption[] = [
       {
         label: 'Intel or AMD (x64)',
         detail: 'Most PCs',
-        href: desktop('venaryo-desktop-win-x64-Setup.exe'),
+        href: desktop('venaryo-desktop-win-x64.exe'),
       },
       {
         label: 'ARM64',
         detail: 'Snapdragon and other Arm PCs',
-        href: desktop('venaryo-desktop-win-arm64-Setup.exe'),
+        href: desktop('venaryo-desktop-win-arm64.exe'),
       },
       {
         label: 'Portable',
