@@ -1,31 +1,45 @@
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
-const sharedAppFeeds = new Set([
-  '.github/release/check-app-feed.py',
+// These exact files orchestrate or validate releases rather than change the
+// shipped runtime, installers, or packaging recipes. No wildcard exception
+// is allowed for native app scripts, server source, or build workflows.
+const releaseInfrastructure = new Set([
   '.github/release/app-version.sh',
-]);
-const sharedAppTests = new Set([
+  '.github/release/check-app-feed.py',
+  '.github/release/scope.mjs',
   '.github/release/test-app-feed.py',
   '.github/release/test-app-links.py',
   '.github/release/test-app-version.py',
+  '.github/release/test-app-workflows.mjs',
+  '.github/release/test-dry-run.mjs',
+  '.github/release/test-scope.mjs',
+  '.github/scripts/test-venaryo-release.py',
+  '.github/workflows/android-release.yml',
+  '.github/workflows/desktop-release.yml',
+  '.github/workflows/venaryo-app-release.yml',
+  '.github/workflows/venaryo-product-scope.yml',
+  '.github/workflows/venaryo-release-infrastructure.yml',
+  '.github/workflows/venaryo-desktop-auth-check.yml',
+  'packages/android/scripts/test-release-feed.py',
+  'packages/desktop/scripts/test-release-feed.py',
+  'packages/desktop/scripts/test-release-publication.py',
+  'packages/desktop/scripts/test-discord-macos.py',
 ]);
 
 export function owns(scope, file) {
-  if (sharedAppTests.has(file)) return false;
-  if (sharedAppFeeds.has(file))
-    return scope === 'desktop' || scope === 'android';
+  if (!['server', 'android', 'desktop', 'release-infrastructure'].includes(scope))
+    throw new Error('Unknown release scope');
+  if (scope === 'release-infrastructure') return releaseInfrastructure.has(file);
+  if (releaseInfrastructure.has(file)) return false;
   if (scope === 'server') {
     return !/^(?:packages\/(?:android|desktop)\/|\.github\/workflows\/(?:android|desktop)-[^/]+\.ya?ml$)/.test(
       file
     );
   }
-  if (scope !== 'android' && scope !== 'desktop')
-    throw new Error('Unknown release scope');
   return (
     (file.startsWith('packages/' + scope + '/') && !file.endsWith('.md')) ||
-    file === '.github/workflows/' + scope + '-build.yml' ||
-    file === '.github/workflows/' + scope + '-release.yml'
+    file === '.github/workflows/' + scope + '-build.yml'
   );
 }
 

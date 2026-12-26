@@ -23,34 +23,18 @@ jobs:
     with:
       product: android
 
-  version:
+  release:
     needs: scope
     if: needs.scope.outputs.eligible == 'true' && (github.repository == 'isyuricunha/Venaryo' && github.repository_id == '1486835197' && github.ref == 'refs/heads/Venaryo')
-    runs-on: ubuntu-latest
-    outputs:
-      version: ${{ steps.version.outputs.version }}
-      release: ${{ steps.version.outputs.release }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - id: version
-        env:
-          TAG: ${{ inputs.tag }}
-          RUN: ${{ github.run_number }}
-        run: bash .github/release/app-version.sh android "$TAG" "$RUN" "$GITHUB_SHA" "$GITHUB_OUTPUT"
-
-  build:
-    needs: version
-    permissions:
-      contents: write
+    # The unchanged group also serializes with runs of the older workflow.
+    # The slot encloses version allocation, builds, and the entire promotion.
     concurrency:
       group: android-release
       queue: max
-    uses: ./.github/workflows/android-build.yml
+    permissions:
+      contents: write
+    uses: ./.github/workflows/venaryo-app-release.yml
     secrets: inherit
     with:
-      version: ${{ needs.version.outputs.version }}
-      channel: stable
-      release: ${{ needs.version.outputs.release }}
+      product: android
+      requested_tag: ${{ inputs.tag || '' }}

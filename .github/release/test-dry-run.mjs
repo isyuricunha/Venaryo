@@ -176,6 +176,20 @@ try {
     '1.0.0',
     'README.md'
   );
+  await simulate(
+    'Venaryo',
+    'feat!: release orchestration change',
+    false,
+    '1.0.0',
+    '.github/release/app-version.sh'
+  );
+  await simulate(
+    'Venaryo',
+    'feat: release caller change',
+    false,
+    '1.0.0',
+    '.github/workflows/venaryo-app-release.yml'
+  );
   await simulate('main', 'feat: current Venaryo feature', false);
 } finally {
   rmSync(dir, { recursive: true, force: true });

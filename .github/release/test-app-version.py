@@ -47,22 +47,22 @@ class Version(unittest.TestCase):
         self.git("tag", "venaryo-v999.0.0")
         self.git("tag", "android-v9.9.9")
         self.git("tag", "desktop-nightly")
-        self.assert_version("desktop", "", 8, "0.1.8")
+        self.assert_version("desktop", "", 8, "0.1.1")
         self.assert_version("android", "", 8, "9.9.9")
 
     def test_manual_release_advances_every_following_automatic(self):
         self.git("tag", "-a", "desktop-v1.2.300", "-m", "prior manual")
         self.git("tag", "android-v4.5.6")
         self.commit("candidate")
-        self.assert_version("desktop", "", 7, "1.2.307")
-        self.assert_version("desktop", "", 8, "1.2.308")
-        self.assert_version("desktop", "", 301, "1.2.601")
-        self.assert_version("android", "", 7, "4.5.13")
-        self.git("tag", "desktop-v1.2.307")
-        self.assert_version("desktop", "", 7, "1.2.307")
-        self.assert_version("desktop", "", 8, "1.2.307")
+        self.assert_version("desktop", "", 7, "1.2.301")
+        self.assert_version("desktop", "", 8, "1.2.301")
+        self.assert_version("desktop", "", 301, "1.2.301")
+        self.assert_version("android", "", 7, "4.5.7")
+        self.git("tag", "desktop-v1.2.301")
+        self.assert_version("desktop", "", 7, "1.2.301")
+        self.assert_version("desktop", "", 8, "1.2.301")
         self.commit("following candidate")
-        self.assert_version("desktop", "", 8, "1.2.315")
+        self.assert_version("desktop", "", 8, "1.2.302")
 
     def test_manual_provenance_and_no_downgrade(self):
         self.git("tag", "desktop-v1.2.3")
@@ -76,6 +76,7 @@ class Version(unittest.TestCase):
         self.git("tag", "-a", "desktop-v1.3.0", "-m", "candidate")
         self.assert_version("desktop", "desktop-v1.3.0", 8, "1.3.0")
         self.assert_version("desktop", "", 42, "1.3.0")
+        self.assert_blocked("desktop", "desktop-v1.3.1", 42, "already has a reserved version")
 
     def test_stale_candidate_cannot_publish_even_with_larger_tag(self):
         self.git("tag", "desktop-v0.1.7")
@@ -85,7 +86,7 @@ class Version(unittest.TestCase):
         self.git("tag", "desktop-v0.1.16")
         self.assert_blocked("desktop", "", 20, "newer app commit", candidate)
         self.assert_blocked("desktop", "desktop-v99.0.0", 20, "newer app commit", candidate)
-        self.assert_version("android", "", 20, "0.1.20", candidate)
+        self.assert_version("android", "", 20, "0.1.1", candidate)
 
     def test_exact_reserved_version_rechecked_after_newer_app_commit(self):
         for product in ("desktop", "android"):
@@ -102,7 +103,26 @@ class Version(unittest.TestCase):
         self.assert_version("desktop", "", 9, "1.10.0")
         self.assert_blocked("desktop", "desktop-v1.9.999", 9, "downgrade")
         self.commit("candidate")
-        self.assert_version("desktop", "", 9, "1.10.9")
+        self.assert_version("desktop", "", 9, "1.10.1")
+
+    def test_current_venaryo_baselines_and_serialized_reservations(self):
+        self.git("tag", "desktop-v0.1.7")
+        self.git("tag", "android-v0.1.22")
+        candidate = self.commit("first queued slot")
+        self.assert_version("desktop", "", 1000, "0.1.8", candidate)
+        self.assert_version("android", "", 1001, "0.1.23", candidate)
+        # A reservation occupies that number even if the build failed.
+        self.git("tag", "desktop-v0.1.8")
+        self.git("tag", "android-v0.1.23")
+        self.assert_version("desktop", "", 2000, "0.1.8", candidate)
+        self.assert_version("android", "", 2001, "0.1.23", candidate)
+        second = self.commit("second queued slot, fresh tag checkout")
+        self.assert_version("desktop", "", 2000, "0.1.9", second)
+        self.assert_version("android", "", 2001, "0.1.24", second)
+        self.git("tag", "desktop-v0.1.9")
+        self.git("tag", "android-v0.1.24")
+        self.assert_blocked("desktop", "", 3000, "newer app commit", candidate)
+        self.assert_blocked("android", "android-v0.1.99", 3001, "newer app commit", candidate)
 
     def test_invalid_run_and_candidate_fail_closed(self):
         self.assert_blocked("desktop", "", 0, "Invalid")

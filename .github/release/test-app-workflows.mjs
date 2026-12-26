@@ -1,0 +1,86 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+
+// js-yaml is pinned in the existing release toolchain's lockfile.
+const require = createRequire(import.meta.url);
+const { load } = require('js-yaml');
+const callerPath = (name) => './.github/workflows/' + name + '.yml';
+const workflow = (name) =>
+  load(readFileSync(new URL('../workflows/' + name + '.yml', import.meta.url), 'utf8'));
+
+for (const product of ['desktop', 'android']) {
+  const caller = workflow(product + '-release');
+  const job = caller.jobs.release;
+  assert.deepEqual(Object.keys(caller.jobs), ['scope', 'release']);
+  assert.deepEqual(caller.on.push.branches, ['Venaryo']);
+  assert.ok('workflow_dispatch' in caller.on);
+  assert.equal(caller.jobs.scope.with.product, product);
+  assert.equal(job.needs, 'scope');
+  assert.equal(job.uses, callerPath('venaryo-app-release'));
+  assert.deepEqual(job.concurrency, {
+    group: product + '-release',
+    queue: 'max',
+  });
+  assert.equal(job.permissions.contents, 'write');
+  assert.equal(job.with.product, product);
+  assert.equal(job.secrets, product === 'android' ? 'inherit' : undefined);
+  assert.match(job.if, /needs\.scope\.outputs\.eligible == 'true'/);
+  assert.match(job.if, /github\.repository_id == '1486835197'/);
+  assert.match(job.if, /github\.ref == 'refs\/heads\/Venaryo'/);
+}
+
+const orchestrator = workflow('venaryo-app-release');
+assert.deepEqual(Object.keys(orchestrator.on), ['workflow_call']);
+assert.equal(orchestrator.concurrency, undefined);
+assert.equal(orchestrator.permissions.contents, 'read');
+const version = orchestrator.jobs.version;
+assert.equal(version.needs, undefined);
+assert.equal(version.concurrency, undefined);
+assert.ok(
+  version.steps.some(
+    (step) => step.with?.['fetch-depth'] === 0 && step.with?.ref === '${{ github.sha }}'
+  )
+);
+assert.ok(version.steps.some((step) => step.run?.includes('app-version.sh')));
+for (const product of ['desktop', 'android']) {
+  const build = orchestrator.jobs[product];
+  assert.equal(build.needs, 'version');
+  assert.equal(build.if, "inputs.product == '" + product + "'");
+  assert.equal(build.uses, callerPath(product + '-build'));
+  assert.equal(build.concurrency, undefined);
+  assert.equal(build.permissions.contents, 'write');
+  assert.equal(build.secrets, product === 'android' ? 'inherit' : undefined);
+  assert.equal(build.with.channel, 'stable');
+  assert.equal(build.with.version, '${{ needs.version.outputs.version }}');
+  assert.equal(build.with.release, '${{ needs.version.outputs.release }}');
+  const native = workflow(product + '-build');
+  assert.deepEqual(Object.keys(native.on), ['workflow_call']);
+  assert.notEqual(native.concurrency?.group, product + '-release');
+  for (const job of Object.values(native.jobs)) {
+    assert.notEqual(job.concurrency?.group, product + '-release');
+  }
+  assert.ok(
+    Object.values(native.jobs).some((job) =>
+      job.steps?.some((step) => step.run?.includes('app-version.sh'))
+    ),
+    'native publisher must independently revalidate the selected tag'
+  );
+}
+
+const validation = workflow('venaryo-release-infrastructure');
+assert.deepEqual(validation.on.push.branches, ['Venaryo']);
+assert.deepEqual(validation.on.pull_request.branches, ['Venaryo']);
+assert.equal(validation.on.push.paths, undefined);
+assert.equal(validation.permissions.contents, 'read');
+assert.ok(
+  validation.jobs.checks.steps.some((step) =>
+    step.run?.includes('test-app-workflows.mjs')
+  )
+);
+const serverRelease = workflow('release');
+assert.ok(
+  !serverRelease.on.workflow_run.workflows.includes(validation.name),
+  'the independent release validation must never authorize a server release'
+);
+console.log('PASS serialized release slot, exact SHA, native rechecks, read-only validation, and isolated release triggers');

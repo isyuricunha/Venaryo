@@ -1,0 +1,60 @@
+name: Serialized Venaryo app release
+
+on:
+  workflow_call:
+    inputs:
+      product:
+        type: string
+        required: true
+      requested_tag:
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    # The caller's per-product concurrency slot is already held here and
+    # remains held until the selected reusable build finishes publication.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      release: ${{ steps.version.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: version
+        env:
+          PRODUCT: ${{ inputs.product }}
+          TAG: ${{ inputs.requested_tag }}
+          RUN: ${{ github.run_number }}
+        run: bash .github/release/app-version.sh "$PRODUCT" "$TAG" "$RUN" "$GITHUB_SHA" "$GITHUB_OUTPUT"
+
+  desktop:
+    needs: version
+    if: inputs.product == 'desktop'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/desktop-build.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+      channel: stable
+      release: ${{ needs.version.outputs.release }}
+
+  android:
+    needs: version
+    if: inputs.product == 'android'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/android-build.yml
+    secrets: inherit
+    with:
+      version: ${{ needs.version.outputs.version }}
+      channel: stable
+      release: ${{ needs.version.outputs.release }}

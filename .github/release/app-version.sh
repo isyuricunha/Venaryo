@@ -49,6 +49,7 @@ highest = max(tags, default=(0, 0, 0))
 if any(target != sha and ancestor(sha, target) for target in set(tags.values())):
     sys.exit("A newer app commit has already been tagged")
 
+same = [v for v, target in tags.items() if target == sha]
 if requested:
     chosen = version(requested)
     if chosen is None:
@@ -57,19 +58,21 @@ if requested:
         sys.exit("Tag targets a different commit")
     if chosen < highest:
         sys.exit("App release version would downgrade the current feed")
+    if same and chosen not in same:
+        sys.exit("App release candidate already has a reserved version")
 else:
     # Reuse the authoritative release number on an exact-SHA rerun. Never
     # downgrade to a superseded tag on this same commit.
-    same = [v for v, target in tags.items() if target == sha]
     if same:
         chosen = max(same)
         if chosen < highest:
             sys.exit("App release version would downgrade the current feed")
     else:
-        # All competing jobs with the same baseline have distinct patch values.
-        # A manual version advances the baseline, not a separate version stream.
+        # The caller holds the per-product release slot from fresh checkout
+        # through publish. Count existing tags, including failed reservations:
+        # never reclaim a number assigned to another SHA.
         major, minor, base_patch = max(highest, (0, 1, 0))
-        chosen = (major, minor, base_patch + int(run))
+        chosen = (major, minor, base_patch + 1)
 
 if chosen in tags and tags[chosen] != sha:
     sys.exit("Tag targets a different commit")
