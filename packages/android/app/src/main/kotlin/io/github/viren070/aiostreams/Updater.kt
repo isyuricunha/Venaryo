@@ -115,33 +115,72 @@ class Updater(
         if (BuildConfig.DEBUG) return@execute report("off")
         if (requested != null && requested != channel) {
             channel = requested
+            ready?.file?.delete()
             ready = null
         }
         ready?.let { return@execute report("ready", it.version) }
         report("checking")
+        var partial: File? = null
         try {
-            val feed = "${BuildConfig.UPDATE_FEED}/${if (channel == "nightly") "venaryo-android-nightly" else "venaryo-android"}"
-            val update = Json.parseToJsonElement(fetch("$feed/update.json").use { it.body.string() }).jsonObject
+            val suffix = if (channel == "nightly") "-nightly" else ""
+            val feed = "${BuildConfig.UPDATE_FEED}/venaryo-android$suffix"
+            val update = Json.parseToJsonElement(fetch("$feed/update.json").use {
+                val source = it.body.source()
+                check(!source.request(65537L)) { activity.getString(R.string.update_damaged) }
+                source.readUtf8()
+            }).jsonObject
             val version = update["version"]!!.jsonPrimitive.content
+            check(Regex("[0-9]+\\.[0-9]+\\.[0-9]+").matches(version)) { activity.getString(R.string.update_damaged) }
+            val code = update["versionCode"]!!.jsonPrimitive
+            check(!code.isString && code.long in 1L..2147483647L) { activity.getString(R.string.update_damaged) }
+            val archive = update["archiveTag"]!!.jsonPrimitive.content
+            check(archive == "venaryo-android-v$version$suffix" || archive == "android-v$version$suffix") {
+                activity.getString(R.string.update_damaged)
+            }
             // Android installs nothing older, so leaving nightlies waits for the next release.
-            if (update["versionCode"]!!.jsonPrimitive.long <= BuildConfig.VERSION_CODE) return@execute report("current")
+            if (code.long <= BuildConfig.VERSION_CODE) return@execute report("current")
             val apks = update["apks"]!!.jsonObject
-            val abi = Build.SUPPORTED_ABIS.firstOrNull { it in apks }
+            val abi = Build.SUPPORTED_ABIS.firstOrNull { it in apks && it in setOf("arm64-v8a", "armeabi-v7a", "x86_64") }
                 ?: return@execute report("error", error = activity.getString(R.string.update_no_build))
             val apk = apks[abi]!!.jsonObject
             val name = apk["name"]!!.jsonPrimitive.content
+            val size = apk["size"]!!.jsonPrimitive
+            val digest = apk["sha256"]!!.jsonPrimitive.content
+            check(name == "venaryo-android-$abi$suffix-v$version-${code.long}.apk" &&
+                !size.isString && size.long in 1L..(250L * 1024L * 1024L) &&
+                Regex("[a-f0-9]{64}").matches(digest)) { activity.getString(R.string.update_damaged) }
             report("downloading", version)
-            val file = File(folder.apply { mkdirs() }, name)
-            fetch("$feed/$name").use { response -> file.outputStream().use { response.body.byteStream().copyTo(it) } }
-            if (sha256(file) != apk["sha256"]!!.jsonPrimitive.content) {
-                file.delete()
-                return@execute report("error", error = activity.getString(R.string.update_damaged))
+            folder.mkdirs()
+            val file = File.createTempFile("venaryo-update-", ".apk", folder)
+            partial = file
+            fetch("${BuildConfig.UPDATE_FEED}/$archive/$name").use { response ->
+                val declared = response.body.contentLength()
+                check(declared == -1L || declared == size.long) { activity.getString(R.string.update_damaged) }
+                response.body.byteStream().use { input ->
+                    file.outputStream().use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        var remaining = size.long
+                        while (remaining > 0L) {
+                            val n = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+                            check(n > 0) { activity.getString(R.string.update_damaged) }
+                            output.write(buffer, 0, n)
+                            remaining -= n
+                        }
+                        check(input.read() == -1) { activity.getString(R.string.update_damaged) }
+                    }
+                }
+            }
+            check(file.length() == size.long && sha256(file) == digest) {
+                activity.getString(R.string.update_damaged)
             }
             ready = Ready(file, version)
+            partial = null
             report("ready", version)
         } catch (e: Exception) {
             AppLog.w(TAG, "update check", e)
             report("error", error = e.message ?: e.javaClass.simpleName)
+        } finally {
+            partial?.delete()
         }
     }
 

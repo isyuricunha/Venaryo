@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Test the exact version/tag selection shared by the two app workflows."""
+"""Exercise app version selection against a real temporary Git repository."""
 import os
 import subprocess
 import tempfile
@@ -10,32 +10,97 @@ SCRIPT = Path(__file__).with_name("app-version.sh").resolve()
 
 
 class Version(unittest.TestCase):
-    def test_tag_provenance_for_automatic_and_manual(self):
-        env = {**os.environ, "GIT_AUTHOR_NAME": "Fixture", "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
-               "GIT_COMMITTER_NAME": "Fixture", "GIT_COMMITTER_EMAIL": "fixture@example.invalid"}
-        with tempfile.TemporaryDirectory() as path:
-            def git(*args):
-                return subprocess.check_output(["git", *args], cwd=path, env=env, text=True).strip()
-            git("init", "-q")
-            git("commit", "--allow-empty", "-qm", "older")
-            git("tag", "desktop-v0.1.7")
-            git("tag", "android-v1.2.3")
-            git("commit", "--allow-empty", "-qm", "candidate")
-            sha = git("rev-parse", "HEAD")
-            out = Path(path) / "output.txt"
+    def setUp(self):
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        self.path = Path(root.name)
+        self.out = self.path / "output.txt"
+        self.env = {**os.environ, "GIT_AUTHOR_NAME": "Fixture", "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
+                    "GIT_COMMITTER_NAME": "Fixture", "GIT_COMMITTER_EMAIL": "fixture@example.invalid"}
+        self.git("init", "-q")
+        self.older = self.commit("older")
 
-            def run(product, tag, number):
-                out.unlink(missing_ok=True)
-                return subprocess.run(["bash", str(SCRIPT), product, tag, number, sha, str(out)],
-                                      cwd=path, env=env, text=True, capture_output=True)
+    def git(self, *args):
+        return subprocess.check_output(["git", *args], cwd=self.path, env=self.env, text=True).strip()
 
-            self.assertNotEqual(run("desktop", "", "7").returncode, 0)
-            self.assertNotEqual(run("android", "android-v1.2.3", "7").returncode, 0)
-            self.assertNotEqual(run("android", "desktop-v1.2.3", "7").returncode, 0)
-            self.assertEqual(run("desktop", "", "8").returncode, 0)
-            self.assertEqual(out.read_text(), "version=0.1.8\nrelease=desktop-v0.1.8\n")
-            git("tag", "-a", "android-v1.2.4", "-m", "candidate")
-            self.assertEqual(run("android", "android-v1.2.4", "8").returncode, 0)
+    def commit(self, message):
+        self.git("commit", "--allow-empty", "-qm", message)
+        return self.git("rev-parse", "HEAD")
+
+    def run_version(self, product, requested, number, sha=None):
+        self.out.unlink(missing_ok=True)
+        return subprocess.run(["bash", str(SCRIPT), product, requested, str(number), sha or self.git("rev-parse", "HEAD"), str(self.out)],
+                              cwd=self.path, env=self.env, text=True, capture_output=True)
+
+    def assert_version(self, product, requested, number, version, sha=None):
+        result = self.run_version(product, requested, number, sha)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.out.read_text(), f"version={version}\nrelease={product}-v{version}\n")
+
+    def assert_blocked(self, product, requested, number, message, sha=None):
+        result = self.run_version(product, requested, number, sha)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(message, result.stderr)
+        self.assertFalse(self.out.exists())
+
+    def test_bootstrap_and_independent_product_namespaces(self):
+        self.git("tag", "venaryo-v999.0.0")
+        self.git("tag", "android-v9.9.9")
+        self.git("tag", "desktop-nightly")
+        self.assert_version("desktop", "", 8, "0.1.8")
+        self.assert_version("android", "", 8, "9.9.9")
+
+    def test_manual_release_advances_every_following_automatic(self):
+        self.git("tag", "-a", "desktop-v1.2.300", "-m", "prior manual")
+        self.git("tag", "android-v4.5.6")
+        self.commit("candidate")
+        self.assert_version("desktop", "", 7, "1.2.307")
+        self.assert_version("desktop", "", 8, "1.2.308")
+        self.assert_version("desktop", "", 301, "1.2.601")
+        self.assert_version("android", "", 7, "4.5.13")
+        self.git("tag", "desktop-v1.2.307")
+        self.assert_version("desktop", "", 7, "1.2.307")
+        self.assert_version("desktop", "", 8, "1.2.307")
+        self.commit("following candidate")
+        self.assert_version("desktop", "", 8, "1.2.315")
+
+    def test_manual_provenance_and_no_downgrade(self):
+        self.git("tag", "desktop-v1.2.3")
+        self.git("tag", "android-v2.0.0")
+        self.commit("candidate")
+        self.assert_blocked("desktop", "desktop-v1.2.3", 8, "different commit")
+        self.assert_blocked("desktop", "desktop-v1.2.2", 8, "downgrade")
+        self.assert_blocked("android", "desktop-v1.2.3", 8, "Expected android")
+        self.assert_blocked("android", "android-v02.0.0", 8, "Expected android")
+        self.assert_version("desktop", "desktop-v1.3.0", 8, "1.3.0")
+        self.git("tag", "-a", "desktop-v1.3.0", "-m", "candidate")
+        self.assert_version("desktop", "desktop-v1.3.0", 8, "1.3.0")
+        self.assert_version("desktop", "", 42, "1.3.0")
+
+    def test_stale_candidate_cannot_publish_even_with_larger_tag(self):
+        self.git("tag", "desktop-v0.1.7")
+        candidate = self.commit("candidate")
+        self.git("tag", "desktop-v0.1.15")
+        self.commit("newest")
+        self.git("tag", "desktop-v0.1.16")
+        self.assert_blocked("desktop", "", 20, "newer app commit", candidate)
+        self.assert_blocked("desktop", "desktop-v99.0.0", 20, "newer app commit", candidate)
+        self.assert_version("android", "", 20, "0.1.20", candidate)
+
+    def test_same_commit_multiple_tags_and_numeric_version_order(self):
+        self.git("tag", "desktop-v1.10.0")
+        self.git("tag", "desktop-v1.9.999")
+        self.assert_version("desktop", "", 9, "1.10.0")
+        self.assert_blocked("desktop", "desktop-v1.9.999", 9, "downgrade")
+        self.commit("candidate")
+        self.assert_version("desktop", "", 9, "1.10.9")
+
+    def test_invalid_run_and_candidate_fail_closed(self):
+        self.assert_blocked("desktop", "", 0, "Invalid")
+        self.assert_blocked("desktop", "", -1, "Invalid")
+        result = self.run_version("desktop", "", 2, "a" * 40)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.out.exists())
 
 
 if __name__ == "__main__":

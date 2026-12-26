@@ -14,6 +14,7 @@ from pathlib import Path
 ABIS = {"arm64-v8a", "armeabi-v7a", "x86_64"}
 SEMVER = r"[0-9]+\.[0-9]+\.[0-9]+"
 CODE_MAX = 2147483647
+APK_MAX = 250 * 1024 * 1024
 
 
 def version_key(value):
@@ -27,12 +28,17 @@ def names(abi, version, code, suffix=""):
     return alias, f"venaryo-android-{abi}{suffix}-v{version}-{code}.apk"
 
 
+def archive_tags(version, suffix=""):
+    return (f"venaryo-android-v{version}{suffix}", f"android-v{version}{suffix}")
+
+
 def metadata(raw, version, suffix=""):
     data = json.loads(raw)
     version_key(version)
     if (suffix not in ("", "-nightly") or data["version"] != version
             or type(data["versionCode"]) is not int
-            or not 0 < data["versionCode"] <= CODE_MAX):
+            or not 0 < data["versionCode"] <= CODE_MAX
+            or data.get("archiveTag") not in archive_tags(version, suffix)):
         raise ValueError("Invalid update version")
     if set(data["apks"]) != ABIS:
         raise ValueError("Update must include all supported ABIs")
@@ -41,7 +47,7 @@ def metadata(raw, version, suffix=""):
         for item, expected in ((entry, immutable), (entry["packed"], immutable + ".xz")):
             if item["name"] != expected:
                 raise ValueError("Unexpected APK name")
-            if (type(item["size"]) is not int or item["size"] <= 0
+            if (type(item["size"]) is not int or not 0 < item["size"] <= APK_MAX
                     or not re.fullmatch(r"[a-f0-9]{64}", item["sha256"])):
                 raise ValueError("Invalid APK metadata")
     return data
@@ -78,11 +84,12 @@ def files(folder, data, suffix):
     return immutable, aliases, folder / "update.json"
 
 
-def make_immutable(folder, version, suffix):
+def make_immutable(folder, version, suffix, archive=None):
     """Convert the build's friendly names into immutable names and update.json."""
     data = json.loads((folder / "update.json").read_text())
     if data["version"] != version or type(data["versionCode"]) is not int:
         raise ValueError("Invalid new build")
+    data["archiveTag"] = archive or archive_tags(version, suffix)[0]
     for abi, entry in data["apks"].items():
         alias, name = names(abi, version, data["versionCode"], suffix)
         for item, ext in ((entry, ""), (entry["packed"], ".xz")):
@@ -121,21 +128,47 @@ class Repository:
             self.base + f'/releases/{item["id"]}/assets?per_page=100')}
         return item
 
+    def tag_commit(self, tag):
+        # Read the exact live Git reference, never an ambiguous branch/tag
+        # commits endpoint or the checkout's potentially stale tag cache.
+        rows = json.loads(gh("api", self.base + "/git/matching-refs/tags/" + tag))
+        if not isinstance(rows, list):
+            raise ValueError("Ambiguous Android tag response")
+        exact = [row for row in rows if row["ref"] == "refs/tags/" + tag]
+        if not exact:
+            return None
+        if len(exact) != 1:
+            raise ValueError("Ambiguous Android tag reference")
+        obj = exact[0]["object"]
+        for _ in range(8):
+            sha = obj["sha"]
+            if not re.fullmatch(r"[a-f0-9]{40}", sha):
+                raise ValueError("Invalid Android tag object")
+            if obj["type"] == "commit":
+                return sha
+            if obj["type"] != "tag":
+                break
+            tagged = json.loads(gh("api", self.base + "/git/tags/" + sha))
+            if tagged.get("sha") != sha:
+                raise ValueError("Unexpected Android annotated tag object")
+            obj = tagged["object"]
+        raise ValueError("Android archive tag does not resolve to a commit")
+
     def assert_tag(self, tag, exists=True):
-        # The checkout fetched every tag. Reject a preexisting conflicting Git tag,
-        # even if it has no GitHub release attached yet.
-        if not exists:
-            result = subprocess.run(["git", "rev-parse", "--verify", "--quiet",
-                                     f"refs/tags/{tag}^{{commit}}"],
-                                    capture_output=True, text=True)
-            if result.returncode == 1:
-                return
-            result.check_returncode()
-            if result.stdout.strip() != self.sha:
-                raise ValueError("Archive tag targets a different commit")
+        target = self.tag_commit(tag)
+        if target is None and not exists:
             return
-        if gh("api", self.base + "/commits/" + tag, "--jq", ".sha").strip() != self.sha:
+        if target != self.sha:
             raise ValueError("Archive tag targets a different commit")
+
+    def reserve_tag(self, tag):
+        target = self.tag_commit(tag)
+        if target is None:
+            # Atomic create: a concurrent conflicting creation fails rather than
+            # publishing an archive on the wrong commit. No force update.
+            gh("api", "--method", "POST", self.base + "/git/refs",
+               "-f", "ref=refs/tags/" + tag, "-f", "sha=" + self.sha)
+        self.assert_tag(tag)
 
     def download(self, tag, folder):
         gh("release", "download", tag, "--dir", folder)
@@ -144,7 +177,8 @@ class Repository:
         return gh("release", "download", tag, "--pattern", "update.json", "--output", "-")
 
     def create(self, tag, title, notes, paths, suffix):
-        gh("release", "create", tag, "--target", self.sha, "--latest=false", "--draft",
+        verify_tag = ["--verify-tag"] if re.fullmatch(r"(?:venaryo-)?android-v" + SEMVER + r"(?:-nightly)?", tag) else []
+        gh("release", "create", tag, "--target", self.sha, "--latest=false", "--draft", *verify_tag,
            "--prerelease=" + str(bool(suffix)).lower(), "--title", title, "--notes-file", notes, *paths)
 
     def upload(self, tag, path, clobber=False):
@@ -166,8 +200,7 @@ def assert_remote(release, paths):
 
 
 def feed_state(repo, feed, suffix):
-    """Version/code watermark includes staged immutable assets so interrupted
-    feeds cannot be downgraded, even when update.json is temporarily absent."""
+    """The pointer or previous release title provides a monotonic watermark."""
     release = repo.release(feed)
     if release is None:
         return None, (), 0, None
@@ -175,19 +208,21 @@ def feed_state(repo, feed, suffix):
                          (" nightly" if suffix else ""), release["name"] or "")
     if not title:
         raise ValueError("Unexpected Android feed title")
-    highest, highcode = version_key(title[1]), 0
-    for name in release["assets"]:
-        m = re.fullmatch(r"venaryo-android-(?:arm64-v8a|armeabi-v7a|x86_64)"
-                         + re.escape(suffix) + r"-v(" + SEMVER + r")-([0-9]+)\.apk(?:\.xz)?", name)
-        if m:
-            highest = max(highest, version_key(m[1]))
-            highcode = max(highcode, int(m[2]))
-    current = None
+    highest = version_key(title[1])
     if "update.json" in release["assets"]:
         raw = repo.manifest(feed)
-        current = metadata(raw, json.loads(raw)["version"], suffix)
-        highest = max(highest, version_key(current["version"]))
-        highcode = max(highcode, current["versionCode"])
+    else:
+        # --clobber may temporarily remove the pointer. Recover the prior code
+        # from its published archive, never infer zero on a partially updated feed.
+        archives = [tag for tag in archive_tags(title[1], suffix)
+                    if (candidate := repo.release(tag)) and not candidate.get("draft")
+                    and "update.json" in candidate["assets"]]
+        if len(archives) != 1:
+            raise ValueError("Missing Android feed pointer without a unique archive")
+        raw = repo.manifest(archives[0])
+    current = metadata(raw, json.loads(raw)["version"], suffix)
+    highest = max(highest, version_key(current["version"]))
+    highcode = current["versionCode"]
     return release, highest, highcode, current
 
 
@@ -227,6 +262,8 @@ def prepare(repo, folder, archive, feed, version, suffix):
             folder.mkdir(parents=True, exist_ok=True)
             repo.download(archive, folder)
             candidate = verify(folder, version, suffix)
+            if candidate["archiveTag"] != archive:
+                raise ValueError("Archived manifest references a different release")
             immutable, aliases, manifest = files(folder, candidate, suffix)
             assert_remote(archived, immutable + aliases + [manifest])
             reject_stale(state, version, candidate)
@@ -254,13 +291,15 @@ def prepare(repo, folder, archive, feed, version, suffix):
 
 def publish(repo, folder, archive, feed, version, suffix, title, archive_notes, feed_notes):
     candidate = verify(folder, version, suffix)
+    if candidate["archiveTag"] != archive:
+        raise ValueError("Candidate manifest references a different release")
     imm, aliases, manifest = files(folder, candidate, suffix)
     paths = imm + aliases + [manifest]
     reject_stale(feed_state(repo, feed, suffix), version, candidate)
 
     archived = repo.release(archive)
     if not archived:
-        repo.assert_tag(archive, exists=False)
+        repo.reserve_tag(archive)
         repo.create(archive, title, archive_notes, [], suffix)
         archived = repo.release(archive)
     assert_archive_identity(repo, archived, archive)
@@ -272,7 +311,7 @@ def publish(repo, folder, archive, feed, version, suffix, title, archive_notes, 
                 repo.upload(archive, path, clobber=existing is not None)
         archived = repo.release(archive)
         assert_remote(archived, paths)
-        repo.assert_tag(archive, exists=False)
+        repo.reserve_tag(archive)
         repo.edit(archive, title, archive_notes, suffix)
         archived = repo.release(archive)
     if archived.get("draft"):
@@ -287,23 +326,19 @@ def publish(repo, folder, archive, feed, version, suffix, title, archive_notes, 
         repo.create(feed, title, feed_notes, [], suffix)
         rolling = repo.release(feed)
     installed = rolling["assets"]
-    # Old update.json remains valid throughout a retry: never overwrite a
-    # versioned filename, and do not delete historical versioned APKs.
-    for path in imm:
-        if path.name in installed:
-            if not matches(installed[path.name], path):
-                raise ValueError("Immutable Android feed asset conflict: " + path.name)
-        else:
-            repo.upload(feed, path)
+    # The prior pointer remains valid through its immutable archive; the
+    # rolling tag carries only friendly aliases and its replacement manifest.
+    rolling_paths = aliases + [manifest]
     for path in aliases + [manifest]:
         if not matches(installed.get(path.name), path):
             repo.upload(feed, path, clobber=path.name in installed)
-    assert_remote(repo.release(feed), paths)
+    assert_remote(repo.release(feed), rolling_paths)
+    repo.assert_tag(archive)
     repo.edit(feed, title, feed_notes, suffix)
     result = repo.release(feed)
     if result.get("draft") or result["name"] != title:
         raise ValueError("Android feed publication did not finish")
-    assert_remote(result, paths)
+    assert_remote(result, rolling_paths)
 
 
 if __name__ == "__main__":
@@ -316,7 +351,7 @@ if __name__ == "__main__":
     if args.mode == "verify":
         verify(args.folder, args.version, args.suffix)
     elif args.mode == "immutable":
-        make_immutable(args.folder, args.version, args.suffix)
+        make_immutable(args.folder, args.version, args.suffix, os.environ.get("RELEASE") or None)
     else:
         repo = Repository(os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_SHA"])
         archive = os.environ["RELEASE"] or f"venaryo-android-v{args.version}{args.suffix}"

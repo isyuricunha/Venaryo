@@ -228,7 +228,7 @@ The public installers and portable downloads use the `venaryo-desktop-*` names.
 The Venaryo Velopack package ID is `venaryo-desktop`; the new, fork-owned
 feeds are separate from the retired AIOStreams-identity builds. Install the
 new Venaryo app separately; old data is not migrated automatically. The
-existing AIOStreams API and deep-link protocol remain compatible. The server and Android release triggers are separate.
+existing AIOStreams API and deep-link protocol remain compatible. The server and Android release triggers are separate. Each complete build is archived under its own GitHub tag. The rolling feed retains its current and recent update packages; older unreferenced copies are removed only when their identical SHA-256 is confirmed in a public versioned archive. If safe retention cannot keep the feed below the GitHub asset limit, publication fails without changing the update pointers.
 
 Stable copies use the Venaryo desktop release feed; Settings → Desktop app checks for updates. It checks at
 start and every six hours, downloads in the background, and applies on the next start or when asked.

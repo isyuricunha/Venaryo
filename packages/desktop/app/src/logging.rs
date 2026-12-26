@@ -24,7 +24,7 @@ fn short_target(target: &str) -> &str {
         return "engine";
     }
     match target.rsplit("::").next().unwrap_or(target) {
-        "aiostreams_desktop" => "app",
+        "venaryo_desktop" => "app",
         name => name,
     }
 }
@@ -34,7 +34,10 @@ fn is_host(target: &str) -> bool {
 }
 
 fn ours(target: &str) -> bool {
-    target.starts_with("aiostreams_desktop")
+    target == "venaryo_desktop"
+        || target.starts_with("venaryo_desktop::")
+        || target == "venaryo_desktop_core"
+        || target.starts_with("venaryo_desktop_core::")
         || is_host(target)
         || matches!(target, "mpv" | "web" | "panic")
 }
@@ -133,4 +136,31 @@ pub fn tail(path: &Path, lines: usize) -> String {
     let text = std::fs::read_to_string(path).unwrap_or_default();
     let all: Vec<&str> = text.lines().collect();
     all[all.len().saturating_sub(lines)..].join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ours, short_target};
+
+    #[test]
+    fn branded_crates_and_external_targets_keep_log_routing() {
+        for target in [
+            "venaryo_desktop",
+            "venaryo_desktop::updates",
+            "venaryo_desktop_core",
+            "venaryo_desktop_core::player",
+            "host::engine",
+            "mpv",
+            "web",
+            "panic",
+        ] {
+            assert!(ours(target), "{target}");
+        }
+        for target in ["other_crate", "venaryo_desktop_fake", "aiostreams_desktop"] {
+            assert!(!ours(target), "{target}");
+        }
+        assert_eq!(short_target("venaryo_desktop"), "app");
+        assert_eq!(short_target("venaryo_desktop_core::player"), "player");
+        assert_eq!(short_target("host::engine"), "engine");
+    }
 }

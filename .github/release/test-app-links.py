@@ -43,7 +43,8 @@ class AppLinks(unittest.TestCase):
         self.assertIn("https://github.com/isyuricunha/Venaryo/releases/download", android)
         self.assertIn('applicationId = "io.github.isyuricunha.venaryo"', android)
         updater = source("packages/android/app/src/main/kotlin/io/github/viren070/aiostreams/Updater.kt")
-        self.assertIn('"venaryo-android"', updater)
+        self.assertIn("venaryo-android$suffix", updater)
+        self.assertIn("${BuildConfig.UPDATE_FEED}/$archive/$name", updater)
 
     def test_docs_list_only_published_formats(self):
         docs = source("packages/docs/src/lib/downloads.ts")

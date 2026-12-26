@@ -6,6 +6,8 @@ import json
 import shutil
 import tempfile
 import unittest
+from unittest.mock import patch
+from datetime import datetime, timezone
 from pathlib import Path
 
 spec = importlib.util.spec_from_file_location("publisher", Path(__file__).with_name("release-publication.py"))
@@ -22,6 +24,7 @@ class FakeGithub:
         self.writes = []
         self.bytes = {}
         self.fail = None
+        self.asset_dates = {}
 
     def release(self, tag):
         return copy.deepcopy(self.releases.get(tag))
@@ -29,8 +32,27 @@ class FakeGithub:
     def assets(self, release):
         return {} if release is None else copy.deepcopy(release["assets"])
 
+    def asset_records(self, release):
+        return {name: dict(id=i+1, digest=digest,
+                          updated_at=self.asset_dates.get(name, "2020-01-01T00:00:00Z"))
+                for i, (name, digest) in enumerate(sorted(self.assets(release).items()))}
+
+    def list_releases(self):
+        return [dict(release, tag_name=tag) for tag, release in self.releases.items()]
+
+    def prune(self, feed, expected, names):
+        if pub.asset_signature(self.asset_records(self.release(feed))) != pub.asset_signature(expected):
+            raise ValueError("Rolling changed")
+        for name in names:
+            self.writes.append(("prune", feed, name))
+            del self.releases[feed]["assets"][name]
+            self.bytes.get(feed, {}).pop(name, None)
+
     def guard_tag(self, tag):
         pass
+
+    def reserve_tag(self, tag):
+        self.guard_tag(tag)
 
     def same_sha(self, release, tag):
         return release["sha"] == self.sha
@@ -53,7 +75,7 @@ class FakeGithub:
         assets = self.releases[tag]["assets"]
         if file.name in assets and not replace:
             raise ValueError("asset exists")
-        if replace and tag.startswith("desktop-v"):
+        if replace and tag.startswith("desktop-v") and not self.releases[tag]["draft"]:
             raise AssertionError("immutable archive overwritten")
         assets[file.name] = "sha256:" + pub.verify_feed.digest(file)
         self.bytes.setdefault(tag, {})[file.name] = file.read_bytes()
@@ -226,18 +248,94 @@ class DesktopPublication(unittest.TestCase):
         self.assertEqual(self.client.releases[self.feed]["assets"], original)
         self.assertTrue(all(event[1] != self.archive for event in self.client.writes))
 
-    def test_draft_mismatch_requires_original_stage_and_never_changes_feed(self):
+    def test_private_same_sha_draft_mismatch_is_repaired(self):
         self.client.fail = (self.archive, "releases.linux-x64.json")
         with self.assertRaises(RuntimeError):
             self.publish()
         self.client.fail = None
         self.client.writes.clear()
-        # The draft's uploaded assets no longer match; do not silently replace.
-        self.client.releases[self.archive]["assets"]["RELEASES-win-x64"] = "sha256:bad"
-        with self.assertRaisesRegex(ValueError, "original staged artifacts"):
+        name = "RELEASES-win-x64"
+        self.client.releases[self.archive]["assets"][name] = "sha256:bad"
+        self.client.bytes[self.archive][name] = b"rebuilt"
+        self.publish()
+        self.assertFalse(self.client.releases[self.archive]["draft"])
+        self.assertEqual(self.client.releases[self.feed]["assets"], self.client.releases[self.archive]["assets"])
+        finish = next(i for i,event in enumerate(self.client.writes) if event[:2] == ("finish",self.archive))
+        self.assertTrue(all(event[1] == self.archive for event in self.client.writes[:finish]))
+
+    def test_wrong_sha_draft_is_not_repaired(self):
+        self.client.releases[self.archive] = dict(name="archive", draft=True, assets={}, sha="b"*40)
+        with self.assertRaisesRegex(ValueError, "different commit"):
             self.publish()
-        self.assertNotIn(self.feed, self.client.releases)
         self.assertEqual(self.client.writes, [])
+
+    def test_rolling_retention_preserves_all_references_and_archived_bytes(self):
+        now = datetime(2026,12,26,tzinfo=timezone.utc)
+        old = "venaryo-desktop-0.1.1-win-x64-full.nupkg"
+        descriptor = "releases.win-x64.json"
+        old_digest = "sha256:" + "a"*64
+        meta_digest = "sha256:" + "b"*64
+        old_stamp = "2026-10-01T00:00:00Z"
+        for version, assets in (("0.1.1",{old:old_digest}),
+                                ("0.1.18",{descriptor:meta_digest}),
+                                ("0.1.19",{descriptor:meta_digest})):
+            self.client.releases["desktop-v"+version] = dict(name=version,draft=False,assets=assets,
+                sha=self.client.sha,published_at=old_stamp)
+        self.client.releases[self.feed] = dict(name="Venaryo Desktop v0.1.19",draft=False,
+            assets={old:old_digest,descriptor:meta_digest},sha=self.client.sha)
+        def planned(files=None, limit=1000):
+            return pub.retention_plan(self.client,self.client.release(self.feed),files or {"new.nupkg":None},
+                                      self.version,"",now,limit)[1]
+        self.assertEqual(planned(),[old])
+        self.client.asset_dates[old] = "2026-12-20T00:00:00Z"
+        self.assertEqual(planned(),[])
+        del self.client.asset_dates[old]
+        self.client.releases["desktop-v0.1.1"]["assets"][old] = "sha256:" + "c"*64
+        self.assertEqual(planned(),[])
+        self.client.releases["desktop-v0.1.1"]["assets"][old] = old_digest
+        self.client.releases["desktop-v0.1.1"]["draft"] = True
+        self.assertEqual(planned(),[])
+        self.client.releases["desktop-v0.1.1"]["draft"] = False
+        self.assertEqual(planned({old:None,"new.nupkg":None}),[])
+        self.client.releases["desktop-v0.1.2"] = dict(name="recent",draft=False,
+            assets={old:old_digest},sha=self.client.sha,published_at="2026-12-20T00:00:00Z")
+        self.assertEqual(planned(),[])
+        del self.client.releases["desktop-v0.1.2"]
+        self.client.releases[self.feed]["assets"][descriptor] = "sha256:" + "d"*64
+        self.assertEqual(planned(),[])
+        with self.assertRaisesRegex(ValueError,"asset limit"):
+            planned(limit=2)
+        self.assertEqual(self.client.writes, [])
+
+    def test_archive_then_prune_only_verified_rolling_copy(self):
+        self.publish()
+        # Simulate an older archived package no longer referenced by any visible descriptor.
+        old = "venaryo-desktop-0.1.1-win-x64-full.nupkg"
+        old_digest = "sha256:" + "a"*64
+        self.client.releases["desktop-v0.1.1"] = dict(name="old",draft=False,assets={old:old_digest},
+            sha=self.client.sha,published_at="2020-01-01T00:00:00Z")
+        self.client.releases["desktop-v0.1.18"] = dict(name="previous",draft=False,assets={},
+            sha=self.client.sha,published_at="2020-01-01T00:00:00Z")
+        self.client.releases["desktop-v0.1.19"] = dict(name="previous",draft=False,assets={},
+            sha=self.client.sha,published_at="2020-01-01T00:00:00Z")
+        self.client.releases[self.feed]["assets"][old] = old_digest
+        self.client.writes.clear()
+        self.publish()
+        self.assertNotIn(old,self.client.releases[self.feed]["assets"])
+        self.assertEqual(self.client.releases["desktop-v0.1.1"]["assets"][old],old_digest)
+
+    def test_exact_remote_tag_prevents_wrong_archive(self):
+        current, other = "a"*40, "b"*40
+        repo = pub.Github("isyuricunha/Venaryo",current,False)
+        tag = "desktop-v1.2.3"
+        ref = "refs/tags/" + tag
+        with patch.object(pub,"gh",return_value=json.dumps([{"ref":ref,"object":{"sha":other,"type":"commit"}}])):
+            with self.assertRaisesRegex(ValueError,"different commit"):
+                repo.reserve_tag(tag)
+        # Exact ref is missing; atomic reservation then verifies it.
+        with patch.object(pub,"gh",side_effect=["[]","{}",json.dumps([{"ref":ref,"object":{"sha":current,"type":"commit"}}])]) as gh:
+            repo.reserve_tag(tag)
+            self.assertIn("POST",gh.call_args_list[1].args)
 
     def test_archive_download_tampering_blocks_without_feed_writes(self):
         self.publish()

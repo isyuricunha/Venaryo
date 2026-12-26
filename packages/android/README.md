@@ -36,7 +36,7 @@ that hashes differently, so a new libmpv is a tag there, then its URL and hash h
 
 Stable app changes publish a versioned archive and update the Android-only
 [release feed](https://github.com/isyuricunha/Venaryo/releases/download/venaryo-android/update.json).
-The installed app selects an APK for its processor and verifies its SHA-256.
+The installed app selects an immutable APK in the versioned release for its processor, checks its size, and verifies its SHA-256. The stable feed only carries friendly download aliases and the update manifest.
 In-place updates require the same package, signing certificate and a higher
 version code. The new application ID installs separately from previous AIOStreams-identity APKs; those installations do not auto-migrate. Server and desktop changes do not publish
 an Android release automatically.

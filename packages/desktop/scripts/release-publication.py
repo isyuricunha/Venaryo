@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -32,6 +33,8 @@ def file_set(directory, channel, version):
     assets = f"assets.{channel}.json"
     names = {release, assets, f"RELEASES-{channel}"}
     data = json.loads((directory / release).read_text(encoding="utf-8-sig"))
+    if len({row["Version"] for row in data["Assets"]}) > 2:
+        raise ValueError("Desktop package history must contain only the candidate and its latest predecessor")
     names.update(row["FileName"] for row in data["Assets"])
     data = json.loads((directory / assets).read_text(encoding="utf-8-sig"))
     names.update(row["RelativeFileName"] for row in data)
@@ -128,42 +131,88 @@ class Github:
         self.sha = sha
         self.prerelease = f"--prerelease={str(prerelease).lower()}"
 
+    def list_releases(self):
+        pages = json.loads(gh("api", "--paginate", "--slurp", f"repos/{self.repo}/releases?per_page=100"))
+        return [release for page in pages for release in page]
+
     def release(self, tag):
         # Never confuse an unavailable API or denied access with an absent release.
-        pages = json.loads(gh("api", "--paginate", "--slurp", f"repos/{self.repo}/releases?per_page=100"))
-        matches = [release for page in pages for release in page if release["tag_name"] == tag]
+        matches = [release for release in self.list_releases() if release["tag_name"] == tag]
         if len(matches) > 1:
             raise ValueError(f"Duplicate release: {tag}")
         return matches[0] if matches else None
 
-    def assets(self, release):
+    def asset_records(self, release):
         if release is None:
             return {}
         pages = json.loads(gh("api", "--paginate", "--slurp", f"repos/{self.repo}/releases/{release['id']}/assets?per_page=100"))
         assets = [asset for page in pages for asset in page]
         if len({a["name"] for a in assets}) != len(assets):
             raise ValueError("Duplicate GitHub assets")
-        return {a["name"]: a.get("digest") for a in assets}
+        return {a["name"]: a for a in assets}
+
+    def assets(self, release):
+        return {name: asset.get("digest") for name, asset in self.asset_records(release).items()}
+
+    def prune(self, feed, expected, names):
+        if not names:
+            return
+        if asset_signature(self.asset_records(self.release(feed))) != asset_signature(expected):
+            raise ValueError("Rolling desktop assets changed before safe cleanup")
+        for name in names:
+            asset_id = expected[name]["id"]
+            if type(asset_id) is not int or asset_id <= 0:
+                raise ValueError("Invalid rolling asset ID")
+            gh("api", "--method", "DELETE", f"repos/{self.repo}/releases/assets/{asset_id}")
+
+    def tag_commit(self, tag):
+        refs = json.loads(gh("api", f"repos/{self.repo}/git/matching-refs/tags/{tag}"))
+        if not isinstance(refs, list):
+            raise ValueError("Ambiguous desktop tag response")
+        exact = [ref for ref in refs if ref["ref"] == "refs/tags/" + tag]
+        if not exact:
+            return None
+        if len(exact) != 1:
+            raise ValueError("Ambiguous desktop tag reference")
+        obj = exact[0]["object"]
+        for _ in range(8):
+            sha = obj["sha"]
+            if not re.fullmatch(r"[a-f0-9]{40}", sha):
+                raise ValueError("Invalid desktop tag object")
+            if obj["type"] == "commit":
+                return sha
+            if obj["type"] != "tag":
+                break
+            tagged = json.loads(gh("api", f"repos/{self.repo}/git/tags/{sha}"))
+            if tagged.get("sha") != sha:
+                raise ValueError("Unexpected desktop annotated tag object")
+            obj = tagged["object"]
+        raise ValueError("Desktop archive tag does not resolve to a commit")
 
     def guard_tag(self, tag):
-        refs = json.loads(gh("api", f"repos/{self.repo}/git/matching-refs/tags/{tag}"))
-        exact = [ref for ref in refs if ref["ref"] == "refs/tags/" + tag]
-        if exact and json.loads(gh("api", f"repos/{self.repo}/commits/{tag}"))["sha"] != self.sha:
+        target = self.tag_commit(tag)
+        if target is not None and target != self.sha:
+            raise ValueError("Versioned archive tag belongs to a different commit")
+
+    def reserve_tag(self, tag):
+        if self.tag_commit(tag) is None:
+            gh("api", "--method", "POST", f"repos/{self.repo}/git/refs",
+               "-f", "ref=refs/tags/" + tag, "-f", "sha=" + self.sha)
+        if self.tag_commit(tag) != self.sha:
             raise ValueError("Versioned archive tag belongs to a different commit")
 
     def same_sha(self, release, tag):
-        # A draft may not have created its tag yet. The tag is checked after
-        # publishing as well; the caller independently guards existing Git refs.
         if release["draft"]:
             return release["target_commitish"] == self.sha
-        return json.loads(gh("api", f"repos/{self.repo}/commits/{tag}"))["sha"] == self.sha
+        return self.tag_commit(tag) == self.sha
 
     def download(self, tag, directory):
         gh("release", "download", tag, "--pattern", "*", "--dir", str(directory))
 
     def create(self, tag, title, notes):
+        verify_tag = ["--verify-tag"] if tag.startswith("desktop-v") else []
         gh("release", "create", tag, "--target", self.sha, "--latest=false", "--draft", self.prerelease,
-           "--title", title, "--notes-file", str(notes))
+           *verify_tag, "--title", title, "--notes-file", str(notes))
 
     def upload(self, tag, file, replace=False):
         args = ["release", "upload", tag, str(file)]
@@ -182,22 +231,28 @@ def ensure_archive(client, archive, files, hashes, title, notes):
     if release is not None and not client.same_sha(release, archive):
         raise ValueError("Versioned archive belongs to a different commit")
     remote = client.assets(release)
-    if any(name in remote and remote[name] != hashes[name] for name in files):
-        raise ValueError("Incomplete archive draft differs: retry with its original staged artifacts; do not overwrite its bytes")
-    if release is not None and not release["draft"] and not files.keys() <= remote.keys():
-        raise ValueError("Published desktop archive is incomplete; refusing to alter it")
+    if release is not None and not release["draft"]:
+        if not files.keys() <= remote.keys() or any(remote[name] != hashes[name] for name in files):
+            raise ValueError("Published desktop archive differs; refusing to alter it")
+        return
+    if not remote.keys() <= files.keys():
+        raise ValueError("Unexpected private draft assets")
     if release is None:
+        client.reserve_tag(archive)
         client.create(archive, title, notes)
     for name, file in sorted(files.items()):
-        if name not in remote:
-            client.upload(archive, file)
+        if remote.get(name) != hashes[name]:
+            draft = client.release(archive)
+            if draft is None or not draft["draft"] or not client.same_sha(draft, archive) or client.assets(draft) != remote:
+                raise ValueError("Archive changed before private draft repair")
+            client.guard_tag(archive)
+            client.upload(archive, file, name in remote)
+            remote[name] = hashes[name]
     draft = client.release(archive)
-    remote = client.assets(draft)
-    if any(remote.get(name) != hashes[name] for name in files):
+    if draft is None or not draft["draft"] or not client.same_sha(draft, archive) or client.assets(draft) != hashes:
         raise ValueError("GitHub archive asset verification failed")
-    if draft["draft"]:
-        client.guard_tag(archive)
-        client.finish(archive, title, notes)
+    client.reserve_tag(archive)
+    client.finish(archive, title, notes)
     release = client.release(archive)
     if release is None or release["draft"] or not client.same_sha(release, archive):
         raise ValueError("GitHub archive publication was not confirmed")
@@ -277,11 +332,95 @@ def publish(client, directory, version, channel, archive, template, work):
         publish_files(client, files, version, suffix, feed, title, archive, template, work, False)
 
 
+MAX_ASSETS = 1000
+GRACE = timedelta(days=30)
+SHA256 = re.compile(r"sha256:[a-f0-9]{64}")
+
+
+def instant(value):
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return parsed if parsed.tzinfo is not None else None
+    except (AttributeError, ValueError, TypeError):
+        return None
+
+
+def descriptor(name):
+    return name.startswith(("assets.", "releases.", "RELEASES-"))
+
+
+def asset_signature(records):
+    return {name: (row.get("id"), row.get("digest"), row.get("updated_at"))
+            for name, row in records.items()}
+
+
+def retention_plan(client, rolling, files, version, suffix, now=None, limit=MAX_ASSETS):
+    now = now or datetime.now(timezone.utc)
+    cutoff = now - GRACE
+    records = client.asset_records(rolling) if rolling else {}
+    wanted = set(files)
+    if len(wanted) + (not suffix) > limit:
+        raise ValueError("Desktop archive exceeds the GitHub release asset limit")
+    obsolete = []
+    if rolling and any(name.endswith(".nupkg") and name not in wanted for name in records):
+        archives = {}
+        tag_pattern = re.compile(r"desktop-v([0-9]+\.[0-9]+\.[0-9]+)" + re.escape(suffix))
+        for release in client.list_releases():
+            match = tag_pattern.fullmatch(release["tag_name"])
+            if match and release["draft"] is False:
+                v = match.group(1)
+                if v in archives:
+                    raise ValueError("Duplicate desktop versioned archive")
+                archives[v] = release
+        cache = {}
+
+        def archived(v):
+            if v not in cache:
+                cache[v] = client.assets(archives[v])
+            return cache[v]
+
+        protected = set(wanted)
+        previous = sorted((v for v in archives if version_tuple(v) < version_tuple(version)), key=version_tuple)
+        preserve = set(previous[-2:])
+        current = re.fullmatch(r"Venaryo Desktop v([0-9]+\.[0-9]+\.[0-9]+)" + (" nightly" if suffix else ""), rolling["name"])
+        if current and current.group(1) in archives:
+            preserve.add(current.group(1))
+        # Recent archived descriptor closures protect in-flight clients.
+        for v, release in archives.items():
+            published = instant(release.get("published_at"))
+            if published is None or published >= cutoff:
+                preserve.add(v)
+        for v in preserve:
+            protected.update(archived(v))
+        known = all(
+            SHA256.fullmatch(row.get("digest") or "") and
+            any(archived(v).get(name) == row["digest"] for v in preserve)
+            for name, row in records.items() if descriptor(name)
+        )
+        # Do not infer orphanhood without an attributable previous archive.
+        if preserve and known and any(descriptor(n) for n in records):
+            package = re.compile(r"venaryo-desktop-([0-9]+\.[0-9]+\.[0-9]+)-(?:win|osx|linux)-(?:x64|arm64)"
+                                 + re.escape(suffix) + r"-(?:full|delta)\.nupkg")
+            for name, row in records.items():
+                match = package.fullmatch(name)
+                updated = instant(row.get("updated_at"))
+                digest = row.get("digest") or ""
+                if (not match or name in protected or updated is None or updated >= cutoff
+                        or not SHA256.fullmatch(digest) or version_tuple(match[1]) >= version_tuple(version)):
+                    continue
+                if match[1] in archives and archived(match[1]).get(name) == digest:
+                    obsolete.append(name)
+    if len((set(records) | wanted) - set(obsolete)) > limit:
+        raise ValueError("Rolling desktop feed would exceed the GitHub asset limit; cannot prune safely")
+    return records, sorted(obsolete)
+
+
 def publish_files(client, files, version, suffix, feed, title, archive, template, work, recovered):
     hashes = {name: "sha256:" + verify_feed.digest(file) for name, file in files.items()}
     rolling = client.release(feed)
     remote = client.assets(rolling)
     feed_guard(rolling, version, suffix, remote)
+    records, obsolete = retention_plan(client, rolling, files, version, suffix)
     # Packages of previous versions may still be referenced by old clients.
     # If an immutable package differs, do not change either public release.
     if any(name.endswith(".nupkg") and name in remote and remote[name] != hashes[name] for name in files):
@@ -290,6 +429,10 @@ def publish_files(client, files, version, suffix, feed, title, archive, template
     rolling_notes = notes_for(template, client.repo, feed, suffix, Path(work) / "rolling-notes.md")
     if not recovered:
         ensure_archive(client, archive, files, hashes, title, archive_notes)
+    if obsolete:
+        client.prune(feed, records, obsolete)
+        for name in obsolete:
+            remote.pop(name, None)
 
     # No update pointer or visible title is changed before the complete archive
     # has been validated. The calling workflow serializes all desktop promotions.
