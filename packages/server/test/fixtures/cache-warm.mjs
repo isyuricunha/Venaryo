@@ -26,6 +26,7 @@ Object.assign(process.env, {
 });
 const requests = [];
 const searchGate = Promise.withResolvers();
+const coldGate = Promise.withResolvers();
 let appServer;
 const item = (id) => ({ id, type: 'movie', name: id });
 const manifest = {
@@ -37,6 +38,12 @@ const manifest = {
   catalogs: [
     { type: 'movie', id: 'home', name: 'Home' },
     { type: 'movie', id: 'second', name: 'Second' },
+    {
+      type: 'movie',
+      id: 'fast',
+      name: 'Fast',
+      extra: [{ name: 'search', isRequired: true }],
+    },
     {
       type: 'movie',
       id: 'search',
@@ -54,6 +61,23 @@ const server = createServer((req, res) => {
     res.end(JSON.stringify({ metas: [item('tt0000001')] }));
   else if (path === '/catalog/movie/second.json')
     res.end(JSON.stringify({ metas: [item('tt0000002'), item('tt0000001')] }));
+  else if (path.startsWith('/catalog/movie/fast/'))
+    res.end(
+      JSON.stringify({
+        metas: path.includes('uncached') ? [item('uncached-fast')] : [],
+      })
+    );
+  else if (
+    path.startsWith('/catalog/movie/search/') &&
+    path.includes('uncached')
+  )
+    coldGate.promise.then(() =>
+      res.end(
+        JSON.stringify({
+          metas: [item('uncached-slow'), item('uncached-fast')],
+        })
+      )
+    );
   else if (path.startsWith('/catalog/movie/search/'))
     searchGate.promise.then(() =>
       res.end(JSON.stringify({ metas: [item('tt0000002')] }))
@@ -95,6 +119,22 @@ try {
             manifestUrl: origin + '/manifest.json',
             timeout: 3000,
           },
+        },
+      ],
+      catalogModifications: [],
+      mergedCatalogs: [
+        {
+          id: 'aiostreams.merged.fixture',
+          name: 'Combined search',
+          type: 'movie',
+          deduplicationMethods: ['id'],
+          catalogIds: ['search', 'fast'].map(
+            (id) =>
+              'type=movie&id=fixtureaddon' +
+              core.getSimpleTextHash('').slice(0, 4) +
+              '.' +
+              id
+          ),
         },
       ],
       checkOwned: true,
@@ -245,6 +285,46 @@ try {
     rows.map((x) => x.id),
     ['slow', 'fast']
   );
+  // Two catalogs settle in the same burst. The second update must not wait
+  // for a third catalog just because the first preview is still publishing.
+  const lastSource = Promise.withResolvers();
+  const firstPublished = Promise.withResolvers();
+  const burst = {
+    ...engine,
+    getCatalogs: () =>
+      ['first', 'second', 'last'].map((id) => ({
+        id,
+        type: 'movie',
+        extra: [{ name: 'search', isRequired: true }],
+      })),
+    async getCatalog(type, id) {
+      if (id === 'second') await firstPublished.promise;
+      if (id === 'last') await lastSource.promise;
+      return { data: [item(id)] };
+    },
+  };
+  const previews = [];
+  const fallback = setTimeout(() => lastSource.resolve(), 2000);
+  const all = await core.searchCatalogs(
+    burst,
+    'burst',
+    48,
+    ['movie'],
+    undefined,
+    {
+      preview: async (items) => {
+        previews.push(items.map((i) => i.id));
+        firstPublished.resolve();
+        if (items.length === 2) lastSource.resolve();
+      },
+    }
+  );
+  clearTimeout(fallback);
+  assert.deepEqual(previews, [['first'], ['first', 'second']]);
+  assert.deepEqual(
+    all.map((i) => i.id),
+    ['first', 'second', 'last']
+  );
   const noisy = {
     ...engine,
     getCatalogs: () => [
@@ -347,8 +427,45 @@ try {
     (await plain.json()).Items.map((i) => i.Name),
     ['tt0000002']
   );
+  // No index hit. A single merged catalog must stream before its first
+  // (slower) source settles, without changing the ordinary JSON result.
+  const coldUrl = url.replace('tt000000', 'uncached');
+  const cold = await fetch(coldUrl + '&VenaryoSearchProgress=true', {
+    headers,
+    signal: AbortSignal.timeout(6000),
+  });
+  assert.match(cold.headers.get('content-type'), /ndjson/);
+  const stream = cold.body.pipeThrough(new TextDecoderStream()).getReader();
+  let body = '';
+  while (!body.includes('\n')) {
+    const part = await stream.read();
+    assert.equal(part.done, false);
+    body += part.value;
+  }
+  const early = JSON.parse(body.split('\n')[0]);
+  assert.equal(early.type, 'progress');
+  assert.deepEqual(
+    early.data.Items.map((i) => i.Name),
+    ['uncached-fast']
+  );
+  coldGate.resolve();
+  for (;;) {
+    const part = await stream.read();
+    if (part.done) break;
+    body += part.value;
+  }
+  const complete = JSON.parse(body.trim().split('\n').at(-1));
+  assert.equal(complete.type, 'result');
+  const names = complete.data.Items.map((i) => i.Name);
+  assert.deepEqual(names, ['uncached-slow', 'uncached-fast']);
+  const plainCold = await fetch(coldUrl, { headers });
+  assert.deepEqual(
+    (await plainCold.json()).Items.map((i) => i.Name),
+    names
+  );
   console.log('cache warm integration passed');
 } finally {
+  coldGate.resolve();
   searchGate.resolve();
   appServer?.closeAllConnections();
   appServer?.close();
@@ -357,6 +474,8 @@ try {
   server.closeAllConnections();
   if (server.listening) await new Promise((resolve) => server.close(resolve));
   await core.DistributedLock.getInstance().close();
+  // Drain the shared Redis buffer before disconnecting the fixture client.
+  await core.Cache.getInstance('catalog').flush();
   await core.Cache.close();
   await core.closeDb();
   await rm(directory, { recursive: true, force: true });

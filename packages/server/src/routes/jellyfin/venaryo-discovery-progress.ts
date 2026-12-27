@@ -5,11 +5,13 @@ import type { DiscoveryProgress } from '@aiostreams/core';
  * ordinary JSON reply remains untouched unless progress was actually sent. */
 export function discoveryResponse<P extends object = DiscoveryProgress>(
   res: Response,
-  enabled: boolean
+  enabled: boolean,
+  maxPreviewBytes = Infinity
 ) {
   let streaming = false;
   let closed = false;
   let frames = 0;
+  let previewBytes = 0;
   res.once('close', () => {
     closed = true;
   });
@@ -22,7 +24,11 @@ export function discoveryResponse<P extends object = DiscoveryProgress>(
             res.writableNeedDrain ||
             frames >= 256
           )
-            return;
+            return false;
+          const line = JSON.stringify({ type: 'progress', ...progress }) + '\n';
+          const bytes = Buffer.byteLength(line);
+          if (previewBytes + bytes > maxPreviewBytes) return false;
+          previewBytes += bytes;
           if (!streaming) {
             res.set({
               'Content-Type': 'application/x-ndjson; charset=utf-8',
@@ -32,8 +38,9 @@ export function discoveryResponse<P extends object = DiscoveryProgress>(
             streaming = true;
           }
           frames++;
-          res.write(JSON.stringify({ type: 'progress', ...progress }) + '\n');
+          res.write(line);
           (res as Response & { flush?: () => void }).flush?.();
+          return true;
         }
       : undefined,
     send: (data: object) => {

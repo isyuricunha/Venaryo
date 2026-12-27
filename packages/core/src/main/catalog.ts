@@ -26,6 +26,9 @@ import {
   type MergedCatalogSkipState,
 } from './caches.js';
 
+/** Only materialise a merged search snapshot when the caller can publish it. */
+export type SearchSourcesObserver = (snapshot: () => MetaPreview[]) => void;
+
 const logger = createLogger('core');
 
 export function convertDiscoverDeepLinks(
@@ -413,7 +416,8 @@ export async function getMergedCatalog(
   ctx: AIOStreamsContext,
   type: string,
   id: string,
-  extras?: string
+  extras?: string,
+  observeSearch?: SearchSourcesObserver
 ): Promise<AIOStreamsResponse<MetaPreview[]>> {
   const start = Date.now();
   const mergedCatalog = ctx.userData.mergedCatalogs?.find((mc) => mc.id === id);
@@ -493,8 +497,17 @@ export async function getMergedCatalog(
     ...skipState.sourceSkips,
   };
 
+  const merge = (pages: MetaPreview[][]) =>
+    deduplicateMergedCatalog(
+      applyMergeMethod(pages, mergedCatalog.mergeMethod),
+      mergedCatalog.deduplicationMethods
+    );
+  const partial =
+    observeSearch && parsedExtras.search && !requestedSkip
+      ? mergedCatalog.catalogIds.map((): MetaPreview[] => [])
+      : undefined;
   const fetchPromises = mergedCatalog.catalogIds.map(
-    async (encodedCatalogId: string) => {
+    async (encodedCatalogId: string, index) => {
       logger.debug({ encodedCatalogId }, 'handling merged catalog source');
       const params = new URLSearchParams(encodedCatalogId);
       const catalogId = params.get('id');
@@ -666,6 +679,11 @@ export async function getMergedCatalog(
         };
       }
 
+      if (partial && observeSearch && result.items.length) {
+        partial[index] = result.items;
+        // Only the final merge writes pagination state or calls poster services.
+        observeSearch(() => merge(partial));
+      }
       return {
         encodedCatalogId,
         items: result.items,
@@ -716,26 +734,13 @@ export async function getMergedCatalog(
     itemsBySource.push(items);
   }
 
-  let allItems: MetaPreview[] = applyMergeMethod(
-    itemsBySource,
-    mergedCatalog.mergeMethod
-  );
-
-  logger.debug(
-    { catalog: mergedCatalog.name, count: allItems.length },
-    'merged catalog items before deduplication'
-  );
-
-  allItems = deduplicateMergedCatalog(
-    allItems,
-    mergedCatalog.deduplicationMethods
-  );
+  const merged = merge(itemsBySource);
 
   const shuffleCacheKey = `${baseCacheKey}-skip=${requestedSkip}-shuffle`;
 
-  allItems = await applyCatalogModifications(
+  const allItems = await applyCatalogModifications(
     ctx,
-    allItems,
+    merged,
     id,
     type,
     parsedExtras,
@@ -771,12 +776,13 @@ export async function getCatalog(
   ctx: AIOStreamsContext,
   type: string,
   id: string,
-  extras?: string
+  extras?: string,
+  observeSearch?: SearchSourcesObserver
 ): Promise<AIOStreamsResponse<MetaPreview[]>> {
   logger.debug({ type, id, extras }, 'handling catalog request');
 
   if (id.startsWith('aiostreams.merged.')) {
-    return getMergedCatalog(ctx, type, id, extras);
+    return getMergedCatalog(ctx, type, id, extras, observeSearch);
   }
 
   const addonInstanceId = id.split('.', 2)[0];

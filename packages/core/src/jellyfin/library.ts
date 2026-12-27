@@ -2,6 +2,7 @@ import pLimit, { type LimitFunction } from 'p-limit';
 import { relevantCatalogHits } from './catalog-search.js';
 import { config as appConfig } from '../config/index.js';
 import type { Meta, MetaPreview, UserData } from '../db/schemas.js';
+import type { SearchSourcesObserver } from '../main/catalog.js';
 import type { AIOStreams } from '../main/index.js';
 import { Cache } from '../utils/cache.js';
 import { createLogger } from '../logging/logger.js';
@@ -82,6 +83,7 @@ export interface CatalogPageOptions {
   exactTotal?: boolean;
   /** Take whatever the first page holds instead of walking towards `limit`. */
   singlePage?: boolean;
+  observeSearch?: SearchSourcesObserver;
   /** Narrows one raw page to the entries the caller will return. */
   select?: (page: MetaPreview[]) => MetaPreview[] | Promise<MetaPreview[]>;
   /** Scope for resuming the walk instead of restarting it. */
@@ -335,7 +337,8 @@ export async function getCatalogPage(
     });
     const res = await limitedCatalog(
       engine.getUserData().uuid ?? '',
-      () => engine.getCatalog(catalog.type, catalog.id, extras),
+      () =>
+        engine.getCatalog(catalog.type, catalog.id, extras, opts.observeSearch),
       opts.background,
       opts.signal
     );
@@ -1112,30 +1115,86 @@ async function searchEach(
     })
     .sort((a, b) => a.latency - b.latency);
   let completed = 0;
-  let nextPreview = 0;
+  const pageLimit = groupTitles ? limit + Math.min(limit, 64) : limit;
+  const partial = new Map<number, () => MetaPreview[]>();
   let publishing: Promise<void> | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let dirty = false;
+  let nextPreview = 0;
   let frames = 0;
+  // Send the first result immediately. Coalesce bursts, but always schedule
+  // their trailing snapshot even if the remaining addon takes many seconds.
+  function schedule() {
+    if (
+      !options.preview ||
+      !dirty ||
+      publishing ||
+      timer ||
+      frames >= 8 ||
+      completed === jobs.length ||
+      options.signal?.aborted
+    )
+      return;
+    const delay = nextPreview - performance.now();
+    if (delay > 0) {
+      timer = setTimeout(() => {
+        timer = undefined;
+        schedule();
+      }, delay);
+      return;
+    }
+    dirty = false;
+    nextPreview = performance.now() + 150;
+    publishing = (async () => {
+      const snapshot = lists.slice();
+      for (const [index, read] of partial) snapshot[index] = read();
+      if (!snapshot.some((items) => items.length)) return;
+      const items = await combineSearchResults(
+        engine,
+        snapshot,
+        limit,
+        groupTitles
+      );
+      if (!options.signal?.aborted && items.length && completed < jobs.length) {
+        frames++;
+        await options.preview?.(items);
+      }
+    })()
+      .catch(() => undefined)
+      .finally(() => {
+        publishing = undefined;
+        schedule();
+      });
+  }
   await Promise.allSettled(
     jobs.map(({ catalog, index, key }) =>
       pool(async () => {
         if (options.signal?.aborted) return;
         const started = performance.now();
         try {
+          const select = (rows: MetaPreview[]) =>
+            relevantCatalogHits(rows.filter(keep), term, isBrowsable(catalog));
           const page = await getCatalogPage(engine, catalog, {
             startIndex: 0,
-            limit: groupTitles ? limit + Math.min(limit, 64) : limit,
+            limit: pageLimit,
             search: term,
             singlePage: true,
             // Filter before pagination so a small limit cannot hide a
             // matching item behind a provider's unfiltered browse rows.
-            select: groupTitles
-              ? (rows) =>
-                  relevantCatalogHits(
-                    rows.filter(keep),
-                    term,
-                    isBrowsable(catalog)
-                  )
-              : undefined,
+            select: groupTitles ? select : undefined,
+            observeSearch:
+              options.preview && groupTitles
+                ? (read) => {
+                    if (options.signal?.aborted) return;
+                    partial.set(index, () => {
+                      const cap =
+                        appConfig.jellyfin.maxCatalogItems || Infinity;
+                      return select(read()).slice(0, Math.min(pageLimit, cap));
+                    });
+                    dirty = true;
+                    schedule();
+                  }
+                : undefined,
             signal: options.signal,
           });
           if (options.signal?.aborted) return;
@@ -1145,31 +1204,17 @@ async function searchEach(
           if (!options.signal?.aborted)
             recordLatency(key, appConfig.resources.timeouts.catalog);
         } finally {
+          partial.delete(index);
           completed++;
         }
-        // Never hold a catalog slot waiting for the client or enrichment.
-        if (
-          options.preview &&
-          lists[index].length &&
-          completed < jobs.length &&
-          !publishing &&
-          frames < 3 &&
-          performance.now() >= nextPreview
-        ) {
-          frames++;
-          nextPreview = performance.now() + 200;
-          publishing = combineSearchResults(engine, lists, limit, groupTitles)
-            .then((items) =>
-              options.signal?.aborted ? undefined : options.preview?.(items)
-            )
-            .catch(() => undefined)
-            .finally(() => {
-              publishing = undefined;
-            });
+        if (lists[index].length) {
+          dirty = true;
+          schedule();
         }
       })
     )
   );
+  clearTimeout(timer);
   await publishing;
   if (options.signal?.aborted) return [];
   return combineSearchResults(engine, lists, limit, groupTitles);

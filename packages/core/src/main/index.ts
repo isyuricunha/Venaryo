@@ -37,7 +37,11 @@ import {
   resolvePlaybackSinks,
   type ResolvedPlaybackSink,
 } from '../watch-state/handoff/index.js';
-import { fetchRawCatalogItems, getCatalog as _getCatalog } from './catalog.js';
+import {
+  fetchRawCatalogItems,
+  getCatalog as _getCatalog,
+  type SearchSourcesObserver,
+} from './catalog.js';
 import {
   getStreams as _getStreams,
   getMeta as _getMeta,
@@ -115,8 +119,13 @@ export class AIOStreams {
     return _getStreams(this.ctx, id, type, preCaching, options);
   }
 
-  public async getCatalog(type: string, id: string, extras?: string) {
-    return _getCatalog(this.ctx, type, id, extras);
+  public async getCatalog(
+    type: string,
+    id: string,
+    extras?: string,
+    observeSearch?: SearchSourcesObserver
+  ) {
+    return _getCatalog(this.ctx, type, id, extras, observeSearch);
   }
 
   public async getMeta(type: string, id: string) {

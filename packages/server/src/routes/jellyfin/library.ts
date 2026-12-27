@@ -18,6 +18,7 @@ import {
   collectionMembers,
   collectionPart,
   config as appConfig,
+  createLogger,
   contentItemType,
   defaultUserData,
   encodeItemId,
@@ -86,6 +87,7 @@ import { metahubPoster } from './images.js';
 import { getMeta } from './resolve.js';
 import { animeSchedule } from './anime-schedule.js';
 
+const searchLogger = createLogger('jellyfin-search');
 const router: Router = Router({ mergeParams: true });
 
 const withoutRequiredGenre = (views: ViewEntry[]) =>
@@ -493,6 +495,7 @@ async function handleItems(
   res: Response,
   ctx: JellyfinRequestContext
 ) {
+  const started = performance.now();
   const signal = untilClosed(res);
   const startIndex = Math.max(0, qi(req, 'StartIndex', 0));
   const limit = browseLimit(req);
@@ -545,6 +548,7 @@ async function handleItems(
   }
 
   const engine = await ctx.engine();
+  const engineReady = performance.now();
 
   const parent = parentId ? await decodeForRequest(ctx, parentId) : null;
   const pd = parent?.kind === 'descriptor' ? parent.descriptor : null;
@@ -839,32 +843,47 @@ async function handleItems(
       limit <= 48 &&
       !!types?.size &&
       [...types].every((t) => t === 'movie' || t === 'series');
-    const response = discoveryResponse<{ data: object }>(res, progressive);
-    const preview = async (rows: MetaPreview[]) => {
+    // The web reader caps the entire stream at 16 MiB. Leave at least
+    // 12 MiB for the final page even with many full-size snapshots.
+    const response = discoveryResponse<{ data: object }>(
+      res,
+      progressive,
+      4 * 1024 * 1024
+    );
+    let firstPreviewMs: number | undefined;
+    let liveResults = false;
+    const preview = async (rows: MetaPreview[], local = false) => {
       if (!response.observe || !rows.length || signal.aborted) return;
       const items = filterByType(
         await itemsFromPreviews(ctx, rows),
         types
       ).slice(0, limit);
-      if (!items.length || signal.aborted) return;
-      response.observe({
+      if (!items.length || signal.aborted || (local && liveResults)) return;
+      if (!local) liveResults = true;
+      const sent = response.observe({
         data: listResult(items.map(stripInternal), items.length, 0),
       });
+      if (sent) firstPreviewMs ??= Math.round(performance.now() - started);
     };
+    // A parent revision lookup or a cold watch-state read must not delay
+    // fan-out. An index result may only precede the live snapshots.
     const budget = progressive ? indexBudget() : 0;
-    const scope = budget
-      ? await searchIndexScope(ctx.scope(), ctx.userData.parentConfig?.uuid)
-      : undefined;
-    if (scope) {
-      const local = titleIndex.find(
-        scope,
-        searchTerm,
-        appConfig.resources.warm.aliases,
-        budget
-      );
-      await preview(
-        local.filter((item) => engine.canGetMeta(item.type, item.id))
-      ).catch(() => undefined);
+    if (budget) {
+      void searchIndexScope(ctx.scope(), ctx.userData.parentConfig?.uuid)
+        .then((scope) => {
+          if (!scope || liveResults || signal.aborted) return;
+          const local = titleIndex.find(
+            scope,
+            searchTerm,
+            appConfig.resources.warm.aliases,
+            budget
+          );
+          return preview(
+            local.filter((item) => engine.canGetMeta(item.type, item.id)),
+            true
+          );
+        })
+        .catch(() => undefined);
     }
     if (signal.aborted) return;
     const [previews, people, channels] = await Promise.all([
@@ -883,6 +902,7 @@ async function handleItems(
         ? searchChannels(engine, ctx.scope(), searchTerm, startIndex + limit)
         : [],
     ]);
+    liveResults = true;
     if (signal.aborted) return;
     const items = [
       ...filterByType(await itemsFromPreviews(ctx, previews), types),
@@ -892,6 +912,15 @@ async function handleItems(
     if (progressive) {
       const page = items.slice(0, limit);
       rememberListMarkers(ctx, page);
+      searchLogger.debug(
+        {
+          engineReadyMs: Math.round(engineReady - started),
+          firstPreviewMs,
+          totalMs: Math.round(performance.now() - started),
+          count: page.length,
+        },
+        'title search timing'
+      );
       response.send(
         listResult(
           page.map(stripInternal),

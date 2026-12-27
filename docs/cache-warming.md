@@ -77,11 +77,23 @@ catalogs finish. Only the complete response enters the client query cache.
 Other clients continue to receive ordinary JSON. Disable response buffering
 for these requests if a reverse proxy delays streamed responses.
 
-`JELLYFIN_SEARCH_CONCURRENCY` limits each search to 4 concurrent catalog reads
+`JELLYFIN_SEARCH_CONCURRENCY` limits each search to 8 concurrent catalog reads
 by default. The existing per-configuration limit also applies. Faster catalogs
 are scheduled first after sampling. The server interleaves final results in
 configured order. Changing terms cancels the browser request and skips queued
 reads. Already running shared addon requests may complete and populate Redis.
+
+On a progressive search the index lookup runs alongside catalog requests.
+Merged catalogs can preview individual source results. The first nonempty
+snapshot can be sent immediately. Later arrivals are batched at 150 ms
+intervals, up to eight live previews. The server limits all previews
+to 4 MiB combined. The final response still uses the full
+merge, configured ranking, filters and page limit. No search deadline cuts off
+late sources. Existing addon timeouts still apply.
+
+At debug level, the `jellyfin-search` logger reports elapsed milliseconds from
+the item handler to engine readiness, first preview (if any), and final page
+preparation. These timings exclude proxy buffering and browser rendering.
 
 ### Search consistency and alternate listings
 

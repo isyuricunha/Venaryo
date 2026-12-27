@@ -149,7 +149,7 @@ export const jellyfinSchema = {
   },
   searchConcurrency: {
     schema: z.number().int().min(1).max(16),
-    default: 4,
+    default: 8,
     label: 'Concurrent search catalogs',
     description:
       'Maximum catalogs per search, also subject to the shared catalog concurrency limit.',
