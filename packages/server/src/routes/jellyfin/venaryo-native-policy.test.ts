@@ -460,6 +460,7 @@ describe('native Venaryo eligibility', () => {
     ).toMatchObject({ allowVideoCopy: true, allowVideoEncode: false });
     for (const change of [
       { colorTransfer: 'bt709' },
+      { colorSpace: 'bt709' },
       { colorTransfer: 'smpte2084' },
       { colorRange: 'pc' as const },
       { bitDepth: undefined },
@@ -480,13 +481,26 @@ describe('native Venaryo eligibility', () => {
           types: ['Display Matrix'],
         },
       },
-    ])
+    ]) {
       expect(
         venaryoInitialPlan(
           { ...source, tracks: [{ ...untagged, ...change }, audio] },
           device
         )
       ).toBeUndefined();
+      expect(
+        venaryoAudioOnlyRequest(
+          {
+            ...source,
+            tracks: [
+              { ...untagged, ...change },
+              { ...audio, codec: 'flac' },
+            ],
+          },
+          device
+        )
+      ).toBeUndefined();
+    }
   });
 
   it('copies only measured 48kHz 5.1 AAC for an explicit capable client, outside MP4', () => {
@@ -1274,6 +1288,8 @@ describe('automatic remux profile eligibility before touching the add-on', () =>
 
 // Exercise policy -> actual probe -> native capability discovery -> exact HLS worker.
 // Owned clips contain only synthetic test patterns and audio. No network or service credentials.
+// Frame-level color labels avoid FFmpeg 7 dropping transfer and primaries
+// when synthetic inputs are tagged solely through encoder output options.
 it.skipIf(!existsSync('/usr/bin/ffmpeg') || !existsSync('/usr/bin/ffprobe'))(
   'preserves H.264 frames for tagged audio conversion and untagged remux/audio-only media',
   async () => {
@@ -1392,6 +1408,14 @@ it.skipIf(!existsSync('/usr/bin/ffmpeg') || !existsSync('/usr/bin/ffprobe'))(
       ]) {
         const name = `${codec}-${channels}-${suffix}-${hasColorTags ? 'tagged' : 'untagged'}`;
         const path = join(root, `${name}.${suffix}`);
+        const untaggedMatroska = !hasColorTags && suffix === 'mkv';
+        // FFmpeg 7's Matroska encoder path may fill in a limited color range
+        // for a synthetic clip even when its H.264 bitstream is untagged.
+        // Generate the genuinely untagged container by stream-copying and
+        // explicitly leaving the container color properties unspecified.
+        const encoded = untaggedMatroska
+          ? join(root, `${name}-encoded.mkv`)
+          : path;
         native(ffmpeg, [
           '-nostdin',
           '-v',
@@ -1419,6 +1443,8 @@ it.skipIf(!existsSync('/usr/bin/ffmpeg') || !existsSync('/usr/bin/ffprobe'))(
           'yuv420p',
           ...(hasColorTags
             ? [
+                '-vf',
+                'setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709',
                 '-color_primaries',
                 'bt709',
                 '-color_trc',
@@ -1433,8 +1459,30 @@ it.skipIf(!existsSync('/usr/bin/ffmpeg') || !existsSync('/usr/bin/ffprobe'))(
           '-ac',
           String(channels),
           ...(suffix === 'mp4' ? ['-movflags', '+faststart'] : []),
-          path,
+          encoded,
         ]);
+        if (untaggedMatroska)
+          native(ffmpeg, [
+            '-nostdin',
+            '-v',
+            'error',
+            '-xerror',
+            '-i',
+            encoded,
+            '-map',
+            '0',
+            '-c',
+            'copy',
+            '-color_range',
+            'unknown',
+            '-color_primaries',
+            'unknown',
+            '-color_trc',
+            'unknown',
+            '-colorspace',
+            'unknown',
+            path,
+          ]);
         const reader = {
           size: (await stat(path)).size,
           async open(start: number, end: number, signal: AbortSignal) {
@@ -1455,7 +1503,14 @@ it.skipIf(!existsSync('/usr/bin/ffmpeg') || !existsSync('/usr/bin/ffprobe'))(
           (track) => track.type === 'video'
         );
         expect(video).toBeDefined();
-        if (!hasColorTags)
+        // Assert the synthetic input itself has the intended color metadata.
+        if (hasColorTags)
+          expect(video, name).toMatchObject({
+            colorTransfer: 'bt709',
+            colorPrimaries: 'bt709',
+            colorSpace: 'bt709',
+          });
+        else
           expect(video).toMatchObject({
             colorTransfer: undefined,
             colorPrimaries: undefined,
@@ -1683,6 +1738,8 @@ it.skipIf(!existsSync('/usr/bin/ffmpeg') || !existsSync('/usr/bin/ffprobe'))(
         '12',
         '-pix_fmt',
         'yuv420p',
+        '-vf',
+        'setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709',
         '-color_primaries',
         'bt709',
         '-color_trc',
@@ -1704,6 +1761,13 @@ it.skipIf(!existsSync('/usr/bin/ffmpeg') || !existsSync('/usr/bin/ffprobe'))(
         },
       };
       const observation: ExactSourceObservation = await prober.probe(reader);
+      expect(
+        observation.tracks.find((track) => track.type === 'video')
+      ).toMatchObject({
+        colorTransfer: 'bt709',
+        colorPrimaries: 'bt709',
+        colorSpace: 'bt709',
+      });
       expect(
         observation.tracks
           .filter((track) => track.type === 'audio')
