@@ -7,8 +7,12 @@ import { useSearchParam } from '@/hooks/use-search-param';
 import { needsGenre, useViews } from '@/lib/jellyfin/queries';
 import { useFeature } from '@/lib/jellyfin/server-info';
 import { navigate, to } from '@/lib/paths';
+import {
+  recommendationMinuteLimits,
+  recommendationMinutes,
+} from '@/lib/route-search';
 
-const LIMITS = [0, 30, 60, 90, 120] as const;
+const LIMITS = [0, ...recommendationMinuteLimits] as const;
 
 /** A separate view: the limit applies to recommendations, not catalog pages. */
 export function RecommendationsLink({
@@ -33,7 +37,7 @@ export function RecommendationsPage() {
   const genreRequired = useFeature('genreRequired');
   const views = useViews();
   const [param, setParam] = useSearchParam('minutes');
-  const minutes = LIMITS.find((limit) => String(limit) === param) ?? 0;
+  const minutes = recommendationMinutes(param) ?? 0;
   const available = views.data?.Items ?? [];
   return (
     <PageBody>

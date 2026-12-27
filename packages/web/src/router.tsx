@@ -32,7 +32,7 @@ import { TrailerPage } from './app/trailer/page';
 import { Button } from '@aiostreams/ui/button';
 import { LuffyError } from '@aiostreams/ui/shared/luffy-error';
 import { SettingsPage } from './app/settings/page';
-import { parseRouteSearch } from './lib/route-search';
+import { parseRouteSearch, validateDiscoverSearch } from './lib/route-search';
 
 declare module '@tanstack/react-router' {
   interface StaticDataRouteOption {
@@ -137,9 +137,7 @@ const searchRoute = createRoute({
 const discoverIndexRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: '/discover',
-  validateSearch: (search: Record<string, unknown>) => ({
-    section: search.section === 'for-you' ? 'for-you' : undefined,
-  }),
+  validateSearch: validateDiscoverSearch,
   staticData: {
     page: ({ search }) =>
       search.section === 'for-you' ? (

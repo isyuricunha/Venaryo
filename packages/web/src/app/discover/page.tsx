@@ -20,6 +20,7 @@ import {
 import { useInView } from '@/hooks/use-in-view';
 import { libraryLabel } from '@/lib/format';
 import { navigate, to } from '@/lib/paths';
+import { usePageShown } from '@/lib/page-shown';
 import { lastCatalog, rememberCatalog } from '@/lib/settings';
 import { useFeature, useServerInfo } from '@/lib/jellyfin/server-info';
 import {
@@ -465,18 +466,21 @@ export function DiscoverPage({
 
 /** Opens the catalog last browsed on this device, or the first one. */
 export function DiscoverIndex({ lastViewId }: { lastViewId: string | null }) {
+  const shown = usePageShown();
   const views = useViews();
   const all = views.data?.Items ?? [];
   const target = all.find((v) => v.Id === lastViewId) ?? all[0];
 
   React.useEffect(() => {
-    if (target?.Id) navigate(to.discover(target.Id), { replace: true });
-  }, [target?.Id]);
+    if (shown && target?.Id)
+      navigate(to.discover(target.Id), { replace: true });
+  }, [shown, target?.Id]);
 
   if (views.isError) {
     return (
       <PageMessage>
         <LuffyError title={t`Could not load your catalogs`} className="mt-0" />
+        <RecommendationsLink centered />
       </PageMessage>
     );
   }

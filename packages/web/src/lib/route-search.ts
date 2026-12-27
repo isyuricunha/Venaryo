@@ -13,3 +13,20 @@ export function parseRouteSearch(search: string): Record<string, unknown> {
   }
   return parsed;
 }
+
+/** A recommendation duration is a whole-minute inclusive ceiling, never a catalog filter. */
+export const recommendationMinuteLimits = [30, 60, 90, 120] as const;
+
+export function recommendationMinutes(raw: unknown) {
+  return recommendationMinuteLimits.find(
+    (limit) => raw === limit || raw === String(limit)
+  );
+}
+
+export function validateDiscoverSearch(search: Record<string, unknown>) {
+  const section = search.section === 'for-you' ? 'for-you' : undefined;
+  return {
+    section,
+    minutes: section ? recommendationMinutes(search.minutes) : undefined,
+  };
+}
