@@ -180,7 +180,8 @@ for (const condition of [
   "steps.classify.outputs.eligible == 'false'",
 ])
   assert.ok(pending.if.includes(condition));
-assert.equal(pending.env.GH_TOKEN, '${{ github.token }}');
+assert.equal(pending.env.GH_TOKEN, undefined);
+assert.ok(pending.run.includes('server-catchup.mjs plan "$BEFORE" "$AFTER"'));
 assert.ok(
   steps
     .filter((step) => step.run?.includes('npm ci'))
@@ -188,7 +189,19 @@ assert.ok(
 );
 const carry = steps.find((step) => step.id === 'catchup');
 assert.equal(carry.if, "steps.pending.outputs.base != ''");
-assert.ok(carry.run.includes('scope.mjs server "$BASE" "$AFTER"'));
+assert.equal(carry.env.GH_TOKEN, '${{ github.token }}');
+assert.ok(carry.run.includes('server-catchup.mjs verify "$BEFORE" "$AFTER"'));
+const netParser = steps.find(
+  (step) => step.name === 'Install pinned scope parser for the unreleased range'
+);
+assert.equal(
+  netParser.if,
+  "steps.pending.outputs.needs_parser == 'true' && steps.dependency-scope.outputs.needed != 'true'"
+);
+assert.ok(
+  steps.indexOf(pending) < steps.indexOf(netParser) &&
+    steps.indexOf(netParser) < steps.indexOf(carry)
+);
 assert.equal(
   classifier.jobs.classify.outputs.eligible,
   "${{ steps.classify.outputs.eligible == 'true' || steps.catchup.outputs.eligible == 'true' }}"

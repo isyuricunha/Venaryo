@@ -1,10 +1,21 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import {
+  mkdtempSync,
+  mkdirSync,
+  writeFileSync,
+  readFileSync,
+  rmSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
+import { createRequire } from 'node:module';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { catchupPlan, confirmPublished } from './server-catchup.mjs';
+import {
+  catchupPlan,
+  catchupEligible,
+  confirmPublished,
+} from './server-catchup.mjs';
 import { changed } from './scope.mjs';
 
 const cwd = mkdtempSync(join(tmpdir(), 'venaryo-catchup-'));
@@ -38,12 +49,11 @@ const readRelease = (requested) => {
   return published;
 };
 const noLookup = () => assert.fail('Unexpected release API lookup');
-const carry = (before, after, read = readRelease) => {
-  const plan = catchupPlan(before, after, cwd, read);
-  return plan !== null && changed('server', plan.base, after, cwd);
-};
+const carry = (before, after, read = readRelease) =>
+  catchupEligible(before, after, cwd, read);
 try {
   git('init', '-qb', 'Venaryo');
+  write('.git/info/exclude', '/bin/\n');
   write('packages/server/src/runtime.ts', 'baseline\n');
   const base = save('feat: first runtime');
   git('tag', 'venaryo-v1.9.99', base);
@@ -63,7 +73,8 @@ try {
   assert.equal(changed('server-validation', pending, repaired, cwd), true);
   assert.equal(changed('desktop', pending, repaired, cwd), false);
   assert.equal(changed('android', pending, repaired, cwd), false);
-  assert.deepEqual(catchupPlan(pending, repaired, cwd, readRelease), {
+  assert.deepEqual(catchupPlan(pending, repaired, cwd), {
+    tag,
     base,
     needsParser: false,
   });
@@ -146,17 +157,38 @@ try {
     ].join('\n'),
     { mode: 0o700 }
   );
-  const cli = execFileSync(
-    process.execPath,
-    [
-      fileURLToPath(new URL('./server-catchup.mjs', import.meta.url)),
-      pending,
-      repaired,
-    ],
-    { cwd, env: { ...env, PATH: bin + ':' + env.PATH }, encoding: 'utf8' }
+  const cli = (mode, before, after) =>
+    execFileSync(
+      process.execPath,
+      [
+        fileURLToPath(new URL('./server-catchup.mjs', import.meta.url)),
+        mode,
+        before,
+        after,
+      ],
+      {
+        cwd,
+        env: { ...env, PATH: bin + ':' + env.PATH },
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      }
+    );
+  assert.equal(
+    cli('plan', pending, repaired),
+    'base=' + base + '\nneeds_parser=false\n'
   );
-  assert.equal(cli, 'base=' + base + '\nneeds_parser=false\n');
-  rmSync(bin, { recursive: true, force: true });
+  assert.equal(cli('verify', pending, repaired), 'eligible=true\n');
+  // Remote API outage: planning must still succeed. Local net classification
+  // must precede any API calls at the real CLI entry point.
+  writeFileSync(join(bin, 'gh'), '#!/bin/sh\nexit 97\n', { mode: 0o700 });
+  assert.equal(
+    cli('plan', pending, repaired),
+    'base=' + base + '\nneeds_parser=false\n'
+  );
+  assert.throws(
+    () => cli('verify', pending, repaired),
+    (error) => error.status === 1
+  );
 
   write('packages/desktop/app.rs', 'native only\n');
   const native = save('fix: desktop');
@@ -172,7 +204,11 @@ try {
   const reverted = save('revert: unshipped runtime change');
   write('packages/server/src/runtime.test.ts', 'after revert\n');
   const afterRevert = save('test: repair unrelated harness');
-  assert.equal(carry(reverted, afterRevert), false, 'no net runtime remains');
+  assert.equal(
+    carry(reverted, afterRevert, noLookup),
+    false,
+    'no net runtime remains'
+  );
 
   git('switch', '-qc', 'clean', base);
   write('packages/server/src/runtime.test.ts', 'first test\n');
@@ -184,7 +220,18 @@ try {
   );
   write('packages/server/src/runtime.test.ts', 'more tests\n');
   const clean2 = save('test: second test');
-  assert.equal(carry(clean, clean2), false, 'true test-only since last stable');
+  assert.equal(
+    carry(clean, clean2, noLookup),
+    false,
+    'true test-only since last stable'
+  );
+  assert.equal(
+    cli('plan', clean, clean2),
+    'base=' + base + '\nneeds_parser=false\n'
+  );
+  assert.equal(cli('verify', clean, clean2), 'eligible=false\n');
+  assert.equal(cli('verify', reverted, afterRevert), 'eligible=false\n');
+  rmSync(bin, { recursive: true, force: true });
   assert.equal(carry(repaired, clean2, noLookup), false, 'force-diverged push');
 
   git('switch', '-q', 'Venaryo');
@@ -192,7 +239,8 @@ try {
   const lock = save('build: pin dependencies');
   write('packages/server/src/runtime.test.ts', 'after lock\n');
   const lockRepair = save('test: harness after lock');
-  assert.deepEqual(catchupPlan(lock, lockRepair, cwd, readRelease), {
+  assert.deepEqual(catchupPlan(lock, lockRepair, cwd), {
+    tag,
     base,
     needsParser: true,
   });
@@ -207,6 +255,60 @@ try {
   for (const name of ['venaryo-v9.0.0', tag, 'venaryo-v1.9.99'])
     git('tag', '-d', name);
   assert.equal(carry(lock, lockRepair, noLookup), false, 'no usable baseline');
+  // Exercise the actual pinned dependency projection in a range whose
+  // current push is tests-only, but whose earlier change touched the lock.
+  const actualLock = readFileSync(
+    new URL('../../pnpm-lock.yaml', import.meta.url),
+    'utf8'
+  );
+  const { load, dump } = createRequire(import.meta.url)('js-yaml');
+  write('pnpm-lock.yaml', actualLock);
+  const lockBase = save('fix: release the current workspace lock');
+  git('tag', tag, lockBase);
+  published.refOid = git('rev-parse', 'refs/tags/' + tag);
+  const amended = load(actualLock);
+  amended.importers['packages/docs'].devDependencies = {
+    ...amended.importers['packages/docs'].devDependencies,
+    'fixture-docs-only': { specifier: '^1', version: '1.0.0' },
+  };
+  amended.snapshots['fixture-docs-only@1.0.0'] = {};
+  amended.packages['fixture-docs-only@1.0.0'] = {
+    resolution: { integrity: 'docs-only' },
+  };
+  write('pnpm-lock.yaml', dump(amended));
+  const docsLock = save('docs: pin a docs-only dependency');
+  write('packages/server/src/runtime.test.ts', 'test after docs lock\n');
+  const docsRepair = save('test: adjust the harness');
+  assert.equal(changed('server', lockBase, docsRepair, cwd), false);
+  assert.deepEqual(catchupPlan(docsLock, docsRepair, cwd), {
+    tag,
+    base: lockBase,
+    needsParser: true,
+  });
+  assert.equal(
+    carry(docsLock, docsRepair, noLookup),
+    false,
+    'docs-only lock projection never reaches the release API'
+  );
+
+  amended.importers['packages/server'].dependencies['fixture-server-only'] = {
+    specifier: '^1',
+    version: '1.0.0',
+  };
+  amended.snapshots['fixture-server-only@1.0.0'] = {};
+  amended.packages['fixture-server-only@1.0.0'] = {
+    resolution: { integrity: 'server-only' },
+  };
+  write('pnpm-lock.yaml', dump(amended));
+  const realDependency = save('fix: pin a server runtime dependency');
+  write('packages/server/src/runtime.test.ts', 'test after backend lock\n');
+  const dependencyRepair = save('test: adjust the dependency harness');
+  assert.deepEqual(catchupPlan(realDependency, dependencyRepair, cwd), {
+    tag,
+    base: lockBase,
+    needsParser: true,
+  });
+  assert.equal(carry(realDependency, dependencyRepair), true);
   console.log(
     'PASS guarded server catch-up: release metadata, native isolation, net changes, CLI, dependencies and ancestry'
   );

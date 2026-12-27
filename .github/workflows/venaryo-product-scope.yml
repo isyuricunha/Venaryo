@@ -67,7 +67,7 @@ jobs:
           else
             node .github/release/scope.mjs "$PRODUCT" "$BEFORE" "$AFTER" >> "$GITHUB_OUTPUT"
           fi
-      - name: Find a published baseline for a server validation repair
+      - name: Find the local stable baseline for a server validation repair
         id: pending
         if: >-
           github.event_name == 'push' && github.repository == 'isyuricunha/Venaryo'
@@ -75,10 +75,9 @@ jobs:
           && (inputs.product == 'server' || inputs.product == 'container-validation')
           && steps.classify.outputs.eligible == 'false'
         env:
-          GH_TOKEN: ${{ github.token }}
           BEFORE: ${{ github.event.before }}
           AFTER: ${{ github.sha }}
-        run: node .github/release/server-catchup.mjs "$BEFORE" "$AFTER" >> "$GITHUB_OUTPUT"
+        run: node .github/release/server-catchup.mjs plan "$BEFORE" "$AFTER" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         if: steps.pending.outputs.needs_parser == 'true' && steps.dependency-scope.outputs.needed != 'true'
         with:
@@ -87,10 +86,11 @@ jobs:
       - name: Install pinned scope parser for the unreleased range
         if: steps.pending.outputs.needs_parser == 'true' && steps.dependency-scope.outputs.needed != 'true'
         run: npm ci --prefix .github/release --ignore-scripts --no-audit --no-fund
-      - name: Classify net server changes since the stable release
+      - name: Verify pending net server changes against the published baseline
         id: catchup
         if: steps.pending.outputs.base != ''
         env:
-          BASE: ${{ steps.pending.outputs.base }}
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
           AFTER: ${{ github.sha }}
-        run: node .github/release/scope.mjs server "$BASE" "$AFTER" >> "$GITHUB_OUTPUT"
+        run: node .github/release/server-catchup.mjs verify "$BEFORE" "$AFTER" >> "$GITHUB_OUTPUT"

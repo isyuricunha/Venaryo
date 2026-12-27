@@ -32,7 +32,7 @@ function gitTest(args, cwd) {
 // This helper only decides which checks are necessary. Semantic Release still
 // evaluates server-owned commits, and the release writer still requires a
 // successful five-job gate on the current protected branch tip.
-export function catchupPlan(before, after, cwd, readRelease) {
+export function catchupPlan(before, after, cwd) {
   if (![before, after].every((rev) => sha.test(rev))) {
     throw new Error('Invalid catch-up revisions');
   }
@@ -61,24 +61,37 @@ export function catchupPlan(before, after, cwd, readRelease) {
     return null; // Do not select a different version after a rewrite or race.
   }
   if (base === before) return null; // Exact push already proved test-only.
-  const release = readRelease(tag);
-  if (
-    !release ||
-    release.tag_name !== tag ||
-    release.refOid !== git('rev-parse', '--verify', 'refs/tags/' + tag) ||
-    release.draft !== false ||
-    release.prerelease !== false ||
-    typeof release.published_at !== 'string' ||
-    !Number.isFinite(Date.parse(release.published_at))
-  )
-    return null;
   return {
+    tag,
     base,
     needsParser: !gitTest(
       ['diff', '--quiet', base, after, '--', 'pnpm-lock.yaml', 'patches/'],
       cwd
     ),
   };
+}
+
+export function catchupEligible(before, after, cwd, readRelease) {
+  const plan = catchupPlan(before, after, cwd);
+  // Routine validation fixes have no dependency on the Releases API. The
+  // workflow installs the same pinned lockfile parser when the net range
+  // requires it, before deciding whether a remote lookup is necessary.
+  if (!plan || !changed('server', plan.base, after, cwd)) return false;
+  const { tag } = plan;
+  const release = readRelease(tag);
+  return Boolean(
+    release &&
+    release.tag_name === tag &&
+    release.refOid ===
+      execFileSync('git', ['rev-parse', '--verify', 'refs/tags/' + tag], {
+        cwd,
+        encoding: 'utf8',
+      }).trim() &&
+    release.draft === false &&
+    release.prerelease === false &&
+    typeof release.published_at === 'string' &&
+    Number.isFinite(Date.parse(release.published_at))
+  );
 }
 
 // The checkout may predate a newer tag; never infer unreleased work from
@@ -126,12 +139,22 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-  const [before, after] = process.argv.slice(2);
-  const plan = catchupPlan(before, after, process.cwd(), (tag) =>
-    confirmPublished(tag, githubGet)
-  );
-  if (plan) {
-    console.log('base=' + plan.base);
-    console.log('needs_parser=' + plan.needsParser);
+  const [mode, before, after] = process.argv.slice(2);
+  const cwd = process.cwd();
+  if (mode === 'plan') {
+    const plan = catchupPlan(before, after, cwd);
+    if (plan) {
+      console.log('base=' + plan.base);
+      console.log('needs_parser=' + plan.needsParser);
+    }
+  } else if (mode === 'verify') {
+    console.log(
+      'eligible=' +
+        catchupEligible(before, after, cwd, (tag) =>
+          confirmPublished(tag, githubGet)
+        )
+    );
+  } else {
+    throw new Error('Unknown server catch-up mode');
   }
 }
