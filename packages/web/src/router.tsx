@@ -141,7 +141,7 @@ const discoverIndexRoute = createRoute({
   staticData: {
     page: ({ search }) =>
       search.section === 'for-you' ? (
-        <RecommendationsPage />
+        <RecommendationsPage minutes={Number(search.minutes ?? 0)} />
       ) : (
         <DiscoverIndex lastViewId={lastCatalog()} />
       ),

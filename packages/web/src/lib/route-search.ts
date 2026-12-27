@@ -17,7 +17,7 @@ export function parseRouteSearch(search: string): Record<string, unknown> {
 /** A recommendation duration is a whole-minute inclusive ceiling, never a catalog filter. */
 export const recommendationMinuteLimits = [30, 60, 90, 120] as const;
 
-export function recommendationMinutes(raw: unknown) {
+function recommendationMinutes(raw: unknown) {
   return recommendationMinuteLimits.find(
     (limit) => raw === limit || raw === String(limit)
   );

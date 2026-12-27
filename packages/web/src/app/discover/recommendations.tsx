@@ -7,10 +7,7 @@ import { useSearchParam } from '@/hooks/use-search-param';
 import { needsGenre, useViews } from '@/lib/jellyfin/queries';
 import { useFeature } from '@/lib/jellyfin/server-info';
 import { navigate, to } from '@/lib/paths';
-import {
-  recommendationMinuteLimits,
-  recommendationMinutes,
-} from '@/lib/route-search';
+import { recommendationMinuteLimits } from '@/lib/route-search';
 
 const LIMITS = [0, ...recommendationMinuteLimits] as const;
 
@@ -32,12 +29,11 @@ export function RecommendationsLink({
   ) : null;
 }
 
-export function RecommendationsPage() {
+export function RecommendationsPage({ minutes }: { minutes: number }) {
   const supported = useFeature('discovery');
   const genreRequired = useFeature('genreRequired');
   const views = useViews();
-  const [param, setParam] = useSearchParam('minutes');
-  const minutes = recommendationMinutes(param) ?? 0;
+  const [, setParam] = useSearchParam('minutes');
   const available = views.data?.Items ?? [];
   return (
     <PageBody>

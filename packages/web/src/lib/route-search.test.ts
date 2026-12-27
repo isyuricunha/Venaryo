@@ -64,6 +64,11 @@ test('matches a reopened Discover link with a supported, invalid or cleared ceil
   // Load each URL as a fresh deep link; browser tests cover in-app transitions.
   for (const [href, expected] of [
     ['/discover?section=for-you&minutes=30', 30],
+    ['/discover?section=for-you&minutes=%2230%22', 30],
+    ['/discover?section=for-you&minutes=30.0', 30],
+    ['/discover?section=for-you&minutes=30&minutes=60', undefined],
+    ['/discover?section=for-you&minutes=30&minutes=30', undefined],
+    ['/discover?section=for-you&minutes=%5B30%5D', undefined],
     ['/discover?section=for-you&minutes=17', undefined],
     ['/discover?section=for-you', undefined],
   ] as const) {
