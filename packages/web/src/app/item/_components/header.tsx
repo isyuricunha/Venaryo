@@ -46,6 +46,7 @@ import {
 } from '@/features/versions/version-picker';
 import type { BaseItemDto } from '@/lib/jellyfin/types';
 import { useHold } from '@/hooks/use-hold';
+import { usePageShown } from '@/lib/page-shown';
 import { focusDialog, useDialogStart, useRestoreFocus } from '@/lib/input';
 import { CachedImage } from '@/components/cached-image';
 import { trailersOf } from '@/lib/playback/trailers';
@@ -216,10 +217,21 @@ export function Header({
   const discovery = useFeature('discovery');
   const offerInterests =
     discovery && !!item.Id && (item.Type === 'Series' || item.Type === 'Movie');
+  const pageShown = usePageShown();
   const [more, setMore] = React.useState(false);
-  const restoreFocus = useRestoreFocus(more);
+  const returnToMore = React.useRef(true);
+  const closeForNavigation = React.useCallback(() => {
+    returnToMore.current = false;
+    setMore(false);
+  }, []);
+  // Kept pages stay mounted behind playback and other routes; their portals must not.
+  React.useLayoutEffect(() => {
+    if (!pageShown) closeForNavigation();
+  }, [pageShown, closeForNavigation]);
+  const moreOpen = pageShown && more;
+  const restoreFocus = useRestoreFocus(moreOpen);
   const moreBox = React.useRef<HTMLDivElement>(null);
-  useDialogStart(moreBox, more);
+  useDialogStart(moreBox, moreOpen);
   const holdRestart = useHold(
     target ? () => picker.play(target, { startMs: 0, held: true }) : undefined
   );
@@ -233,8 +245,11 @@ export function Header({
       icon={<BiDotsHorizontalRounded />}
       aria-label={t`More`}
       aria-haspopup="dialog"
-      aria-expanded={more}
-      onClick={() => setMore(true)}
+      aria-expanded={moreOpen}
+      onClick={() => {
+        returnToMore.current = true;
+        setMore(true);
+      }}
     />
   );
 
@@ -430,10 +445,13 @@ export function Header({
           <Drawer
             data-ui="dialog"
             data-name="item-more"
-            open={more}
+            open={moreOpen}
             onOpenChange={setMore}
             onOpenAutoFocus={focusDialog}
-            onCloseAutoFocus={restoreFocus}
+            onCloseAutoFocus={(e) => {
+              if (returnToMore.current) restoreFocus(e);
+              else e.preventDefault();
+            }}
             title={item.Name ?? ''}
             titleClass="px-7 [overflow-wrap:anywhere]"
             side={quick ? 'bottom' : 'right'}
@@ -443,31 +461,32 @@ export function Header({
                 : 'overscroll-contain'
             }
           >
-            <div
-              ref={moreBox}
-              data-nav-start
-              className="grid grid-cols-4 gap-x-1 gap-y-4 py-2"
-            >
-              <SecondaryActions
-                item={item}
-                season={season}
-                target={target}
-                resumeMs={resumeMs}
-                caption="item-more-action"
-              />
+            <div ref={moreBox} data-nav-start>
+              {labelled && (
+                <div className="grid grid-cols-4 gap-x-1 gap-y-4 py-2">
+                  <SecondaryActions
+                    item={item}
+                    season={season}
+                    target={target}
+                    resumeMs={resumeMs}
+                    caption="item-more-action"
+                    onLeave={closeForNavigation}
+                  />
+                </div>
+              )}
+              {offerInterests && item.Id && (
+                <InterestMenuActions
+                  id={item.Id}
+                  series={item.Type === 'Series'}
+                  onLeave={closeForNavigation}
+                />
+              )}
+              {labelled && !!links?.length && (
+                <div className="mt-4 border-t border-white/10 pt-4">
+                  <ExternalLinks links={links} />
+                </div>
+              )}
             </div>
-            {offerInterests && item.Id && (
-              <InterestMenuActions
-                id={item.Id}
-                series={item.Type === 'Series'}
-                onLeave={() => setMore(false)}
-              />
-            )}
-            {!!links?.length && (
-              <div className="mt-4 border-t border-white/10 pt-4">
-                <ExternalLinks links={links} />
-              </div>
-            )}
           </Drawer>
         )}
       </div>

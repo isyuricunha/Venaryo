@@ -21,24 +21,30 @@ import { ItemTrailerContext } from './trailer';
 export function TrailerButton({
   item,
   compact,
+  onPlay,
 }: {
   item: BaseItemDto;
   compact?: boolean;
+  onPlay?: () => void;
 }) {
   const trailers = React.useMemo(() => trailersOf(item), [item]);
   const [listing, setListing] = React.useState(false);
   const prefetch = usePrefetchTrailer();
   const behind = React.useContext(ItemTrailerContext);
   if (!trailers.length) return null;
-  const play = (index: number) => navigate(to.trailer(item.Id!, index));
+  const play = (index: number) => {
+    onPlay?.();
+    navigate(to.trailer(item.Id!, index));
+  };
   const count = trailers.length;
   const label = plural(count, { one: 'Trailer', other: 'Trailers' });
-  const open = () =>
-    behind?.shown
-      ? behind.openFull()
-      : trailers.length > 1
-        ? setListing(true)
-        : play(0);
+  const open = () => {
+    if (behind?.shown) {
+      onPlay?.();
+      behind.openFull();
+    } else if (trailers.length > 1) setListing(true);
+    else play(0);
+  };
   return (
     <>
       {compact ? (

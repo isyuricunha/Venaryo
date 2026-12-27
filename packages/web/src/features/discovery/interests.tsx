@@ -120,10 +120,35 @@ export function InterestMenuActions({
   series: boolean;
   onLeave: () => void;
 }) {
-  const { data } = useInterests();
+  const interests = useInterests();
+  const { data } = interests;
   const change = useChange();
   const online = useReachable();
-  if (!data) return null;
+  const section =
+    'mt-4 border-t border-white/10 py-4 first:mt-0 first:border-t-0';
+  if (!data) {
+    return (
+      <div data-ui="item-interest-status" className={section}>
+        <p role="status" className="text-sm text-gray-300">
+          {!online
+            ? t`Connect to load your preferences.`
+            : interests.isError
+              ? t`Could not load your preferences.`
+              : t`Loading…`}
+        </p>
+        {online && interests.isError && (
+          <button
+            type="button"
+            className="mt-1 min-h-10 rounded px-2 text-sm underline focus-visible:outline"
+            onClick={() => void interests.refetch()}
+            disabled={interests.isFetching}
+          >
+            {t`Try again`}
+          </button>
+        )}
+      </div>
+    );
+  }
   const current = data.items.find((i) => i.item === id);
   const followed = !!current?.followed;
   const choices = [
@@ -134,7 +159,7 @@ export function InterestMenuActions({
   return (
     <div
       data-ui="item-interests"
-      className="mt-4 grid grid-cols-3 gap-3 border-t border-white/10 py-4 min-[380px]:grid-cols-4"
+      className={section + ' grid grid-cols-3 gap-3 min-[380px]:grid-cols-4'}
     >
       {series && (
         <MenuAction

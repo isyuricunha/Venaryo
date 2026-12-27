@@ -156,12 +156,14 @@ export function SecondaryActions({
   target,
   resumeMs,
   caption,
+  onLeave,
 }: {
   item: BaseItemDto;
   season?: BaseItemDto;
   target?: BaseItemDto;
   resumeMs: number;
   caption?: string;
+  onLeave?: () => void;
 }) {
   const picker = useVersionPicker();
   const inParty = !!useParty();
@@ -211,7 +213,7 @@ export function SecondaryActions({
       )}
       {offered.trailer && (
         <Captioned ui={caption} name="trailer" label={t`Trailer`}>
-          <TrailerButton item={item} compact={!!caption} />
+          <TrailerButton item={item} compact={!!caption} onPlay={onLeave} />
         </Captioned>
       )}
       {offered.random && (
