@@ -4,13 +4,13 @@ import { Trans } from '@lingui/react/macro';
 import {
   BiCast,
   BiCheck,
-  BiDislike,
+  BiBookmarkMinus,
   BiGroup,
   BiHeart,
   BiListPlus,
   BiShuffle,
   BiShareAlt,
-  BiSolidDislike,
+  BiSolidBookmarkMinus,
   BiSolidHeart,
 } from 'react-icons/bi';
 import { IconButton } from '@aiostreams/ui/button';
@@ -120,7 +120,15 @@ export function Captioned({
       className="flex min-w-0 flex-col items-center gap-1.5 text-center text-xs text-gray-300"
     >
       {children}
-      <span className="w-full truncate">{label}</span>
+      <span
+        className={
+          ui === 'item-more-action'
+            ? 'max-w-full [overflow-wrap:anywhere]'
+            : 'w-full truncate'
+        }
+      >
+        {label}
+      </span>
     </div>
   );
 }
@@ -376,16 +384,21 @@ const ItemToggles = React.memo(function ItemToggles({
         </Captioned>
       )}
       {canDrop && type === 'Series' && (
-        <Captioned ui={caption} name="drop" label={t`Drop`}>
+        <Captioned
+          ui={caption}
+          name="drop"
+          label={dropped ? t`Undrop show` : t`Drop`}
+        >
           <Tooltip
             trigger={
               <IconButton
                 data-ui="item-action"
                 data-name="drop"
                 data-active={dropped || undefined}
+                aria-pressed={dropped}
                 intent={dropped ? 'warning-subtle' : 'gray-subtle'}
                 className="rounded-full"
-                icon={dropped ? <BiSolidDislike /> : <BiDislike />}
+                icon={dropped ? <BiSolidBookmarkMinus /> : <BiBookmarkMinus />}
                 aria-label={dropped ? t`Undrop show` : t`Drop show`}
                 loading={setDropped.isPending}
                 onClick={() => setDropped.mutate({ itemId, dropped: !dropped })}

@@ -2,7 +2,8 @@ import { LANGUAGES, languageName } from '@/lib/languages';
 import React from 'react';
 import { t } from '@lingui/core/macro';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { BiBell, BiLike, BiDislike, BiHide } from 'react-icons/bi';
+import { BiBell, BiBellPlus, BiLike, BiDislike, BiHide } from 'react-icons/bi';
+import type { IconType } from 'react-icons';
 import { toast } from 'sonner';
 import { useKey } from '@/lib/jellyfin/queries';
 import { useReachable } from '@/lib/jellyfin/connection';
@@ -71,18 +72,58 @@ function useChange() {
 
 const button =
   'inline-flex min-h-10 items-center justify-center gap-2 rounded-full bg-white/10 px-4 text-sm font-medium hover:bg-white/20 focus-visible:outline aria-pressed:bg-white aria-pressed:text-black disabled:opacity-50';
-export function InterestButtons({
+function MenuAction({
+  name,
+  label,
+  icon: Icon,
+  pressed,
+  offline,
+  pending,
+  onSelect,
+}: {
+  name: string;
+  label: string;
+  icon: IconType;
+  pressed?: boolean;
+  offline?: boolean;
+  pending?: boolean;
+  onSelect: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      data-ui="item-more-action"
+      data-name={name}
+      data-active={pressed || undefined}
+      aria-pressed={pressed}
+      aria-disabled={offline || pending || undefined}
+      disabled={offline}
+      onClick={() => {
+        if (!pending) onSelect();
+      }}
+      className="group flex min-w-0 flex-col items-center gap-1.5 rounded-lg text-center text-xs text-gray-300 focus-visible:outline focus-visible:outline-2 aria-disabled:opacity-50"
+    >
+      <span className="inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-white/10 text-xl text-white group-hover:bg-white/20 group-aria-pressed:bg-white group-aria-pressed:text-black">
+        <Icon aria-hidden="true" />
+      </span>
+      <span className="max-w-full [overflow-wrap:anywhere]">{label}</span>
+    </button>
+  );
+}
+
+export function InterestMenuActions({
   id,
   series,
+  onLeave,
 }: {
   id: string;
   series: boolean;
+  onLeave: () => void;
 }) {
   const { data } = useInterests();
   const change = useChange();
   const online = useReachable();
-  const supported = useFeature('discovery');
-  if (!supported || !data) return null;
+  if (!data) return null;
   const current = data.items.find((i) => i.item === id);
   const followed = !!current?.followed;
   const choices = [
@@ -91,43 +132,51 @@ export function InterestButtons({
     ['hide', t`Not interested`, BiHide],
   ] as const;
   return (
-    <div className="flex flex-wrap gap-2">
+    <div
+      data-ui="item-interests"
+      className="mt-4 grid grid-cols-3 gap-3 border-t border-white/10 py-4 min-[380px]:grid-cols-4"
+    >
       {series && (
-        <button
-          className={button}
-          disabled={!online || change.isPending}
-          aria-pressed={followed}
-          onClick={() =>
+        <MenuAction
+          name="follow"
+          label={followed ? t`Following` : t`Follow series`}
+          icon={BiBell}
+          pressed={followed}
+          offline={!online}
+          pending={change.isPending}
+          onSelect={() =>
             change.mutate({ action: 'follow', item: id, value: !followed })
           }
-        >
-          <BiBell />
-          {followed ? t`Following` : t`Follow series`}
-        </button>
+        />
       )}
       {choices.map(([value, label, Icon]) => (
-        <button
+        <MenuAction
           key={value}
-          disabled={!online || change.isPending}
-          className={button}
-          aria-pressed={current?.reaction === value}
-          onClick={() =>
+          name={value}
+          label={label}
+          icon={Icon}
+          pressed={current?.reaction === value}
+          offline={!online}
+          pending={change.isPending}
+          onSelect={() =>
             change.mutate({
               action: 'react',
               item: id,
               value: current?.reaction === value ? null : value,
             })
           }
-        >
-          <Icon />
-          {label}
-        </button>
+        />
       ))}
-      {followed && (
-        <button
-          className={button}
-          onClick={() => navigate(to.notices)}
-        >{t`Episode alerts`}</button>
+      {series && followed && (
+        <MenuAction
+          name="episode-alerts"
+          icon={BiBellPlus}
+          label={t`Episode alerts`}
+          onSelect={() => {
+            onLeave();
+            navigate(to.notices);
+          }}
+        />
       )}
     </div>
   );

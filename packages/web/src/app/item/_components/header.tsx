@@ -13,6 +13,8 @@ import { cn } from '@aiostreams/ui/core/styling';
 import { useMediaQuery } from '@aiostreams/ui/hooks/media-query';
 import { currentHost } from '@/lib/hosts';
 import { useSession } from '@/lib/jellyfin/session';
+import { useFeature } from '@/lib/jellyfin/server-info';
+import { InterestMenuActions } from '@/features/discovery/interests';
 import {
   useEpisodes,
   useNextUpFor,
@@ -44,7 +46,7 @@ import {
 } from '@/features/versions/version-picker';
 import type { BaseItemDto } from '@/lib/jellyfin/types';
 import { useHold } from '@/hooks/use-hold';
-import { focusDialog, useDialogStart } from '@/lib/input';
+import { focusDialog, useDialogStart, useRestoreFocus } from '@/lib/input';
 import { CachedImage } from '@/components/cached-image';
 import { trailersOf } from '@/lib/playback/trailers';
 import {
@@ -211,11 +213,29 @@ export function Header({
       offersFavourite(item.Type, !!item.UserData?.IsFavorite) ||
       !!trailersOf(item).length);
   const shown = useQuickActions(item, target);
+  const discovery = useFeature('discovery');
+  const offerInterests =
+    discovery && !!item.Id && (item.Type === 'Series' || item.Type === 'Movie');
   const [more, setMore] = React.useState(false);
+  const restoreFocus = useRestoreFocus(more);
   const moreBox = React.useRef<HTMLDivElement>(null);
   useDialogStart(moreBox, more);
   const holdRestart = useHold(
     target ? () => picker.play(target, { startMs: 0, held: true }) : undefined
+  );
+
+  const moreTrigger = (
+    <IconButton
+      data-ui="item-action"
+      data-name="more"
+      intent="gray-subtle"
+      className="rounded-full"
+      icon={<BiDotsHorizontalRounded />}
+      aria-label={t`More`}
+      aria-haspopup="dialog"
+      aria-expanded={more}
+      onClick={() => setMore(true)}
+    />
   );
 
   return (
@@ -366,6 +386,9 @@ export function Header({
               resumeMs={resumeMs}
             />
           )}
+          {!labelled && offerInterests && (
+            <Tooltip trigger={moreTrigger}>{t`More`}</Tooltip>
+          )}
           {!labelled && !!links?.length && (
             <span
               data-ui="item-actions-divider"
@@ -399,27 +422,26 @@ export function Header({
               label={t`More`}
               order={shown.length}
             >
-              <IconButton
-                data-ui="item-action"
-                data-name="more"
-                intent="gray-subtle"
-                className="rounded-full"
-                icon={<BiDotsHorizontalRounded />}
-                aria-label={t`More`}
-                onClick={() => setMore(true)}
-              />
+              {moreTrigger}
             </Captioned>
           </div>
         )}
-        {labelled && (
+        {(labelled || offerInterests) && (
           <Drawer
             data-ui="dialog"
             data-name="item-more"
             open={more}
             onOpenChange={setMore}
             onOpenAutoFocus={focusDialog}
+            onCloseAutoFocus={restoreFocus}
             title={item.Name ?? ''}
-            side="bottom"
+            titleClass="px-7 [overflow-wrap:anywhere]"
+            side={quick ? 'bottom' : 'right'}
+            contentClass={
+              quick
+                ? 'max-h-[85vh] overscroll-contain pb-[calc(1rem+env(safe-area-inset-bottom))]'
+                : 'overscroll-contain'
+            }
           >
             <div
               ref={moreBox}
@@ -434,6 +456,13 @@ export function Header({
                 caption="item-more-action"
               />
             </div>
+            {offerInterests && item.Id && (
+              <InterestMenuActions
+                id={item.Id}
+                series={item.Type === 'Series'}
+                onLeave={() => setMore(false)}
+              />
+            )}
             {!!links?.length && (
               <div className="mt-4 border-t border-white/10 pt-4">
                 <ExternalLinks links={links} />
