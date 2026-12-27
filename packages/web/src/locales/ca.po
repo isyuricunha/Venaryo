@@ -161,10 +161,6 @@ msgstr ""
 msgid "{left} left"
 msgstr ""
 
-#: src/features/discovery/rows.tsx
-msgid "{m} min"
-msgstr ""
-
 #: src/features/party/not-in-party.tsx
 msgid "{members, plural, one {# watching} other {# watching}}"
 msgstr ""
@@ -683,7 +679,7 @@ msgstr ""
 msgid "Any language"
 msgstr ""
 
-#: src/features/discovery/rows.tsx
+#: src/app/discover/recommendations.tsx
 msgid "Any length"
 msgstr ""
 
@@ -1035,6 +1031,7 @@ msgid "Casual"
 msgstr ""
 
 #: src/app/discover/page.tsx
+#: src/app/discover/recommendations.tsx
 msgid "Catalog"
 msgstr ""
 
@@ -1410,6 +1407,10 @@ msgstr ""
 
 #: src/app/live-tv/page.tsx
 msgid "Could not load Live TV"
+msgstr ""
+
+#: src/features/discovery/rows.tsx
+msgid "Could not load recommendations."
 msgstr ""
 
 #: src/app/calendar/page.tsx
@@ -2808,8 +2809,10 @@ msgstr ""
 msgid "Loading notices…"
 msgstr ""
 
+#: src/app/discover/recommendations.tsx
 #: src/app/settings/_components/version-settings.tsx
 #: src/app/settings/streaming.tsx
+#: src/features/discovery/rows.tsx
 msgid "Loading…"
 msgstr ""
 
@@ -3251,6 +3254,10 @@ msgstr ""
 msgid "No playlists yet. Make one here, or add a title to one from its menu."
 msgstr ""
 
+#: src/features/discovery/rows.tsx
+msgid "No recommendations yet."
+msgstr ""
+
 #: src/lib/jellyfin/servers.ts
 msgid "No server answered at that address."
 msgstr ""
@@ -3315,6 +3322,7 @@ msgstr ""
 msgid "Not aired yet"
 msgstr ""
 
+#: src/app/discover/recommendations.tsx
 #: src/lib/playback/video.ts
 msgid "Not available"
 msgstr ""
@@ -3883,6 +3891,7 @@ msgstr ""
 msgid "Pick the version to download."
 msgstr ""
 
+#: src/app/discover/recommendations.tsx
 #: src/features/discovery/rows.tsx
 msgid "Picked for you"
 msgstr ""
@@ -4666,6 +4675,7 @@ msgstr ""
 msgid "Runs at a different speed to the video"
 msgstr ""
 
+#: src/app/discover/recommendations.tsx
 #: src/components/media/sort-picker.tsx
 msgid "Runtime"
 msgstr ""
@@ -6143,10 +6153,6 @@ msgstr ""
 msgid "Three days"
 msgstr ""
 
-#: src/features/discovery/rows.tsx
-msgid "Time available"
-msgstr ""
-
 #: src/app/settings/interface.tsx
 msgid "Time format"
 msgstr ""
@@ -6372,6 +6378,10 @@ msgstr ""
 
 #: src/features/player/next-episode.tsx
 msgid "Up next: {upNext}"
+msgstr ""
+
+#: src/app/discover/recommendations.tsx
+msgid "Up to {limit} min"
 msgstr ""
 
 #: src/app/settings/browsing.tsx

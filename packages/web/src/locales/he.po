@@ -162,10 +162,6 @@ msgstr "המקש {key} כבר משמש עבור {taken}"
 msgid "{left} left"
 msgstr "נותרו {left}"
 
-#: src/features/discovery/rows.tsx
-msgid "{m} min"
-msgstr ""
-
 #: src/features/party/not-in-party.tsx
 msgid "{members, plural, one {# watching} other {# watching}}"
 msgstr "{members, plural, one {צופה אחד} two {# צופים} other {# צופים}}"
@@ -684,7 +680,7 @@ msgstr "שרת תיווך אחר"
 msgid "Any language"
 msgstr ""
 
-#: src/features/discovery/rows.tsx
+#: src/app/discover/recommendations.tsx
 msgid "Any length"
 msgstr ""
 
@@ -1036,6 +1032,7 @@ msgid "Casual"
 msgstr "יומיומי"
 
 #: src/app/discover/page.tsx
+#: src/app/discover/recommendations.tsx
 msgid "Catalog"
 msgstr "קטלוג"
 
@@ -1412,6 +1409,10 @@ msgstr "לא ניתן להציג את רשימת הפרקים"
 #: src/app/live-tv/page.tsx
 msgid "Could not load Live TV"
 msgstr "לא ניתן לטעון טלוויזיה בשידור חי"
+
+#: src/features/discovery/rows.tsx
+msgid "Could not load recommendations."
+msgstr ""
 
 #: src/app/calendar/page.tsx
 msgid "Could not load the calendar"
@@ -2809,8 +2810,10 @@ msgstr "טעינה"
 msgid "Loading notices…"
 msgstr ""
 
+#: src/app/discover/recommendations.tsx
 #: src/app/settings/_components/version-settings.tsx
 #: src/app/settings/streaming.tsx
+#: src/features/discovery/rows.tsx
 msgid "Loading…"
 msgstr "בטעינה…"
 
@@ -3252,6 +3255,10 @@ msgstr "לא נמצאה גרסה שניתן לנגן"
 msgid "No playlists yet. Make one here, or add a title to one from its menu."
 msgstr "עדיין אין רשימות צפייה. אפשר ליצור אחת כאן או להוסיף כותר לרשימה דרך התפריט שלו."
 
+#: src/features/discovery/rows.tsx
+msgid "No recommendations yet."
+msgstr ""
+
 #: src/lib/jellyfin/servers.ts
 msgid "No server answered at that address."
 msgstr "אף שרת לא ענה בכתובת הזאת."
@@ -3316,6 +3323,7 @@ msgstr "מהירות רגילה"
 msgid "Not aired yet"
 msgstr "טרם שודר"
 
+#: src/app/discover/recommendations.tsx
 #: src/lib/playback/video.ts
 msgid "Not available"
 msgstr ""
@@ -3884,6 +3892,7 @@ msgstr "יש לבחור את השורה שנשמעה ב־{heardAt}."
 msgid "Pick the version to download."
 msgstr "יש לבחור את הגרסה להורדה."
 
+#: src/app/discover/recommendations.tsx
 #: src/features/discovery/rows.tsx
 msgid "Picked for you"
 msgstr ""
@@ -4667,6 +4676,7 @@ msgstr "אין מספיק נתונים לניגון רציף"
 msgid "Runs at a different speed to the video"
 msgstr "קצב הכתוביות שונה מקצב הווידאו"
 
+#: src/app/discover/recommendations.tsx
 #: src/components/media/sort-picker.tsx
 msgid "Runtime"
 msgstr "משך"
@@ -6144,10 +6154,6 @@ msgstr "הזמנים רחוקים מדי מכדי להתאים לאותה שור
 msgid "Three days"
 msgstr "שלושה ימים"
 
-#: src/features/discovery/rows.tsx
-msgid "Time available"
-msgstr ""
-
 #: src/app/settings/interface.tsx
 msgid "Time format"
 msgstr "תבנית שעה"
@@ -6374,6 +6380,10 @@ msgstr "הבא בתור"
 #: src/features/player/next-episode.tsx
 msgid "Up next: {upNext}"
 msgstr "הבא בתור: {upNext}"
+
+#: src/app/discover/recommendations.tsx
+msgid "Up to {limit} min"
+msgstr ""
 
 #: src/app/settings/browsing.tsx
 msgid "Up to {MAX_FEATURED}, mixed together. Left empty, your first movie and show libraries are featured."

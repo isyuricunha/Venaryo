@@ -163,10 +163,6 @@ msgstr "{key} 已被 {taken} 占用"
 msgid "{left} left"
 msgstr "剩余 {left}"
 
-#: src/features/discovery/rows.tsx
-msgid "{m} min"
-msgstr ""
-
 #: src/features/party/not-in-party.tsx
 msgid "{members, plural, one {# watching} other {# watching}}"
 msgstr "{members, plural, one {# 人正在观看} other {# 人正在观看}}"
@@ -690,7 +686,7 @@ msgstr "其他中继服务器"
 msgid "Any language"
 msgstr ""
 
-#: src/features/discovery/rows.tsx
+#: src/app/discover/recommendations.tsx
 msgid "Any length"
 msgstr ""
 
@@ -1045,6 +1041,7 @@ msgid "Casual"
 msgstr "休闲"
 
 #: src/app/discover/page.tsx
+#: src/app/discover/recommendations.tsx
 msgid "Catalog"
 msgstr "目录"
 
@@ -1431,6 +1428,10 @@ msgstr "无法列出剧集"
 #, fuzzy
 msgid "Could not load Live TV"
 msgstr "无法加载其作品"
+
+#: src/features/discovery/rows.tsx
+msgid "Could not load recommendations."
+msgstr ""
 
 #: src/app/calendar/page.tsx
 msgid "Could not load the calendar"
@@ -2847,8 +2848,10 @@ msgstr "正在加载"
 msgid "Loading notices…"
 msgstr ""
 
+#: src/app/discover/recommendations.tsx
 #: src/app/settings/_components/version-settings.tsx
 #: src/app/settings/streaming.tsx
+#: src/features/discovery/rows.tsx
 msgid "Loading…"
 msgstr "正在加载…"
 
@@ -3302,6 +3305,10 @@ msgstr "找不到可播放的版本"
 msgid "No playlists yet. Make one here, or add a title to one from its menu."
 msgstr "还没有播放列表。你可以在这里新建播放列表，也可以从内容菜单将其添加到播放列表。"
 
+#: src/features/discovery/rows.tsx
+msgid "No recommendations yet."
+msgstr ""
+
 #: src/lib/jellyfin/servers.ts
 msgid "No server answered at that address."
 msgstr "该地址上的服务器没有响应。"
@@ -3370,6 +3377,7 @@ msgstr "正常速度"
 msgid "Not aired yet"
 msgstr "尚未检查。"
 
+#: src/app/discover/recommendations.tsx
 #: src/lib/playback/video.ts
 msgid "Not available"
 msgstr ""
@@ -3944,6 +3952,7 @@ msgstr "选择你在 {heardAt} 听到的台词。"
 msgid "Pick the version to download."
 msgstr "选择要下载的版本。"
 
+#: src/app/discover/recommendations.tsx
 #: src/features/discovery/rows.tsx
 msgid "Picked for you"
 msgstr ""
@@ -4748,6 +4757,7 @@ msgstr ""
 msgid "Runs at a different speed to the video"
 msgstr "播放速度与视频不同"
 
+#: src/app/discover/recommendations.tsx
 #: src/components/media/sort-picker.tsx
 msgid "Runtime"
 msgstr ""
@@ -6261,10 +6271,6 @@ msgstr "这两句间隔太远，无法视为同一句台词。请尝试其他台
 msgid "Three days"
 msgstr "三天"
 
-#: src/features/discovery/rows.tsx
-msgid "Time available"
-msgstr ""
-
 #: src/app/settings/interface.tsx
 msgid "Time format"
 msgstr ""
@@ -6494,6 +6500,10 @@ msgstr "接下来播放"
 #: src/features/player/next-episode.tsx
 msgid "Up next: {upNext}"
 msgstr "接下来播放：{upNext}"
+
+#: src/app/discover/recommendations.tsx
+msgid "Up to {limit} min"
+msgstr ""
 
 #: src/app/settings/browsing.tsx
 #, fuzzy

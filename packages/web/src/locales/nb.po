@@ -163,10 +163,6 @@ msgstr "{key} er allerede brukt av {taken}"
 msgid "{left} left"
 msgstr "{left} igjen"
 
-#: src/features/discovery/rows.tsx
-msgid "{m} min"
-msgstr ""
-
 #: src/features/party/not-in-party.tsx
 msgid "{members, plural, one {# watching} other {# watching}}"
 msgstr "{members, plural, one {# ser på} other {# ser på}}"
@@ -686,7 +682,7 @@ msgstr "Et annet relé"
 msgid "Any language"
 msgstr ""
 
-#: src/features/discovery/rows.tsx
+#: src/app/discover/recommendations.tsx
 msgid "Any length"
 msgstr ""
 
@@ -1038,6 +1034,7 @@ msgid "Casual"
 msgstr "Uformell"
 
 #: src/app/discover/page.tsx
+#: src/app/discover/recommendations.tsx
 msgid "Catalog"
 msgstr "Katalog"
 
@@ -1419,6 +1416,10 @@ msgstr "Kunne ikke liste episodene"
 #: src/app/live-tv/page.tsx
 msgid "Could not load Live TV"
 msgstr "Kunne ikke laste direkte-TV"
+
+#: src/features/discovery/rows.tsx
+msgid "Could not load recommendations."
+msgstr ""
 
 #: src/app/calendar/page.tsx
 msgid "Could not load the calendar"
@@ -2820,8 +2821,10 @@ msgstr "Laster"
 msgid "Loading notices…"
 msgstr ""
 
+#: src/app/discover/recommendations.tsx
 #: src/app/settings/_components/version-settings.tsx
 #: src/app/settings/streaming.tsx
+#: src/features/discovery/rows.tsx
 msgid "Loading…"
 msgstr "Laster …"
 
@@ -3269,6 +3272,10 @@ msgstr "Fant ingen spillbar versjon"
 msgid "No playlists yet. Make one here, or add a title to one from its menu."
 msgstr "Ingen spillelister ennå. Lag en her, eller legg til en tittel i en fra menyen dens."
 
+#: src/features/discovery/rows.tsx
+msgid "No recommendations yet."
+msgstr ""
+
 #: src/lib/jellyfin/servers.ts
 msgid "No server answered at that address."
 msgstr "Ingen server svarte på den adressen."
@@ -3334,6 +3341,7 @@ msgstr "Normal hastighet"
 msgid "Not aired yet"
 msgstr "Ikke sendt ennå"
 
+#: src/app/discover/recommendations.tsx
 #: src/lib/playback/video.ts
 msgid "Not available"
 msgstr ""
@@ -3904,6 +3912,7 @@ msgstr "Velg replikken du hørte ved {heardAt}."
 msgid "Pick the version to download."
 msgstr "Velg versjonen som skal lastes ned."
 
+#: src/app/discover/recommendations.tsx
 #: src/features/discovery/rows.tsx
 msgid "Picked for you"
 msgstr ""
@@ -4693,6 +4702,7 @@ msgstr ""
 msgid "Runs at a different speed to the video"
 msgstr "Går i en annen hastighet enn videoen"
 
+#: src/app/discover/recommendations.tsx
 #: src/components/media/sort-picker.tsx
 msgid "Runtime"
 msgstr "Spilletid"
@@ -6186,10 +6196,6 @@ msgstr "De var for langt fra hverandre til å være én replikk. Prøv en annen 
 msgid "Three days"
 msgstr "Tre dager"
 
-#: src/features/discovery/rows.tsx
-msgid "Time available"
-msgstr ""
-
 #: src/app/settings/interface.tsx
 msgid "Time format"
 msgstr "Tidsformat"
@@ -6418,6 +6424,10 @@ msgstr "Neste"
 #: src/features/player/next-episode.tsx
 msgid "Up next: {upNext}"
 msgstr "Neste: {upNext}"
+
+#: src/app/discover/recommendations.tsx
+msgid "Up to {limit} min"
+msgstr ""
 
 #: src/app/settings/browsing.tsx
 msgid "Up to {MAX_FEATURED}, mixed together. Left empty, your first movie and show libraries are featured."

@@ -163,10 +163,6 @@ msgstr "{key} sudah digunakan oleh {taken}"
 msgid "{left} left"
 msgstr "{left} tersisa"
 
-#: src/features/discovery/rows.tsx
-msgid "{m} min"
-msgstr ""
-
 #: src/features/party/not-in-party.tsx
 msgid "{members, plural, one {# watching} other {# watching}}"
 msgstr "{members, plural, one {# menonton} other {# menonton}}"
@@ -688,7 +684,7 @@ msgstr "Relay lain"
 msgid "Any language"
 msgstr ""
 
-#: src/features/discovery/rows.tsx
+#: src/app/discover/recommendations.tsx
 msgid "Any length"
 msgstr ""
 
@@ -1042,6 +1038,7 @@ msgid "Casual"
 msgstr "Santai"
 
 #: src/app/discover/page.tsx
+#: src/app/discover/recommendations.tsx
 msgid "Catalog"
 msgstr "Katalog"
 
@@ -1425,6 +1422,10 @@ msgstr "Tidak dapat menampilkan daftar episode"
 #: src/app/live-tv/page.tsx
 msgid "Could not load Live TV"
 msgstr "Tidak dapat memuat siaran TV langsung"
+
+#: src/features/discovery/rows.tsx
+msgid "Could not load recommendations."
+msgstr ""
 
 #: src/app/calendar/page.tsx
 msgid "Could not load the calendar"
@@ -2834,8 +2835,10 @@ msgstr "Memuat"
 msgid "Loading notices…"
 msgstr ""
 
+#: src/app/discover/recommendations.tsx
 #: src/app/settings/_components/version-settings.tsx
 #: src/app/settings/streaming.tsx
+#: src/features/discovery/rows.tsx
 msgid "Loading…"
 msgstr "Memuat…"
 
@@ -3285,6 +3288,10 @@ msgstr "Tidak ditemukan versi yang dapat diputar"
 msgid "No playlists yet. Make one here, or add a title to one from its menu."
 msgstr "Belum ada daftar putar. Buat di sini, atau tambahkan judul ke daftar putar melalui menu judul tersebut."
 
+#: src/features/discovery/rows.tsx
+msgid "No recommendations yet."
+msgstr ""
+
 #: src/lib/jellyfin/servers.ts
 msgid "No server answered at that address."
 msgstr "Tidak ada server yang merespons di alamat tersebut."
@@ -3351,6 +3358,7 @@ msgstr "Kecepatan normal"
 msgid "Not aired yet"
 msgstr "Belum tayang"
 
+#: src/app/discover/recommendations.tsx
 #: src/lib/playback/video.ts
 msgid "Not available"
 msgstr ""
@@ -3924,6 +3932,7 @@ msgstr "Pilih dialog yang Anda dengar pada {heardAt}."
 msgid "Pick the version to download."
 msgstr "Pilih versi yang akan diunduh."
 
+#: src/app/discover/recommendations.tsx
 #: src/features/discovery/rows.tsx
 msgid "Picked for you"
 msgstr ""
@@ -4720,6 +4729,7 @@ msgstr ""
 msgid "Runs at a different speed to the video"
 msgstr "Berjalan dengan kecepatan yang berbeda dari video"
 
+#: src/app/discover/recommendations.tsx
 #: src/components/media/sort-picker.tsx
 msgid "Runtime"
 msgstr ""
@@ -6227,10 +6237,6 @@ msgstr "Jarak waktunya terlalu jauh untuk dianggap sebagai satu dialog. Coba dia
 msgid "Three days"
 msgstr "Tiga hari"
 
-#: src/features/discovery/rows.tsx
-msgid "Time available"
-msgstr ""
-
 #: src/app/settings/interface.tsx
 msgid "Time format"
 msgstr ""
@@ -6459,6 +6465,10 @@ msgstr "Berikutnya ditonton"
 #: src/features/player/next-episode.tsx
 msgid "Up next: {upNext}"
 msgstr "Berikutnya ditonton: {upNext}"
+
+#: src/app/discover/recommendations.tsx
+msgid "Up to {limit} min"
+msgstr ""
 
 #: src/app/settings/browsing.tsx
 #, fuzzy

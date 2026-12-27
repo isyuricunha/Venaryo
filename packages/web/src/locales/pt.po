@@ -163,10 +163,6 @@ msgstr "{key} já está atribuída a {taken}"
 msgid "{left} left"
 msgstr "Faltam {left}"
 
-#: src/features/discovery/rows.tsx
-msgid "{m} min"
-msgstr "{m} min"
-
 #: src/features/party/not-in-party.tsx
 msgid "{members, plural, one {# watching} other {# watching}}"
 msgstr "{members, plural, one {# a ver} other {# a ver}}"
@@ -692,7 +688,7 @@ msgstr "Outro retransmissor"
 msgid "Any language"
 msgstr "Qualquer idioma"
 
-#: src/features/discovery/rows.tsx
+#: src/app/discover/recommendations.tsx
 msgid "Any length"
 msgstr "Qualquer duração"
 
@@ -1045,6 +1041,7 @@ msgid "Casual"
 msgstr "Casual"
 
 #: src/app/discover/page.tsx
+#: src/app/discover/recommendations.tsx
 msgid "Catalog"
 msgstr "Catálogo"
 
@@ -1431,6 +1428,10 @@ msgstr "Não foi possível listar os episódios"
 #, fuzzy
 msgid "Could not load Live TV"
 msgstr "Falha ao aceder à TV em direto"
+
+#: src/features/discovery/rows.tsx
+msgid "Could not load recommendations."
+msgstr ""
 
 #: src/app/calendar/page.tsx
 msgid "Could not load the calendar"
@@ -2844,8 +2845,10 @@ msgstr "A carregar"
 msgid "Loading notices…"
 msgstr ""
 
+#: src/app/discover/recommendations.tsx
 #: src/app/settings/_components/version-settings.tsx
 #: src/app/settings/streaming.tsx
+#: src/features/discovery/rows.tsx
 msgid "Loading…"
 msgstr "A carregar…"
 
@@ -3299,6 +3302,10 @@ msgstr "Não foi encontrada nenhuma versão reproduzível"
 msgid "No playlists yet. Make one here, or add a title to one from its menu."
 msgstr "Ainda não há listas de reprodução. Crie uma aqui, ou adicione um título a uma a partir do menu dele."
 
+#: src/features/discovery/rows.tsx
+msgid "No recommendations yet."
+msgstr ""
+
 #: src/lib/jellyfin/servers.ts
 msgid "No server answered at that address."
 msgstr "Nenhum servidor respondeu nesse endereço."
@@ -3367,6 +3374,7 @@ msgstr "Velocidade normal"
 msgid "Not aired yet"
 msgstr "Ainda não verificado."
 
+#: src/app/discover/recommendations.tsx
 #: src/lib/playback/video.ts
 msgid "Not available"
 msgstr "Indisponível"
@@ -3941,6 +3949,7 @@ msgstr "Escolha a fala que ouviu aos {heardAt}."
 msgid "Pick the version to download."
 msgstr "Escolha a versão a transferir."
 
+#: src/app/discover/recommendations.tsx
 #: src/features/discovery/rows.tsx
 msgid "Picked for you"
 msgstr "Para você"
@@ -4735,6 +4744,7 @@ msgstr ""
 msgid "Runs at a different speed to the video"
 msgstr "Corre a uma velocidade diferente da do vídeo"
 
+#: src/app/discover/recommendations.tsx
 #: src/components/media/sort-picker.tsx
 msgid "Runtime"
 msgstr ""
@@ -6244,10 +6254,6 @@ msgstr "Estavam demasiado afastados para serem a mesma fala. Experimente outra f
 msgid "Three days"
 msgstr "Três dias"
 
-#: src/features/discovery/rows.tsx
-msgid "Time available"
-msgstr "Tempo disponível"
-
 #: src/app/settings/interface.tsx
 msgid "Time format"
 msgstr ""
@@ -6477,6 +6483,10 @@ msgstr "A seguir"
 #: src/features/player/next-episode.tsx
 msgid "Up next: {upNext}"
 msgstr "A seguir: {upNext}"
+
+#: src/app/discover/recommendations.tsx
+msgid "Up to {limit} min"
+msgstr ""
 
 #: src/app/settings/browsing.tsx
 #, fuzzy

@@ -158,10 +158,6 @@ msgstr "{key} is taken by {taken}"
 msgid "{left} left"
 msgstr "{left} left"
 
-#: src/features/discovery/rows.tsx
-msgid "{m} min"
-msgstr "{m} min"
-
 #: src/features/party/not-in-party.tsx
 msgid "{members, plural, one {# watching} other {# watching}}"
 msgstr "{members, plural, one {# watching} other {# watching}}"
@@ -680,7 +676,7 @@ msgstr "Another relay"
 msgid "Any language"
 msgstr "Any language"
 
-#: src/features/discovery/rows.tsx
+#: src/app/discover/recommendations.tsx
 msgid "Any length"
 msgstr "Any length"
 
@@ -1032,6 +1028,7 @@ msgid "Casual"
 msgstr "Casual"
 
 #: src/app/discover/page.tsx
+#: src/app/discover/recommendations.tsx
 msgid "Catalog"
 msgstr "Catalog"
 
@@ -1408,6 +1405,10 @@ msgstr "Could not list the episodes"
 #: src/app/live-tv/page.tsx
 msgid "Could not load Live TV"
 msgstr "Could not load Live TV"
+
+#: src/features/discovery/rows.tsx
+msgid "Could not load recommendations."
+msgstr "Could not load recommendations."
 
 #: src/app/calendar/page.tsx
 msgid "Could not load the calendar"
@@ -2805,8 +2806,10 @@ msgstr "Loading"
 msgid "Loading notices…"
 msgstr "Loading notices…"
 
+#: src/app/discover/recommendations.tsx
 #: src/app/settings/_components/version-settings.tsx
 #: src/app/settings/streaming.tsx
+#: src/features/discovery/rows.tsx
 msgid "Loading…"
 msgstr "Loading…"
 
@@ -3248,6 +3251,10 @@ msgstr "No playable version was found"
 msgid "No playlists yet. Make one here, or add a title to one from its menu."
 msgstr "No playlists yet. Make one here, or add a title to one from its menu."
 
+#: src/features/discovery/rows.tsx
+msgid "No recommendations yet."
+msgstr "No recommendations yet."
+
 #: src/lib/jellyfin/servers.ts
 msgid "No server answered at that address."
 msgstr "No server answered at that address."
@@ -3312,6 +3319,7 @@ msgstr "Normal speed"
 msgid "Not aired yet"
 msgstr "Not aired yet"
 
+#: src/app/discover/recommendations.tsx
 #: src/lib/playback/video.ts
 msgid "Not available"
 msgstr "Not available"
@@ -3880,6 +3888,7 @@ msgstr "Pick the line you heard at {heardAt}."
 msgid "Pick the version to download."
 msgstr "Pick the version to download."
 
+#: src/app/discover/recommendations.tsx
 #: src/features/discovery/rows.tsx
 msgid "Picked for you"
 msgstr "Picked for you"
@@ -4663,6 +4672,7 @@ msgstr "Running short of data"
 msgid "Runs at a different speed to the video"
 msgstr "Runs at a different speed to the video"
 
+#: src/app/discover/recommendations.tsx
 #: src/components/media/sort-picker.tsx
 msgid "Runtime"
 msgstr "Runtime"
@@ -6140,10 +6150,6 @@ msgstr "Those were too far apart to be one line. Try another line."
 msgid "Three days"
 msgstr "Three days"
 
-#: src/features/discovery/rows.tsx
-msgid "Time available"
-msgstr "Time available"
-
 #: src/app/settings/interface.tsx
 msgid "Time format"
 msgstr "Time format"
@@ -6370,6 +6376,10 @@ msgstr "Up next"
 #: src/features/player/next-episode.tsx
 msgid "Up next: {upNext}"
 msgstr "Up next: {upNext}"
+
+#: src/app/discover/recommendations.tsx
+msgid "Up to {limit} min"
+msgstr "Up to {limit} min"
 
 #: src/app/settings/browsing.tsx
 msgid "Up to {MAX_FEATURED}, mixed together. Left empty, your first movie and show libraries are featured."
