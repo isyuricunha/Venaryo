@@ -1270,6 +1270,10 @@ msgid "Connect over HTTPS to enable notifications."
 msgstr ""
 
 #: src/features/discovery/interests.tsx
+msgid "Connect to load your preferences."
+msgstr ""
+
+#: src/features/discovery/interests.tsx
 msgid "Connected"
 msgstr ""
 
@@ -1469,6 +1473,10 @@ msgstr "Kunne ikke laste katalogene dine"
 #: src/app/favourites/page.tsx
 msgid "Could not load your favourites"
 msgstr "Kunne ikke laste favorittene dine"
+
+#: src/features/discovery/interests.tsx
+msgid "Could not load your preferences."
+msgstr ""
 
 #: src/app/sign-in/page.tsx
 msgid "Could not open your session. Sign in with Discord again."
@@ -2824,6 +2832,7 @@ msgstr ""
 #: src/app/discover/recommendations.tsx
 #: src/app/settings/_components/version-settings.tsx
 #: src/app/settings/streaming.tsx
+#: src/features/discovery/interests.tsx
 #: src/features/discovery/rows.tsx
 msgid "Loading…"
 msgstr "Laster …"
@@ -6300,6 +6309,7 @@ msgstr "Feilsøking"
 #: src/app/item/_components/title-notices.tsx
 #: src/app/sign-in/page.tsx
 #: src/components/media/random-pick.tsx
+#: src/features/discovery/interests.tsx
 #: src/features/notices/inbox.tsx
 #: src/features/party/not-in-party.tsx
 #: src/features/versions/version-list.tsx
