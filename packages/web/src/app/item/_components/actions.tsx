@@ -133,6 +133,23 @@ export function Captioned({
   );
 }
 
+/** Visible sheet labels don't need a popup that consumes the remote's first Back. */
+function ActionTip({
+  caption,
+  trigger,
+  children,
+}: {
+  caption?: string;
+  trigger: React.ReactElement;
+  children: React.ReactNode;
+}) {
+  return caption === 'item-more-action' ? (
+    trigger
+  ) : (
+    <Tooltip trigger={trigger}>{children}</Tooltip>
+  );
+}
+
 export function SecondaryActions({
   item,
   season,
@@ -154,7 +171,8 @@ export function SecondaryActions({
     <>
       {offered.share && shareUrl && (
         <Captioned ui={caption} name="share" label={t`Share`}>
-          <Tooltip
+          <ActionTip
+            caption={caption}
             trigger={
               <IconButton
                 data-ui="item-action"
@@ -188,7 +206,7 @@ export function SecondaryActions({
             }
           >
             <Trans>Share title</Trans>
-          </Tooltip>
+          </ActionTip>
         </Captioned>
       )}
       {offered.trailer && (
@@ -198,7 +216,8 @@ export function SecondaryActions({
       )}
       {offered.random && (
         <Captioned ui={caption} name="random" label={t`Random`}>
-          <Tooltip
+          <ActionTip
+            caption={caption}
             trigger={
               <IconButton
                 data-ui="item-action"
@@ -212,7 +231,7 @@ export function SecondaryActions({
             }
           >
             <Trans>Random episode</Trans>
-          </Tooltip>
+          </ActionTip>
         </Captioned>
       )}
       {offered.party && (
@@ -221,7 +240,8 @@ export function SecondaryActions({
           name="party"
           label={inParty ? t`Watch party` : t`Watch together`}
         >
-          <Tooltip
+          <ActionTip
+            caption={caption}
             trigger={
               <IconButton
                 data-ui="item-action"
@@ -247,12 +267,13 @@ export function SecondaryActions({
             }
           >
             {inParty ? t`Watch party` : t`Watch together`}
-          </Tooltip>
+          </ActionTip>
         </Captioned>
       )}
       {target && offered['play-on'] && (
         <Captioned ui={caption} name="play-on" label={t`Play on`}>
-          <Tooltip
+          <ActionTip
+            caption={caption}
             trigger={
               <IconButton
                 data-ui="item-action"
@@ -268,12 +289,13 @@ export function SecondaryActions({
             }
           >
             <Trans>Play on another device</Trans>
-          </Tooltip>
+          </ActionTip>
         </Captioned>
       )}
       {offered['add-to-playlist'] && (
         <Captioned ui={caption} name="add-to-playlist" label={t`Playlist`}>
-          <Tooltip
+          <ActionTip
+            caption={caption}
             trigger={
               <IconButton
                 data-ui="item-action"
@@ -287,7 +309,7 @@ export function SecondaryActions({
             }
           >
             <Trans>Add to playlist</Trans>
-          </Tooltip>
+          </ActionTip>
         </Captioned>
       )}
       <ItemToggles
@@ -340,8 +362,19 @@ const ItemToggles = React.memo(function ItemToggles({
   return (
     <>
       {type !== 'BoxSet' && (
-        <Captioned ui={caption} name="watched" label={t`Watched`}>
-          <Tooltip
+        <Captioned
+          ui={caption}
+          name="watched"
+          label={
+            caption === 'item-more-action'
+              ? played
+                ? t`Mark unwatched`
+                : t`Mark watched`
+              : t`Watched`
+          }
+        >
+          <ActionTip
+            caption={caption}
             trigger={
               <IconButton
                 data-ui="item-action"
@@ -357,12 +390,23 @@ const ItemToggles = React.memo(function ItemToggles({
             }
           >
             {played ? t`Mark unwatched` : t`Mark watched`}
-          </Tooltip>
+          </ActionTip>
         </Captioned>
       )}
       {offersFavourite(type, favorite) && (
-        <Captioned ui={caption} name="favourite" label={t`Favourite`}>
-          <Tooltip
+        <Captioned
+          ui={caption}
+          name="favourite"
+          label={
+            caption === 'item-more-action'
+              ? favorite
+                ? t`Remove favourite`
+                : t`Add favourite`
+              : t`Favourite`
+          }
+        >
+          <ActionTip
+            caption={caption}
             trigger={
               <IconButton
                 data-ui="item-action"
@@ -380,7 +424,7 @@ const ItemToggles = React.memo(function ItemToggles({
             }
           >
             {favorite ? t`Remove favourite` : t`Add favourite`}
-          </Tooltip>
+          </ActionTip>
         </Captioned>
       )}
       {canDrop && type === 'Series' && (
@@ -389,7 +433,8 @@ const ItemToggles = React.memo(function ItemToggles({
           name="drop"
           label={dropped ? t`Undrop show` : t`Drop`}
         >
-          <Tooltip
+          <ActionTip
+            caption={caption}
             trigger={
               <IconButton
                 data-ui="item-action"
@@ -406,7 +451,7 @@ const ItemToggles = React.memo(function ItemToggles({
             }
           >
             {dropped ? t`Undrop show` : t`Drop show`}
-          </Tooltip>
+          </ActionTip>
         </Captioned>
       )}
     </>
