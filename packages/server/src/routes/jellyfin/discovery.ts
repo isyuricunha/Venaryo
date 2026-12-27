@@ -15,6 +15,7 @@ import {
   type ParsedStream,
 } from '@aiostreams/core';
 import { deliverEpisodes } from './episode-delivery.js';
+import { viewerDenial } from '../../viewer-policy.js';
 import { validWebhook, hash } from '../../utils/catalog-digest.js';
 import type { JellyfinRequestContext as Context } from './context.js';
 import { episodesForSeries } from './items.js';
@@ -205,6 +206,13 @@ export class EpisodeCycle {
 }
 
 export async function scan(ctx: Context, cycle = new EpisodeCycle()) {
+  // Re-read the effective viewer policy across asynchronous lookups, and
+  // latch an interruption for this profile without stopping other workers.
+  let interrupted = false;
+  const stopped = () =>
+    (interrupted ||=
+      cycle.stopped() || !!viewerDenial(ctx.uuid, ctx.profile.id));
+  if (stopped()) return;
   const db = getDb();
   const now = Date.now();
   const rows = await db.query<{
@@ -213,8 +221,10 @@ export async function scan(ctx: Context, cycle = new EpisodeCycle()) {
     checked: number;
   }>(sql`SELECT item,followed,checked FROM viewer_interests
  WHERE ${scope(ctx)} AND followed IS NOT NULL AND checked<=${now - cycle.interval} ORDER BY checked,item`);
+  if (stopped()) return;
   if (!rows.length) return deliverEpisodes(ctx, cycle);
   const prefs = await preferences(ctx);
+  if (stopped()) return;
   const scopeKey = JSON.stringify([ctx.uuid, ctx.scope()]);
   const cached = cycle.metadata.get(scopeKey);
   if (cached) ctx.metas = cached;
@@ -227,7 +237,7 @@ export async function scan(ctx: Context, cycle = new EpisodeCycle()) {
     sql`DELETE FROM episode_alerts WHERE ${scope(ctx)} AND created<${now - 30 * day}`
   );
   for (const row of rows) {
-    if (cycle.stopped()) break;
+    if (stopped()) break;
     const claimed = await db.exec(
       sql`UPDATE viewer_interests SET checked=${now} WHERE ${scope(ctx)} AND item=${row.item} AND checked=${row.checked} AND followed=${row.followed}`
     );
@@ -241,7 +251,8 @@ export async function scan(ctx: Context, cycle = new EpisodeCycle()) {
         prefs,
         now,
         cycle,
-        scopeKey
+        scopeKey,
+        stopped
       );
     } catch (error) {
       cycle.fail(
@@ -249,8 +260,17 @@ export async function scan(ctx: Context, cycle = new EpisodeCycle()) {
       );
       logger.warn('Could not check a followed series');
     }
+    if (stopped()) {
+      // A temporary suspension must not delay the interrupted series until
+      // the next full scan interval. Do not overwrite unfollows or claims
+      // that changed while this worker was waiting.
+      await db.exec(
+        sql`UPDATE viewer_interests SET checked=${row.checked} WHERE ${scope(ctx)} AND item=${row.item} AND checked=${now} AND followed=${row.followed}`
+      );
+      break;
+    }
   }
-  await deliverEpisodes(ctx, cycle);
+  if (!stopped()) await deliverEpisodes(ctx, cycle);
 }
 
 class SeriesFailure extends Error {}
@@ -262,11 +282,15 @@ async function checkSeries(
   prefs: Preferences,
   now: number,
   cycle: EpisodeCycle,
-  scopeKey: string
+  scopeKey: string,
+  stopped: () => boolean
 ) {
+  if (stopped()) return;
   const desc = await decodeItemId(item);
+  if (stopped()) return;
   if (desc?.kind !== 'descriptor' || desc.descriptor.k !== 'series') return;
   const show = await episodesForSeries(ctx, desc.descriptor);
+  if (stopped()) return;
   if (!show) throw new SeriesFailure('Series metadata unavailable');
   const db = getDb();
   const sent = new Set(
@@ -288,12 +312,14 @@ async function checkSeries(
   await flushPendingIds();
   // Rotate retries so a missing early episode cannot block a season drop.
   for (let i = 0; i < Math.min(3, candidates.length); i++) {
-    if (cycle.stopped()) return;
+    if (stopped()) return;
     const e =
       candidates[(Math.floor(now / cycle.interval) + i) % candidates.length];
     const d = await decodeItemId(e.Id);
+    if (stopped()) return;
     if (d?.kind !== 'descriptor' || d.descriptor.k !== 'episode') continue;
     const target = await playTargetFor(ctx, d.descriptor);
+    if (stopped()) return;
     if (!target) continue;
     const matches = (s: ParsedStream) =>
       isPlayable(s, FULL_SUPPORT) &&
@@ -321,8 +347,10 @@ async function checkSeries(
         throw new SeriesFailure('Version lookup failed');
       }
     }
-    if (!stream || cycle.stopped()) continue;
+    if (stopped()) return;
+    if (!stream) continue;
     const current = await preferences(ctx);
+    if (stopped()) return;
     if (
       current.language !== prefs.language ||
       current.resolution !== prefs.resolution
@@ -341,9 +369,12 @@ async function checkSeries(
       prefs.webhook && current.webhook === prefs.webhook
         ? hash(prefs.webhook)
         : null;
+    // Inbox cutoffs and delivery deadlines describe the new alert, not the
+    // potentially much earlier start of this subscription scan.
+    const alertCreated = Date.now();
     const result =
       await db.exec(sql`INSERT INTO episode_alerts(uuid,profile,item,episode,id,title,body,created,discord_target,discord_due)
-   SELECT uuid,profile,item,${e.Id},${alert},${title},${body},${now},${targetHash},${targetHash ? now : null} FROM viewer_interests
+   SELECT uuid,profile,item,${e.Id},${alert},${title},${body},${alertCreated},${targetHash},${targetHash ? alertCreated : null} FROM viewer_interests
    WHERE ${scope(ctx)} AND item=${item} AND followed=${followed}
    ON CONFLICT(uuid,profile,item,episode) DO NOTHING`);
     if (result.rowCount) cycle.alerts++;

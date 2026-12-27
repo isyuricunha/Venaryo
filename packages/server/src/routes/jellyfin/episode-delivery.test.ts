@@ -6,6 +6,9 @@ import type { DbDriver } from '@aiostreams/core/dist/db/driver/types.js';
 import type { EpisodeCycle } from './discovery.js';
 import type { JellyfinRequestContext } from './context.js';
 import { hash } from '../../utils/catalog-digest.js';
+import { viewerDenial } from '../../viewer-policy.js';
+
+vi.mock('../../viewer-policy.js', () => ({ viewerDenial: vi.fn(() => null) }));
 
 const target = (sealed: string) =>
   'https://discord.com/api/webhooks/' +
@@ -93,6 +96,7 @@ async function send(profile: string) {
   return result;
 }
 beforeEach(async () => {
+  vi.mocked(viewerDenial).mockReturnValue(null);
   vi.stubEnv('SECRET_KEY', '0'.repeat(64));
   vi.stubEnv('BASE_URL', 'https://example.invalid');
   dir = await mkdtemp(join(tmpdir(), 'personal-delivery-'));
@@ -217,4 +221,82 @@ it('emits a clickable canonical episode link through the real embed builder', as
   expect(payload.embeds[0].url).toBe(
     'https://example.invalid/jellyfin/web/#/item/' + episode(1)
   );
+}, 30000);
+
+it('returns a claimed delivery to its original due date when access is suspended mid-read', async () => {
+  const outbound = vi.fn(async () => ok());
+  vi.stubGlobal('fetch', outbound);
+  await enqueue('a', 'first', 1, 2);
+  const get = db.one.bind(db);
+  const spy = vi.spyOn(db, 'one').mockImplementation(async (...args) => {
+    const result = await get(...args);
+    vi.mocked(viewerDenial).mockReturnValue('blocked');
+    return result;
+  });
+  const result = await send('a');
+  spy.mockRestore();
+  expect(outbound).toHaveBeenCalledTimes(0);
+  expect(result.abandoned + result.delivered + result.retries).toBe(0);
+  const row = await db.one(
+    "SELECT discord_due,discord_attempts FROM episode_alerts WHERE id='alert-1'"
+  );
+  expect(Number(row.discord_due)).toBe(now);
+  expect(Number(row.discord_attempts)).toBe(2);
+  vi.mocked(viewerDenial).mockImplementation((_uuid, profile) =>
+    profile === 'a' ? 'maintenance' : null
+  );
+  await send('a');
+  expect(outbound).toHaveBeenCalledTimes(0);
+  await addProfile('c', 'different');
+  await enqueue('c', 'different', 2);
+  expect((await send('c')).delivered).toBe(1);
+  vi.mocked(viewerDenial).mockReturnValue(null);
+  expect((await send('a')).delivered).toBe(1);
+}, 30000);
+it('does not send a stale opt-in when the webhook or queue row changes during lookup', async () => {
+  const outbound = vi.fn(async () => ok());
+  vi.stubGlobal('fetch', outbound);
+  const get = db.maybeOne.bind(db);
+  for (const [i, replacement] of ['different', null].entries()) {
+    await db.exec(
+      "UPDATE episode_preferences SET webhook='first' WHERE uuid='viewer' AND profile='a'"
+    );
+    await enqueue('a', 'first', i + 1);
+    const spy = vi.spyOn(db, 'maybeOne').mockImplementation(async (...args) => {
+      const result = await get(...args);
+      await db.exec(
+        "UPDATE episode_preferences SET webhook=? WHERE uuid='viewer' AND profile='a'",
+        [replacement]
+      );
+      return result;
+    });
+    await send('a');
+    spy.mockRestore();
+    expect(outbound).toHaveBeenCalledTimes(0);
+    const row = await db.one(
+      'SELECT discord_due,discord_attempts FROM episode_alerts WHERE id=?',
+      ['alert-' + (i + 1)]
+    );
+    expect(row.discord_due).toBeNull();
+    expect(Number(row.discord_attempts)).toBe(0);
+  }
+  await db.exec(
+    "UPDATE episode_preferences SET webhook='first' WHERE uuid='viewer' AND profile='a'"
+  );
+  await enqueue('a', 'first', 3);
+  const spy = vi.spyOn(db, 'maybeOne').mockImplementation(async (...args) => {
+    const result = await get(...args);
+    await db.tx(async (tx) => {
+      await tx.exec(
+        "UPDATE viewer_interests SET followed=NULL WHERE uuid='viewer' AND profile='a'"
+      );
+      await tx.exec(
+        "DELETE FROM episode_alerts WHERE uuid='viewer' AND profile='a'"
+      );
+    });
+    return result;
+  });
+  await send('a');
+  spy.mockRestore();
+  expect(outbound).toHaveBeenCalledTimes(0);
 }, 30000);

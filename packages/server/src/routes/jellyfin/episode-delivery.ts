@@ -7,6 +7,7 @@ import {
 } from '../../utils/catalog-digest.js';
 import type { JellyfinRequestContext } from './context.js';
 import type { EpisodeCycle } from './discovery.js';
+import { viewerDenial } from '../../viewer-policy.js';
 
 const maxAttempts = 6;
 const minute = 60000;
@@ -26,6 +27,9 @@ export async function deliverEpisodes(
   ctx: JellyfinRequestContext,
   cycle: EpisodeCycle
 ) {
+  const stopped = () =>
+    cycle.stopped() || !!viewerDenial(ctx.uuid, ctx.profile.id);
+  if (stopped()) return;
   const db = getDb();
   const now = Date.now();
   const viewer = sql`uuid=${ctx.uuid} AND profile=${ctx.profile.id}`;
@@ -34,16 +38,24 @@ export async function deliverEpisodes(
  FROM episode_alerts WHERE ${viewer} AND discord_due<=${now}
  ORDER BY discord_due,id LIMIT 20`);
   for (const row of rows) {
-    if (cycle.stopped()) return;
+    if (stopped()) return;
     const lease = Date.now() + minute;
     const claimed =
       await db.exec(sql`UPDATE episode_alerts SET discord_due=${lease}
     WHERE id=${row.id} AND discord_due=${row.discord_due} AND discord_attempts=${row.discord_attempts}`);
     if (!claimed.rowCount) continue;
     const owned = sql`id=${row.id} AND discord_due=${lease} AND discord_attempts=${row.discord_attempts}`;
+    const release = () =>
+      db.exec(
+        sql`UPDATE episode_alerts SET discord_due=${row.discord_due} WHERE ${owned}`
+      );
     const prefs = await db.maybeOne<{ webhook: string | null }>(
       sql`SELECT webhook FROM episode_preferences WHERE ${viewer}`
     );
+    if (stopped()) {
+      await release();
+      return;
+    }
     if (!prefs?.webhook || hash(prefs.webhook) !== row.discord_target) {
       await db.exec(
         sql`UPDATE episode_alerts SET discord_due=NULL WHERE ${owned}`
@@ -61,10 +73,32 @@ export async function deliverEpisodes(
       // Discord can share a route bucket among profiles using one webhook.
       // Use the resource ID only, never a token, even as input to the digest.
       const route = hash(url.data.slice(0, url.data.lastIndexOf('/')));
-      const cooldown = await db.one<{ deadline: number | string | null }>(
-        sql`SELECT MAX(not_before) AS deadline FROM episode_discord_cooldowns
-            WHERE scope IN (${route},'global') AND not_before>${Date.now()}`
+      // Check the claim and current opt-in in the same query as the cooldown:
+      // an unfollow or webhook change may have happened during preparation.
+      const cooldown = await db.one<{
+        deadline: number | string | null;
+        webhook: string | null;
+        claimed: boolean | number;
+      }>(
+        sql`SELECT (SELECT MAX(not_before) FROM episode_discord_cooldowns
+              WHERE scope IN (${route},'global') AND not_before>${Date.now()}) AS deadline,
+            (SELECT webhook FROM episode_preferences WHERE ${viewer}) AS webhook,
+            EXISTS(SELECT 1 FROM episode_alerts WHERE ${owned}) AS claimed`
       );
+      // The policy may have changed while the database request was queued.
+      // Release the claim without spending an attempt or changing the
+      // opt-in. An HTTP request already in flight cannot be unsent.
+      if (stopped()) {
+        await release();
+        return;
+      }
+      if (!cooldown.claimed) continue;
+      if (cooldown.webhook !== prefs.webhook) {
+        await db.exec(
+          sql`UPDATE episode_alerts SET discord_due=NULL WHERE ${owned}`
+        );
+        continue;
+      }
       if (cooldown.deadline !== null) {
         await db.exec(
           sql`UPDATE episode_alerts SET discord_due=${Number(cooldown.deadline)} WHERE ${owned}`

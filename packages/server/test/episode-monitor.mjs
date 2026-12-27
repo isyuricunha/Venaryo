@@ -307,6 +307,56 @@ try {
   console.log(
     'PASS stored history, restart, 503/429, retry success, permanent failure, destination change, retry limit and redaction'
   );
+  // Simulate an administrative suspension while a source lookup is pending.
+  // The blocked profile must not create a receipt or send to Discord, and
+  // reopening access must resume this interrupted check without waiting.
+  status = 200;
+  await db.exec('UPDATE viewer_interests SET checked=?', [Date.now()]);
+  const initialAlerts = (await episodeAlerts(a)).length;
+  const originalStreams = core.AIOStreams.prototype.getStreams;
+  let suspended = false;
+  core.AIOStreams.prototype.getStreams = async function (...args) {
+    const result = await originalStreams.apply(this, args);
+    if (!suspended) {
+      suspended = true;
+      await core.settingsStore.set(
+        'jellyfin.deniedViewers',
+        [viewers[0].uuid, a.uuid],
+        'test'
+      );
+    }
+    return result;
+  };
+  await premiere(14);
+  assert.equal(suspended, true);
+  assert.equal((await episodeAlerts(a)).length, initialAlerts);
+  assert.equal(attempts, 11);
+  core.AIOStreams.prototype.getStreams = originalStreams;
+  await core.settingsStore.set(
+    'jellyfin.deniedViewers',
+    [viewers[0].uuid],
+    'test'
+  );
+  await cycle();
+  assert.equal((await episodeAlerts(a)).length, initialAlerts + 1);
+  assert.equal(attempts, 12);
+  console.log(
+    'PASS suspended during lookup; no new alert or delivery, and automatic resume'
+  );
+  await db.exec('UPDATE viewer_interests SET checked=?', [Date.now()]);
+  let lookupFinished = 0;
+  core.AIOStreams.prototype.getStreams = async function (...args) {
+    const result = await originalStreams.apply(this, args);
+    clockOffset += 5000;
+    lookupFinished = Date.now();
+    return result;
+  };
+  await premiere(15);
+  core.AIOStreams.prototype.getStreams = originalStreams;
+  const newest = (await episodeAlerts(a))[0];
+  assert.equal(newest.body.startsWith('S1E15'), true);
+  assert.ok(lookupFinished && newest.created >= lookupFinished);
+  console.log('PASS episode creation time reflects the completed lookup');
 } finally {
   globalThis.fetch = originalFetch;
   Date.now = originalNow;
