@@ -1,14 +1,19 @@
 import { t } from '@lingui/core/macro';
 import { Trans } from '@lingui/react/macro';
 import React from 'react';
-import { titleCards } from '@/lib/jellyfin/title-cards';
+import {
+  LuArrowUpLeft,
+  LuChevronDown,
+  LuLoaderCircle,
+  LuSearch,
+  LuSearchX,
+} from 'react-icons/lu';
 import { toast } from 'sonner';
 import {
   BiCog,
   BiHistory,
   BiMicrophone,
   BiPlayCircle,
-  BiSearch,
   BiX,
 } from 'react-icons/bi';
 import { Button, IconButton } from '@aiostreams/ui/button';
@@ -18,54 +23,32 @@ import {
   ContextMenuItem,
   ContextMenuTrigger,
 } from '@aiostreams/ui/context-menu';
-import { TextInput } from '@aiostreams/ui/text-input';
+import { Skeleton } from '@aiostreams/ui/skeleton';
 import { cn } from '@aiostreams/ui/core/styling';
 import { useDebounce } from '@aiostreams/ui/hooks/debounce';
 import { currentHost, type Hearing } from '@/lib/hosts';
-import { useAction } from '@/lib/input';
+import { useAction, usingKeys } from '@/lib/input';
 import { useSession } from '@/lib/jellyfin/session';
 import { useServerInfo } from '@/lib/jellyfin/server-info';
-import type { JellyfinClient } from '@/lib/jellyfin/client';
 import { useSearch, useSearchSuggestions } from '@/lib/jellyfin/queries';
-import {
-  useLiveTvShown,
-  useNow,
-  useSchedules,
-} from '@/features/live-tv/live-tv';
+import { useLiveTvShown } from '@/features/live-tv/live-tv';
 import { settings, useSetting } from '@/lib/settings';
 import { linkProblem, parseLink, type PlayLink } from '@/lib/playback/links';
 import { useSearchHistory } from './search-history';
-import { cardImages, cardShape, animatedPosterOf } from '@/lib/artwork/urls';
-import { itemSubtitle, progressOf } from '@/lib/format';
-import { href, itemPath, navigate, to } from '@/lib/paths';
-import type { BaseItemDto } from '@/lib/jellyfin/types';
+import { navigate, to } from '@/lib/paths';
 import { PageBody } from '@/components/shell/page';
-import { MixedGrid } from '@/components/media/mixed-grid';
-import { CardPreviewHost } from '@/components/media/card-preview';
-import { ChannelCard } from '@/features/live-tv/channel-card';
-import { BATCH } from '@/features/live-tv/channel-list';
-import { MediaRow } from '@/components/media/media-row';
-import { PosterCard } from '@/components/media/cards';
-import { ItemMenu } from '@/components/media/item-menu';
-import { PeopleRow } from '@/components/media/people';
+import { SearchResults } from './search-results';
+import './search.css';
 
 const SUGGESTIONS = 5;
 
-function nameWords(text: string): string[] {
-  return (
-    text
-      .normalize('NFD')
-      .replace(/\p{M}/gu, '')
-      .toLowerCase()
-      .match(/[\p{L}\p{N}]+/gu) ?? []
-  );
-}
-
 export function SearchPage({ initialTerm }: { initialTerm: string }) {
-  const { client, user } = useSession();
+  const { user } = useSession();
+  const input = React.useRef<HTMLInputElement>(null);
   const [term, setTerm] = React.useState(initialTerm);
   // A term picked rather than typed, which searches at once and suggests nothing.
-  const [chosen, setChosen] = React.useState(initialTerm);
+  const [chosen, setChosen] = React.useState('');
+  const [expanded, setExpanded] = React.useState(false);
   const typed = term.trim();
   const debounced = useDebounce(typed, 250);
   // A link plays rather than searches, and isn't kept as a recent search.
@@ -84,12 +67,6 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
   const { stock } = useServerInfo();
   const collections = useSearch(query, 'BoxSet', stock);
   const episodes = useSearch(query, 'Episode', stock);
-  const collectionItems = collections.isPlaceholderData
-    ? []
-    : (collections.data?.Items ?? []);
-  const episodeItems = episodes.isPlaceholderData
-    ? []
-    : (episodes.data?.Items ?? []);
   const suggesting = typed !== chosen && !link;
   const hintTerm = useDebounce(typed, 200);
   const suggestions = useSearchSuggestions(
@@ -102,7 +79,9 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
     const next = picked.trim();
     setTerm(next);
     setChosen(next);
+    setExpanded(false);
     history.add(next);
+    if (usingKeys() && !currentHost().tv) input.current?.focus();
   };
   const voice = useVoice(choose, setTerm);
   // A remote reaches the microphone in one press, and the keyboard only on Select.
@@ -119,265 +98,300 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
     suggesting &&
     typed.length >= 2 &&
     hintTerm === typed &&
-    !suggestions.isError
-      ? (suggestions.data?.SearchHints ?? [])
+    !suggestions.isError &&
+    !suggestions.isPlaceholderData
+      ? (suggestions.data?.SearchHints ?? []).filter((h) => h.Name?.trim())
       : [];
   useKeyboardCompletions(hints.map((h) => h.Name ?? '').filter(Boolean));
   const searching = query.length >= 2;
-  // The kinds answer at different speeds, so a row never shows the last term.
-  const movieItems = movies.isPlaceholderData ? [] : (movies.data?.Items ?? []);
-  const showItems = shows.isPlaceholderData ? [] : (shows.data?.Items ?? []);
-  const moviesLoading = movies.isLoading || movies.isPlaceholderData;
-  const showsLoading = shows.isLoading || shows.isPlaceholderData;
-  // Only people the term names; a search also matches aliases and near spellings.
-  const queryWords = nameWords(query);
-  const named = (people.isPlaceholderData ? [] : (people.data?.Items ?? []))
-    .map((person) => ({ person, words: nameWords(person.Name ?? '') }))
-    .filter(({ words }) =>
-      queryWords.every((q) => words.some((w) => w.startsWith(q)))
-    );
-  const peopleFirst = named.some(
-    ({ words }) => words.join(' ') === queryWords.join(' ')
-  );
-  const peopleRow = (
-    <PeopleRow
-      id="search:people"
-      title={t`People`}
-      people={named.map(({ person }) => ({
-        person: {
-          Id: person.Id,
-          Name: person.Name,
-          PrimaryImageTag: person.ImageTags?.Primary,
-        },
-      }))}
-    />
-  );
-  const channelItems = channels.isPlaceholderData
-    ? []
-    : (channels.data?.Items ?? []);
-  const loading =
-    (combine ? mixed.isLoading : moviesLoading || showsLoading) ||
-    people.isLoading ||
-    people.isPlaceholderData;
-  const updating = combine
-    ? mixed.isFetching
-    : movies.isFetching || shows.isFetching;
-  const failed = combine ? mixed.isError : movies.isError || shows.isError;
-  const found =
-    (combine
-      ? !!mixed.data?.Items?.length || !!named.length
-      : !!movieItems.length || !!showItems.length || !!named.length) ||
-    !!channelItems.length ||
-    !!collectionItems.length ||
-    !!episodeItems.length;
 
+  const active = [
+    ...(combine ? [mixed] : [movies, shows]),
+    people,
+    ...(stock ? [collections, episodes] : []),
+    ...(live ? [channels] : []),
+  ];
+  const updating = active.some((r) => r.isFetching || r.isPlaceholderData);
+  const busy = !link && typed.length >= 2 && (!settled || updating);
+  const failed = active.filter((r) => r.isError);
+  const items = (r: ReturnType<typeof useSearch>) =>
+    r.isPlaceholderData ? [] : (r.data?.Items ?? []);
+  const clear = () => {
+    setTerm('');
+    setChosen('');
+    setExpanded(false);
+    input.current?.focus();
+  };
   return (
     <PageBody>
-      <h1 data-ui="page-title" className="text-3xl font-bold">
-        <Trans>Search</Trans>
-      </h1>
-      <div className="flex max-w-xl items-center gap-2">
-        {voiceFirst && voice.button}
-        <TextInput
-          autoFocus={!voiceFirst}
-          type="search"
-          autoComplete="off"
-          enterKeyHint="search"
-          value={term}
-          onValueChange={setTerm}
-          onKeyDown={(e) => {
-            if (e.key !== 'Enter') return;
-            if (!link) choose(term);
-            else if (!linkProblem(link)) navigate(to.link(typed));
-          }}
-          placeholder={
-            voice?.hearing ? t`Listening…` : t`Movies, shows, people or a link`
-          }
-          leftIcon={<BiSearch className="text-xl" />}
-          data-ui="search-input"
-          fieldClass="flex-1"
-        />
-        {!voiceFirst && voice?.button}
-        {searching && updating && (
-          <span role="status" className="text-sm text-[--muted]">
-            <Trans>Searching</Trans>
-          </span>
+      <div
+        data-ui="search-header"
+        className="mx-auto max-w-[42rem] 2xl:max-w-[49rem]"
+      >
+        <h1 data-ui="page-title" className="sr-only">
+          <Trans>Search</Trans>
+        </h1>
+        <div role="search" className="flex items-center gap-3">
+          {voiceFirst && voice.button}
+          <div
+            data-ui="search-field"
+            className="flex min-w-0 flex-1 items-center gap-2.5 rounded-2xl border pe-1.5 ps-4 sm:gap-3.5 sm:ps-5"
+          >
+            <LuSearch
+              aria-hidden
+              className="size-5 flex-none text-brand-400 sm:size-6"
+            />
+            <input
+              ref={input}
+              data-ui="search-input"
+              aria-label={t`Search`}
+              className="h-12 min-w-0 flex-1 appearance-none border-none bg-transparent p-0 text-base font-medium outline-none placeholder:text-sm placeholder:font-normal placeholder:text-white/60 sm:h-14 sm:text-xl sm:placeholder:text-base"
+              autoFocus={!voiceFirst}
+              type="search"
+              autoComplete="off"
+              enterKeyHint="search"
+              value={term}
+              onChange={(e) => {
+                setTerm(e.target.value);
+                setExpanded(false);
+              }}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing) return;
+                if (e.key === 'Escape' && term && !voice?.hearing) {
+                  e.preventDefault();
+                  clear();
+                }
+                if (e.key !== 'Enter') return;
+                if (!link) {
+                  choose(term);
+                  if (
+                    !currentHost().tv &&
+                    matchMedia('(pointer: coarse)').matches
+                  )
+                    e.currentTarget.blur();
+                } else if (!linkProblem(link)) navigate(to.link(typed));
+              }}
+              placeholder={
+                voice?.hearing
+                  ? t`Listening…`
+                  : t`Movies, shows, people or a link`
+              }
+            />
+            <span role="status" className="flex-none">
+              {busy && (
+                <>
+                  <LuLoaderCircle
+                    aria-hidden
+                    className="size-4 text-brand-400 motion-safe:animate-spin"
+                  />
+                  <span className="sr-only">
+                    <Trans>Searching</Trans>
+                  </span>
+                </>
+              )}
+            </span>
+            {term && (
+              <button
+                type="button"
+                data-ui="search-clear"
+                aria-label={t`Clear`}
+                className="group grid size-11 flex-none place-items-center rounded-full"
+                onClick={clear}
+              >
+                <BiX className="size-7 rounded-full bg-white/10 p-1 text-white/85 transition-colors group-hover:bg-white/20" />
+              </button>
+            )}
+          </div>
+          {!voiceFirst && voice?.button}
+        </div>
+        {link && <LinkRow link={link} text={typed} />}
+        {hints.length > 0 && (
+          <div className="mt-3 flex items-start justify-center gap-2">
+            <ul
+              data-ui="search-suggestions"
+              data-expanded={expanded || undefined}
+              className="flex min-w-0 flex-1 flex-wrap justify-center gap-2"
+            >
+              {(expanded ? hints : hints.slice(0, 2)).map((hint, i) => (
+                <li
+                  key={hint.Id ?? i}
+                  data-ui="search-suggestion"
+                  className="flex min-w-0 flex-none"
+                >
+                  <button
+                    type="button"
+                    onClick={() => choose(hint.Name!)}
+                    title={hint.Name!}
+                    className="group flex w-full items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-start text-xs font-medium text-white/80 transition-colors hover:border-white/20 hover:bg-white/10 hover:text-white sm:rounded-full"
+                  >
+                    <LuArrowUpLeft
+                      aria-hidden
+                      className="size-3.5 flex-none text-white/60 transition group-hover:text-brand-400 motion-safe:group-hover:-translate-y-0.5 rtl:-scale-x-100"
+                    />
+                    <span
+                      className={cn(
+                        'min-w-0 break-words',
+                        !expanded && 'line-clamp-2 sm:line-clamp-1'
+                      )}
+                    >
+                      {hint.Name}
+                    </span>
+                    {hint.ProductionYear && (
+                      <span className="hidden text-white/60 sm:inline">
+                        {hint.ProductionYear}
+                      </span>
+                    )}
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {hints.length > 2 && (
+              <button
+                type="button"
+                data-ui="search-suggestions-more"
+                aria-label={t`More`}
+                aria-expanded={expanded}
+                onClick={() => setExpanded(!expanded)}
+                className="grid size-11 flex-none place-items-center rounded-full border border-white/10 bg-white/5 text-white/75 transition-colors hover:bg-white/10 sm:size-8"
+              >
+                <LuChevronDown
+                  className={cn(
+                    'motion-safe:transition-transform',
+                    expanded && 'rotate-180'
+                  )}
+                />
+              </button>
+            )}
+          </div>
+        )}
+        {!typed && history.terms.length > 0 && (
+          <section data-ui="search-history" className="mt-8 space-y-2">
+            <div className="flex items-center justify-between gap-3">
+              <h2 data-ui="section-title" className="font-semibold">
+                <Trans>Recent searches</Trans>
+              </h2>
+              <Button size="sm" intent="gray-link" onClick={history.clear}>
+                <Trans>Clear all</Trans>
+              </Button>
+            </div>
+            <ul className="-mx-2">
+              {history.terms.map((term) => (
+                <li
+                  key={term}
+                  data-ui="search-history-item"
+                  className="flex items-center rounded-lg border-b border-white/10 py-1 transition-colors hover:bg-white/[0.04]"
+                >
+                  {/* A TV, with no remove button, holds Select for it. */}
+                  <ContextMenu>
+                    <ContextMenuTrigger asChild>
+                      <TermButton
+                        icon={<BiHistory />}
+                        label={term}
+                        onClick={() => choose(term)}
+                      />
+                    </ContextMenuTrigger>
+                    <ContextMenuContent data-ui="search-history-menu">
+                      <ContextMenuItem onClick={() => history.remove(term)}>
+                        <BiX />
+                        <Trans>Remove</Trans>
+                      </ContextMenuItem>
+                    </ContextMenuContent>
+                  </ContextMenu>
+                  {!currentHost().tv && (
+                    <IconButton
+                      size="sm"
+                      intent="gray-basic"
+                      className="me-1 flex-none rounded-full"
+                      icon={<BiX className="text-lg" />}
+                      aria-label={t`Remove ${term}`}
+                      onClick={() => history.remove(term)}
+                    />
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {!typed && !history.terms.length && (
+          <p className="mt-10 text-center text-lg font-medium text-white/75">
+            <Trans>Find something to watch</Trans>
+          </p>
         )}
       </div>
-      {link && <LinkRow link={link} text={typed} />}
-      {hints.length > 0 && (
-        <ul data-ui="search-suggestions" className="-mx-2 max-w-xl">
-          {hints.map((hint) => (
-            <li
-              key={hint.Id}
-              data-ui="search-suggestion"
-              className="flex rounded-lg transition-colors hover:bg-white/[0.04]"
-            >
-              <TermButton
-                icon={<BiSearch />}
-                label={hint.Name ?? ''}
-                detail={hint.ProductionYear?.toString()}
-                onClick={() => choose(hint.Name ?? '')}
-              />
-            </li>
-          ))}
-        </ul>
-      )}
-      {!typed && history.terms.length > 0 && (
-        <section data-ui="search-history" className="max-w-xl space-y-1">
-          <div className="flex items-center justify-between gap-3">
-            <h2
-              data-ui="section-title"
-              className="text-sm font-semibold text-[--muted]"
-            >
-              <Trans>Recent searches</Trans>
-            </h2>
-            <Button size="sm" intent="gray-link" onClick={history.clear}>
-              <Trans>Clear all</Trans>
-            </Button>
-          </div>
-          <ul className="-mx-2">
-            {history.terms.map((term) => (
-              <li
-                key={term}
-                data-ui="search-history-item"
-                className="flex items-center rounded-lg transition-colors hover:bg-white/[0.04]"
-              >
-                {/* A TV, with no remove button, holds Select for it. */}
-                <ContextMenu>
-                  <ContextMenuTrigger asChild>
-                    <TermButton
-                      icon={<BiHistory />}
-                      label={term}
-                      onClick={() => choose(term)}
-                    />
-                  </ContextMenuTrigger>
-                  <ContextMenuContent data-ui="search-history-menu">
-                    <ContextMenuItem onClick={() => history.remove(term)}>
-                      <BiX />
-                      <Trans>Remove</Trans>
-                    </ContextMenuItem>
-                  </ContextMenuContent>
-                </ContextMenu>
-                {!currentHost().tv && (
-                  <IconButton
-                    size="sm"
-                    intent="gray-basic"
-                    className="me-1 flex-none rounded-full"
-                    icon={<BiX className="text-lg" />}
-                    aria-label={t`Remove ${term}`}
-                    onClick={() => history.remove(term)}
-                  />
-                )}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
       {searching && (
         <div
           key={query}
           aria-busy={updating}
           data-ui="search-results"
-          className="space-y-8"
+          className="!mt-4"
           onClickCapture={(e) => {
             if ((e.target as HTMLElement).closest('a')) history.add(query);
           }}
         >
-          <CardPreviewHost>
-            {peopleFirst && peopleRow}
-            {combine ? (
-              <MixedGrid
-                groupTitles={!stock}
-                items={mixed.data?.Items ?? []}
-                client={client}
-                loading={mixed.isLoading}
-              />
-            ) : (
-              <>
-                <ResultRow
-                  id="search:movies"
-                  title={t`Movies`}
-                  items={movieItems}
-                  loading={moviesLoading}
-                  client={client}
-                />
-                <ResultRow
-                  id="search:shows"
-                  title={t`Shows`}
-                  items={showItems}
-                  loading={showsLoading}
-                  client={client}
-                />
-              </>
-            )}
-            {!!collectionItems.length && (
-              <ResultRow
-                id="search:collections"
-                title={t`Collections`}
-                items={collectionItems}
-                loading={false}
-                client={client}
-              />
-            )}
-            {!!episodeItems.length && (
-              <ResultRow
-                id="search:episodes"
-                title={t`Episodes`}
-                items={episodeItems}
-                loading={false}
-                client={client}
-              />
-            )}
-            {!peopleFirst && peopleRow}
-            {live && (
-              <ChannelRow
-                items={channelItems}
-                loading={channels.isLoading || channels.isPlaceholderData}
-              />
-            )}
-          </CardPreviewHost>
+          <SearchResults
+            query={query}
+            combine={combine}
+            titles={
+              combine ? items(mixed) : [...items(movies), ...items(shows)]
+            }
+            people={items(people)}
+            collections={stock ? items(collections) : []}
+            episodes={stock ? items(episodes) : []}
+            channels={live ? items(channels) : []}
+            onPick={() => history.add(query)}
+            empty={
+              updating ? (
+                <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 lg:grid-cols-6 2xl:grid-cols-8">
+                  {Array.from({ length: 8 }, (_, i) => (
+                    <Skeleton
+                      key={i}
+                      className="aspect-[2/3] h-auto w-full rounded-xl motion-reduce:animate-none"
+                    />
+                  ))}
+                </div>
+              ) : failed.length ? null : (
+                <div
+                  role="status"
+                  className="flex flex-col items-center gap-3 py-10 text-center"
+                >
+                  <LuSearchX aria-hidden className="size-8 text-brand-400" />
+                  <h2 className="max-w-full break-words text-xl font-semibold">
+                    <Trans>Nothing found for “{query}”.</Trans>
+                  </h2>
+                  <p className="text-sm text-white/65">
+                    <Trans>Try another title or check the spelling.</Trans>
+                  </p>
+                  <Button
+                    intent="gray-subtle"
+                    className="mt-2 rounded-full"
+                    onClick={clear}
+                  >
+                    <Trans>Search again</Trans>
+                  </Button>
+                </div>
+              )
+            }
+          />
+          {!updating && failed.length > 0 && (
+            <div
+              role="alert"
+              className="mt-6 flex flex-wrap items-center justify-center gap-4 text-white/80"
+            >
+              <Trans>Could not load this catalog</Trans>
+              <Button
+                intent="gray-subtle"
+                size="sm"
+                className="rounded-full"
+                onClick={() => failed.forEach((r) => void r.refetch())}
+              >
+                <Trans>Retry</Trans>
+              </Button>
+            </div>
+          )}
         </div>
       )}
-      {searching && !loading && failed && (
-        <p role="alert" className="text-[--muted]">
-          <Trans>Could not load this catalog</Trans>
-        </p>
-      )}
-      {searching && !loading && !failed && !found && (
-        <p className="text-[--muted]">
-          <Trans>Nothing found for “{query}”.</Trans>
-        </p>
-      )}
     </PageBody>
-  );
-}
-
-function ChannelRow({
-  items,
-  loading,
-}: {
-  items: BaseItemDto[];
-  loading: boolean;
-}) {
-  const schedules = useSchedules([items.slice(0, BATCH).map((c) => c.Id!)]);
-  const now = useNow();
-  return (
-    <MediaRow
-      id="search:channels"
-      title={t`Channels`}
-      shape="wide"
-      loading={loading}
-    >
-      {items.map((channel) => (
-        <ChannelCard
-          key={channel.Id}
-          channel={channel}
-          programmes={schedules.get(channel.Id!)}
-          now={now}
-        />
-      ))}
-    </MediaRow>
   );
 }
 
@@ -387,7 +401,7 @@ function LinkRow({ link, text }: { link: PlayLink; text: string }) {
   const fix = problem?.inSettings;
   const Icon = fix ? BiCog : BiPlayCircle;
   return (
-    <div data-ui="search-link" className="-mx-2 flex max-w-xl">
+    <div data-ui="search-link" className="mt-4 flex">
       <button
         type="button"
         data-focus="own"
@@ -433,9 +447,8 @@ const TermButton = React.forwardRef<
   React.ButtonHTMLAttributes<HTMLButtonElement> & {
     icon: React.ReactElement<{ className?: string }>;
     label: string;
-    detail?: string;
   }
->(function TermButton({ icon, label, detail, className, ...props }, ref) {
+>(function TermButton({ icon, label, className, ...props }, ref) {
   return (
     <button
       ref={ref}
@@ -451,64 +464,9 @@ const TermButton = React.forwardRef<
         className: 'flex-none text-lg text-[--muted]',
       })}
       <span className="truncate">{label}</span>
-      {detail && (
-        <span className="flex-none text-sm text-[--muted]">{detail}</span>
-      )}
     </button>
   );
 });
-
-function ResultRow({
-  id,
-  title,
-  items,
-  loading,
-  client,
-}: {
-  id: string;
-  title: string;
-  items: BaseItemDto[];
-  loading: boolean;
-  client: JellyfinClient;
-}) {
-  const { stock } = useServerInfo();
-  const landscape =
-    items.length > 0 &&
-    items.filter((i) => cardShape(i) === 'landscape').length > items.length / 2;
-  return (
-    <MediaRow
-      id={id}
-      title={title}
-      shape={landscape ? 'wide' : 'poster'}
-      loading={loading}
-    >
-      {titleCards(items, !stock).map(({ item, alternatives }) => (
-        <ItemMenu key={item.Id} item={item} alternatives={alternatives}>
-          <PosterCard
-            href={href(itemPath(item))}
-            shape={landscape ? 'landscape' : cardShape(item)}
-            image={(width) =>
-              cardImages(
-                client,
-                item,
-                landscape ? 'landscape' : cardShape(item),
-                { maxWidth: width }
-              )
-            }
-            animated={animatedPosterOf(item)}
-            title={item.Name ?? ''}
-            subtitle={itemSubtitle(item)}
-            itemType={item.Type}
-            watched={item.UserData?.Played}
-            favourite={item.UserData?.IsFavorite}
-            unwatched={item.UserData?.UnplayedItemCount ?? undefined}
-            progress={progressOf(item)}
-          />
-        </ItemMenu>
-      ))}
-    </MediaRow>
-  );
-}
 
 function useVoice(
   onHeard: (heard: string) => void,

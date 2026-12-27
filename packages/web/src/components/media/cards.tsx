@@ -367,6 +367,7 @@ const SHAPE_CLASS: Record<CardShape, string> = {
 
 export interface PosterCardProps {
   href: string;
+  onClick?: React.MouseEventHandler<HTMLAnchorElement>;
   shape?: CardShape;
   image: ArtworkSource;
   title: string;
@@ -420,6 +421,7 @@ export function PosterCard(props: PosterCardProps) {
       data-favourite={favourite || undefined}
       data-in-progress={(!!progress && progress > 0) || undefined}
       href={href}
+      onClick={props.onClick}
       title={showTitle ? undefined : title}
       data-focus="own"
       className={cn('group/poster block space-y-2', props.className)}

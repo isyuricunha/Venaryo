@@ -35,6 +35,7 @@ async def verify(browser, combined):
     slow_started, slow_release = asyncio.Event(), asyncio.Event()
     refresh_started, refresh_release = asyncio.Event(), asyncio.Event()
     requests = []
+    favourites = set()
     generation = 0
     mode = "Movie,Series" if combined else "Movie"
 
@@ -66,11 +67,31 @@ async def verify(browser, combined):
             return web.json_response(
                 {"CustomPrefs": {"saved": "1", "combineSearch": str(int(combined))}}
             )
+        if path.startswith("/UserFavoriteItems/"):
+            item_id = path.split("/")[-1]
+            assert req.query["userId"] == USER
+            if req.method == "POST":
+                favourites.add(item_id)
+            elif req.method == "DELETE":
+                favourites.remove(item_id)
+            return web.json_response({"IsFavorite": item_id in favourites})
         term = req.query.get("SearchTerm")
         if path == "/Search/Hints" and term:
             return web.json_response(
                 {"SearchHints": [{"Id": "hint", "Name": term + " hint"}]}
             )
+        if path == "/Items" and term == "Ranger":
+            kinds = req.query["IncludeItemTypes"].split(",")
+            entries = []
+            for n in range(9):
+                item = movie(30 + n, f"Ranger {n}", 2000 + n)
+                if n >= 2:
+                    item["Type"] = "Series"
+                if item["Type"] in kinds:
+                    item["Overview"] = f"Overview {n}"
+                    item["UserData"]["IsFavorite"] = item["Id"] in favourites
+                    entries.append(item)
+            return web.json_response(reply(entries))
         if path == "/Items" and term == "Localized":
             if req.query.get("IncludeItemTypes") != ("Movie,Series" if combined else "Series"):
                 return web.json_response(reply([]))
@@ -149,8 +170,53 @@ async def verify(browser, combined):
         cards = page.locator('[data-ui="poster-card"]')
         hints = page.locator('[data-ui="search-suggestion"]')
         url = origin + "/jellyfin/web/#/search?q="
-        await page.goto(url + "Localized")
+        await page.goto(url + "Ranger")
+        await expect(page.locator('[data-kind="all"] [data-ui="search-count"]')).to_have_text("9")
+        assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        await page.locator('[data-kind="Movie"]').click()
+        await expect(cards).to_have_count(2)
+        await page.locator('[data-kind="Series"]').click()
+        await page.locator('[data-ui="search-sort"]').click()
+        await page.locator('[data-order="newest"]').click()
+        await expect(cards.first).to_contain_text("Ranger 8")
+        if combined:
+            await expect(cards).to_have_count(4)
+            await page.locator('[data-ui="search-pages"] button').last.click()
+            await expect(cards.first).to_contain_text("Ranger 4")
+        else:
+            await expect(cards).to_have_count(7)
+        await cards.filter(has_text="Ranger 4").click()
+        preview = page.locator('[data-ui="search-preview"]')
+        await expect(preview).to_contain_text("Ranger 4")
+        await expect(preview).to_contain_text("Overview 4")
+        rows = page.locator('[data-ui="search-list-item"]')
+        await rows.filter(has_text="Ranger 3").click()
+        await expect(preview).to_contain_text("Ranger 3")
+        favourite = preview.locator('[data-ui="search-favourite"]')
+        await favourite.click()
+        await expect(favourite).to_have_attribute("aria-pressed", "true")
+        assert favourites == {f"{33:032x}"}
+        await favourite.click()
+        await expect(favourite).to_have_attribute("aria-pressed", "false")
+        assert not favourites
+        await page.keyboard.press("Escape")
+        await expect(preview).to_have_count(0)
+        await expect(cards.nth(-2)).to_be_focused()
+        await page.locator('[data-ui="search-view"][data-view="list"]').click()
+        await expect(preview).to_contain_text("Ranger 3")
+        await preview.locator('[data-ui="search-details"]').click()
+        await page.wait_for_url("**/#/item/" + f"{33:032x}*")
+        await page.go_back()
+        await expect(preview).to_contain_text("Ranger 3")
+        await page.locator('[data-ui="search-preview-close"]').click()
+        await page.locator('[data-ui="search-clear"]').click()
+        await expect(field).to_be_focused()
+        await page.locator('[data-ui="search-history-item"] button').first.click()
+        await expect(field).to_have_value("Ranger")
+        await page.wait_for_url("**/#/search?q=Ranger")
+        await field.fill("Localized")
         await expect(cards).to_have_count(1)
+        await expect(page.locator('[data-kind="all"] [data-ui="search-count"]')).to_have_text("1")
         await expect(cards.first).to_contain_text("Pause: A War")
         await page.locator('[data-ui="title-alternatives"]').click()
         await expect(page.locator('[data-name="open-variant"]')).to_have_count(2)

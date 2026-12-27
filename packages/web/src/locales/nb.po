@@ -521,6 +521,7 @@ msgstr "Legg til kataloger i konfigurasjonen din, og oppdater."
 
 #: src/app/item/_components/actions.tsx
 #: src/app/live-tv/_components/channel-details.tsx
+#: src/app/search/search-list.tsx
 #: src/components/media/item-menu.tsx
 msgid "Add favourite"
 msgstr "Legg til favoritt"
@@ -587,6 +588,7 @@ msgstr "Sendes {day} · {until}"
 
 #: src/app/discover/page.tsx
 #: src/app/favourites/page.tsx
+#: src/app/search/search-results.tsx
 #: src/components/media/kind-tabs.tsx
 #: src/features/versions/version-list.tsx
 msgid "All"
@@ -1094,7 +1096,7 @@ msgstr "Kanal opp"
 
 #: src/app/favourites/page.tsx
 #: src/app/live-tv/page.tsx
-#: src/app/search/page.tsx
+#: src/app/search/search-results.tsx
 #: src/app/settings/audio.tsx
 #: src/features/live-tv/channel-list.tsx
 #: src/features/player/live.tsx
@@ -1155,6 +1157,7 @@ msgstr "Velg en server"
 msgid "Choose a version"
 msgstr "Velg en versjon"
 
+#: src/app/search/page.tsx
 #: src/app/settings/cache.tsx
 #: src/app/settings/streaming.tsx
 msgid "Clear"
@@ -1176,6 +1179,7 @@ msgstr "Fjern vurdering"
 msgid "Clear selection"
 msgstr "Fjern utvalg"
 
+#: src/app/search/search-list.tsx
 #: src/components/shell/crash-report.tsx
 #: src/components/shell/window-controls.tsx
 #: src/features/notices/device.tsx
@@ -1198,7 +1202,7 @@ msgstr "Kode eller invitasjonslenke"
 
 #: src/app/discover/page.tsx
 #: src/app/item/_components/collection.tsx
-#: src/app/search/page.tsx
+#: src/app/search/search-results.tsx
 #: src/lib/format.ts
 msgid "Collections"
 msgstr "Samlinger"
@@ -1510,6 +1514,10 @@ msgstr ""
 msgid "Could not start a party"
 msgstr "Kunne ikke starte en fest"
 
+#: src/app/search/search-list.tsx
+msgid "Could not update favourites. Try again."
+msgstr ""
+
 #: src/app/settings/account.tsx
 msgid "Could not update your picture. Choose a JPG, PNG or WebP up to 10 MB."
 msgstr ""
@@ -1694,6 +1702,7 @@ msgid "Desktop app"
 msgstr "Skrivebordsapp"
 
 #: src/app/item/_components/details.tsx
+#: src/app/search/search-list.tsx
 #: src/components/media/item-menu.tsx
 #: src/features/versions/version-list.tsx
 msgid "Details"
@@ -1999,7 +2008,7 @@ msgid "Episode layout"
 msgstr "Episodeoppsett"
 
 #: src/app/item/_components/seasons.tsx
-#: src/app/search/page.tsx
+#: src/app/search/search-results.tsx
 #: src/app/settings/browsing.tsx
 #: src/features/player/episodes.tsx
 #: src/features/player/options.tsx
@@ -2117,12 +2126,17 @@ msgid "Filmography"
 msgstr "Filmografi"
 
 #: src/app/discover/page.tsx
+#: src/app/search/search-results.tsx
 msgid "Filter"
 msgstr "Filter"
 
 #: src/features/versions/version-list.tsx
 msgid "Filter versions"
 msgstr "Filtrer versjoner"
+
+#: src/app/search/page.tsx
+msgid "Find something to watch"
+msgstr ""
 
 #: src/app/settings/playback.tsx
 msgid "Find versions when a title opens"
@@ -2525,6 +2539,7 @@ msgstr "I Aktivitet"
 msgid "In Discover"
 msgstr "I Utforsk"
 
+#: src/app/search/search-list.tsx
 #: src/lib/discord.ts
 msgid "In Favourites"
 msgstr "I Favoritter"
@@ -2796,6 +2811,10 @@ msgstr "Liste"
 msgid "List only my languages"
 msgstr "List bare språkene mine"
 
+#: src/app/search/search-results.tsx
+msgid "List with preview"
+msgstr ""
+
 #: src/app/search/page.tsx
 msgid "Listening…"
 msgstr "Lytter …"
@@ -2991,6 +3010,7 @@ msgstr "Monospace"
 
 #: src/app/downloads/page.tsx
 #: src/app/item/_components/header.tsx
+#: src/app/search/page.tsx
 #: src/components/media/episodes.tsx
 #: src/components/media/overview.tsx
 #: src/features/playlists/playlists.tsx
@@ -3040,9 +3060,13 @@ msgstr "Flytt opp"
 msgid "Moves between what's on screen, and to Search and Home. A gamepad's d-pad and left stick move too."
 msgstr "Flytter mellom det som er på skjermen, og til Søk og Hjem. Styrekorset og venstre spak på en spillkontroll flytter også."
 
+#: src/app/search/search-list.tsx
+msgid "Movie"
+msgstr ""
+
 #: src/app/discover/page.tsx
 #: src/app/favourites/page.tsx
-#: src/app/search/page.tsx
+#: src/app/search/search-results.tsx
 #: src/components/media/kind-tabs.tsx
 #: src/components/media/random-pick.tsx
 #: src/lib/format.ts
@@ -3135,6 +3159,11 @@ msgstr ""
 msgid "New playlist"
 msgstr "Ny spilleliste"
 
+#: src/app/search/search-results.tsx
+msgid "Newest first"
+msgstr ""
+
+#: src/app/search/search-results.tsx
 #: src/features/notices/inbox.tsx
 #: src/features/player/controls.tsx
 #: src/features/remote/remote-sheet.tsx
@@ -3537,6 +3566,10 @@ msgstr "OK"
 msgid "Older ones wait for the server instead. Without a connection, everything saved is shown."
 msgstr "Eldre venter på serveren i stedet. Uten forbindelse vises alt som er lagret."
 
+#: src/app/search/search-results.tsx
+msgid "Oldest first"
+msgstr ""
+
 #: src/features/party/in-party.tsx
 msgid "on {relay}"
 msgstr "på {relay}"
@@ -3885,7 +3918,7 @@ msgstr "Setter på pause og spør før neste episode når så mange har spilt et
 msgid "Peers"
 msgstr ""
 
-#: src/app/search/page.tsx
+#: src/app/search/search-results.tsx
 msgid "People"
 msgstr "Personer"
 
@@ -4221,6 +4254,10 @@ msgstr "Spiller av videoen."
 msgid "Position"
 msgstr "Plassering"
 
+#: src/app/search/search-results.tsx
+msgid "Poster grid"
+msgstr ""
+
 #: src/app/settings/browsing.tsx
 msgid "Poster size"
 msgstr "Plakatstørrelse"
@@ -4253,6 +4290,7 @@ msgstr "Trykk Tilbake igjen for å avslutte"
 msgid "Press Up for playback controls"
 msgstr "Trykk Opp for avspillingskontroller"
 
+#: src/app/search/search-list.tsx
 #: src/app/settings/_components/version-settings.tsx
 #: src/app/settings/subtitles.tsx
 msgid "Preview"
@@ -4267,6 +4305,7 @@ msgctxt "Episode segments showing the next episode"
 msgid "Previews"
 msgstr "Forhåndsvisninger"
 
+#: src/app/search/search-results.tsx
 #: src/features/notices/inbox.tsx
 #: src/features/player/controls.tsx
 #: src/features/remote/remote-sheet.tsx
@@ -4479,6 +4518,10 @@ msgstr "Utgivelsesdato"
 msgid "Released"
 msgstr "Utgitt"
 
+#: src/app/search/search-results.tsx
+msgid "Relevance"
+msgstr ""
+
 #: src/app/settings/audio.tsx
 #: src/app/settings/subtitles.tsx
 msgid "Remember picks per show"
@@ -4527,6 +4570,7 @@ msgstr "Fjern {term}"
 
 #: src/app/item/_components/actions.tsx
 #: src/app/live-tv/_components/channel-details.tsx
+#: src/app/search/search-list.tsx
 #: src/components/media/item-menu.tsx
 msgid "Remove favourite"
 msgstr "Fjern favoritt"
@@ -4674,6 +4718,7 @@ msgstr "Fortsett fra {resumeAt}"
 msgid "Retimed and synced automatically"
 msgstr "Tidsjustert og synkronisert automatisk"
 
+#: src/app/search/page.tsx
 #: src/lib/i18n.ts
 msgid "Retry"
 msgstr "Prøv igjen"
@@ -4836,6 +4881,7 @@ msgstr "SDH, med lyder beskrevet"
 msgid "Search"
 msgstr "Søk"
 
+#: src/app/search/page.tsx
 #: src/features/versions/version-list.tsx
 msgid "Search again"
 msgstr "Søk igjen"
@@ -5082,7 +5128,7 @@ msgstr "Vist"
 
 #: src/app/discover/page.tsx
 #: src/app/favourites/page.tsx
-#: src/app/search/page.tsx
+#: src/app/search/search-results.tsx
 #: src/components/media/kind-tabs.tsx
 #: src/components/media/random-pick.tsx
 #: src/lib/format.ts
@@ -5317,6 +5363,7 @@ msgstr "noe denne enheten ikke kan lese"
 msgid "Something this device cannot read"
 msgstr "Noe denne enheten ikke kan lese"
 
+#: src/app/search/search-results.tsx
 #: src/components/media/sort-picker.tsx
 msgid "Sort by"
 msgstr "Sorter etter"
@@ -6226,6 +6273,10 @@ msgstr ""
 msgid "Title"
 msgstr "Tittel"
 
+#: src/app/search/search-results.tsx
+msgid "Title A–Z"
+msgstr ""
+
 #: src/app/settings/apps.tsx
 #: src/app/settings/browsing.tsx
 #: src/app/settings/cache.tsx
@@ -6319,6 +6370,10 @@ msgstr "Feilsøking"
 msgid "Try again"
 msgstr "Prøv igjen"
 
+#: src/app/search/page.tsx
+msgid "Try another title or check the spelling."
+msgstr ""
+
 #: src/lib/party/party.ts
 msgid "Try starting the party again."
 msgstr "Prøv å starte festen på nytt."
@@ -6360,6 +6415,10 @@ msgstr "Å slå en av tømmer den også."
 #: src/lib/input/actions.ts
 msgid "Turns it on or off for what is playing."
 msgstr "Slår det av eller på for det som spilles."
+
+#: src/app/search/search-list.tsx
+msgid "TV show"
+msgstr ""
 
 #: src/app/settings/cache.tsx
 msgid "Two weeks"

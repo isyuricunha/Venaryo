@@ -12,6 +12,12 @@ export function ThemeStyles() {
   const [blurSpoilers] = useSetting(settings.interface.blurSpoilers);
   const [artPages] = useSetting(settings.theme.artBackground);
   const artOff = !artPages.length;
+  React.useLayoutEffect(() => {
+    document.documentElement.toggleAttribute(
+      'data-custom-accent',
+      !!colors.accent
+    );
+  }, [colors.accent]);
   React.useEffect(() => {
     if (artOff) clearArtBackground();
   }, [artOff]);

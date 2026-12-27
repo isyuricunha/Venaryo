@@ -105,8 +105,11 @@ search indicator stays visible until the title requests settle. A provisional
 match can disappear if the providers do not confirm it. Reading the same
 warm index no longer rotates its 96-entry window.
 
-A fresh in-memory result can still be reused. On revalidation the browser
-waits for the server. It saves only complete search replies to IndexedDB,
+A fresh in-memory result can still be reused. When entering a stale search
+the browser waits for the server. Once a reply has arrived on this visit,
+the results stay visible while a change such as adding a favourite refreshes
+them. A failed refresh still clears the affected results. The browser saves
+only complete search replies to IndexedDB,
 without the pagination delay. It reads a saved search only after a connection
 failure, subject to the device retention setting. Application errors do not
 trigger that fallback. The search key version isolates older entries without
@@ -136,6 +139,12 @@ listing or one with known provider IDs. More IDs break ties. Use the count on a 
 context menu to open an alternate listing. Each keeps its original details,
 sources and watch state. Catalog pagination, favorites, history, stock
 Jellyfin libraries and the native API response format are unchanged.
+
+Movie and show searches share a grid by default. Turning off **Combine movie
+and show results** keeps the separate requests and rows. The counts reflect
+the cards in the current reply after grouping. Filtering, sorting and paging
+operate on that reply locally. Selecting a poster opens the list with a preview.
+**Details** opens the title page. Closing the preview returns to the selected card.
 
 Run `pnpm -F core test`, `pnpm -F web test:venaryo` and, after building core,
 `pnpm -F server exec vitest run src/routes/jellyfin/cache-warm-plan.test.ts`.

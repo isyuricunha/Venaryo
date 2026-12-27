@@ -422,11 +422,14 @@ export function useSearch(
       isLoading: false,
       isPlaceholderData: false,
     };
-  // TanStack retains the previous data on a failed refetch. A transport
-  // fallback is handled by the persister. Other errors must stay visible.
+  // Wait for revalidation when entering a stale search. Keep an answer
+  // already received on this visit while e.g. a favourite refreshes it, so
+  // the selected preview and keyboard focus stay put. On failure only the
+  // persister may supply an offline answer.
   if (
     result.data !== undefined &&
-    (result.isError || (result.isFetching && result.isStale))
+    (result.isError ||
+      (result.isFetching && result.isStale && !result.isFetchedAfterMount))
   )
     return { ...result, data: undefined, isLoading: result.isFetching };
   return result;

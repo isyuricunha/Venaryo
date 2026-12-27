@@ -523,6 +523,7 @@ msgstr "Katalogları yapılandırmanıza ekleyin, sonra yenileyin."
 
 #: src/app/item/_components/actions.tsx
 #: src/app/live-tv/_components/channel-details.tsx
+#: src/app/search/search-list.tsx
 #: src/components/media/item-menu.tsx
 msgid "Add favourite"
 msgstr "Favori ekle"
@@ -590,6 +591,7 @@ msgstr "Yayınlanma: {day} · {until}"
 
 #: src/app/discover/page.tsx
 #: src/app/favourites/page.tsx
+#: src/app/search/search-results.tsx
 #: src/components/media/kind-tabs.tsx
 #: src/features/versions/version-list.tsx
 msgid "All"
@@ -1103,7 +1105,7 @@ msgstr "Kanal"
 
 #: src/app/favourites/page.tsx
 #: src/app/live-tv/page.tsx
-#: src/app/search/page.tsx
+#: src/app/search/search-results.tsx
 #: src/app/settings/audio.tsx
 #: src/features/live-tv/channel-list.tsx
 #: src/features/player/live.tsx
@@ -1164,6 +1166,7 @@ msgstr "Sunucu seç"
 msgid "Choose a version"
 msgstr "Sürüm seç"
 
+#: src/app/search/page.tsx
 #: src/app/settings/cache.tsx
 #: src/app/settings/streaming.tsx
 msgid "Clear"
@@ -1185,6 +1188,7 @@ msgstr "Puanı kaldır"
 msgid "Clear selection"
 msgstr "Seçimi temizle"
 
+#: src/app/search/search-list.tsx
 #: src/components/shell/crash-report.tsx
 #: src/components/shell/window-controls.tsx
 #: src/features/notices/device.tsx
@@ -1207,7 +1211,7 @@ msgstr "Kod veya davet bağlantısı"
 
 #: src/app/discover/page.tsx
 #: src/app/item/_components/collection.tsx
-#: src/app/search/page.tsx
+#: src/app/search/search-results.tsx
 #: src/lib/format.ts
 msgid "Collections"
 msgstr "Koleksiyonlar"
@@ -1522,6 +1526,10 @@ msgstr ""
 msgid "Could not start a party"
 msgstr "Birlikte izleme başlatılamadı"
 
+#: src/app/search/search-list.tsx
+msgid "Could not update favourites. Try again."
+msgstr ""
+
 #: src/app/settings/account.tsx
 msgid "Could not update your picture. Choose a JPG, PNG or WebP up to 10 MB."
 msgstr ""
@@ -1709,6 +1717,7 @@ msgid "Desktop app"
 msgstr "Masaüstü uygulaması"
 
 #: src/app/item/_components/details.tsx
+#: src/app/search/search-list.tsx
 #: src/components/media/item-menu.tsx
 #: src/features/versions/version-list.tsx
 msgid "Details"
@@ -2017,7 +2026,7 @@ msgid "Episode layout"
 msgstr "Bölüm görünümü"
 
 #: src/app/item/_components/seasons.tsx
-#: src/app/search/page.tsx
+#: src/app/search/search-results.tsx
 #: src/app/settings/browsing.tsx
 #: src/features/player/episodes.tsx
 #: src/features/player/options.tsx
@@ -2137,12 +2146,17 @@ msgid "Filmography"
 msgstr "Filmografi"
 
 #: src/app/discover/page.tsx
+#: src/app/search/search-results.tsx
 msgid "Filter"
 msgstr "Filtrele"
 
 #: src/features/versions/version-list.tsx
 msgid "Filter versions"
 msgstr "Sürümleri filtrele"
+
+#: src/app/search/page.tsx
+msgid "Find something to watch"
+msgstr ""
 
 #: src/app/settings/playback.tsx
 msgid "Find versions when a title opens"
@@ -2549,6 +2563,7 @@ msgstr "Etkinlikte"
 msgid "In Discover"
 msgstr "Keşfette"
 
+#: src/app/search/search-list.tsx
 #: src/lib/discord.ts
 msgid "In Favourites"
 msgstr "Favorilerde"
@@ -2822,6 +2837,10 @@ msgstr "Liste"
 msgid "List only my languages"
 msgstr "Yalnızca dillerimi listele"
 
+#: src/app/search/search-results.tsx
+msgid "List with preview"
+msgstr ""
+
 #: src/app/search/page.tsx
 msgid "Listening…"
 msgstr "Dinleniyor…"
@@ -3019,6 +3038,7 @@ msgstr "Sabit genişlikli"
 
 #: src/app/downloads/page.tsx
 #: src/app/item/_components/header.tsx
+#: src/app/search/page.tsx
 #: src/components/media/episodes.tsx
 #: src/components/media/overview.tsx
 #: src/features/playlists/playlists.tsx
@@ -3068,9 +3088,13 @@ msgstr "Yukarı taşı"
 msgid "Moves between what's on screen, and to Search and Home. A gamepad's d-pad and left stick move too."
 msgstr "Ekrandaki öğeler, Arama ve Ana sayfa arasında gezinir. Oyun kumandasının yön tuşları ve sol çubuğu da kullanılabilir."
 
+#: src/app/search/search-list.tsx
+msgid "Movie"
+msgstr ""
+
 #: src/app/discover/page.tsx
 #: src/app/favourites/page.tsx
-#: src/app/search/page.tsx
+#: src/app/search/search-results.tsx
 #: src/components/media/kind-tabs.tsx
 #: src/components/media/random-pick.tsx
 #: src/lib/format.ts
@@ -3165,6 +3189,11 @@ msgstr ""
 msgid "New playlist"
 msgstr "Yeni oynatma listesi"
 
+#: src/app/search/search-results.tsx
+msgid "Newest first"
+msgstr ""
+
+#: src/app/search/search-results.tsx
 #: src/features/notices/inbox.tsx
 #: src/features/player/controls.tsx
 #: src/features/remote/remote-sheet.tsx
@@ -3573,6 +3602,10 @@ msgstr ""
 msgid "Older ones wait for the server instead. Without a connection, everything saved is shown."
 msgstr "Daha eski içerikler için sunucunun yanıtı beklenir. Bağlantı yoksa kayıtlı her şey gösterilir."
 
+#: src/app/search/search-results.tsx
+msgid "Oldest first"
+msgstr ""
+
 #: src/features/party/in-party.tsx
 msgid "on {relay}"
 msgstr "{relay} üzerinde"
@@ -3924,7 +3957,7 @@ msgstr "Bu sayıda bölüm art arda, tuşa basılmadan veya tıklama yapılmadan
 msgid "Peers"
 msgstr ""
 
-#: src/app/search/page.tsx
+#: src/app/search/search-results.tsx
 msgid "People"
 msgstr "Kişiler"
 
@@ -4268,6 +4301,10 @@ msgstr "Videoyu oynatır."
 msgid "Position"
 msgstr "Konum"
 
+#: src/app/search/search-results.tsx
+msgid "Poster grid"
+msgstr ""
+
 #: src/app/settings/browsing.tsx
 msgid "Poster size"
 msgstr "Afiş boyutu"
@@ -4301,6 +4338,7 @@ msgstr "Çıkmak için Geri tuşuna tekrar bas"
 msgid "Press Up for playback controls"
 msgstr ""
 
+#: src/app/search/search-list.tsx
 #: src/app/settings/_components/version-settings.tsx
 #: src/app/settings/subtitles.tsx
 msgid "Preview"
@@ -4315,6 +4353,7 @@ msgctxt "Episode segments showing the next episode"
 msgid "Previews"
 msgstr "Önizlemeler"
 
+#: src/app/search/search-results.tsx
 #: src/features/notices/inbox.tsx
 #: src/features/player/controls.tsx
 #: src/features/remote/remote-sheet.tsx
@@ -4531,6 +4570,10 @@ msgstr "Yayın tarihi"
 msgid "Released"
 msgstr "Yayın tarihi"
 
+#: src/app/search/search-results.tsx
+msgid "Relevance"
+msgstr ""
+
 #: src/app/settings/audio.tsx
 #: src/app/settings/subtitles.tsx
 msgid "Remember picks per show"
@@ -4579,6 +4622,7 @@ msgstr "{term} aramasını kaldır"
 
 #: src/app/item/_components/actions.tsx
 #: src/app/live-tv/_components/channel-details.tsx
+#: src/app/search/search-list.tsx
 #: src/components/media/item-menu.tsx
 msgid "Remove favourite"
 msgstr "Favorilerden kaldır"
@@ -4726,6 +4770,7 @@ msgstr "{resumeAt} konumundan devam et"
 msgid "Retimed and synced automatically"
 msgstr "Zamanlaması düzeltildi ve otomatik eşitlendi"
 
+#: src/app/search/page.tsx
 #: src/lib/i18n.ts
 msgid "Retry"
 msgstr "Yeniden dene"
@@ -4888,6 +4933,7 @@ msgstr "SDH, sesleri betimleyen altyazı"
 msgid "Search"
 msgstr "Ara"
 
+#: src/app/search/page.tsx
 #: src/features/versions/version-list.tsx
 msgid "Search again"
 msgstr "Yeniden ara"
@@ -5140,7 +5186,7 @@ msgstr "Görünür"
 
 #: src/app/discover/page.tsx
 #: src/app/favourites/page.tsx
-#: src/app/search/page.tsx
+#: src/app/search/search-results.tsx
 #: src/components/media/kind-tabs.tsx
 #: src/components/media/random-pick.tsx
 #: src/lib/format.ts
@@ -5376,6 +5422,7 @@ msgstr "bu cihazın okuyamadığı bir içerik"
 msgid "Something this device cannot read"
 msgstr "Bu cihazın okuyamadığı bir içerik"
 
+#: src/app/search/search-results.tsx
 #: src/components/media/sort-picker.tsx
 msgid "Sort by"
 msgstr ""
@@ -6294,6 +6341,10 @@ msgstr ""
 msgid "Title"
 msgstr "Başlık"
 
+#: src/app/search/search-results.tsx
+msgid "Title A–Z"
+msgstr ""
+
 #: src/app/settings/apps.tsx
 #: src/app/settings/browsing.tsx
 #: src/app/settings/cache.tsx
@@ -6388,6 +6439,10 @@ msgstr "Sorun giderme"
 msgid "Try again"
 msgstr "Yeniden dene"
 
+#: src/app/search/page.tsx
+msgid "Try another title or check the spelling."
+msgstr ""
+
 #: src/lib/party/party.ts
 msgid "Try starting the party again."
 msgstr "Birlikte izlemeyi yeniden başlatmayı dene."
@@ -6427,6 +6482,10 @@ msgstr "Bir seçeneği kapatmak kayıtlı verisini de temizler."
 
 #: src/lib/input/actions.ts
 msgid "Turns it on or off for what is playing."
+msgstr ""
+
+#: src/app/search/search-list.tsx
+msgid "TV show"
 msgstr ""
 
 #: src/app/settings/cache.tsx

@@ -523,6 +523,7 @@ msgstr "Ajoutez des catalogues à votre configuration, puis actualisez."
 
 #: src/app/item/_components/actions.tsx
 #: src/app/live-tv/_components/channel-details.tsx
+#: src/app/search/search-list.tsx
 #: src/components/media/item-menu.tsx
 msgid "Add favourite"
 msgstr "Ajouter aux favoris"
@@ -590,6 +591,7 @@ msgstr "Diffusé {day} · {until}"
 
 #: src/app/discover/page.tsx
 #: src/app/favourites/page.tsx
+#: src/app/search/search-results.tsx
 #: src/components/media/kind-tabs.tsx
 #: src/features/versions/version-list.tsx
 msgid "All"
@@ -1103,7 +1105,7 @@ msgstr "Canal"
 
 #: src/app/favourites/page.tsx
 #: src/app/live-tv/page.tsx
-#: src/app/search/page.tsx
+#: src/app/search/search-results.tsx
 #: src/app/settings/audio.tsx
 #: src/features/live-tv/channel-list.tsx
 #: src/features/player/live.tsx
@@ -1165,6 +1167,7 @@ msgstr "Choisir un serveur"
 msgid "Choose a version"
 msgstr "Choisir une version"
 
+#: src/app/search/page.tsx
 #: src/app/settings/cache.tsx
 #: src/app/settings/streaming.tsx
 msgid "Clear"
@@ -1186,6 +1189,7 @@ msgstr "Effacer la note"
 msgid "Clear selection"
 msgstr "Effacer la sélection"
 
+#: src/app/search/search-list.tsx
 #: src/components/shell/crash-report.tsx
 #: src/components/shell/window-controls.tsx
 #: src/features/notices/device.tsx
@@ -1208,7 +1212,7 @@ msgstr "Code ou lien d'invitation"
 
 #: src/app/discover/page.tsx
 #: src/app/item/_components/collection.tsx
-#: src/app/search/page.tsx
+#: src/app/search/search-results.tsx
 #: src/lib/format.ts
 msgid "Collections"
 msgstr "Collections"
@@ -1523,6 +1527,10 @@ msgstr ""
 msgid "Could not start a party"
 msgstr "Impossible de démarrer une session"
 
+#: src/app/search/search-list.tsx
+msgid "Could not update favourites. Try again."
+msgstr ""
+
 #: src/app/settings/account.tsx
 msgid "Could not update your picture. Choose a JPG, PNG or WebP up to 10 MB."
 msgstr ""
@@ -1710,6 +1718,7 @@ msgid "Desktop app"
 msgstr "Application de bureau"
 
 #: src/app/item/_components/details.tsx
+#: src/app/search/search-list.tsx
 #: src/components/media/item-menu.tsx
 #: src/features/versions/version-list.tsx
 msgid "Details"
@@ -2017,7 +2026,7 @@ msgid "Episode layout"
 msgstr "Disposition des épisodes"
 
 #: src/app/item/_components/seasons.tsx
-#: src/app/search/page.tsx
+#: src/app/search/search-results.tsx
 #: src/app/settings/browsing.tsx
 #: src/features/player/episodes.tsx
 #: src/features/player/options.tsx
@@ -2138,12 +2147,17 @@ msgid "Filmography"
 msgstr "Filmographie"
 
 #: src/app/discover/page.tsx
+#: src/app/search/search-results.tsx
 msgid "Filter"
 msgstr "Filtrer"
 
 #: src/features/versions/version-list.tsx
 msgid "Filter versions"
 msgstr "Filtrer les versions"
+
+#: src/app/search/page.tsx
+msgid "Find something to watch"
+msgstr ""
 
 #: src/app/settings/playback.tsx
 msgid "Find versions when a title opens"
@@ -2552,6 +2566,7 @@ msgstr "Dans Activité"
 msgid "In Discover"
 msgstr "Dans Découvrir"
 
+#: src/app/search/search-list.tsx
 #: src/lib/discord.ts
 msgid "In Favourites"
 msgstr "Dans Favoris"
@@ -2825,6 +2840,10 @@ msgstr "Liste"
 msgid "List only my languages"
 msgstr "Lister uniquement mes langues"
 
+#: src/app/search/search-results.tsx
+msgid "List with preview"
+msgstr ""
+
 #: src/app/search/page.tsx
 msgid "Listening…"
 msgstr "Écoute en cours…"
@@ -3023,6 +3042,7 @@ msgstr "Monospace"
 
 #: src/app/downloads/page.tsx
 #: src/app/item/_components/header.tsx
+#: src/app/search/page.tsx
 #: src/components/media/episodes.tsx
 #: src/components/media/overview.tsx
 #: src/features/playlists/playlists.tsx
@@ -3072,9 +3092,13 @@ msgstr "Monter"
 msgid "Moves between what's on screen, and to Search and Home. A gamepad's d-pad and left stick move too."
 msgstr "Permet de naviguer à l'écran, ainsi que vers Recherche et Accueil. La croix directionnelle et le stick gauche de la manette fonctionnent aussi."
 
+#: src/app/search/search-list.tsx
+msgid "Movie"
+msgstr ""
+
 #: src/app/discover/page.tsx
 #: src/app/favourites/page.tsx
-#: src/app/search/page.tsx
+#: src/app/search/search-results.tsx
 #: src/components/media/kind-tabs.tsx
 #: src/components/media/random-pick.tsx
 #: src/lib/format.ts
@@ -3169,6 +3193,11 @@ msgstr ""
 msgid "New playlist"
 msgstr "Nouvelle playlist"
 
+#: src/app/search/search-results.tsx
+msgid "Newest first"
+msgstr ""
+
+#: src/app/search/search-results.tsx
 #: src/features/notices/inbox.tsx
 #: src/features/player/controls.tsx
 #: src/features/remote/remote-sheet.tsx
@@ -3577,6 +3606,10 @@ msgstr ""
 msgid "Older ones wait for the server instead. Without a connection, everything saved is shown."
 msgstr "Les données plus anciennes attendent la réponse du serveur. Sans connexion, tout ce qui a été enregistré reste visible."
 
+#: src/app/search/search-results.tsx
+msgid "Oldest first"
+msgstr ""
+
 #: src/features/party/in-party.tsx
 msgid "on {relay}"
 msgstr "sur {relay}"
@@ -3928,7 +3961,7 @@ msgstr "Met en pause et demande confirmation avant l'épisode suivant après ce 
 msgid "Peers"
 msgstr ""
 
-#: src/app/search/page.tsx
+#: src/app/search/search-results.tsx
 msgid "People"
 msgstr "Personnalités"
 
@@ -4272,6 +4305,10 @@ msgstr "Lit la vidéo."
 msgid "Position"
 msgstr "Position"
 
+#: src/app/search/search-results.tsx
+msgid "Poster grid"
+msgstr ""
+
 #: src/app/settings/browsing.tsx
 msgid "Poster size"
 msgstr "Taille des affiches"
@@ -4305,6 +4342,7 @@ msgstr "Appuyez à nouveau sur Retour pour quitter"
 msgid "Press Up for playback controls"
 msgstr ""
 
+#: src/app/search/search-list.tsx
 #: src/app/settings/_components/version-settings.tsx
 #: src/app/settings/subtitles.tsx
 msgid "Preview"
@@ -4319,6 +4357,7 @@ msgctxt "Episode segments showing the next episode"
 msgid "Previews"
 msgstr "Aperçus"
 
+#: src/app/search/search-results.tsx
 #: src/features/notices/inbox.tsx
 #: src/features/player/controls.tsx
 #: src/features/remote/remote-sheet.tsx
@@ -4535,6 +4574,10 @@ msgstr "Date de sortie"
 msgid "Released"
 msgstr "Date de sortie"
 
+#: src/app/search/search-results.tsx
+msgid "Relevance"
+msgstr ""
+
 #: src/app/settings/audio.tsx
 #: src/app/settings/subtitles.tsx
 msgid "Remember picks per show"
@@ -4583,6 +4626,7 @@ msgstr "Supprimer {term}"
 
 #: src/app/item/_components/actions.tsx
 #: src/app/live-tv/_components/channel-details.tsx
+#: src/app/search/search-list.tsx
 #: src/components/media/item-menu.tsx
 msgid "Remove favourite"
 msgstr "Retirer des favoris"
@@ -4730,6 +4774,7 @@ msgstr "Reprendre à {resumeAt}"
 msgid "Retimed and synced automatically"
 msgstr "Recalé et synchronisé automatiquement"
 
+#: src/app/search/page.tsx
 #: src/lib/i18n.ts
 msgid "Retry"
 msgstr "Réessayer"
@@ -4892,6 +4937,7 @@ msgstr "SME / SDH, avec description des sons"
 msgid "Search"
 msgstr "Rechercher"
 
+#: src/app/search/page.tsx
 #: src/features/versions/version-list.tsx
 msgid "Search again"
 msgstr "Rechercher à nouveau"
@@ -5144,7 +5190,7 @@ msgstr "Affiché"
 
 #: src/app/discover/page.tsx
 #: src/app/favourites/page.tsx
-#: src/app/search/page.tsx
+#: src/app/search/search-results.tsx
 #: src/components/media/kind-tabs.tsx
 #: src/components/media/random-pick.tsx
 #: src/lib/format.ts
@@ -5380,6 +5426,7 @@ msgstr "quelque chose que cet appareil ne peut pas lire"
 msgid "Something this device cannot read"
 msgstr "Quelque chose que cet appareil ne peut pas lire"
 
+#: src/app/search/search-results.tsx
 #: src/components/media/sort-picker.tsx
 msgid "Sort by"
 msgstr ""
@@ -6298,6 +6345,10 @@ msgstr ""
 msgid "Title"
 msgstr "Titre"
 
+#: src/app/search/search-results.tsx
+msgid "Title A–Z"
+msgstr ""
+
 #: src/app/settings/apps.tsx
 #: src/app/settings/browsing.tsx
 #: src/app/settings/cache.tsx
@@ -6392,6 +6443,10 @@ msgstr "Dépannage"
 msgid "Try again"
 msgstr "Réessayer"
 
+#: src/app/search/page.tsx
+msgid "Try another title or check the spelling."
+msgstr ""
+
 #: src/lib/party/party.ts
 msgid "Try starting the party again."
 msgstr "Essayez de relancer la session."
@@ -6431,6 +6486,10 @@ msgstr "En désactiver un efface également ses données."
 
 #: src/lib/input/actions.ts
 msgid "Turns it on or off for what is playing."
+msgstr ""
+
+#: src/app/search/search-list.tsx
+msgid "TV show"
 msgstr ""
 
 #: src/app/settings/cache.tsx

@@ -439,7 +439,7 @@ export const settings = {
       }
     ),
     mergeNextUp: syncedFlag('mergeNextUp'),
-    combineSearch: syncedFlag('combineSearch'),
+    combineSearch: syncedFlag('combineSearch', true, [], false),
     blurSpoilers: syncedFlag('blurSpoilers'),
     heroMode: syncedChoice<HeroMode>('heroMode', HERO_MODES, 'rotate'),
     heroSeconds: syncedChoice<number>('heroSeconds', HERO_SECONDS, 9),

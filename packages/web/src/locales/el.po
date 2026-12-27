@@ -521,6 +521,7 @@ msgstr "Πρόσθεσε καταλόγους στη διαμόρφωσή σου
 
 #: src/app/item/_components/actions.tsx
 #: src/app/live-tv/_components/channel-details.tsx
+#: src/app/search/search-list.tsx
 #: src/components/media/item-menu.tsx
 msgid "Add favourite"
 msgstr "Προσθήκη στα αγαπημένα"
@@ -587,6 +588,7 @@ msgstr "Προβάλλεται {day} · {until}"
 
 #: src/app/discover/page.tsx
 #: src/app/favourites/page.tsx
+#: src/app/search/search-results.tsx
 #: src/components/media/kind-tabs.tsx
 #: src/features/versions/version-list.tsx
 msgid "All"
@@ -1094,7 +1096,7 @@ msgstr "Επόμενο κανάλι"
 
 #: src/app/favourites/page.tsx
 #: src/app/live-tv/page.tsx
-#: src/app/search/page.tsx
+#: src/app/search/search-results.tsx
 #: src/app/settings/audio.tsx
 #: src/features/live-tv/channel-list.tsx
 #: src/features/player/live.tsx
@@ -1155,6 +1157,7 @@ msgstr "Επίλεξε διακομιστή"
 msgid "Choose a version"
 msgstr "Επίλεξε έκδοση"
 
+#: src/app/search/page.tsx
 #: src/app/settings/cache.tsx
 #: src/app/settings/streaming.tsx
 msgid "Clear"
@@ -1176,6 +1179,7 @@ msgstr "Αφαίρεση βαθμολογίας"
 msgid "Clear selection"
 msgstr "Εκκαθάριση επιλογής"
 
+#: src/app/search/search-list.tsx
 #: src/components/shell/crash-report.tsx
 #: src/components/shell/window-controls.tsx
 #: src/features/notices/device.tsx
@@ -1198,7 +1202,7 @@ msgstr "Κωδικός ή σύνδεσμος πρόσκλησης"
 
 #: src/app/discover/page.tsx
 #: src/app/item/_components/collection.tsx
-#: src/app/search/page.tsx
+#: src/app/search/search-results.tsx
 #: src/lib/format.ts
 msgid "Collections"
 msgstr "Συλλογές"
@@ -1510,6 +1514,10 @@ msgstr ""
 msgid "Could not start a party"
 msgstr "Δεν ήταν δυνατή η έναρξη ομαδικής προβολής"
 
+#: src/app/search/search-list.tsx
+msgid "Could not update favourites. Try again."
+msgstr ""
+
 #: src/app/settings/account.tsx
 msgid "Could not update your picture. Choose a JPG, PNG or WebP up to 10 MB."
 msgstr ""
@@ -1694,6 +1702,7 @@ msgid "Desktop app"
 msgstr "Εφαρμογή υπολογιστή"
 
 #: src/app/item/_components/details.tsx
+#: src/app/search/search-list.tsx
 #: src/components/media/item-menu.tsx
 #: src/features/versions/version-list.tsx
 msgid "Details"
@@ -1999,7 +2008,7 @@ msgid "Episode layout"
 msgstr "Διάταξη επεισοδίων"
 
 #: src/app/item/_components/seasons.tsx
-#: src/app/search/page.tsx
+#: src/app/search/search-results.tsx
 #: src/app/settings/browsing.tsx
 #: src/features/player/episodes.tsx
 #: src/features/player/options.tsx
@@ -2117,12 +2126,17 @@ msgid "Filmography"
 msgstr "Φιλμογραφία"
 
 #: src/app/discover/page.tsx
+#: src/app/search/search-results.tsx
 msgid "Filter"
 msgstr "Φίλτρο"
 
 #: src/features/versions/version-list.tsx
 msgid "Filter versions"
 msgstr "Φιλτράρισμα εκδόσεων"
+
+#: src/app/search/page.tsx
+msgid "Find something to watch"
+msgstr ""
 
 #: src/app/settings/playback.tsx
 msgid "Find versions when a title opens"
@@ -2525,6 +2539,7 @@ msgstr "Στη Δραστηριότητα"
 msgid "In Discover"
 msgstr "Στην Ανακάλυψη"
 
+#: src/app/search/search-list.tsx
 #: src/lib/discord.ts
 msgid "In Favourites"
 msgstr "Στα Αγαπημένα"
@@ -2796,6 +2811,10 @@ msgstr "Λίστα"
 msgid "List only my languages"
 msgstr "Εμφάνιση μόνο των γλωσσών μου"
 
+#: src/app/search/search-results.tsx
+msgid "List with preview"
+msgstr ""
+
 #: src/app/search/page.tsx
 msgid "Listening…"
 msgstr "Σε ακούω…"
@@ -2990,6 +3009,7 @@ msgstr "Σταθερού πλάτους"
 
 #: src/app/downloads/page.tsx
 #: src/app/item/_components/header.tsx
+#: src/app/search/page.tsx
 #: src/components/media/episodes.tsx
 #: src/components/media/overview.tsx
 #: src/features/playlists/playlists.tsx
@@ -3039,9 +3059,13 @@ msgstr "Μετακίνηση πάνω"
 msgid "Moves between what's on screen, and to Search and Home. A gamepad's d-pad and left stick move too."
 msgstr "Μετακινεί την επιλογή ανάμεσα στα στοιχεία της οθόνης, καθώς και στην Αναζήτηση και την Αρχική. Λειτουργούν επίσης τα πλήκτρα κατεύθυνσης και ο αριστερός μοχλός χειριστηρίου παιχνιδιών."
 
+#: src/app/search/search-list.tsx
+msgid "Movie"
+msgstr ""
+
 #: src/app/discover/page.tsx
 #: src/app/favourites/page.tsx
-#: src/app/search/page.tsx
+#: src/app/search/search-results.tsx
 #: src/components/media/kind-tabs.tsx
 #: src/components/media/random-pick.tsx
 #: src/lib/format.ts
@@ -3134,6 +3158,11 @@ msgstr ""
 msgid "New playlist"
 msgstr "Νέα λίστα αναπαραγωγής"
 
+#: src/app/search/search-results.tsx
+msgid "Newest first"
+msgstr ""
+
+#: src/app/search/search-results.tsx
 #: src/features/notices/inbox.tsx
 #: src/features/player/controls.tsx
 #: src/features/remote/remote-sheet.tsx
@@ -3536,6 +3565,10 @@ msgstr "Εντάξει"
 msgid "Older ones wait for the server instead. Without a connection, everything saved is shown."
 msgstr "Τα παλαιότερα περιμένουν απόκριση από τον διακομιστή. Χωρίς σύνδεση, εμφανίζονται όλα τα αποθηκευμένα στοιχεία."
 
+#: src/app/search/search-results.tsx
+msgid "Oldest first"
+msgstr ""
+
 #: src/features/party/in-party.tsx
 msgid "on {relay}"
 msgstr "στον διακομιστή αναμετάδοσης {relay}"
@@ -3884,7 +3917,7 @@ msgstr "Κάνει παύση και ζητά επιβεβαίωση πριν α
 msgid "Peers"
 msgstr ""
 
-#: src/app/search/page.tsx
+#: src/app/search/search-results.tsx
 msgid "People"
 msgstr "Πρόσωπα"
 
@@ -4220,6 +4253,10 @@ msgstr "Αναπαράγει το βίντεο."
 msgid "Position"
 msgstr "Θέση"
 
+#: src/app/search/search-results.tsx
+msgid "Poster grid"
+msgstr ""
+
 #: src/app/settings/browsing.tsx
 msgid "Poster size"
 msgstr "Μέγεθος αφίσας"
@@ -4252,6 +4289,7 @@ msgstr "Πάτησε ξανά «Πίσω» για έξοδο"
 msgid "Press Up for playback controls"
 msgstr "Πάτησε ↑ για τα στοιχεία ελέγχου"
 
+#: src/app/search/search-list.tsx
 #: src/app/settings/_components/version-settings.tsx
 #: src/app/settings/subtitles.tsx
 msgid "Preview"
@@ -4266,6 +4304,7 @@ msgctxt "Episode segments showing the next episode"
 msgid "Previews"
 msgstr "Προεπισκοπήσεις"
 
+#: src/app/search/search-results.tsx
 #: src/features/notices/inbox.tsx
 #: src/features/player/controls.tsx
 #: src/features/remote/remote-sheet.tsx
@@ -4478,6 +4517,10 @@ msgstr "Ημερομηνία κυκλοφορίας"
 msgid "Released"
 msgstr "Κυκλοφορία"
 
+#: src/app/search/search-results.tsx
+msgid "Relevance"
+msgstr ""
+
 #: src/app/settings/audio.tsx
 #: src/app/settings/subtitles.tsx
 msgid "Remember picks per show"
@@ -4526,6 +4569,7 @@ msgstr "Αφαίρεση του {term}"
 
 #: src/app/item/_components/actions.tsx
 #: src/app/live-tv/_components/channel-details.tsx
+#: src/app/search/search-list.tsx
 #: src/components/media/item-menu.tsx
 msgid "Remove favourite"
 msgstr "Αφαίρεση από τα αγαπημένα"
@@ -4673,6 +4717,7 @@ msgstr "Συνέχιση από {resumeAt}"
 msgid "Retimed and synced automatically"
 msgstr "Προσαρμόστηκε ο χρονισμός και έγινε αυτόματος συγχρονισμός"
 
+#: src/app/search/page.tsx
 #: src/lib/i18n.ts
 msgid "Retry"
 msgstr "Νέα προσπάθεια"
@@ -4835,6 +4880,7 @@ msgstr "SDH, με περιγραφή ήχων"
 msgid "Search"
 msgstr "Αναζήτηση"
 
+#: src/app/search/page.tsx
 #: src/features/versions/version-list.tsx
 msgid "Search again"
 msgstr "Νέα αναζήτηση"
@@ -5081,7 +5127,7 @@ msgstr "Ορατά"
 
 #: src/app/discover/page.tsx
 #: src/app/favourites/page.tsx
-#: src/app/search/page.tsx
+#: src/app/search/search-results.tsx
 #: src/components/media/kind-tabs.tsx
 #: src/components/media/random-pick.tsx
 #: src/lib/format.ts
@@ -5316,6 +5362,7 @@ msgstr "κάτι που δεν μπορεί να διαβάσει αυτή η σ
 msgid "Something this device cannot read"
 msgstr "Κάτι που δεν μπορεί να διαβάσει αυτή η συσκευή"
 
+#: src/app/search/search-results.tsx
 #: src/components/media/sort-picker.tsx
 msgid "Sort by"
 msgstr "Ταξινόμηση κατά"
@@ -6225,6 +6272,10 @@ msgstr ""
 msgid "Title"
 msgstr "Τίτλος"
 
+#: src/app/search/search-results.tsx
+msgid "Title A–Z"
+msgstr ""
+
 #: src/app/settings/apps.tsx
 #: src/app/settings/browsing.tsx
 #: src/app/settings/cache.tsx
@@ -6318,6 +6369,10 @@ msgstr "Αντιμετώπιση προβλημάτων"
 msgid "Try again"
 msgstr "Δοκίμασε ξανά"
 
+#: src/app/search/page.tsx
+msgid "Try another title or check the spelling."
+msgstr ""
+
 #: src/lib/party/party.ts
 msgid "Try starting the party again."
 msgstr "Δοκίμασε να ξεκινήσεις ξανά την ομαδική προβολή."
@@ -6359,6 +6414,10 @@ msgstr "Η απενεργοποίηση μιας επιλογής διαγράφ
 #: src/lib/input/actions.ts
 msgid "Turns it on or off for what is playing."
 msgstr "Ενεργοποιεί ή απενεργοποιεί τη ρύθμιση για το βίντεο που παίζει."
+
+#: src/app/search/search-list.tsx
+msgid "TV show"
+msgstr ""
 
 #: src/app/settings/cache.tsx
 msgid "Two weeks"
