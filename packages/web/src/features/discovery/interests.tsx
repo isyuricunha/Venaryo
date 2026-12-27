@@ -1,7 +1,12 @@
 import { LANGUAGES, languageName } from '@/lib/languages';
 import React from 'react';
 import { t } from '@lingui/core/macro';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  useQuery,
+  useMutation,
+  useQueryClient,
+  useIsMutating,
+} from '@tanstack/react-query';
 import { BiBell, BiBellPlus, BiLike, BiDislike, BiHide } from 'react-icons/bi';
 import type { IconType } from 'react-icons';
 import { toast } from 'sonner';
@@ -36,21 +41,23 @@ type Action =
   | { action: 'read'; alert: string };
 const path = '/Venaryo/Notices/Discovery';
 
-export function useInterests() {
+export function useInterests(enabled = true) {
   const { client } = useSession();
+  const supported = useFeature('discovery');
   return useQuery({
     queryKey: [...useKey(), 'interests'],
-    enabled: useFeature('discovery'),
+    enabled: enabled && supported,
     staleTime: 60000,
     queryFn: () => client.get<Preferences>(path),
   });
 }
 
-function useChange() {
+function useChange(item?: string) {
   const { client } = useSession();
   const key = useKey();
   const cache = useQueryClient();
   return useMutation({
+    mutationKey: [...key, 'interest-write', item ?? null],
     // A click while offline must not be replayed after the viewer changes
     // profiles or reconnects. The controls also disable while unreachable.
     networkMode: 'always',
@@ -68,6 +75,43 @@ function useChange() {
       );
     },
   });
+}
+
+/**
+ * Lives with the title, not its portal. Closing More cannot release a write's
+ * pending state or stop the active preference query from being refreshed.
+ */
+export function useTitleInterests(id: string | undefined, enabled: boolean) {
+  const interests = useInterests(enabled);
+  const change = useChange(id);
+  const online = useReachable();
+  const cache = useQueryClient();
+  const filter = {
+    mutationKey: [...useKey(), 'interest-write', id ?? null],
+    exact: true,
+  };
+  const writes = useIsMutating(filter);
+  const pending = writes > 0 || interests.isFetching;
+  return {
+    interests,
+    online,
+    pending,
+    mutate(action: Extract<Action, { item: string }>) {
+      // Check the cache again on click, including before React has committed
+      // the pending state of another action for this server/profile/item.
+      if (
+        !enabled ||
+        !online ||
+        !id ||
+        action.item !== id ||
+        pending ||
+        interests.isError ||
+        cache.isMutating(filter)
+      )
+        return;
+      change.mutate(action);
+    },
+  };
 }
 
 const button =
@@ -115,18 +159,19 @@ export function InterestMenuActions({
   id,
   series,
   onLeave,
+  controller,
 }: {
   id: string;
   series: boolean;
   onLeave: () => void;
+  controller: ReturnType<typeof useTitleInterests>;
 }) {
-  const interests = useInterests();
+  const { interests, online, pending, mutate } = controller;
   const { data } = interests;
-  const change = useChange();
-  const online = useReachable();
   const section =
     'mt-4 border-t border-white/10 py-4 first:mt-0 first:border-t-0';
-  if (!data) {
+  // A failed refresh after a write leaves cached toggles potentially stale.
+  if (!data || (online && interests.isError)) {
     return (
       <div data-ui="item-interest-status" className={section}>
         <p role="status" className="text-sm text-gray-300">
@@ -168,9 +213,9 @@ export function InterestMenuActions({
           icon={BiBell}
           pressed={followed}
           offline={!online}
-          pending={change.isPending}
+          pending={pending}
           onSelect={() =>
-            change.mutate({ action: 'follow', item: id, value: !followed })
+            mutate({ action: 'follow', item: id, value: !followed })
           }
         />
       )}
@@ -182,9 +227,9 @@ export function InterestMenuActions({
           icon={Icon}
           pressed={current?.reaction === value}
           offline={!online}
-          pending={change.isPending}
+          pending={pending}
           onSelect={() =>
-            change.mutate({
+            mutate({
               action: 'react',
               item: id,
               value: current?.reaction === value ? null : value,

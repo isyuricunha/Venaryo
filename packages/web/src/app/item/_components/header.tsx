@@ -14,7 +14,10 @@ import { useMediaQuery } from '@aiostreams/ui/hooks/media-query';
 import { currentHost } from '@/lib/hosts';
 import { useSession } from '@/lib/jellyfin/session';
 import { useFeature } from '@/lib/jellyfin/server-info';
-import { InterestMenuActions } from '@/features/discovery/interests';
+import {
+  InterestMenuActions,
+  useTitleInterests,
+} from '@/features/discovery/interests';
 import {
   useEpisodes,
   useNextUpFor,
@@ -217,6 +220,7 @@ export function Header({
   const discovery = useFeature('discovery');
   const offerInterests =
     discovery && !!item.Id && (item.Type === 'Series' || item.Type === 'Movie');
+  const titleInterests = useTitleInterests(item.Id, offerInterests);
   const pageShown = usePageShown();
   const [more, setMore] = React.useState(false);
   const returnToMore = React.useRef(true);
@@ -478,6 +482,7 @@ export function Header({
                 <InterestMenuActions
                   id={item.Id}
                   series={item.Type === 'Series'}
+                  controller={titleInterests}
                   onLeave={closeForNavigation}
                 />
               )}
