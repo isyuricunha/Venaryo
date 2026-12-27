@@ -297,13 +297,19 @@ export class NoticeRepository {
     });
   }
   static async markAll(o: Owner, now = Date.now()) {
-    // One snapshot, not one INSERT per unread notice. A racing edit carries
-    // its own revision and remains unread, including on PostgreSQL.
-    await getDb()
-      .exec(sql`INSERT INTO venaryo_notice_reads(notice_id,account_uuid,profile_id,revision,read_at)
-      SELECT n.id,${o.uuid},${o.profile},n.revision,${now} FROM venaryo_notices n ${reads(o)}
-      WHERE ${visible(now)} AND n.target_kind IS NULL AND r.notice_id IS NULL
-      ON CONFLICT (notice_id,account_uuid,profile_id) DO UPDATE SET revision=excluded.revision,read_at=excluded.read_at
-      WHERE venaryo_notice_reads.revision < excluded.revision`);
+    return getDb().tx(async (db) => {
+      // The global and personal feeds share one write transaction and snapshot.
+      // Otherwise a new episode could become visible between statements on PostgreSQL.
+      if (db.dialect === 'postgres')
+        await db.exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+      await db.exec(sql`INSERT INTO venaryo_notice_reads(notice_id,account_uuid,profile_id,revision,read_at)
+        SELECT n.id,${o.uuid},${o.profile},n.revision,${now} FROM venaryo_notices n ${reads(o)}
+        WHERE ${visible(now)} AND n.published_at<=${now}
+          AND n.target_kind IS NULL AND r.notice_id IS NULL
+        ON CONFLICT (notice_id,account_uuid,profile_id) DO UPDATE SET revision=excluded.revision,read_at=excluded.read_at
+        WHERE venaryo_notice_reads.revision < excluded.revision`);
+      await db.exec(sql`UPDATE episode_alerts SET seen=1 WHERE uuid=${o.uuid} AND profile=${o.profile}
+        AND seen=0 AND created>${now - 30 * 86_400_000} AND created<=${now}`);
+    });
   }
 }

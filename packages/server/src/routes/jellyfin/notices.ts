@@ -8,8 +8,6 @@ import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import {
   encryptString,
-  getDb,
-  sql,
   createLogger,
   NoticeError,
   NoticeRepository,
@@ -89,9 +87,6 @@ router.post(
   handler(async (req, res, owner) => {
     z.strictObject({}).parse(req.body ?? {});
     await NoticeRepository.markAll(owner);
-    await getDb().exec(
-      sql`UPDATE episode_alerts SET seen=1 WHERE uuid=${owner.uuid} AND profile=${owner.profile} AND seen=0`
-    );
     res.json({ ok: true });
   })
 );
