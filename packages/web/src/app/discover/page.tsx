@@ -225,6 +225,7 @@ export function DiscoverPage({
   genre?: string;
   kind?: string;
 }) {
+  const shown = usePageShown();
   const { client } = useSession();
   const views = useViews();
   const genres = useGenres(viewId);
@@ -294,17 +295,19 @@ export function DiscoverPage({
   const label = view ? libraryLabel(view) : undefined;
 
   React.useEffect(() => {
-    if (view) rememberCatalog(viewId, current);
-  }, [view, viewId, current]);
+    if (shown && view) rememberCatalog(viewId, current);
+  }, [shown, view, viewId, current]);
 
   // A genre carried from another catalog is dropped when this one lacks it.
+  // Do not let a retained catalog replace the page now being browsed.
   React.useEffect(() => {
-    if (genre && genres.isSuccess && !genreItem)
+    if (shown && genre && genres.isSuccess && !genreItem)
       navigate(
         to.discover(viewId, { kind, filter: filterParam, sort: sortParam }),
         { replace: true }
       );
   }, [
+    shown,
     genre,
     genres.isSuccess,
     genreItem,
