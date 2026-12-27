@@ -244,11 +244,21 @@ export class NoticeRepository {
   }
   // The notification channel has no access to title notices or read actions.
   static async device(o: Owner, now = Date.now()) {
-    const rows = await getDb()
-      .query<Row>(sql`SELECT n.id,n.title,n.body,n.revision,n.expires_at
-      FROM venaryo_notices n ${reads(o)}
-      WHERE ${visible(now)} AND n.target_kind IS NULL AND n.notify_device=1
-      AND r.notice_id IS NULL ${recent} LIMIT 50`);
+    const lifetime = 30 * 86_400_000;
+    // Apply one limit after merging both feeds, not before comparing their ages.
+    const rows = await getDb().query<Row>(sql`
+      SELECT id,title,body,revision,expires_at FROM (
+        SELECT n.id,n.title,n.body,n.revision,n.expires_at,
+          CASE WHEN n.starts_at>n.published_at THEN n.starts_at ELSE n.published_at END AS available_at,
+          n.published_at AS published_at
+        FROM venaryo_notices n ${reads(o)}
+        WHERE ${visible(now)} AND n.target_kind IS NULL AND n.notify_device=1 AND r.notice_id IS NULL
+        UNION ALL
+        SELECT a.id,a.title,a.body,1 AS revision,a.created+${lifetime} AS expires_at,
+          a.created AS available_at,a.created AS published_at
+        FROM episode_alerts a WHERE a.uuid=${o.uuid} AND a.profile=${o.profile}
+          AND a.seen=0 AND a.created>${now - lifetime}
+      ) AS feed ORDER BY available_at DESC,published_at DESC,id DESC LIMIT 50`);
     return {
       items: rows.map((r) => ({
         id: r.id,

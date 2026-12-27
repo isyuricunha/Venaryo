@@ -9,31 +9,50 @@ import {
   useLibraryHeads,
   useSimilar,
 } from '@/lib/jellyfin/queries';
-import type { BaseItemDto } from '@/lib/jellyfin/types';
+import type { BaseItemDto, BaseItemDtoQueryResult } from '@/lib/jellyfin/types';
 import { MediaRow } from '@/components/media/media-row';
 import { PosterCard } from '@/components/media/cards';
 import { ItemMenu } from '@/components/media/item-menu';
 import { cardImages } from '@/lib/artwork/urls';
 import { href, itemPath } from '@/lib/paths';
-import { itemSubtitle } from '@/lib/format';
+import { itemSubtitle, lacksDetails } from '@/lib/format';
 import { useInterests } from './interests';
-import { rank, seedTitles, type Suggestions } from './rank';
+import { rank, seedTitles, trendingIds, type Suggestions } from './rank';
 
 export function DiscoverRows({ views }: { views: BaseItemDto[] }) {
   return useFeature('discovery') ? <Rows views={views} /> : null;
 }
 
 function Rows({ views }: { views: BaseItemDto[] }) {
-  const { client } = useSession();
+  const { client, user } = useSession();
+  const key = useKey();
   const [minutes, setMinutes] = React.useState(0);
   const interests = useInterests();
   const query = useQuery({
-    queryKey: [...useKey(), 'suggestions'],
+    queryKey: [...key, 'suggestions'],
     queryFn: () => client.get<Suggestions>('/Venaryo/Notices/Suggestions'),
     staleTime: 300000,
   });
   const suggestions = query.data ?? { history: [], trending: [] };
   const signals = interests.data?.items ?? [];
+  const ids = trendingIds(signals, suggestions);
+  const trending = useQuery({
+    queryKey: [...key, 'discovery-trending', ids],
+    enabled: !!interests.data && ids.length > 0,
+    queryFn: ({ signal }) =>
+      client.get<BaseItemDtoQueryResult>(
+        '/Items',
+        {
+          userId: user.Id,
+          Ids: ids.join(','),
+          Fields: 'Genres,People',
+          IncludeItemTypes: 'Movie,Series',
+        },
+        signal
+      ),
+    staleTime: 300000,
+    retry: false,
+  });
   const seeds = seedTitles(signals, suggestions);
   const options = useItemOptions();
   const details = useQueries({
@@ -52,11 +71,12 @@ function Rows({ views }: { views: BaseItemDto[] }) {
   const source = known.find(([item]) => item.Id === recent?.id)?.[0];
   const related = useSimilar(source?.Id ?? '', !!source?.Id);
   const similar = related.data?.Items ?? [];
-  const heads = useLibraryHeads(
-    known.length || suggestions.trending.length ? views.slice(0, 4) : [],
-    36
-  );
-  const candidates = [...similar, ...heads.flatMap((h) => h.data?.Items ?? [])];
+  const heads = useLibraryHeads(known.length ? views.slice(0, 4) : [], 36);
+  const candidates = [
+    ...similar,
+    ...(trending.data?.Items ?? []).filter((i) => !!i.Id && ids.includes(i.Id)),
+    ...heads.flatMap((h) => h.data?.Items ?? []),
+  ].filter((i) => !lacksDetails(i));
   const similarIds = new Set(similar.map((i) => i.Id!));
   const all = rank(
     candidates,
@@ -69,9 +89,9 @@ function Rows({ views }: { views: BaseItemDto[] }) {
   );
   if (!interests.data || (!all.length && !minutes)) return null;
   const because = all.filter((i) => similarIds.has(i.Id!)).slice(0, 10);
-  const hot = all.filter(
-    (i) => suggestions.trending.includes(i.Id!) && !because.includes(i)
-  );
+  const hot = ids
+    .map((id) => all.find((i) => i.Id === id && !because.includes(i)))
+    .filter((item): item is BaseItemDto => !!item);
   const picks = all
     .filter((i) => !because.includes(i) && !hot.includes(i))
     .slice(0, 16);

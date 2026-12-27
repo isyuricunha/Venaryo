@@ -1,7 +1,7 @@
 /* eslint-disable lingui/no-unlocalized-strings -- synthetic tests, not UI copy */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { rank, seedTitles, type Signal } from './rank';
+import { rank, seedTitles, trendingIds, type Signal } from './rank';
 import type { BaseItemDto } from '../../lib/jellyfin/types';
 
 const movie = (Id: string, genre: string, minutes = 30): BaseItemDto => ({
@@ -25,6 +25,36 @@ test('explicit feedback overrides history and hidden titles never seed recommend
     ['3', -3],
   ]);
 });
+test('hydrates eligible trending titles outside catalog heads in popularity order, once and within budget', () => {
+  const favorites = [
+    '1',
+    '2',
+    '3',
+    'viewed',
+    'fifth-library',
+    'fifth-library',
+    ...Array.from({ length: 24 }, (_, i) => `other-${i}`),
+  ];
+  const suggestions = {
+    history: [{ id: 'viewed', at: 1, played: true, dropped: false }],
+    trending: favorites,
+  };
+  const ids = trendingIds(signals, suggestions);
+  assert.deepEqual(ids, [
+    'fifth-library',
+    ...Array.from({ length: 11 }, (_, i) => `other-${i}`),
+  ]);
+  // A first-time viewer has no seeds and this title is outside the first catalog pages.
+  const heads = [movie('catalog-head', 'Drama')];
+  const recommendations = (items: BaseItemDto[]) =>
+    rank(items, signals, suggestions, [], new Set(), 0, 12);
+  assert.deepEqual(recommendations(heads), []);
+  assert.equal(
+    recommendations([...heads, movie(ids[0], 'Comedy')])[0]?.Id,
+    'fifth-library'
+  );
+});
+
 test('scores cast, genre and popularity while respecting time, feedback and duplicates', () => {
   const cast = [{ Type: 'Actor' as const, Name: 'Alice' }];
   const candidates = [

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -112,6 +113,75 @@ describe('instance notices, profile receipts and exact title scope', () => {
       }).success,
       false
     );
+  });
+  it('returns the newest device notifications across both global and personal feeds', async () => {
+    for (let i = 0; i < 50; i++) await publish({ notifyDevice: true });
+    const now = Date.now() + 100;
+    const ttl = 30 * 86_400_000;
+    const fixtures = (
+      [
+        [a, 'mine', 10, 0],
+        [b, 'other-profile', 9, 0],
+        [c, 'other-account', 8, 0],
+        [a, 'expired', ttl, 0],
+        [a, 'already-read', 7, 1],
+      ] as const
+    ).map(([owner, title, age, seen]) => ({
+      owner,
+      title,
+      age,
+      seen,
+      id: randomUUID(),
+    }));
+    const db = getDb();
+    try {
+      for (const { owner, title, age, seen, id } of fixtures) {
+        await db.exec(
+          'INSERT INTO viewer_interests(uuid,profile,item,followed,changed) VALUES (?,?,?,?,?)',
+          [owner.uuid, owner.profile, id, 1, 1]
+        );
+        await db.exec(
+          'INSERT INTO episode_alerts(uuid,profile,item,episode,id,title,body,created,seen) VALUES (?,?,?,?,?,?,?,?,?)',
+          [
+            owner.uuid,
+            owner.profile,
+            id,
+            id,
+            id,
+            title,
+            'fixture',
+            now - age,
+            seen,
+          ]
+        );
+      }
+      const { items } = await repo.device(a, now);
+      assert.equal(items.length, 50);
+      assert.deepEqual(items[0], {
+        id: fixtures[0].id,
+        title: 'mine',
+        body: 'fixture',
+        revision: 1,
+        expiresAt: now - 10 + ttl,
+      });
+      const forbidden = new Set<string>(fixtures.slice(1).map(({ id }) => id));
+      assert.equal(
+        items.some(({ id }) => forbidden.has(id)),
+        false
+      );
+      assert.equal((await repo.device(b, now)).items[0].id, fixtures[1].id);
+      assert.equal((await repo.device(c, now)).items[0].id, fixtures[2].id);
+      const inbox = await repo.inbox(a, { limit: 7, offset: 49 }, now);
+      assert.equal(inbox.total, 50);
+      assert.equal(inbox.unreadCount, 50);
+      assert.equal(inbox.items.length, 1);
+    } finally {
+      for (const { owner, id } of fixtures)
+        await db.exec(
+          'DELETE FROM viewer_interests WHERE uuid=? AND profile=? AND item=?',
+          [owner.uuid, owner.profile, id]
+        );
+    }
   });
   it('does not fan out on publish; offline viewers and later accounts see the same active inbox', async () => {
     await seed({ title: 'Draft' });

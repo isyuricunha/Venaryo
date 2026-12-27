@@ -63,21 +63,7 @@ router.post(
 router.get(
   '/Device',
   handler(async (_req, res, owner) => {
-    const ctx = _req.jf!;
-    const global = await NoticeRepository.device(owner);
-    const alerts = await episodeAlerts(ctx);
-    res.json({
-      items: [
-        ...global.items,
-        ...alerts.map(({ id, title, body, revision, expiresAt }) => ({
-          id,
-          title,
-          body,
-          revision,
-          expiresAt,
-        })),
-      ].slice(0, 50),
-    });
+    res.json(await NoticeRepository.device(owner));
   })
 );
 

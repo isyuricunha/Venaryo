@@ -10,6 +10,17 @@ export type Signal = {
   followed: number | null;
 };
 
+// Keep metadata hydration bounded; the API returns popularity order, not playable streams.
+export function trendingIds(signals: Signal[], suggestions: Suggestions) {
+  const excluded = new Set([
+    ...signals.map((s) => s.item),
+    ...suggestions.history.map((r) => r.id),
+  ]);
+  return [...new Set(suggestions.trending)]
+    .filter((id) => id && !excluded.has(id))
+    .slice(0, 12);
+}
+
 export function seedTitles(signals: Signal[], { history }: Suggestions) {
   const explicit = new Map(signals.map((s) => [s.item, s]));
   const seeds = new Map<string, number>();
