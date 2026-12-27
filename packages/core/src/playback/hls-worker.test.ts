@@ -1365,6 +1365,104 @@ test(
 );
 
 test(
+  'a fully received final playlist may finish its local commit after FFmpeg exits',
+  { skip: !ffmpeg, timeout: 20_000 },
+  async (t) => {
+    const root = await newTemp();
+    const staging = join(root, 'staging');
+    await mkdir(staging);
+    const path = join(root, 'media.mkv');
+    const rename = fs.promises.rename;
+    let beforeCommit: () => Promise<void> = async () => {};
+    const fake = t.mock.method(
+      fs.promises,
+      'rename',
+      async (...args: Parameters<typeof rename>) => {
+        const [from, to] = args;
+        if (
+          String(to).endsWith('/index.m3u8') &&
+          (await fs.promises.readFile(from, 'utf8')).includes('#EXT-X-ENDLIST')
+        ) {
+          await beforeCommit();
+        }
+        return rename(...args);
+      }
+    );
+    syncBuiltinESMExports();
+    try {
+      makeFixture(path, 'libx264', 'aac');
+      const input = await localInput(path);
+      for (const outcome of ['complete', 'cancelled', 'timeout'] as const) {
+        const owner = new AbortController();
+        const worker = new HlsWorker({
+          ffmpegPath: ffmpeg!,
+          tempRoot: staging,
+          ...(outcome === 'timeout' && { timeoutMs: 2500 }),
+        });
+        let received = false;
+        beforeCommit = async () => {
+          received = true;
+          // The producer has sent a valid ENDLIST. Hold the local atomic write
+          // past the one-second grace period for a missing producer request.
+          await delay(outcome === 'timeout' ? 3100 : 1500);
+          if (outcome === 'cancelled') owner.abort();
+        };
+        try {
+          const job = worker.start(input, negotiate('mpegts'), owner.signal);
+          if (outcome === 'complete') {
+            const artifact = await job.ready;
+            await job.done;
+            assert.match(await text(artifact), /#EXT-X-ENDLIST/);
+            await artifact.release();
+          } else {
+            await assert.rejects(job.done, expects(outcome));
+          }
+          assert.equal(received, true);
+          assert.deepEqual(await readdir(staging), []);
+        } finally {
+          await worker.close();
+        }
+      }
+    } finally {
+      fake.mock.restore();
+      syncBuiltinESMExports();
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+);
+
+test(
+  'a successful producer exit without a final playlist does not wait for the job deadline',
+  { timeout: 5000 },
+  async () => {
+    const root = await newTemp();
+    const staging = join(root, 'staging');
+    await mkdir(staging);
+    const executable = join(root, 'producer-without-playlist');
+    await writeFile(executable, '#!/bin/sh\nexit 0\n', { mode: 0o700 });
+    const worker = new HlsWorker({ ffmpegPath: executable, tempRoot: staging });
+    try {
+      const input: HlsInput = {
+        format: 'matroska',
+        durationSeconds: 1,
+        reader: {
+          size: 1,
+          async open() {
+            return Readable.from([Buffer.alloc(1)]);
+          },
+        },
+      };
+      const job = worker.start(input, negotiate('mpegts'));
+      await assert.rejects(job.done, expects('output-invalid'));
+      assert.deepEqual(await readdir(staging), []);
+    } finally {
+      await worker.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+);
+
+test(
   'a closed upload with only part of its declared body never publishes',
   { timeout: 5000 },
   async () => {

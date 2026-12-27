@@ -600,7 +600,10 @@ function manifest(
 class Sink {
   private server;
   private readonly prefix = `/${randomBytes(24).toString('hex')}/`;
-  private readonly pending = new Set<Promise<void>>();
+  private readonly pending = new Map<
+    Promise<void>,
+    IncomingMessage | undefined
+  >();
   private writes: Promise<void> = Promise.resolve();
   private readonly saved = new Set<string>();
   private bytes = 0;
@@ -661,7 +664,7 @@ class Sink {
           if (!res.destroyed) res.writeHead(503).end();
         });
       this.writes = put;
-      this.pending.add(put);
+      this.pending.set(put, name === playlistName ? req : undefined);
       void put.finally(() => this.pending.delete(put));
     });
   }
@@ -799,6 +802,7 @@ class Sink {
     )
       throw new HlsWorkerError('output-invalid');
     await rename(partial, join(this.directory, name));
+    if (signal.aborted) throw failure(signal);
     this.saved.add(name);
     if (next) {
       this.last = next;
@@ -813,10 +817,18 @@ class Sink {
     if (signal.aborted) throw failure(signal);
     const settled = Promise.withResolvers<void>();
     const fail = () => settled.reject(failure(signal));
-    const deadline = setTimeout(
-      () => settled.reject(new HlsWorkerError('output-invalid')),
-      1000
-    ).unref();
+    const deadline = setTimeout(() => {
+      // FFmpeg may exit after sending a complete PUT but before its local disk
+      // write commits. Wait for already-received playlists, not new uploads.
+      // The job deadline and cancellation still apply; only put() can publish.
+      const received = [...this.pending]
+        .filter(([, req]) => req?.complete)
+        .map(([write]) => write);
+      void Promise.all(received).then(() => {
+        if (!this.last?.complete)
+          settled.reject(new HlsWorkerError('output-invalid'));
+      }, settled.reject);
+    }, 1000).unref();
     signal.addEventListener('abort', fail, { once: true });
     try {
       await Promise.race([this.finalManifest.promise, settled.promise]);
@@ -828,7 +840,7 @@ class Sink {
   }
 
   async drain() {
-    await Promise.all([...this.pending]);
+    await Promise.all(this.pending.keys());
   }
 
   async close() {

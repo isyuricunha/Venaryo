@@ -94,6 +94,15 @@ may interrupt a 200/206 response rather than sending 503. Each outcome is logged
 at most once per prepared relay, under the same private attempt label. No URL,
 range, or upstream error message is recorded.
 
+### Local HLS packaging
+
+After FFmpeg exits, a missing final playlist is rejected after a short grace
+period. If the complete HTTP upload has already arrived, the worker waits for
+its queued disk write. It publishes the final playlist only after validating
+its segments and duration and committing it atomically. The job deadline and
+cancellation still apply. A successful packager exit alone is not proof of a
+complete or playable artifact.
+
 ### Stall recovery receipts
 
 The first-party web player reports a stall as `client-recovery-observation`.
