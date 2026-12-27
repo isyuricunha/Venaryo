@@ -58,11 +58,16 @@ class NoticeJob : JobService() {
         private fun saved(context: Context) =
             context.getSharedPreferences(CHANNEL, Context.MODE_PRIVATE)
 
-        private fun clear(context: Context) {
+        private fun withdrawVisible(context: Context) {
             val prefs = saved(context)
             val manager = NotificationManagerCompat.from(context)
             for (key in prefs.getStringSet("active", emptySet()).orEmpty()) manager.cancel(key, ID)
-            prefs.edit().clear().apply()
+            prefs.edit().remove("active").apply()
+        }
+
+        private fun clear(context: Context) {
+            withdrawVisible(context)
+            saved(context).edit().clear().apply()
             context.getSystemService(JobScheduler::class.java).cancel(ID)
         }
 
@@ -118,18 +123,22 @@ class NoticeJob : JobService() {
                 val result = runCatching {
                     val request = Request.Builder().url(url).header("Authorization", "Bearer $grant").build()
                     http.newCall(request).execute().use { response ->
-                        if (response.code == 401 || response.code == 403) return@use null
-                        check(response.isSuccessful)
-                        val source = response.body.source()
-                        check(!source.request(1_048_577))
-                        JSONObject(source.readUtf8())
+                        noticeFeed(response.code) {
+                            val source = response.body.source()
+                            check(!source.request(1_048_577))
+                            JSONObject(source.readUtf8())
+                        }
                     }
                 }
                 main.post {
                     try {
-                        if (prefs.getString("grant", null) == grant && result.isSuccess) {
-                            val payload = result.getOrNull()
-                            if (payload == null) clear(app) else runCatching { deliver(app, payload) }
+                        if (prefs.getString("grant", null) == grant) {
+                            when (val reply = result.getOrNull()) {
+                                NoticeFeed.Reauthorize -> clear(app)
+                                NoticeFeed.Withhold -> withdrawVisible(app)
+                                is NoticeFeed.Items -> runCatching { deliver(app, reply.value) }
+                                NoticeFeed.Retry, null -> Unit
+                            }
                         }
                     } finally { done() }
                 }

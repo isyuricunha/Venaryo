@@ -13,7 +13,7 @@ pub const WORKER: &str = "--notice-worker";
 const CONFIG: &str = "notice-device.json";
 const SEEN: &str = "notice-revisions.json";
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, PartialEq, Eq)]
 struct Device {
     owner: String,
     url: String,
@@ -166,6 +166,32 @@ fn remove(path: &Path) -> io::Result<()> {
     }
 }
 
+// The UI and the worker are separate processes. Serialize changes to the
+// grant and startup entry so a response for an old profile cannot clear a
+// newer opt-in between checking the grant and deleting it.
+fn device_lock(dir: &Path) -> io::Result<File> {
+    let file = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(dir.join("notice-config.lock"))?;
+    file.lock()?;
+    Ok(file)
+}
+
+fn invalidate(
+    dir: &Path,
+    expected: &Device,
+    unregister: impl FnOnce() -> io::Result<()>,
+) -> io::Result<()> {
+    let _guard = device_lock(dir)?;
+    if read(dir).as_ref() == Some(expected) {
+        remove(&dir.join(CONFIG))?;
+        unregister()?;
+    }
+    Ok(())
+}
+
 pub fn configure(
     dir: &Path,
     action: &str,
@@ -173,11 +199,20 @@ pub fn configure(
     url: String,
     grant: String,
 ) -> io::Result<bool> {
+    if action == "status" {
+        return Ok(read(dir).is_some_and(|d| d.owner == owner));
+    }
+    if action == "on" {
+        if !valid(&url, &grant) || owner.is_empty() {
+            return Ok(false);
+        }
+        fs::create_dir_all(dir)?;
+    } else if !dir.is_dir() {
+        return Ok(false);
+    }
+    let _guard = device_lock(dir)?;
     let current = read(dir);
     let same = current.as_ref().is_some_and(|d| d.owner == owner);
-    if action == "status" {
-        return Ok(same);
-    }
     if action == "off" || (action == "sync" && !same) {
         if current.is_some() {
             remove(&dir.join(CONFIG))?;
@@ -186,10 +221,6 @@ pub fn configure(
         return Ok(false);
     }
     if action == "on" {
-        if !valid(&url, &grant) || owner.is_empty() {
-            return Ok(false);
-        }
-        fs::create_dir_all(dir)?;
         save(&dir.join(CONFIG), &Device { owner, url, grant })?;
     } else if action != "sync" || !same {
         return Ok(false);
@@ -214,22 +245,37 @@ pub fn configure(
     result
 }
 
-fn fetch(device: &Device) -> Option<Feed> {
+#[derive(Debug, PartialEq, Eq)]
+enum FeedError {
+    Reauthorize,
+    Retry,
+}
+
+fn fetch(device: &Device) -> Result<Feed, FeedError> {
     if !valid(&device.url, &device.grant) {
-        return None;
+        return Err(FeedError::Retry);
     }
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .max_redirects(0)
         .timeout_global(Some(Duration::from_secs(25)))
         .build()
         .into();
+    read_feed(&agent, device)
+}
+
+fn read_feed(agent: &ureq::Agent, device: &Device) -> Result<Feed, FeedError> {
     let mut response = agent
         .get(&device.url)
         .header("Authorization", format!("Bearer {}", device.grant))
         .call()
-        .ok()?;
+        .map_err(|e| match e {
+            ureq::Error::StatusCode(401) => FeedError::Reauthorize,
+            _ => FeedError::Retry,
+        })?;
+    // A valid grant can be temporarily denied during maintenance or a role
+    // suspension (403). Never consume a feed from a refused request.
     if response.status() != 200 {
-        return None;
+        return Err(FeedError::Retry);
     }
     serde_json::from_slice(
         &response
@@ -237,9 +283,9 @@ fn fetch(device: &Device) -> Option<Feed> {
             .with_config()
             .limit(1_048_576)
             .read_to_vec()
-            .ok()?,
+            .map_err(|_| FeedError::Retry)?,
     )
-    .ok()
+    .map_err(|_| FeedError::Retry)
 }
 
 fn display(item: &Notice) -> bool {
@@ -287,8 +333,22 @@ fn pending(item: &Notice, history: &History, now: u64) -> bool {
 }
 
 fn poll(dir: &Path, device: &Device) {
-    let Some(feed) = fetch(device) else {
-        return;
+    apply_reply(dir, device, fetch(device), || startup(false));
+}
+
+fn apply_reply(
+    dir: &Path,
+    device: &Device,
+    reply: Result<Feed, FeedError>,
+    unregister: impl FnOnce() -> io::Result<()>,
+) {
+    let feed = match reply {
+        Ok(feed) => feed,
+        Err(FeedError::Reauthorize) => {
+            let _ = invalidate(dir, device, unregister);
+            return;
+        }
+        Err(FeedError::Retry) => return,
     };
     let path = dir.join(SEEN);
     let mut history: History = fs::read(&path)
@@ -388,6 +448,113 @@ pub fn run(dir: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn serve_once(status: u16) -> Result<Feed, FeedError> {
+        use std::io::{BufRead, BufReader};
+        use std::net::TcpListener;
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(4)))
+                .unwrap();
+            let mut request = BufReader::new(&stream);
+            let mut line = String::new();
+            loop {
+                line.clear();
+                if request.read_line(&mut line).unwrap() == 0 || line == "\r\n" {
+                    break;
+                }
+            }
+            let body = r#"{"items":[]}"#;
+            write!(
+                stream,
+                "HTTP/1.1 {status} Fixture\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            ).unwrap();
+        });
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .proxy(None)
+            .max_redirects(0)
+            .timeout_global(Some(Duration::from_secs(4)))
+            .build()
+            .into();
+        let result = read_feed(
+            &agent,
+            &Device {
+                owner: "profile".into(),
+                url: format!("http://{addr}/Venaryo/Notices/Device"),
+                grant: "fixture".into(),
+            },
+        );
+        server.join().unwrap();
+        result
+    }
+
+    #[test]
+    fn only_unauthorized_feed_requires_new_consent() {
+        assert!(serve_once(200).unwrap().items.is_empty());
+        assert!(matches!(serve_once(401), Err(FeedError::Reauthorize)));
+        for status in [403, 429, 503] {
+            assert!(
+                matches!(serve_once(status), Err(FeedError::Retry)),
+                "{status}"
+            );
+        }
+    }
+
+    #[test]
+    fn revoked_reply_clears_only_its_grant_and_status() {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("venaryo-note-{}-{nonce}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let old = Device {
+            owner: "profile".into(),
+            url: "https://one.invalid/Venaryo/Notices/Device".into(),
+            grant: "old".into(),
+        };
+        let new = Device {
+            owner: old.owner.clone(),
+            url: old.url.clone(),
+            grant: "new".into(),
+        };
+        // The worker started with the old grant; the same user opted in again
+        // while the old request was in flight. Its late 401 must do nothing.
+        save(&dir.join(CONFIG), &new).unwrap();
+        apply_reply(&dir, &old, serve_once(401), || panic!("new grant lost"));
+        assert!(
+            configure(
+                &dir,
+                "status",
+                new.owner.clone(),
+                String::new(),
+                String::new()
+            )
+            .unwrap()
+        );
+        for status in [403, 429, 503] {
+            apply_reply(&dir, &new, serve_once(status), || {
+                panic!("conditional denial")
+            });
+            assert!(read(&dir).as_ref() == Some(&new));
+        }
+        let mut removed = 0;
+        apply_reply(&dir, &new, serve_once(401), || {
+            removed += 1;
+            Ok(())
+        });
+        apply_reply(&dir, &new, serve_once(401), || {
+            panic!("should unregister once")
+        });
+        assert_eq!(removed, 1);
+        assert!(!configure(&dir, "status", new.owner, String::new(), String::new()).unwrap());
+        fs::remove_file(dir.join("notice-config.lock")).unwrap();
+        fs::remove_dir(dir).unwrap();
+    }
+
     #[test]
     fn only_secure_device_endpoints() {
         let path = "https://example.org/jellyfin/Venaryo/Notices/Device";

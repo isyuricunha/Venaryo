@@ -36,7 +36,7 @@ Announcements are an in-app feature of the Venaryo player. Both the server and t
 
 In the Android or Desktop app, connect over HTTPS, open **Notices** and turn on **Notifications on this device**. Allow notifications in system settings. This opt-in is specific to the active profile and device. Switching to another profile or signing out stops these checks. The browser continues to use the inbox and banner.
 
-The apps contact Venaryo directly without Firebase. Android schedules checks about every 15 minutes. Battery restrictions or a forced stop may delay them until you reopen the app. Desktop starts a background helper at sign-in and checks every five minutes while you are logged in, even after closing the window. Turn the option off to stop it and remove automatic startup.
+The apps contact Venaryo directly without Firebase. Android schedules checks about every 15 minutes. Battery restrictions or a forced stop may delay them until you reopen the app. Desktop starts a background helper at sign-in and checks every five minutes while you are logged in, even after closing the window. Turn the option off to stop it and remove automatic startup. Maintenance and temporary denials stop delivery without changing your opt-in. If the server rejects your sign-in, sign in again and re-enable notifications in **Notices**.
 
 Each check considers the 50 most recent eligible unread global messages. A message that expires between checks may never produce an alert. A device shows each revision once. Opening the notification takes you to the inbox, where you can mark it as read. A notification already delivered by the OS may remain visible after a withdrawal. Keep sensitive details out of notifications because they can appear on the lock screen.
 

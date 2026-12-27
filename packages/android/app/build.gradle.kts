@@ -97,6 +97,7 @@ androidComponents {
 }
 
 dependencies {
+    testImplementation(libs.junit)
     implementation(project(":bridge"))
     implementation(project(":logs"))
     implementation(project(":playback"))
