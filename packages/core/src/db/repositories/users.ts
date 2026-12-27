@@ -10,7 +10,7 @@ import {
   isProfileLockHash,
 } from '../schemas.js';
 import { getDb } from '../db.js';
-import { sql } from '../sql.js';
+import { join, sql } from '../sql.js';
 import { config as appConfig } from '../../config/index.js';
 import {
   Cache,
@@ -790,10 +790,28 @@ export class UserRepository {
       throw new APIError(constants.ErrorCode.ENCRYPTION_ERROR);
     }
 
+    // Recreating a profile restores its previous history, not its consent
+    // to send personal viewing interests to a former Discord destination.
+    // Keep only IDs that survived the edit (the implicit owner always does).
+    const nextIds = new Set(profilesOf(validatedConfig).map(({ id }) => id));
+    const stableIds = profilesOf(stored)
+      .map(({ id }) => id)
+      .filter((id) => nextIds.has(id));
+    const stale = sql`uuid=${uuid} AND profile NOT IN (${join(stableIds.map((id) => sql`${id}`))})`;
+
     try {
       await db.tx(async (tx) => {
         if (!(await this.writeConfig(tx, uuid, current, encryptedConfig)))
           throw new APIError(constants.ErrorCode.USER_CONFIG_CONFLICT);
+        // Revoke only external delivery for removed or resurrected IDs.
+        // Existing alerts, follows, preferences and watch history survive.
+        await tx.exec(
+          sql`UPDATE episode_preferences SET webhook=NULL WHERE ${stale} AND webhook IS NOT NULL`
+        );
+        await tx.exec(
+          sql`UPDATE episode_alerts SET discord_due=NULL,discord_target=NULL
+          WHERE ${stale} AND (discord_due IS NOT NULL OR discord_target IS NOT NULL)`
+        );
         await JellyfinAddressRepository.syncForUuid(
           tx,
           uuid,
