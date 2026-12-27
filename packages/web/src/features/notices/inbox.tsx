@@ -215,7 +215,7 @@ export function NoticesPage() {
         }
       />
       <DeviceNotices />
-      <EpisodeInbox episodes={list.data?.episodes} />
+      <EpisodeInbox episodes={list.episodes} />
       <section
         data-ui="notice-inbox"
         aria-label={t`Server notices`}
@@ -252,7 +252,7 @@ export function NoticesPage() {
                 <p>
                   <Trans>Loading notices…</Trans>
                 </p>
-              ) : !notices.length && !list.data?.episodes?.length ? (
+              ) : !notices.length && !list.episodes.length ? (
                 <p className="text-gray-300">
                   <Trans>No notices to show.</Trans>
                 </p>

@@ -63,10 +63,21 @@ export function globalUnreadCount(
   if (!page) return null;
   const until = page.countValidUntil;
   return until === null || (Number.isFinite(until) && now < until)
-    ? page.unreadCount +
-        (page.episodes?.filter((e) => e.expiresAt > now).length ?? 0)
+    ? page.unreadCount + visibleEpisodes(page, now).length
     : null;
 }
+
+export function visibleEpisodes(
+  page: GlobalNoticePage | undefined,
+  now: number
+) {
+  return page?.episodes?.filter((alert) => alert.expiresAt > now) ?? [];
+}
+
+export type NoticeWindow = {
+  startsAt?: number | null;
+  expiresAt?: number | null;
+};
 
 export function isNoticeActive(
   notice: Pick<ViewerNotice, 'startsAt' | 'expiresAt'>,
@@ -97,7 +108,7 @@ export function nextNoticeOffset(last: NoticePage, offset: number) {
 }
 
 export function nextNoticeBoundary(
-  notices: readonly ViewerNotice[],
+  notices: readonly NoticeWindow[],
   now: number
 ) {
   let at = Infinity;

@@ -180,8 +180,10 @@ async function open(name, width, locale = 'en-GB', options = {}) {
       if (!auth?.includes('Token="mock-' + name + '"')) return json({}, 401);
       if (p.endsWith('/Device') && req.method() === 'POST')
         return json({ grant: 'test' });
-      if (p.endsWith('/Discovery'))
+      if (p.endsWith('/Discovery')) {
+        await options.preferencesReady;
         return json({ items: [], language: '', resolution: '' });
+      }
       if (p.endsWith('/Suggestions'))
         return json({ history: [], trending: [] });
       if (failure) return json({ Message: 'fixture error' }, 503);
@@ -217,6 +219,9 @@ async function open(name, width, locale = 'en-GB', options = {}) {
         .flatMap((n) => [n.startsAt, n.expiresAt])
         .filter((edge) => edge != null && edge > now);
       return json({
+        ...(options.episodes
+          ? { episodes: options.episodes.filter((e) => e.expiresAt > now) }
+          : {}),
         items: active.slice(offset, offset + 20),
         total: active.length,
         unreadCount: active.filter((n) => !n.read).length,
@@ -226,7 +231,7 @@ async function open(name, width, locale = 'en-GB', options = {}) {
     }
     return json({ Items: [], TotalRecordCount: 0 });
   });
-  await page.goto(origin + '/jellyfin/web/#/');
+  await page.goto(origin + '/jellyfin/web/#' + (options.route ?? '/'));
   return { ctx, page };
 }
 
@@ -240,6 +245,88 @@ async function fits(page) {
 }
 
 try {
+  // A native notification can land directly in the episode inbox before the
+  // separate preferences request resolves. Its focus and content must not wait.
+  const epTime = Date.parse('2026-12-26T12:00:00Z');
+  const epEnd = epTime + 20000;
+  let allowPreferences;
+  const preferencesReady = new Promise((resolve) => {
+    allowPreferences = resolve;
+  });
+  const specific = await open('episode-focus-expiry', 320, 'pt-BR', {
+    route: '/notices?notice=episode-123',
+    rows: [],
+    episodes: [
+      {
+        id: 'episode-123',
+        title: 'Episódio ' + 'NomeSemEspaço'.repeat(30),
+        body: 'Descrição' + 'L'.repeat(220),
+        item: 'series-1',
+        episode: 'episode-1',
+        expiresAt: epEnd,
+      },
+    ],
+    time: epTime,
+    preferencesReady,
+  });
+  const ep = specific.page;
+  try {
+    const card = ep.locator('[data-notice-id=episode-123]');
+    await card.waitFor();
+    await ep.waitForFunction(
+      () => document.activeElement?.dataset.noticeId === 'episode-123'
+    );
+    assert.ok(
+      await card.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+      'episode text must wrap inside its card at 320px'
+    );
+    await fits(ep);
+  } finally {
+    allowPreferences();
+  }
+  const episodeBell = ep.locator('[data-ui=mobile-nav] [data-name=notices]');
+  await ep.locator('[data-ui=notice-unread-count]').waitFor();
+  disconnected.add('episode-focus-expiry');
+  await specific.ctx.setOffline(true);
+  await ep.evaluate(() => window.dispatchEvent(new Event('offline')));
+  await ep.waitForFunction(
+    () =>
+      document.querySelector('[data-action=mark-all-notices-read]')?.disabled
+  );
+  assert.ok(
+    await ep
+      .locator('[data-notice-id=episode-123]')
+      .getByRole('button', { name: 'Marcar como lido' })
+      .isDisabled(),
+    'do not queue an episode read while offline'
+  );
+  const seenBefore = listCalls.filter(
+    ([who]) => who === 'episode-focus-expiry'
+  ).length;
+  serverNow.set('episode-focus-expiry', epEnd + 1);
+  await ep.clock.fastForward(epEnd + 1 - (await ep.evaluate(() => Date.now())));
+  await ep
+    .locator('[data-notice-id=episode-123]')
+    .waitFor({ state: 'detached' });
+  await ep
+    .locator('[data-ui=notice-unread-count]')
+    .waitFor({ state: 'detached' });
+  assert.ok(
+    !/\(1\)/u.test((await episodeBell.getAttribute('aria-label')) ?? '')
+  );
+  assert.equal(
+    listCalls.filter(([who]) => who === 'episode-focus-expiry').length,
+    seenBefore
+  );
+  disconnected.delete('episode-focus-expiry');
+  await specific.ctx.setOffline(false);
+  await ep.evaluate(() => window.dispatchEvent(new Event('online')));
+  await ep.getByText('Nenhum aviso por enquanto.', { exact: true }).waitFor();
+  await specific.ctx.close();
+  passed.push(
+    'native episode deep link with delayed preferences; 320px PT-BR long title; offline expiry and unread count without a fetch'
+  );
+
   const { ctx, page } = await open('first', 1366);
   await page.locator('[data-ui="notice-banner"]').waitFor();
   assert.equal(

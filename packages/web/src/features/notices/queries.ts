@@ -14,6 +14,8 @@ import {
   globalUnreadCount,
   nextNoticeBoundary,
   nextNoticeOffset,
+  visibleEpisodes,
+  type NoticeWindow,
   type GlobalNoticePage,
   type NoticePage,
   type NoticeTitleIds,
@@ -57,7 +59,10 @@ export function useGlobalNotices(offset = 0, enabled = true, poll = false) {
       }),
   });
   const deadline = query.data?.countValidUntil;
-  const now = useNoticeClock([], active, deadline);
+  // Episode expiry is known locally even if there is no global transition.
+  // Do not invalidate the cache at episode boundaries: an offline viewer can
+  // remove these entries and recalculate the count without a network request.
+  const now = useNoticeClock(query.data?.episodes ?? [], active, deadline);
   const unreadCount = globalUnreadCount(query.data, now);
   const expired = deadline != null && now >= deadline;
 
@@ -78,7 +83,7 @@ export function useGlobalNotices(offset = 0, enabled = true, poll = false) {
     );
   }, [active, expired, deadline, cache, key]);
 
-  return { ...query, unreadCount };
+  return { ...query, unreadCount, episodes: visibleEpisodes(query.data, now) };
 }
 
 export function useTitleNotices(ids: NoticeTitleIds | null, enabled = true) {
@@ -127,7 +132,7 @@ export function useMarkNoticesRead() {
 
 /** Stop showing an expired notice on an open screen, including when offline. */
 export function useNoticeClock(
-  notices: readonly ViewerNotice[],
+  notices: readonly NoticeWindow[],
   enabled = true,
   countValidUntil?: number | null
 ): number {

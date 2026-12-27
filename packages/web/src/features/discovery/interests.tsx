@@ -5,6 +5,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { BiBell, BiLike, BiDislike, BiHide } from 'react-icons/bi';
 import { toast } from 'sonner';
 import { useKey } from '@/lib/jellyfin/queries';
+import { useReachable } from '@/lib/jellyfin/connection';
 import { useFeature } from '@/lib/jellyfin/server-info';
 import { useSession } from '@/lib/jellyfin/session';
 import type { GlobalNoticePage } from '@/features/notices/model';
@@ -49,6 +50,10 @@ function useChange() {
   const key = useKey();
   const cache = useQueryClient();
   return useMutation({
+    // A click while offline must not be replayed after the viewer changes
+    // profiles or reconnects. The controls also disable while unreachable.
+    networkMode: 'always',
+    retry: false,
     mutationFn: (body: Action) =>
       client.request('POST', path, { body, connectivity: false }),
     onError: () => {
@@ -75,7 +80,9 @@ export function InterestButtons({
 }) {
   const { data } = useInterests();
   const change = useChange();
-  if (!data) return null;
+  const online = useReachable();
+  const supported = useFeature('discovery');
+  if (!supported || !data) return null;
   const current = data.items.find((i) => i.item === id);
   const followed = !!current?.followed;
   const choices = [
@@ -88,7 +95,7 @@ export function InterestButtons({
       {series && (
         <button
           className={button}
-          disabled={change.isPending}
+          disabled={!online || change.isPending}
           aria-pressed={followed}
           onClick={() =>
             change.mutate({ action: 'follow', item: id, value: !followed })
@@ -101,7 +108,7 @@ export function InterestButtons({
       {choices.map(([value, label, Icon]) => (
         <button
           key={value}
-          disabled={change.isPending}
+          disabled={!online || change.isPending}
           className={button}
           aria-pressed={current?.reaction === value}
           onClick={() =>
@@ -129,6 +136,7 @@ export function InterestButtons({
 const field = 'rounded-lg border border-white/20 bg-neutral-900 p-2 text-white';
 function PreferencesForm({ data }: { data: Preferences }) {
   const change = useChange();
+  const online = useReachable();
   const [language, setLanguage] = React.useState(data.language);
   const [resolution, setResolution] = React.useState(data.resolution);
   const [hook, setHook] = React.useState('');
@@ -140,6 +148,7 @@ function PreferencesForm({ data }: { data: Preferences }) {
         className="mt-4 grid gap-3 text-sm"
         onSubmit={(e) => {
           e.preventDefault();
+          if (!online || change.isPending) return;
           change.mutate(
             {
               action: 'preferences',
@@ -215,7 +224,7 @@ function PreferencesForm({ data }: { data: Preferences }) {
         )}
         <button
           className={button + ' justify-self-start'}
-          disabled={change.isPending}
+          disabled={!online || change.isPending}
         >{t`Save`}</button>
       </form>
     </details>
@@ -230,42 +239,42 @@ export function EpisodeInbox({
   const { data } = useInterests();
   const change = useChange();
   const { user } = useSession();
-  if (!data) return null;
+  const supported = useFeature('discovery');
+  const online = useReachable();
+  if (!supported) return null;
   return (
     <section className="mb-6 w-full max-w-3xl space-y-3">
-      <PreferencesForm key={user.Id} data={data} />
-      {episodes
-        ?.filter((a) => a.expiresAt > Date.now())
-        .map((a) => (
-          <article
-            key={a.id}
-            data-notice-id={a.id}
-            tabIndex={-1}
-            className="flex flex-wrap items-center gap-3 rounded-xl border border-white/10 p-4"
-          >
-            <div className="me-auto">
-              <h3 className="font-semibold">{a.title}</h3>
-              <p className="text-sm text-gray-300">{a.body}</p>
-            </div>
-            <button
-              className={button}
-              onClick={() =>
-                navigate(
-                  versionsPath({
-                    Type: 'Episode',
-                    SeriesId: a.item,
-                    Id: a.episode,
-                  })
-                )
-              }
-            >{t`Watch now`}</button>
-            <button
-              className={button}
-              disabled={change.isPending}
-              onClick={() => change.mutate({ action: 'read', alert: a.id })}
-            >{t`Mark as read`}</button>
-          </article>
-        ))}
+      {data && <PreferencesForm key={user.Id} data={data} />}
+      {episodes?.map((a) => (
+        <article
+          key={a.id}
+          data-notice-id={a.id}
+          tabIndex={-1}
+          className="flex flex-wrap items-center gap-3 rounded-xl border border-white/10 p-4"
+        >
+          <div className="me-auto min-w-0 max-w-full [overflow-wrap:anywhere]">
+            <h3 className="font-semibold">{a.title}</h3>
+            <p className="text-sm text-gray-300">{a.body}</p>
+          </div>
+          <button
+            className={button}
+            onClick={() =>
+              navigate(
+                versionsPath({
+                  Type: 'Episode',
+                  SeriesId: a.item,
+                  Id: a.episode,
+                })
+              )
+            }
+          >{t`Watch now`}</button>
+          <button
+            className={button}
+            disabled={!online || change.isPending}
+            onClick={() => change.mutate({ action: 'read', alert: a.id })}
+          >{t`Mark as read`}</button>
+        </article>
+      ))}
     </section>
   );
 }

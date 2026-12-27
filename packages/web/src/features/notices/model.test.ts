@@ -8,6 +8,7 @@ import {
   isNoticeActive,
   nextNoticeBoundary,
   nextNoticeOffset,
+  visibleEpisodes,
   type ViewerNotice,
 } from './model';
 
@@ -89,4 +90,33 @@ test('global totals expire exactly at a server boundary, even when the changing 
   );
   assert.equal(globalUnreadCount({ ...first, countValidUntil: null }, 500), 2);
   assert.equal(globalUnreadCount(undefined, 50), null);
+});
+
+test('cached episodes expire independently of global notice counts and older servers', () => {
+  const alert = {
+    id: 'a',
+    title: 'Episode',
+    item: 'show',
+    episode: 'ep',
+    body: '',
+    expiresAt: 42,
+  };
+  const page: GlobalNoticePage = {
+    items: [],
+    total: 0,
+    unreadCount: 2,
+    countValidUntil: 60,
+    banner: null,
+    episodes: [alert, { ...alert, id: 'later', expiresAt: 55 }],
+  };
+  assert.equal(nextNoticeBoundary(page.episodes!, 40), 42);
+  assert.deepEqual(
+    visibleEpisodes(page, 42).map((e) => e.id),
+    ['later']
+  );
+  assert.equal(globalUnreadCount(page, 41), 4);
+  assert.equal(globalUnreadCount(page, 42), 3);
+  assert.equal(globalUnreadCount(page, 55), 2);
+  assert.equal(globalUnreadCount(page, 60), null);
+  assert.deepEqual(visibleEpisodes({ ...page, episodes: undefined }, 50), []);
 });
