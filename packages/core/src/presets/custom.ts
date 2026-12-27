@@ -1,9 +1,39 @@
-import { Addon, Option, UserData } from '../db/index.js';
+import {
+  Addon,
+  Option,
+  ParsedFile,
+  ParsedStream,
+  Stream,
+  UserData,
+} from '../db/index.js';
+import { StreamParser } from '../parser/index.js';
 import { Preset, baseOptions } from './preset.js';
 import { appConfig, RESOURCES } from '../utils/index.js';
 import { constants } from '../utils/index.js';
 
+// A standalone "MP4" item in a "·" separated spec line, e.g. "720p · MP4".
+const DECLARED_MP4 = /(?:^|·)[ \t]*MP4[ \t]*(?=·|$)/im;
+
+// Some addons state the container only in the description.
+export class CustomStreamParser extends StreamParser {
+  protected override getParsedFile(
+    stream: Stream,
+    parsedStream: ParsedStream
+  ): ParsedFile | undefined {
+    const parsedFile = super.getParsedFile(stream, parsedStream);
+    const description = stream.description || stream.title;
+    if (parsedFile && description && DECLARED_MP4.test(description)) {
+      parsedFile.container ||= 'mp4';
+    }
+    return parsedFile;
+  }
+}
+
 export class CustomPreset extends Preset {
+  static override getParser(): typeof StreamParser {
+    return CustomStreamParser;
+  }
+
   static override get METADATA() {
     const options: Option[] = [
       {
