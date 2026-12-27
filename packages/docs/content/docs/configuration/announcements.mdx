@@ -38,6 +38,14 @@ In the Android or Desktop app, connect over HTTPS, open **Notices** and turn on 
 
 The apps contact Venaryo directly without Firebase. Android schedules checks about every 15 minutes. Battery restrictions or a forced stop may delay them until you reopen the app. Desktop starts a background helper at sign-in and checks every five minutes while you are logged in, even after closing the window. Turn the option off to stop it and remove automatic startup. Maintenance and temporary denials stop delivery without changing your opt-in. If the server rejects your sign-in, sign in again and re-enable notifications in **Notices**.
 
-Each check considers the 50 most recent eligible unread global messages. A message that expires between checks may never produce an alert. A device shows each revision once. Opening the notification takes you to the inbox, where you can mark it as read. A notification already delivered by the OS may remain visible after a withdrawal. Keep sensitive details out of notifications because they can appear on the lock screen.
+Each device check considers up to 50 eligible unread alerts in total, combining global announcements selected for device delivery and personal episode alerts for the active profile. The feed is ordered by when alerts became available, most recent first. A message that expires between checks may never produce an alert. A device shows each revision once. Opening the notification takes you to the inbox, where you can mark it as read. A notification already delivered by the OS may remain visible after a withdrawal. Keep sensitive details out of notifications because they can appear on the lock screen.
 
- If you need to return to an earlier server version, follow the [backup and rollback steps](/getting-started/deployment#update-an-existing-server).
+## Personal episode alerts
+
+On an updated server with episode monitoring enabled, open a series and select **Follow series**. Following is optional and belongs to your profile. Select **Episode alerts** to open the Notices inbox, where you can set your preferred audio language and resolution. Both filters must match the same available version. The server checks for newly released, unwatched episodes since you followed the series, within the last 30 days. A matching version is not a guarantee of playback compatibility on your device.
+
+Episode monitoring runs every five minutes by default; an administrator can change the interval or pause these checks. Personal alerts appear in your inbox without requiring an external service. To also receive background alerts, opt in to **Notifications on this device** from the native app. In the inbox, **Watch now** opens the episode's available versions.
+
+Discord delivery is optional and separate from device notifications. To receive episode alerts in a Discord channel, set your channel's **Discord webhook (optional)** and select **Save**. Anyone with access to that channel can see the title and episode details. To stop Discord delivery, select **Disconnect Discord** and save the change. You can unfollow a series at any time.
+
+If you need to return to an earlier server version, follow the [backup and rollback steps](/getting-started/deployment#update-an-existing-server).
