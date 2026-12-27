@@ -34,3 +34,26 @@ Pagination defaults to 20, with a maximum of 50 items per page. Read receipts be
 ## Storage and rollback
 
 Migration 68 adds `venaryo_notices` and `venaryo_notice_reads` in SQLite and PostgreSQL. Publishing does not enumerate users or materialize an inbox per account. Acknowledgments store the profile identity and notice revision. Viewer responses omit operator identities. Before rollout, take and verify a consistent backup. To revert to a build that only understands migration 67, restore the matching pre-migration database and old image together during a controlled cutover; the old schema guard rejects a newer database. Do not delete migration markers to force a downgrade.
+
+## Personal discovery and episode alerts
+
+Migration 71 adds interests, episode filters and alert receipts per account and profile. Clients check `aiostreams.features.discovery`. These additions use the same authenticated viewer routes as notices.
+
+- `GET /Venaryo/Notices/Discovery` returns reactions, follows, language, resolution and a Boolean indicating whether a Discord webhook is connected. The encrypted webhook is never returned.
+- `POST /Venaryo/Notices/Discovery` accepts `follow` with an item ID and Boolean value, `react` with an item ID and a value of `like`, `dislike`, `hide` or null, `preferences` with language and resolution, or `read` with an alert UUID. Empty filters accept any value. Omit the webhook to preserve it or send an empty string to disconnect.
+- `GET /Venaryo/Notices/Suggestions` returns recent titles from the profile's configured history and weekly trends for titles completed by at least three distinct accounts. The player ranks catalog and similar-title results locally using available genres, cast, reactions and viewing hours. A duration filter excludes unknown runtimes.
+- The inbox includes up to 50 unread episode alerts in a separate `episodes` array. The player adds them to the global badge. Marking all read also clears episode alerts. Unfollowing removes that show's alerts and preserves reactions.
+
+The server checks due subscriptions on startup and waits five minutes after each cycle by default. No active player session is needed. In the dashboard, open Users & access and expand Personal episode alerts. Choose 1–1440 minutes or 0 to pause. The panel shows the previous and next checks, the number of subscriptions checked, alerts created, skipped profiles and errors. Times and counters refer to the current server process.
+
+Up to three profiles run concurrently. Each cycle shares metadata and version lookups only across profiles with the same account and effective source configuration. Blocked profiles and accounts without usable saved credentials are skipped. The server reads the current configuration without saving a player token. Inbox and device requests only read existing alerts. Each check considers up to three unwatched episodes released after following within the last 30 days. It retries missing versions on later checks. Language and resolution must match the same playable source according to addon metadata. This does not test playback on the viewer's device.
+
+Desktop and Android can receive alerts through enabled device notices. An optional Discord webhook can receive the alert as well. Anyone in its channel can see the title and episode. A failed delivery leaves the in-app alert available.
+
+### Check history and Discord retries
+
+Migration 72 adds a persistent delivery queue for personal episode alerts and a 30-day history of completed checks. Existing alerts are not replayed. In **Users & access → Personal episode alerts → Check history**, administrators can see the latest 50 checks or filter to the latest 50 checks with failures. Each entry includes its completion time, duration, counts and failure categories. History omits account identifiers, titles, webhook addresses and raw error messages.
+
+A network failure, missing confirmation, HTTP 408, HTTP 429 or a server error schedules another attempt. There are at most six attempts, including the initial send. Minimum delays are 1, 2, 4, 8 and 16 minutes. A longer Retry-After takes precedence. Due deliveries run during the next enabled monitoring cycle, including after a restart. Pausing monitoring pauses retries. A permanent client error ends delivery. Unfollowing deletes the pending alert, and a changed or disconnected webhook cancels delivery to the former destination.
+
+The server checks the Discord receipt before marking a delivery complete. A lost acknowledgement or a crash immediately after Discord accepts a message can result in a duplicate Discord post. Retries reuse the same in-app alert.

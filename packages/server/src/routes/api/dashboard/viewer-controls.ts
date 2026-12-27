@@ -1,3 +1,7 @@
+import {
+  episodeStatus,
+  episodeHistory,
+} from '../../jellyfin/episode-monitor.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import {
@@ -43,7 +47,7 @@ async function sourceProfiles() {
         .map((p) => ({ id: p.id, name: p.name || p.id }))
     : [];
 }
-router.get('/', async (_req, res) => {
+router.get('/', async (req, res) => {
   const j = config.jellyfin;
   res.set('Cache-Control', 'no-store').json(
     createResponse({
@@ -57,6 +61,10 @@ router.get('/', async (_req, res) => {
         configured: !!j.catalogHook,
         destinations: savedHooks()?.map(hookId) ?? [],
         status: notificationStatus(),
+        episodes: {
+          ...episodeStatus(),
+          ...(await episodeHistory(req.query.failures === '1')),
+        },
         limit: j.maxProfiles,
       },
     })
@@ -68,6 +76,10 @@ const change = z.discriminatedUnion('action', [
     uuid: z.string().uuid(),
     profile: z.string().max(128).optional(),
     value: z.boolean(),
+  }),
+  z.object({
+    action: z.literal('episodes'),
+    minutes: z.number().int().min(0).max(1440),
   }),
   z.object({ action: z.literal('maintenance'), value: z.boolean() }),
   z.object({
@@ -98,7 +110,13 @@ router.put('/', async (req, res) => {
     const input = parsed.data;
     const actor = req.user?.username ?? 'admin';
     const source = config.mail.inheritFromUuid;
-    if (input.action === 'block') {
+    if (input.action === 'episodes') {
+      await settingsStore.set(
+        'jellyfin.episodeCheckMinutes',
+        input.minutes,
+        actor
+      );
+    } else if (input.action === 'block') {
       const uuid = input.uuid.toLowerCase();
       if (input.profile) {
         if (

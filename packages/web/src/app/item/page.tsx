@@ -1,3 +1,4 @@
+import { InterestButtons } from '@/features/discovery/interests';
 import React from 'react';
 import { t } from '@lingui/core/macro';
 import { LuffyError } from '@aiostreams/ui/shared/luffy-error';
@@ -134,6 +135,9 @@ export function ItemPage({
         ) : (
           <ItemTrailerContext.Provider value={trailer.context}>
             <Header item={data} season={season} hero={hero} />
+            {data.Id && (data.Type === 'Series' || data.Type === 'Movie') && (
+              <InterestButtons id={data.Id} series={data.Type === 'Series'} />
+            )}
             {!item.isPlaceholderData && (
               <TitleNotices item={data} requestedId={itemId} />
             )}

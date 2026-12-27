@@ -38,6 +38,14 @@ export interface NoticePage {
 }
 
 export interface GlobalNoticePage extends NoticePage {
+  episodes?: {
+    id: string;
+    item: string;
+    episode: string;
+    title: string;
+    body: string;
+    expiresAt: number;
+  }[];
   unreadCount: number;
   /** First known future unread-count transition, across every page. */
   countValidUntil: number | null;
@@ -55,7 +63,8 @@ export function globalUnreadCount(
   if (!page) return null;
   const until = page.countValidUntil;
   return until === null || (Number.isFinite(until) && now < until)
-    ? page.unreadCount
+    ? page.unreadCount +
+        (page.episodes?.filter((e) => e.expiresAt > now).length ?? 0)
     : null;
 }
 

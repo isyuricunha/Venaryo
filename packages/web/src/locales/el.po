@@ -163,6 +163,10 @@ msgstr "Το {key} χρησιμοποιείται ήδη για: {taken}"
 msgid "{left} left"
 msgstr "Υπόλοιπο: {left}"
 
+#: src/features/discovery/rows.tsx
+msgid "{m} min"
+msgstr ""
+
 #: src/features/party/not-in-party.tsx
 msgid "{members, plural, one {# watching} other {# watching}}"
 msgstr "{members, plural, one {# άτομο παρακολουθεί} other {# άτομα παρακολουθούν}}"
@@ -678,6 +682,18 @@ msgstr "Αναβάθμιση εικόνας anime ενεργή"
 msgid "Another relay"
 msgstr "Άλλος διακομιστής αναμετάδοσης"
 
+#: src/features/discovery/interests.tsx
+msgid "Any language"
+msgstr ""
+
+#: src/features/discovery/rows.tsx
+msgid "Any length"
+msgstr ""
+
+#: src/features/discovery/interests.tsx
+msgid "Any resolution"
+msgstr ""
+
 #: src/features/party/not-in-party.tsx
 msgid "Anyone with the invite can join, from any server."
 msgstr "Όποιος έχει την πρόσκληση μπορεί να συμμετάσχει, από οποιονδήποτε διακομιστή."
@@ -769,6 +785,10 @@ msgstr ""
 msgid "Audio description, narrating what is on screen"
 msgstr "Ηχητική περιγραφή όσων εμφανίζονται στην οθόνη"
 
+#: src/features/discovery/interests.tsx
+msgid "Audio language"
+msgstr ""
+
 #: src/app/settings/audio.tsx
 msgid "Audio languages"
 msgstr "Γλώσσες ήχου"
@@ -845,6 +865,10 @@ msgstr "Ετικέτες"
 #: src/app/settings/interface.tsx
 msgid "Bar"
 msgstr "Γραμμή"
+
+#: src/features/discovery/rows.tsx
+msgid "Because you watched {name}"
+msgstr ""
 
 #: src/app/settings/playback.tsx
 msgid "Before the end"
@@ -1157,6 +1181,7 @@ msgstr "Εκκαθάριση επιλογής"
 
 #: src/components/shell/crash-report.tsx
 #: src/components/shell/window-controls.tsx
+#: src/features/notices/device.tsx
 #: src/features/player/mini-player.tsx
 #: src/features/player/picture-in-picture.tsx
 msgid "Close"
@@ -1245,6 +1270,10 @@ msgstr "Σύνδεση"
 
 #: src/features/notices/device.tsx
 msgid "Connect over HTTPS to enable notifications."
+msgstr ""
+
+#: src/features/discovery/interests.tsx
+msgid "Connected"
 msgstr ""
 
 #: src/app/settings/apps.tsx
@@ -1454,6 +1483,10 @@ msgstr "Δεν ήταν δυνατή η ανάγνωση αυτού του αρ�
 
 #: src/features/notices/inbox.tsx
 msgid "Could not refresh notices."
+msgstr ""
+
+#: src/features/discovery/interests.tsx
+msgid "Could not save preferences. Try again."
 msgstr ""
 
 #: src/lib/jellyfin/user-config.ts
@@ -1693,6 +1726,10 @@ msgstr "Ημερομηνία θανάτου: {date} (ηλικία: {age})"
 msgid "Director"
 msgstr "Σκηνοθέτης"
 
+#: src/features/discovery/interests.tsx
+msgid "Disconnect Discord"
+msgstr ""
+
 #: src/app/settings/apps.tsx
 msgid "Discord"
 msgstr "Discord"
@@ -1715,6 +1752,10 @@ msgstr ""
 
 #: src/app/sign-in/page.tsx
 msgid "Discord sign-in was cancelled."
+msgstr ""
+
+#: src/features/discovery/interests.tsx
+msgid "Discord webhook (optional)"
 msgstr ""
 
 #: src/app/discover/page.tsx
@@ -1887,6 +1928,10 @@ msgstr "Κάθε φίλτρο εμφανίζεται ως μικρό κουμπ�
 msgid "Edit"
 msgstr "Επεξεργασία"
 
+#: src/features/notices/device.tsx
+msgid "Enable notifications"
+msgstr ""
+
 #: src/features/player/controls.tsx
 msgid "Ends at {endsAt}"
 msgstr "Τελειώνει στις {endsAt}"
@@ -1932,6 +1977,10 @@ msgstr "Εισήγαγε τον κωδικό πρόσβασής σου."
 msgid "Episode {number}"
 msgstr "Επεισόδιο {number}"
 
+#: src/features/discovery/interests.tsx
+msgid "Episode alerts"
+msgstr ""
+
 #: src/components/media/episodes.tsx
 msgid "Episode details"
 msgstr "Λεπτομέρειες επεισοδίου"
@@ -1976,6 +2025,10 @@ msgstr "Κάθε {list} στις {time}"
 #: src/app/settings/page.tsx
 msgid "Everyone"
 msgstr "Όλοι"
+
+#: src/features/discovery/interests.tsx
+msgid "Everyone in that channel can see your episode alerts."
+msgstr ""
 
 #: src/app/history/page.tsx
 msgid "Everything"
@@ -2109,6 +2162,18 @@ msgstr "Αιωρούμενα κουμπιά"
 msgid "Folder"
 msgstr "Φάκελος"
 
+#: src/features/discovery/interests.tsx
+msgid "Follow a series to receive alerts here when a new episode matches both filters. Enable device notifications above for background alerts."
+msgstr ""
+
+#: src/features/discovery/interests.tsx
+msgid "Follow series"
+msgstr ""
+
+#: src/features/discovery/interests.tsx
+msgid "Following"
+msgstr ""
+
 #: src/app/settings/browsing.tsx
 msgid "Following pins it above the rows and shows the card the pointer, keyboard or remote is on, starting with a featured title, behind the whole page or in its top corner. Touch screens and narrow windows keep it rotating."
 msgstr "Η παρακολούθηση επιλογής το διατηρεί πάνω από τις σειρές καρτών και εμφανίζει την κάρτα στην οποία βρίσκεται ο δείκτης, το πληκτρολόγιο ή το τηλεχειριστήριο, ξεκινώντας από έναν προβεβλημένο τίτλο. Εμφανίζεται πίσω από ολόκληρη τη σελίδα ή στην επάνω γωνία της. Στις οθόνες αφής και στα στενά παράθυρα συνεχίζει την εναλλαγή."
@@ -2185,6 +2250,14 @@ msgstr "Γενικά"
 #: src/app/settings/_components/gesture-settings.tsx
 msgid "Gestures"
 msgstr "Χειρονομίες"
+
+#: src/features/notices/device.tsx
+msgid "Get announcements from your server on this device. You can change this later in Notices."
+msgstr ""
+
+#: src/features/notices/device.tsx
+msgid "Get notifications on this device for new episodes of series you follow and announcements from your server. You can change this later in Notices."
+msgstr ""
 
 #: src/lib/streams/index.ts
 msgid "Getting the torrent's details…"
@@ -2409,6 +2482,14 @@ msgstr "Πώς να χρησιμοποιείς την εφαρμογή και τ
 #: src/lib/subtitles/style.ts
 msgid "Huge"
 msgstr "Τεράστιο"
+
+#: src/features/discovery/interests.tsx
+msgid "I dislike this"
+msgstr ""
+
+#: src/features/discovery/interests.tsx
+msgid "I like this"
+msgstr ""
 
 #: src/app/settings/_components/version-settings.tsx
 msgid "Image"
@@ -2798,6 +2879,7 @@ msgstr "Διαχείριση διακομιστών"
 msgid "Mark all as read"
 msgstr ""
 
+#: src/features/discovery/interests.tsx
 #: src/features/notices/inbox.tsx
 msgid "Mark as read"
 msgstr ""
@@ -3024,6 +3106,10 @@ msgstr "Εικόνες"
 msgid "Never"
 msgstr "Ποτέ"
 
+#: src/features/notices/device.tsx
+msgid "Never miss a new episode"
+msgstr ""
+
 #: src/app/sign-in/page.tsx
 msgid "New code"
 msgstr "Νέος κωδικός"
@@ -3194,6 +3280,10 @@ msgstr "Δεν βρέθηκαν ρυθμίσεις."
 msgid "No subtitles were found in that file"
 msgstr "Δεν βρέθηκαν υπότιτλοι σε αυτό το αρχείο"
 
+#: src/features/discovery/rows.tsx
+msgid "No suggestions fit this duration."
+msgstr ""
+
 #: src/lib/streams/index.ts
 #, fuzzy
 msgid "No usenet server could be reached"
@@ -3259,6 +3349,11 @@ msgstr "δεν βρέθηκε"
 msgid "Not found on this computer. Choose where {name} is installed."
 msgstr "Δεν βρέθηκε σε αυτόν τον υπολογιστή. Επίλεξε πού είναι εγκατεστημένο το {name}."
 
+#: src/features/discovery/interests.tsx
+msgid "Not interested"
+msgstr ""
+
+#: src/features/notices/device.tsx
 #: src/features/versions/external-prompt.tsx
 msgid "Not now"
 msgstr "Όχι τώρα"
@@ -3808,6 +3903,10 @@ msgstr "Επίλεξε την ατάκα που άκουσες στο {heardAt}.
 msgid "Pick the version to download."
 msgstr "Επίλεξε την έκδοση για λήψη."
 
+#: src/features/discovery/rows.tsx
+msgid "Picked for you"
+msgstr ""
+
 #: src/app/settings/player.tsx
 #: src/features/player/options.tsx
 #: src/lib/input/actions.ts
@@ -4114,6 +4213,10 @@ msgstr "Αφίσες και πλέγματα"
 #: src/app/settings/cache.tsx
 msgid "Posters, backdrops, logos and photos."
 msgstr "Αφίσες, εικόνες φόντου, λογότυπα και φωτογραφίες."
+
+#: src/features/discovery/interests.tsx
+msgid "Preferences saved"
+msgstr ""
 
 #: src/app/settings/theme.tsx
 msgid "Presets"
@@ -4499,6 +4602,7 @@ msgstr ""
 msgid "Reset theme"
 msgstr "Επαναφορά θέματος"
 
+#: src/features/discovery/interests.tsx
 #: src/lib/playback/video.ts
 msgid "Resolution"
 msgstr ""
@@ -4604,6 +4708,7 @@ msgstr "Χωρίς πατούρες"
 #: src/app/settings/_components/version-settings.tsx
 #: src/app/settings/player.tsx
 #: src/app/settings/streaming.tsx
+#: src/features/discovery/interests.tsx
 #: src/features/playlists/playlists.tsx
 msgid "Save"
 msgstr "Αποθήκευση"
@@ -5287,6 +5392,10 @@ msgstr "Στατιστικά"
 #: src/app/settings/apps.tsx
 msgid "Status"
 msgstr "Κατάσταση"
+
+#: src/features/notices/device.tsx
+msgid "Stay up to date"
+msgstr ""
 
 #: src/app/settings/audio.tsx
 msgid "Stereo"
@@ -6076,6 +6185,10 @@ msgstr "Τα δύο πατήματα απείχαν πολύ για να αντ�
 msgid "Three days"
 msgstr "Τρεις ημέρες"
 
+#: src/features/discovery/rows.tsx
+msgid "Time available"
+msgstr ""
+
 #: src/app/settings/interface.tsx
 msgid "Time format"
 msgstr "Μορφή ώρας"
@@ -6163,6 +6276,10 @@ msgstr "Τρέιλερ"
 #: src/app/settings/browsing.tsx
 msgid "Trailers"
 msgstr "Τρέιλερ"
+
+#: src/features/discovery/rows.tsx
+msgid "Trending on this server"
+msgstr ""
 
 #: src/app/settings/subtitles.tsx
 msgid "Tried in order for the subtitles the setting below shows."
@@ -6575,6 +6692,10 @@ msgstr "Παρακολούθηση μαζί"
 #: src/app/settings/account.tsx
 msgid "Watch as someone else on this configuration. A profile with a PIN needs it again after switching away."
 msgstr "Παρακολούθησε με άλλο προφίλ αυτής της διαμόρφωσης. Αν το προφίλ έχει PIN, θα ζητηθεί ξανά όταν επιστρέψεις σε αυτό."
+
+#: src/features/discovery/interests.tsx
+msgid "Watch now"
+msgstr ""
 
 #: src/app/settings/playback.tsx
 msgid "Watch parties"

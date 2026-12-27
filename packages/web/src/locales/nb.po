@@ -163,6 +163,10 @@ msgstr "{key} er allerede brukt av {taken}"
 msgid "{left} left"
 msgstr "{left} igjen"
 
+#: src/features/discovery/rows.tsx
+msgid "{m} min"
+msgstr ""
+
 #: src/features/party/not-in-party.tsx
 msgid "{members, plural, one {# watching} other {# watching}}"
 msgstr "{members, plural, one {# ser på} other {# ser på}}"
@@ -678,6 +682,18 @@ msgstr "Anime-oppskalering: på"
 msgid "Another relay"
 msgstr "Et annet relé"
 
+#: src/features/discovery/interests.tsx
+msgid "Any language"
+msgstr ""
+
+#: src/features/discovery/rows.tsx
+msgid "Any length"
+msgstr ""
+
+#: src/features/discovery/interests.tsx
+msgid "Any resolution"
+msgstr ""
+
 #: src/features/party/not-in-party.tsx
 msgid "Anyone with the invite can join, from any server."
 msgstr "Alle med invitasjonen kan bli med, fra hvilken som helst server."
@@ -769,6 +785,10 @@ msgstr ""
 msgid "Audio description, narrating what is on screen"
 msgstr "Synstolking, som beskriver det som skjer på skjermen"
 
+#: src/features/discovery/interests.tsx
+msgid "Audio language"
+msgstr ""
+
 #: src/app/settings/audio.tsx
 msgid "Audio languages"
 msgstr "Lydspråk"
@@ -845,6 +865,10 @@ msgstr "Merker"
 #: src/app/settings/interface.tsx
 msgid "Bar"
 msgstr "Linje"
+
+#: src/features/discovery/rows.tsx
+msgid "Because you watched {name}"
+msgstr ""
 
 #: src/app/settings/playback.tsx
 msgid "Before the end"
@@ -1157,6 +1181,7 @@ msgstr "Fjern utvalg"
 
 #: src/components/shell/crash-report.tsx
 #: src/components/shell/window-controls.tsx
+#: src/features/notices/device.tsx
 #: src/features/player/mini-player.tsx
 #: src/features/player/picture-in-picture.tsx
 msgid "Close"
@@ -1245,6 +1270,10 @@ msgstr "Koble til"
 
 #: src/features/notices/device.tsx
 msgid "Connect over HTTPS to enable notifications."
+msgstr ""
+
+#: src/features/discovery/interests.tsx
+msgid "Connected"
 msgstr ""
 
 #: src/app/settings/apps.tsx
@@ -1454,6 +1483,10 @@ msgstr "Kunne ikke lese den filen"
 
 #: src/features/notices/inbox.tsx
 msgid "Could not refresh notices."
+msgstr ""
+
+#: src/features/discovery/interests.tsx
+msgid "Could not save preferences. Try again."
 msgstr ""
 
 #: src/lib/jellyfin/user-config.ts
@@ -1693,6 +1726,10 @@ msgstr "Død {date} ({age} år)"
 msgid "Director"
 msgstr "Regissør"
 
+#: src/features/discovery/interests.tsx
+msgid "Disconnect Discord"
+msgstr ""
+
 #: src/app/settings/apps.tsx
 msgid "Discord"
 msgstr "Discord"
@@ -1715,6 +1752,10 @@ msgstr ""
 
 #: src/app/sign-in/page.tsx
 msgid "Discord sign-in was cancelled."
+msgstr ""
+
+#: src/features/discovery/interests.tsx
+msgid "Discord webhook (optional)"
 msgstr ""
 
 #: src/app/discover/page.tsx
@@ -1887,6 +1928,10 @@ msgstr "Hvert filter vises som en pille over versjonslisten. Søket er ord som a
 msgid "Edit"
 msgstr "Rediger"
 
+#: src/features/notices/device.tsx
+msgid "Enable notifications"
+msgstr ""
+
 #: src/features/player/controls.tsx
 msgid "Ends at {endsAt}"
 msgstr "Slutter {endsAt}"
@@ -1932,6 +1977,10 @@ msgstr "Skriv inn passordet ditt."
 msgid "Episode {number}"
 msgstr "Episode {number}"
 
+#: src/features/discovery/interests.tsx
+msgid "Episode alerts"
+msgstr ""
+
 #: src/components/media/episodes.tsx
 msgid "Episode details"
 msgstr "Episodedetaljer"
@@ -1976,6 +2025,10 @@ msgstr "Hver {list} kl. {time}"
 #: src/app/settings/page.tsx
 msgid "Everyone"
 msgstr "Alle"
+
+#: src/features/discovery/interests.tsx
+msgid "Everyone in that channel can see your episode alerts."
+msgstr ""
 
 #: src/app/history/page.tsx
 msgid "Everything"
@@ -2109,6 +2162,18 @@ msgstr "Flytende piller"
 msgid "Folder"
 msgstr "Mappe"
 
+#: src/features/discovery/interests.tsx
+msgid "Follow a series to receive alerts here when a new episode matches both filters. Enable device notifications above for background alerts."
+msgstr ""
+
+#: src/features/discovery/interests.tsx
+msgid "Follow series"
+msgstr ""
+
+#: src/features/discovery/interests.tsx
+msgid "Following"
+msgstr ""
+
 #: src/app/settings/browsing.tsx
 msgid "Following pins it above the rows and shows the card the pointer, keyboard or remote is on, starting with a featured title, behind the whole page or in its top corner. Touch screens and narrow windows keep it rotating."
 msgstr "Følg fester den over radene og viser kortet pekeren, tastaturet eller fjernkontrollen er på, med en fremhevet tittel først, bak hele siden eller i det øverste hjørnet. Berøringsskjermer og smale vinduer fortsetter å rotere."
@@ -2185,6 +2250,14 @@ msgstr "Generelt"
 #: src/app/settings/_components/gesture-settings.tsx
 msgid "Gestures"
 msgstr "Bevegelser"
+
+#: src/features/notices/device.tsx
+msgid "Get announcements from your server on this device. You can change this later in Notices."
+msgstr ""
+
+#: src/features/notices/device.tsx
+msgid "Get notifications on this device for new episodes of series you follow and announcements from your server. You can change this later in Notices."
+msgstr ""
 
 #: src/lib/streams/index.ts
 msgid "Getting the torrent's details…"
@@ -2409,6 +2482,14 @@ msgstr "Hvordan du bruker appen og hva hver innstilling gjør."
 #: src/lib/subtitles/style.ts
 msgid "Huge"
 msgstr "Enorm"
+
+#: src/features/discovery/interests.tsx
+msgid "I dislike this"
+msgstr ""
+
+#: src/features/discovery/interests.tsx
+msgid "I like this"
+msgstr ""
 
 #: src/app/settings/_components/version-settings.tsx
 msgid "Image"
@@ -2799,6 +2880,7 @@ msgstr "Bytt server"
 msgid "Mark all as read"
 msgstr ""
 
+#: src/features/discovery/interests.tsx
 #: src/features/notices/inbox.tsx
 msgid "Mark as read"
 msgstr ""
@@ -3025,6 +3107,10 @@ msgstr "Bilder"
 msgid "Never"
 msgstr "Aldri"
 
+#: src/features/notices/device.tsx
+msgid "Never miss a new episode"
+msgstr ""
+
 #: src/app/sign-in/page.tsx
 msgid "New code"
 msgstr "Ny kode"
@@ -3195,6 +3281,10 @@ msgstr "Ingen innstillinger samsvarer."
 msgid "No subtitles were found in that file"
 msgstr "Fant ingen undertekster i den filen"
 
+#: src/features/discovery/rows.tsx
+msgid "No suggestions fit this duration."
+msgstr ""
+
 #: src/lib/streams/index.ts
 #, fuzzy
 msgid "No usenet server could be reached"
@@ -3260,6 +3350,11 @@ msgstr "ikke funnet"
 msgid "Not found on this computer. Choose where {name} is installed."
 msgstr "Finnes ikke på denne datamaskinen. Velg hvor {name} er installert."
 
+#: src/features/discovery/interests.tsx
+msgid "Not interested"
+msgstr ""
+
+#: src/features/notices/device.tsx
 #: src/features/versions/external-prompt.tsx
 msgid "Not now"
 msgstr "Ikke nå"
@@ -3809,6 +3904,10 @@ msgstr "Velg replikken du hørte ved {heardAt}."
 msgid "Pick the version to download."
 msgstr "Velg versjonen som skal lastes ned."
 
+#: src/features/discovery/rows.tsx
+msgid "Picked for you"
+msgstr ""
+
 #: src/app/settings/player.tsx
 #: src/features/player/options.tsx
 #: src/lib/input/actions.ts
@@ -4115,6 +4214,10 @@ msgstr "Plakater og rutenett"
 #: src/app/settings/cache.tsx
 msgid "Posters, backdrops, logos and photos."
 msgstr "Plakater, bakgrunnsbilder, logoer og bilder."
+
+#: src/features/discovery/interests.tsx
+msgid "Preferences saved"
+msgstr ""
 
 #: src/app/settings/theme.tsx
 msgid "Presets"
@@ -4500,6 +4603,7 @@ msgstr ""
 msgid "Reset theme"
 msgstr "Tilbakestill tema"
 
+#: src/features/discovery/interests.tsx
 #: src/lib/playback/video.ts
 msgid "Resolution"
 msgstr ""
@@ -4605,6 +4709,7 @@ msgstr "Sans serif"
 #: src/app/settings/_components/version-settings.tsx
 #: src/app/settings/player.tsx
 #: src/app/settings/streaming.tsx
+#: src/features/discovery/interests.tsx
 #: src/features/playlists/playlists.tsx
 msgid "Save"
 msgstr "Lagre"
@@ -5288,6 +5393,10 @@ msgstr "Statistikk"
 #: src/app/settings/apps.tsx
 msgid "Status"
 msgstr "Status"
+
+#: src/features/notices/device.tsx
+msgid "Stay up to date"
+msgstr ""
 
 #: src/app/settings/audio.tsx
 msgid "Stereo"
@@ -6077,6 +6186,10 @@ msgstr "De var for langt fra hverandre til å være én replikk. Prøv en annen 
 msgid "Three days"
 msgstr "Tre dager"
 
+#: src/features/discovery/rows.tsx
+msgid "Time available"
+msgstr ""
+
 #: src/app/settings/interface.tsx
 msgid "Time format"
 msgstr "Tidsformat"
@@ -6164,6 +6277,10 @@ msgstr "Trailer"
 #: src/app/settings/browsing.tsx
 msgid "Trailers"
 msgstr "Trailere"
+
+#: src/features/discovery/rows.tsx
+msgid "Trending on this server"
+msgstr ""
 
 #: src/app/settings/subtitles.tsx
 msgid "Tried in order for the subtitles the setting below shows."
@@ -6575,6 +6692,10 @@ msgstr "Se sammen"
 
 #: src/app/settings/account.tsx
 msgid "Watch as someone else on this configuration. A profile with a PIN needs it again after switching away."
+msgstr ""
+
+#: src/features/discovery/interests.tsx
+msgid "Watch now"
 msgstr ""
 
 #: src/app/settings/playback.tsx

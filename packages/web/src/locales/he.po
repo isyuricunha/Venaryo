@@ -162,6 +162,10 @@ msgstr "המקש {key} כבר משמש עבור {taken}"
 msgid "{left} left"
 msgstr "נותרו {left}"
 
+#: src/features/discovery/rows.tsx
+msgid "{m} min"
+msgstr ""
+
 #: src/features/party/not-in-party.tsx
 msgid "{members, plural, one {# watching} other {# watching}}"
 msgstr "{members, plural, one {צופה אחד} two {# צופים} other {# צופים}}"
@@ -676,6 +680,18 @@ msgstr "שיפור רזולוציה לאנימה: פעיל"
 msgid "Another relay"
 msgstr "שרת תיווך אחר"
 
+#: src/features/discovery/interests.tsx
+msgid "Any language"
+msgstr ""
+
+#: src/features/discovery/rows.tsx
+msgid "Any length"
+msgstr ""
+
+#: src/features/discovery/interests.tsx
+msgid "Any resolution"
+msgstr ""
+
 #: src/features/party/not-in-party.tsx
 msgid "Anyone with the invite can join, from any server."
 msgstr "כל מי שמחזיק בהזמנה יכול להצטרף, מכל שרת."
@@ -767,6 +783,10 @@ msgstr ""
 msgid "Audio description, narrating what is on screen"
 msgstr "תיאור קולי של המתרחש על המסך"
 
+#: src/features/discovery/interests.tsx
+msgid "Audio language"
+msgstr ""
+
 #: src/app/settings/audio.tsx
 msgid "Audio languages"
 msgstr "שפות שמע"
@@ -843,6 +863,10 @@ msgstr "תגי גרסאות"
 #: src/app/settings/interface.tsx
 msgid "Bar"
 msgstr "סרגל"
+
+#: src/features/discovery/rows.tsx
+msgid "Because you watched {name}"
+msgstr ""
 
 #: src/app/settings/playback.tsx
 msgid "Before the end"
@@ -1153,6 +1177,7 @@ msgstr "ניקוי הבחירה"
 
 #: src/components/shell/crash-report.tsx
 #: src/components/shell/window-controls.tsx
+#: src/features/notices/device.tsx
 #: src/features/player/mini-player.tsx
 #: src/features/player/picture-in-picture.tsx
 msgid "Close"
@@ -1241,6 +1266,10 @@ msgstr "התחברות"
 
 #: src/features/notices/device.tsx
 msgid "Connect over HTTPS to enable notifications."
+msgstr ""
+
+#: src/features/discovery/interests.tsx
+msgid "Connected"
 msgstr ""
 
 #: src/app/settings/apps.tsx
@@ -1447,6 +1476,10 @@ msgstr "לא ניתן לקרוא את הקובץ הזה"
 
 #: src/features/notices/inbox.tsx
 msgid "Could not refresh notices."
+msgstr ""
+
+#: src/features/discovery/interests.tsx
+msgid "Could not save preferences. Try again."
 msgstr ""
 
 #: src/lib/jellyfin/user-config.ts
@@ -1686,6 +1719,10 @@ msgstr "תאריך פטירה: {date} (בגיל {age})"
 msgid "Director"
 msgstr "במאי/ת"
 
+#: src/features/discovery/interests.tsx
+msgid "Disconnect Discord"
+msgstr ""
+
 #: src/app/settings/apps.tsx
 msgid "Discord"
 msgstr "Discord"
@@ -1708,6 +1745,10 @@ msgstr ""
 
 #: src/app/sign-in/page.tsx
 msgid "Discord sign-in was cancelled."
+msgstr ""
+
+#: src/features/discovery/interests.tsx
+msgid "Discord webhook (optional)"
 msgstr ""
 
 #: src/app/discover/page.tsx
@@ -1879,6 +1920,10 @@ msgstr "כל מסנן מוצג כתגית מעל רשימת הגרסאות. הח
 msgid "Edit"
 msgstr "עריכה"
 
+#: src/features/notices/device.tsx
+msgid "Enable notifications"
+msgstr ""
+
 #: src/features/player/controls.tsx
 msgid "Ends at {endsAt}"
 msgstr "מסתיים ב-{endsAt}"
@@ -1924,6 +1969,10 @@ msgstr "יש להזין את הסיסמה שלך."
 msgid "Episode {number}"
 msgstr "פרק {number}"
 
+#: src/features/discovery/interests.tsx
+msgid "Episode alerts"
+msgstr ""
+
 #: src/components/media/episodes.tsx
 msgid "Episode details"
 msgstr "פרטי הפרק"
@@ -1968,6 +2017,10 @@ msgstr "בכל {list} בשעה {time}"
 #: src/app/settings/page.tsx
 msgid "Everyone"
 msgstr "כולם"
+
+#: src/features/discovery/interests.tsx
+msgid "Everyone in that channel can see your episode alerts."
+msgstr ""
 
 #: src/app/history/page.tsx
 msgid "Everything"
@@ -2100,6 +2153,18 @@ msgstr "תגיות צפות"
 msgid "Folder"
 msgstr "תיקייה"
 
+#: src/features/discovery/interests.tsx
+msgid "Follow a series to receive alerts here when a new episode matches both filters. Enable device notifications above for background alerts."
+msgstr ""
+
+#: src/features/discovery/interests.tsx
+msgid "Follow series"
+msgstr ""
+
+#: src/features/discovery/interests.tsx
+msgid "Following"
+msgstr ""
+
 #: src/app/settings/browsing.tsx
 msgid "Following pins it above the rows and shows the card the pointer, keyboard or remote is on, starting with a featured title, behind the whole page or in its top corner. Touch screens and narrow windows keep it rotating."
 msgstr "מעקב מצמיד את אזור התצוגה מעל השורות ומציג את הכרטיס שמצביעים עליו בעכבר או שמתמקדים בו במקלדת או בשלט. בתחילה מוצג כותר מומלץ. התצוגה ממוקמת מאחורי הדף כולו או בפינה העליונה שלו. במסכי מגע ובחלונות צרים היא ממשיכה להתחלף."
@@ -2175,6 +2240,14 @@ msgstr "כללי"
 #: src/app/settings/_components/gesture-settings.tsx
 msgid "Gestures"
 msgstr "מחוות"
+
+#: src/features/notices/device.tsx
+msgid "Get announcements from your server on this device. You can change this later in Notices."
+msgstr ""
+
+#: src/features/notices/device.tsx
+msgid "Get notifications on this device for new episodes of series you follow and announcements from your server. You can change this later in Notices."
+msgstr ""
 
 #: src/lib/streams/index.ts
 msgid "Getting the torrent's details…"
@@ -2399,6 +2472,14 @@ msgstr "אופן השימוש באפליקציה והסבר על כל הגדרה
 #: src/lib/subtitles/style.ts
 msgid "Huge"
 msgstr "ענק"
+
+#: src/features/discovery/interests.tsx
+msgid "I dislike this"
+msgstr ""
+
+#: src/features/discovery/interests.tsx
+msgid "I like this"
+msgstr ""
 
 #: src/app/settings/_components/version-settings.tsx
 msgid "Image"
@@ -2787,6 +2868,7 @@ msgstr "ניהול שרתים"
 msgid "Mark all as read"
 msgstr ""
 
+#: src/features/discovery/interests.tsx
 #: src/features/notices/inbox.tsx
 msgid "Mark as read"
 msgstr ""
@@ -3010,6 +3092,10 @@ msgstr "רשת"
 msgid "Never"
 msgstr "אף פעם"
 
+#: src/features/notices/device.tsx
+msgid "Never miss a new episode"
+msgstr ""
+
 #: src/app/sign-in/page.tsx
 msgid "New code"
 msgstr "קוד חדש"
@@ -3178,6 +3264,10 @@ msgstr "אין הגדרה תואמת."
 msgid "No subtitles were found in that file"
 msgstr "לא נמצאו כתוביות בקובץ הזה"
 
+#: src/features/discovery/rows.tsx
+msgid "No suggestions fit this duration."
+msgstr ""
+
 #: src/lib/streams/index.ts
 msgid "No usenet server could be reached"
 msgstr "לא היה אפשר להתחבר לאף שרת Usenet"
@@ -3242,6 +3332,11 @@ msgstr "לא נמצא"
 msgid "Not found on this computer. Choose where {name} is installed."
 msgstr "לא נמצא במחשב הזה. יש לבחור היכן {name} מותקן."
 
+#: src/features/discovery/interests.tsx
+msgid "Not interested"
+msgstr ""
+
+#: src/features/notices/device.tsx
 #: src/features/versions/external-prompt.tsx
 msgid "Not now"
 msgstr "לא עכשיו"
@@ -3789,6 +3884,10 @@ msgstr "יש לבחור את השורה שנשמעה ב־{heardAt}."
 msgid "Pick the version to download."
 msgstr "יש לבחור את הגרסה להורדה."
 
+#: src/features/discovery/rows.tsx
+msgid "Picked for you"
+msgstr ""
+
 #: src/app/settings/player.tsx
 #: src/features/player/options.tsx
 #: src/lib/input/actions.ts
@@ -4089,6 +4188,10 @@ msgstr "כרזות ותצוגת כרטיסים"
 #: src/app/settings/cache.tsx
 msgid "Posters, backdrops, logos and photos."
 msgstr "כרזות, תמונות רקע, לוגואים ותמונות."
+
+#: src/features/discovery/interests.tsx
+msgid "Preferences saved"
+msgstr ""
 
 #: src/app/settings/theme.tsx
 msgid "Presets"
@@ -4474,6 +4577,7 @@ msgstr ""
 msgid "Reset theme"
 msgstr "איפוס ערכת נושא"
 
+#: src/features/discovery/interests.tsx
 #: src/lib/playback/video.ts
 msgid "Resolution"
 msgstr ""
@@ -4579,6 +4683,7 @@ msgstr "ללא סריפים (Sans Serif)"
 #: src/app/settings/_components/version-settings.tsx
 #: src/app/settings/player.tsx
 #: src/app/settings/streaming.tsx
+#: src/features/discovery/interests.tsx
 #: src/features/playlists/playlists.tsx
 msgid "Save"
 msgstr "שמירה"
@@ -5257,6 +5362,10 @@ msgstr "נתוני ניגון"
 #: src/app/settings/apps.tsx
 msgid "Status"
 msgstr "מצב"
+
+#: src/features/notices/device.tsx
+msgid "Stay up to date"
+msgstr ""
 
 #: src/app/settings/audio.tsx
 msgid "Stereo"
@@ -6035,6 +6144,10 @@ msgstr "הזמנים רחוקים מדי מכדי להתאים לאותה שור
 msgid "Three days"
 msgstr "שלושה ימים"
 
+#: src/features/discovery/rows.tsx
+msgid "Time available"
+msgstr ""
+
 #: src/app/settings/interface.tsx
 msgid "Time format"
 msgstr "תבנית שעה"
@@ -6122,6 +6235,10 @@ msgstr "קדימון"
 #: src/app/settings/browsing.tsx
 msgid "Trailers"
 msgstr "קדימונים"
+
+#: src/features/discovery/rows.tsx
+msgid "Trending on this server"
+msgstr ""
 
 #: src/app/settings/subtitles.tsx
 msgid "Tried in order for the subtitles the setting below shows."
@@ -6527,6 +6644,10 @@ msgstr "צפייה משותפת"
 #: src/app/settings/account.tsx
 msgid "Watch as someone else on this configuration. A profile with a PIN needs it again after switching away."
 msgstr "צפייה בתור מישהו אחר בתצורה הזאת. פרופיל עם קוד PIN ידרוש אותו שוב לאחר מעבר לפרופיל אחר."
+
+#: src/features/discovery/interests.tsx
+msgid "Watch now"
+msgstr ""
 
 #: src/app/settings/playback.tsx
 msgid "Watch parties"

@@ -387,6 +387,20 @@ describe('Discord callback gates (mocked Discord API)', () => {
     }
     const readHooks = async () =>
       (await request(controls, { headers: admin })).body.data;
+    expect((await readHooks()).episodes).toMatchObject({
+      minutes: 5,
+      workers: 3,
+    });
+    const interval = (minutes: number) => set({ action: 'episodes', minutes });
+    for (const invalid of [-1, 1.5, 1441])
+      expect((await interval(invalid)).status).toBe(400);
+    expect((await interval(0)).status).toBe(204);
+    expect((await readHooks()).episodes).toMatchObject({
+      minutes: 0,
+      next: null,
+    });
+    expect((await interval(5)).status).toBe(204);
+    expect((await readHooks()).episodes.minutes).toBe(5);
     const saved = await readHooks();
     expect(saved.destinations).toHaveLength(2);
     expect(JSON.stringify(saved)).not.toContain('x'.repeat(60));

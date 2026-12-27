@@ -109,6 +109,15 @@ export function updates(
     lines: [...new Set(entries.map((x) => x.line))],
   };
 }
+export class DiscordHttpError extends Error {
+  constructor(
+    readonly status: number,
+    readonly retryAfterMs: number
+  ) {
+    super('Discord HTTP ' + status);
+  }
+}
+
 export async function sendDigest(
   url: string,
   lines: (string | Entry)[],
@@ -140,6 +149,16 @@ export async function sendDigest(
       ? ((await response.json()) as { id?: string; embeds?: unknown[] })
       : null;
   if (!response.bodyUsed) await response.body?.cancel();
-  if (!response.ok) throw Error('Discord HTTP ' + response.status);
+  if (!response.ok) {
+    const retry = response.headers.get('retry-after');
+    const delay =
+      retry && !Number.isFinite(Number(retry))
+        ? Date.parse(retry) - Date.now()
+        : Number(retry) * 1000;
+    throw new DiscordHttpError(
+      response.status,
+      Number.isFinite(delay) ? Math.max(0, delay) : 0
+    );
+  }
   return { confirmed: !!receipt?.id, embeds: receipt?.embeds?.length ?? 0 };
 }

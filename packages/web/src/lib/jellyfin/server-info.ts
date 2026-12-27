@@ -13,6 +13,7 @@ export type Feature =
   | 'users'
   | 'history'
   | 'notices'
+  | 'discovery'
   | 'deviceNotices'
   | 'playedUpTo'
   | 'dropped'

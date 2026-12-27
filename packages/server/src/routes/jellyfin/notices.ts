@@ -1,7 +1,15 @@
+import {
+  episodeAlerts,
+  interests,
+  suggestions,
+  updateInterest,
+} from './discovery.js';
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import {
   encryptString,
+  getDb,
+  sql,
   createLogger,
   NoticeError,
   NoticeRepository,
@@ -55,14 +63,32 @@ router.post(
 router.get(
   '/Device',
   handler(async (_req, res, owner) => {
-    res.json(await NoticeRepository.device(owner));
+    const ctx = _req.jf!;
+    const global = await NoticeRepository.device(owner);
+    const alerts = await episodeAlerts(ctx);
+    res.json({
+      items: [
+        ...global.items,
+        ...alerts.map(({ id, title, body, revision, expiresAt }) => ({
+          id,
+          title,
+          body,
+          revision,
+          expiresAt,
+        })),
+      ].slice(0, 50),
+    });
   })
 );
 
 router.get(
   '/',
   handler(async (req, res, owner) => {
-    res.json(await NoticeRepository.inbox(owner, noticePage.parse(req.query)));
+    const global = await NoticeRepository.inbox(
+      owner,
+      noticePage.parse(req.query)
+    );
+    res.json({ ...global, episodes: await episodeAlerts(req.jf!) });
   })
 );
 router.get(
@@ -77,6 +103,9 @@ router.post(
   handler(async (req, res, owner) => {
     z.strictObject({}).parse(req.body ?? {});
     await NoticeRepository.markAll(owner);
+    await getDb().exec(
+      sql`UPDATE episode_alerts SET seen=1 WHERE uuid=${owner.uuid} AND profile=${owner.profile} AND seen=0`
+    );
     res.json({ ok: true });
   })
 );
@@ -88,6 +117,28 @@ router.post(
       .strictObject({ revision: z.number().int().positive() })
       .parse(req.body);
     await NoticeRepository.mark(owner, id, revision);
+    res.json({ ok: true });
+  })
+);
+router.get(
+  '/Discovery',
+  handler(async (req, res) => {
+    res.json(await interests(req.jf!));
+  })
+);
+router.get(
+  '/Suggestions',
+  handler(async (req, res) => {
+    res.json(await suggestions(req.jf!));
+  })
+);
+router.post(
+  '/Discovery',
+  handler(async (req, res) => {
+    if (!(await updateInterest(req.jf!, req.body))) {
+      res.status(400).json({ Message: 'Invalid title' });
+      return;
+    }
     res.json({ ok: true });
   })
 );

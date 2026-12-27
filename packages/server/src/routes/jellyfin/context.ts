@@ -493,7 +493,7 @@ function withClientName(userAgent: string, client: ClientInfo): string {
 }
 
 async function buildContext(
-  req: Request,
+  req: Request | null,
   uuid: string,
   encryptedPassword: string,
   token: string | undefined,
@@ -525,7 +525,7 @@ async function buildContext(
     entry = await resolveConfigEntry(uuid, encryptedPassword);
   }
   if (!entry) return null;
-  let userData: UserData = { ...entry.userData, ip: req.userIp };
+  let userData: UserData = { ...entry.userData, ip: req?.userIp };
   const baseUserData = userData;
 
   let apiKey: JellyfinApiKey | null = null;
@@ -550,7 +550,10 @@ async function buildContext(
   }
   if (viewerDenial(uuid, profile.id)) return null;
   const ownerVariants = ownerOf(userData).variants ?? [];
-  const request = buildVariantRequestContext(req, 'jellyfin');
+  const request = buildVariantRequestContext(
+    req ?? { path: '/', query: {}, headers: {} },
+    'jellyfin'
+  );
   const variantContext = {
     ...request,
     userAgent: withClientName(request.userAgent, client),
@@ -568,7 +571,7 @@ async function buildContext(
       const data = applied.length
         ? await syncAndValidate(activated)
         : { ...baseUserData, healthResults: activated.healthResults };
-      return { ...data, ip: req.userIp };
+      return { ...data, ip: req?.userIp };
     } catch (error) {
       logger.warn(
         {
@@ -585,7 +588,9 @@ async function buildContext(
   userData = await configFor(profile.variants ?? []);
 
   const serverIdValue = instanceServerId();
-  const baseUrl = `${requestOrigin(req)}${req.baseUrl}`.replace(/\/$/, '');
+  const baseUrl = !req
+    ? `${appConfig.bootstrap.baseUrl ?? ''}/jellyfin`
+    : `${requestOrigin(req)}${req.baseUrl}`.replace(/\/$/, '');
   let engine: Promise<AIOStreams> | null = null;
   let ownerEngine: Promise<AIOStreams> | null = null;
   let scope: string | null = null;
@@ -622,21 +627,22 @@ async function buildContext(
     watch,
     serverId: serverIdValue,
     baseUrl,
-    token:
-      token ??
-      mintToken({
-        u: uuid,
-        p: encryptedPassword,
-        d: client.deviceId,
-        k: profile.id || undefined,
-        l: lockTag(profile) || undefined,
-      }),
+    token: !req
+      ? ''
+      : (token ??
+        mintToken({
+          u: uuid,
+          p: encryptedPassword,
+          d: client.deviceId,
+          k: profile.id || undefined,
+          l: lockTag(profile) || undefined,
+        })),
     client,
     build: {
       serverId: serverIdValue,
       userId,
       uuid,
-      listVersions: wantsListVersions(req, client),
+      listVersions: !!req && wantsListVersions(req, client),
       markUnaired: finalUserData.jellyfin?.markUnaired ?? false,
     },
     engine: getEngine,
@@ -646,6 +652,28 @@ async function buildContext(
     leafEvidence: getLeafEvidence,
     scope: () => (scope ??= memoScope(finalUserData, entry.revision)),
   };
+}
+
+/** Scheduled lookups have no device, user IP or reusable viewer token. */
+export async function episodeContext(
+  uuid: string,
+  profile: string,
+  encryptedPassword: string
+) {
+  const ctx = await buildContext(
+    null,
+    uuid,
+    encryptedPassword,
+    undefined,
+    {
+      name: 'Venaryo',
+      device: 'Server',
+      deviceId: 'episode-monitor',
+      version: '1',
+    },
+    profile
+  );
+  return ctx === UNKNOWN_USER ? null : ctx;
 }
 
 function venaryoWebHeader(req: Request) {

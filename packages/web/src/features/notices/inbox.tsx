@@ -1,3 +1,4 @@
+import { EpisodeInbox } from '@/features/discovery/interests';
 import React from 'react';
 import { t } from '@lingui/core/macro';
 import { Trans } from '@lingui/react/macro';
@@ -214,6 +215,7 @@ export function NoticesPage() {
         }
       />
       <DeviceNotices />
+      <EpisodeInbox episodes={list.data?.episodes} />
       <section
         data-ui="notice-inbox"
         aria-label={t`Server notices`}
@@ -250,7 +252,7 @@ export function NoticesPage() {
                 <p>
                   <Trans>Loading notices…</Trans>
                 </p>
-              ) : !notices.length ? (
+              ) : !notices.length && !list.data?.episodes?.length ? (
                 <p className="text-gray-300">
                   <Trans>No notices to show.</Trans>
                 </p>

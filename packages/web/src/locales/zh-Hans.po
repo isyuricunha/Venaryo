@@ -163,6 +163,10 @@ msgstr "{key} 已被 {taken} 占用"
 msgid "{left} left"
 msgstr "剩余 {left}"
 
+#: src/features/discovery/rows.tsx
+msgid "{m} min"
+msgstr ""
+
 #: src/features/party/not-in-party.tsx
 msgid "{members, plural, one {# watching} other {# watching}}"
 msgstr "{members, plural, one {# 人正在观看} other {# 人正在观看}}"
@@ -682,6 +686,18 @@ msgstr ""
 msgid "Another relay"
 msgstr "其他中继服务器"
 
+#: src/features/discovery/interests.tsx
+msgid "Any language"
+msgstr ""
+
+#: src/features/discovery/rows.tsx
+msgid "Any length"
+msgstr ""
+
+#: src/features/discovery/interests.tsx
+msgid "Any resolution"
+msgstr ""
+
 #: src/features/party/not-in-party.tsx
 msgid "Anyone with the invite can join, from any server."
 msgstr "任何服务器上的用户都可以凭邀请加入。"
@@ -774,6 +790,10 @@ msgstr ""
 msgid "Audio description, narrating what is on screen"
 msgstr "音频描述，会讲述屏幕上显示的内容"
 
+#: src/features/discovery/interests.tsx
+msgid "Audio language"
+msgstr ""
+
 #: src/app/settings/audio.tsx
 msgid "Audio languages"
 msgstr "音频语言"
@@ -852,6 +872,10 @@ msgstr "标签"
 #: src/app/settings/interface.tsx
 msgid "Bar"
 msgstr "栏"
+
+#: src/features/discovery/rows.tsx
+msgid "Because you watched {name}"
+msgstr ""
 
 #: src/app/settings/playback.tsx
 msgid "Before the end"
@@ -1166,6 +1190,7 @@ msgstr "清除选择"
 
 #: src/components/shell/crash-report.tsx
 #: src/components/shell/window-controls.tsx
+#: src/features/notices/device.tsx
 #: src/features/player/mini-player.tsx
 #: src/features/player/picture-in-picture.tsx
 msgid "Close"
@@ -1256,6 +1281,10 @@ msgstr "连接"
 
 #: src/features/notices/device.tsx
 msgid "Connect over HTTPS to enable notifications."
+msgstr ""
+
+#: src/features/discovery/interests.tsx
+msgid "Connected"
 msgstr ""
 
 #: src/app/settings/apps.tsx
@@ -1466,6 +1495,10 @@ msgstr "无法读取该文件"
 
 #: src/features/notices/inbox.tsx
 msgid "Could not refresh notices."
+msgstr ""
+
+#: src/features/discovery/interests.tsx
+msgid "Could not save preferences. Try again."
 msgstr ""
 
 #: src/lib/jellyfin/user-config.ts
@@ -1708,6 +1741,10 @@ msgstr "逝世于 {date}，享年 {age} 岁"
 msgid "Director"
 msgstr "导演"
 
+#: src/features/discovery/interests.tsx
+msgid "Disconnect Discord"
+msgstr ""
+
 #: src/app/settings/apps.tsx
 msgid "Discord"
 msgstr "Discord"
@@ -1730,6 +1767,10 @@ msgstr ""
 
 #: src/app/sign-in/page.tsx
 msgid "Discord sign-in was cancelled."
+msgstr ""
+
+#: src/features/discovery/interests.tsx
+msgid "Discord webhook (optional)"
 msgstr ""
 
 #: src/app/discover/page.tsx
@@ -1904,6 +1945,10 @@ msgstr "每个筛选条件都会以胶囊标签显示在版本列表上方。筛
 msgid "Edit"
 msgstr "编辑"
 
+#: src/features/notices/device.tsx
+msgid "Enable notifications"
+msgstr ""
+
 #: src/features/player/controls.tsx
 msgid "Ends at {endsAt}"
 msgstr "结束时间：{endsAt}"
@@ -1950,6 +1995,10 @@ msgstr "请输入密码。"
 msgid "Episode {number}"
 msgstr "第 {number} 集"
 
+#: src/features/discovery/interests.tsx
+msgid "Episode alerts"
+msgstr ""
+
 #: src/components/media/episodes.tsx
 msgid "Episode details"
 msgstr "剧集详情"
@@ -1994,6 +2043,10 @@ msgstr "每{list}的 {time}"
 #: src/app/settings/page.tsx
 msgid "Everyone"
 msgstr "所有人"
+
+#: src/features/discovery/interests.tsx
+msgid "Everyone in that channel can see your episode alerts."
+msgstr ""
 
 #: src/app/history/page.tsx
 msgid "Everything"
@@ -2130,6 +2183,18 @@ msgstr "浮动胶囊标签"
 msgid "Folder"
 msgstr "文件夹"
 
+#: src/features/discovery/interests.tsx
+msgid "Follow a series to receive alerts here when a new episode matches both filters. Enable device notifications above for background alerts."
+msgstr ""
+
+#: src/features/discovery/interests.tsx
+msgid "Follow series"
+msgstr ""
+
+#: src/features/discovery/interests.tsx
+msgid "Following"
+msgstr ""
+
 #: src/app/settings/browsing.tsx
 msgid "Following pins it above the rows and shows the card the pointer, keyboard or remote is on, starting with a featured title, behind the whole page or in its top corner. Touch screens and narrow windows keep it rotating."
 msgstr "启用跟随后，卡片会固定显示在内容行上方，并展示鼠标指针、键盘或遥控器当前选中的内容；可从精选内容开始，显示在整个页面后方或页面顶部角落。触摸屏和窄窗口仍会使用轮播布局。"
@@ -2205,6 +2270,14 @@ msgstr "常规"
 
 #: src/app/settings/_components/gesture-settings.tsx
 msgid "Gestures"
+msgstr ""
+
+#: src/features/notices/device.tsx
+msgid "Get announcements from your server on this device. You can change this later in Notices."
+msgstr ""
+
+#: src/features/notices/device.tsx
+msgid "Get notifications on this device for new episodes of series you follow and announcements from your server. You can change this later in Notices."
 msgstr ""
 
 #: src/lib/streams/index.ts
@@ -2434,6 +2507,14 @@ msgstr "介绍应用的使用方法和各项设置的作用。"
 #: src/lib/subtitles/style.ts
 msgid "Huge"
 msgstr "特大"
+
+#: src/features/discovery/interests.tsx
+msgid "I dislike this"
+msgstr ""
+
+#: src/features/discovery/interests.tsx
+msgid "I like this"
+msgstr ""
 
 #: src/app/settings/_components/version-settings.tsx
 msgid "Image"
@@ -2826,6 +2907,7 @@ msgstr "更改服务器"
 msgid "Mark all as read"
 msgstr ""
 
+#: src/features/discovery/interests.tsx
 #: src/features/notices/inbox.tsx
 msgid "Mark as read"
 msgstr ""
@@ -3056,6 +3138,10 @@ msgstr "封面图"
 msgid "Never"
 msgstr "从不"
 
+#: src/features/notices/device.tsx
+msgid "Never miss a new episode"
+msgstr ""
+
 #: src/app/sign-in/page.tsx
 msgid "New code"
 msgstr "新代码"
@@ -3229,6 +3315,10 @@ msgstr "没有符合条件的内容。"
 msgid "No subtitles were found in that file"
 msgstr "该文件中未找到字幕"
 
+#: src/features/discovery/rows.tsx
+msgid "No suggestions fit this duration."
+msgstr ""
+
 #: src/lib/streams/index.ts
 #, fuzzy
 msgid "No usenet server could be reached"
@@ -3296,6 +3386,11 @@ msgstr "未找到"
 msgid "Not found on this computer. Choose where {name} is installed."
 msgstr "此电脑上未找到。请选择 {name} 的安装位置。"
 
+#: src/features/discovery/interests.tsx
+msgid "Not interested"
+msgstr ""
+
+#: src/features/notices/device.tsx
 #: src/features/versions/external-prompt.tsx
 msgid "Not now"
 msgstr "暂不"
@@ -3849,6 +3944,10 @@ msgstr "选择你在 {heardAt} 听到的台词。"
 msgid "Pick the version to download."
 msgstr "选择要下载的版本。"
 
+#: src/features/discovery/rows.tsx
+msgid "Picked for you"
+msgstr ""
+
 #: src/app/settings/player.tsx
 #: src/features/player/options.tsx
 #: src/lib/input/actions.ts
@@ -4164,6 +4263,10 @@ msgstr "首页与网格"
 #: src/app/settings/cache.tsx
 msgid "Posters, backdrops, logos and photos."
 msgstr "海报、背景图、标志和照片。"
+
+#: src/features/discovery/interests.tsx
+msgid "Preferences saved"
+msgstr ""
 
 #: src/app/settings/theme.tsx
 msgid "Presets"
@@ -4555,6 +4658,7 @@ msgstr ""
 msgid "Reset theme"
 msgstr "重置主题"
 
+#: src/features/discovery/interests.tsx
 #: src/lib/playback/video.ts
 msgid "Resolution"
 msgstr ""
@@ -4660,6 +4764,7 @@ msgstr "无衬线体"
 #: src/app/settings/_components/version-settings.tsx
 #: src/app/settings/player.tsx
 #: src/app/settings/streaming.tsx
+#: src/features/discovery/interests.tsx
 #: src/features/playlists/playlists.tsx
 msgid "Save"
 msgstr "保存"
@@ -5353,6 +5458,10 @@ msgstr "统计"
 #: src/app/settings/apps.tsx
 msgid "Status"
 msgstr "状态"
+
+#: src/features/notices/device.tsx
+msgid "Stay up to date"
+msgstr ""
 
 #: src/app/settings/audio.tsx
 msgid "Stereo"
@@ -6152,6 +6261,10 @@ msgstr "这两句间隔太远，无法视为同一句台词。请尝试其他台
 msgid "Three days"
 msgstr "三天"
 
+#: src/features/discovery/rows.tsx
+msgid "Time available"
+msgstr ""
+
 #: src/app/settings/interface.tsx
 msgid "Time format"
 msgstr ""
@@ -6240,6 +6353,10 @@ msgstr "预告片"
 #: src/app/settings/browsing.tsx
 msgid "Trailers"
 msgstr "预告片"
+
+#: src/features/discovery/rows.tsx
+msgid "Trending on this server"
+msgstr ""
 
 #: src/app/settings/subtitles.tsx
 msgid "Tried in order for the subtitles the setting below shows."
@@ -6659,6 +6776,10 @@ msgstr "同步观看"
 #, fuzzy
 msgid "Watch as someone else on this configuration. A profile with a PIN needs it again after switching away."
 msgstr "以此配置中的其他用户身份观看。设置了 PIN 码的用户切换离开后，再次切换回来时需要重新输入。"
+
+#: src/features/discovery/interests.tsx
+msgid "Watch now"
+msgstr ""
 
 #: src/app/settings/playback.tsx
 msgid "Watch parties"

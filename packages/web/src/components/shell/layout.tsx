@@ -30,6 +30,7 @@ import { Sidebar, type SidebarItem } from '@aiostreams/ui/shared/sidebar';
 import { cn } from '@aiostreams/ui/core/styling';
 import { useMediaQuery } from '@aiostreams/ui/hooks/media-query';
 import { useSession } from '@/lib/jellyfin/session';
+import { DeviceNotices } from '@/features/notices/device';
 import { useNoticesNav } from '@/features/notices/inbox';
 import { useLiveTvShown } from '@/features/live-tv/live-tv';
 import { useCanSwitch } from '@/lib/profiles';
@@ -406,6 +407,14 @@ export function WebLayout() {
                   />
                 )}
                 <VersionPickerProvider>
+                  {!playing &&
+                    !playback &&
+                    !trailerCovers &&
+                    !inParty &&
+                    pathname !== to.notices &&
+                    !pathname.startsWith('/settings') && (
+                      <DeviceNotices invite />
+                    )}
                   <RemoteTarget />
                   <ReminderHost />
                   <RandomPick />

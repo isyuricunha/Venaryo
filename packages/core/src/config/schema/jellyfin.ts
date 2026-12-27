@@ -39,6 +39,17 @@ export const jellyfinSchema = {
     secret: true,
     ui: { hidden: true },
   },
+  episodeCheckMinutes: {
+    schema: z.number().int().min(0).max(1440),
+    default: 5,
+    label: 'Episode check interval',
+    description:
+      'Minutes between personal episode checks. Zero pauses monitoring.',
+    env: null,
+    requiresRestart: false,
+    secret: false,
+    ui: { hidden: true },
+  },
   notifyCatalogs: {
     schema: z.boolean(),
     default: false,

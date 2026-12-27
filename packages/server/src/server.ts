@@ -1,3 +1,7 @@
+import {
+  startEpisodeMonitor,
+  stopEpisodeMonitor,
+} from './routes/jellyfin/episode-monitor.js';
 import { startMemberships } from './discord-membership.js';
 import { startCatalogAlerts } from './utils/catalog-alerts.js';
 import {
@@ -575,6 +579,7 @@ async function start() {
       settleMetricsHistory();
       startCacheWarmTask();
       startCatalogAlerts();
+      startEpisodeMonitor();
     });
     attachJellyfinWebSocket(server);
     attachPartyRelay(server);
@@ -587,6 +592,7 @@ async function start() {
 
 async function shutdown() {
   TaskManager.stopAll();
+  await stopEpisodeMonitor();
   await stopCacheWarmTask();
   await closeVenaryoPlayback().catch(() =>
     logger.warn('Venaryo playback cleanup failed')

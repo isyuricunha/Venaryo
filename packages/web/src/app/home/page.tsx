@@ -1,3 +1,4 @@
+import { DiscoverRows } from '@/features/discovery/rows';
 import { t } from '@lingui/core/macro';
 import { Trans } from '@lingui/react/macro';
 import React from 'react';
@@ -177,6 +178,7 @@ export function HomePage() {
           loading={nextUp.isLoading}
         />
       )}
+      <DiscoverRows views={onHome} />
       <LiveRow />
       <UpcomingRow />
       {noCatalogs ? (

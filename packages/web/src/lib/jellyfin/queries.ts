@@ -525,7 +525,7 @@ function listedItem(
  * With `page`, for the title's page: a list already loaded that shows the item
  * stands in until it arrives, and it is asked for as the page starts to draw.
  */
-function useItemOptions() {
+export function useItemOptions() {
   const { client, user } = useSession();
   const key = useKey();
   return (itemId: string) =>

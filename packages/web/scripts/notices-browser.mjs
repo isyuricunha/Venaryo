@@ -4,7 +4,6 @@ import { existsSync, readFileSync } from 'node:fs';
 import { extname, join, resolve, sep } from 'node:path';
 import { chromium } from '../../../demo/node_modules/playwright-core/index.mjs';
 
-const origin = 'http://127.0.0.1:49191';
 const dist = resolve(process.env.WEB_DIST ?? 'packages/web/dist');
 const mime = {
   '.css': 'text/css',
@@ -44,6 +43,9 @@ const notice = (id, title, extra = {}) => ({
 });
 
 async function open(name, width, locale = 'en-GB', options = {}) {
+  const origin = options.native
+    ? 'https://fixture.invalid'
+    : 'http://127.0.0.1:49191';
   const profile = {
     Id: name,
     Name: name,
@@ -75,6 +77,34 @@ async function open(name, width, locale = 'en-GB', options = {}) {
     serverNow.set(name, options.time);
     await page.clock.install({ time: options.time });
   }
+  if (options.native)
+    await page.addInitScript(({ platform, enabled, denied }) => {
+      const listeners = new Set();
+      window.noticeActions = [];
+      window.aiostreamsApp = {
+        protocol: 2,
+        deviceNotices: true,
+        platform,
+        device: 'Fixture',
+        version: '1',
+        subscribe(fn) {
+          listeners.add(fn);
+          return () => listeners.delete(fn);
+        },
+        send(m) {
+          if (m.type !== 'device-notices') return;
+          window.noticeActions.push(m.action);
+          if (m.action === 'sync') return;
+          if (m.action === 'on') enabled = !!m.grant && !denied;
+          if (m.action === 'off') enabled = false;
+          queueMicrotask(() =>
+            listeners.forEach((fn) =>
+              fn({ type: 'device-notice-state', enabled: !!enabled })
+            )
+          );
+        },
+      };
+    }, options.native);
   await page.addInitScript(
     ({ name, iconOnly }) => {
       if (iconOnly)
@@ -134,7 +164,11 @@ async function open(name, width, locale = 'en-GB', options = {}) {
         Id: 'server-fixture',
         ServerName: 'Fixture',
         StartupWizardCompleted: true,
-        aiostreams: { features: supported ? { notices: 1 } : {} },
+        aiostreams: {
+          features: supported
+            ? { notices: 1, deviceNotices: 1, discovery: 1 }
+            : {},
+        },
       });
     if (p.endsWith('/Users/Me')) return json(profile);
     if (p.endsWith('/Access')) return json({ reason: null });
@@ -144,6 +178,12 @@ async function open(name, width, locale = 'en-GB', options = {}) {
       const auth = req.headers().authorization;
       authHeader.push(name);
       if (!auth?.includes('Token="mock-' + name + '"')) return json({}, 401);
+      if (p.endsWith('/Device') && req.method() === 'POST')
+        return json({ grant: 'test' });
+      if (p.endsWith('/Discovery'))
+        return json({ items: [], language: '', resolution: '' });
+      if (p.endsWith('/Suggestions'))
+        return json({ history: [], trending: [] });
       if (failure) return json({ Message: 'fixture error' }, 503);
       const data = rows.get(name);
       if (req.method() === 'POST') {
@@ -449,6 +489,53 @@ try {
   );
   await offlineExpiry.ctx.close();
 
+  for (const [platform, enabled, denied] of [
+    ['android', false, false],
+    ['windows', false, false],
+    ['android', true, false],
+    ['android', false, true],
+  ]) {
+    const { ctx, page } = await open(
+      platform,
+      platform === 'android' ? 390 : 1366,
+      'pt-BR',
+      { native: { platform, enabled, denied } }
+    );
+    const prompt = page.locator('[data-name="notification-invite"]');
+    await page.waitForFunction(() => window.noticeActions.includes('status'));
+    if (!enabled) {
+      await prompt.waitFor();
+      await fits(page);
+      assert.equal(
+        await page.evaluate(() => window.noticeActions.includes('on')),
+        false
+      );
+      if (platform === 'windows') {
+        await prompt.getByText('Agora não').click();
+        assert.equal(
+          await page.evaluate(() => window.noticeActions.includes('on')),
+          false
+        );
+      } else {
+        await prompt.getByText('Ativar notificações').click();
+        await page.waitForFunction(() => window.noticeActions.includes('on'));
+        if (denied) await prompt.getByRole('alert').waitFor();
+      }
+    }
+    if (!denied) await prompt.waitFor({ state: 'detached' });
+    await page.reload();
+    await page.waitForFunction(() => window.noticeActions.includes('sync'));
+    await page.waitForTimeout(300);
+    assert.equal(await prompt.count(), 0);
+    assert.equal(
+      await page.evaluate(() => window.noticeActions.includes('on')),
+      false
+    );
+    await ctx.close();
+  }
+  passed.push(
+    'restored native sessions, opt-in, dismissal, existing permission and denial after reload'
+  );
   supported = false;
   const old = await open('old', 390);
   await old.page.locator('[data-ui=mobile-nav]').waitFor();

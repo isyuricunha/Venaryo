@@ -1,0 +1,271 @@
+import { LANGUAGES, languageName } from '@/lib/languages';
+import React from 'react';
+import { t } from '@lingui/core/macro';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { BiBell, BiLike, BiDislike, BiHide } from 'react-icons/bi';
+import { toast } from 'sonner';
+import { useKey } from '@/lib/jellyfin/queries';
+import { useFeature } from '@/lib/jellyfin/server-info';
+import { useSession } from '@/lib/jellyfin/session';
+import type { GlobalNoticePage } from '@/features/notices/model';
+import { navigate, to, versionsPath } from '@/lib/paths';
+
+type Reaction = 'like' | 'dislike' | 'hide';
+export type Interest = {
+  item: string;
+  reaction: Reaction | null;
+  followed: number | null;
+};
+type Preferences = {
+  language: string;
+  resolution: string;
+  discord: boolean;
+  items: Interest[];
+};
+type Action =
+  | { action: 'react'; item: string; value: Reaction | null }
+  | { action: 'follow'; item: string; value: boolean }
+  | {
+      action: 'preferences';
+      language: string;
+      resolution: string;
+      webhook?: string;
+    }
+  | { action: 'read'; alert: string };
+const path = '/Venaryo/Notices/Discovery';
+
+export function useInterests() {
+  const { client } = useSession();
+  return useQuery({
+    queryKey: [...useKey(), 'interests'],
+    enabled: useFeature('discovery'),
+    staleTime: 60000,
+    queryFn: () => client.get<Preferences>(path),
+  });
+}
+
+function useChange() {
+  const { client } = useSession();
+  const key = useKey();
+  const cache = useQueryClient();
+  return useMutation({
+    mutationFn: (body: Action) =>
+      client.request('POST', path, { body, connectivity: false }),
+    onError: () => {
+      toast.error(t`Could not save preferences. Try again.`);
+    },
+    onSuccess: async () => {
+      await Promise.all(
+        ['interests', 'notices'].map((k) =>
+          cache.invalidateQueries({ queryKey: [...key, k] })
+        )
+      );
+    },
+  });
+}
+
+const button =
+  'inline-flex min-h-10 items-center justify-center gap-2 rounded-full bg-white/10 px-4 text-sm font-medium hover:bg-white/20 focus-visible:outline aria-pressed:bg-white aria-pressed:text-black disabled:opacity-50';
+export function InterestButtons({
+  id,
+  series,
+}: {
+  id: string;
+  series: boolean;
+}) {
+  const { data } = useInterests();
+  const change = useChange();
+  if (!data) return null;
+  const current = data.items.find((i) => i.item === id);
+  const followed = !!current?.followed;
+  const choices = [
+    ['like', t`I like this`, BiLike],
+    ['dislike', t`I dislike this`, BiDislike],
+    ['hide', t`Not interested`, BiHide],
+  ] as const;
+  return (
+    <div className="flex flex-wrap gap-2">
+      {series && (
+        <button
+          className={button}
+          disabled={change.isPending}
+          aria-pressed={followed}
+          onClick={() =>
+            change.mutate({ action: 'follow', item: id, value: !followed })
+          }
+        >
+          <BiBell />
+          {followed ? t`Following` : t`Follow series`}
+        </button>
+      )}
+      {choices.map(([value, label, Icon]) => (
+        <button
+          key={value}
+          disabled={change.isPending}
+          className={button}
+          aria-pressed={current?.reaction === value}
+          onClick={() =>
+            change.mutate({
+              action: 'react',
+              item: id,
+              value: current?.reaction === value ? null : value,
+            })
+          }
+        >
+          <Icon />
+          {label}
+        </button>
+      ))}
+      {followed && (
+        <button
+          className={button}
+          onClick={() => navigate(to.notices)}
+        >{t`Episode alerts`}</button>
+      )}
+    </div>
+  );
+}
+
+const field = 'rounded-lg border border-white/20 bg-neutral-900 p-2 text-white';
+function PreferencesForm({ data }: { data: Preferences }) {
+  const change = useChange();
+  const [language, setLanguage] = React.useState(data.language);
+  const [resolution, setResolution] = React.useState(data.resolution);
+  const [hook, setHook] = React.useState('');
+  const [remove, setRemove] = React.useState(false);
+  return (
+    <details className="rounded-xl bg-white/5 p-4">
+      <summary className="cursor-pointer font-medium">{t`Episode alerts`}</summary>
+      <form
+        className="mt-4 grid gap-3 text-sm"
+        onSubmit={(e) => {
+          e.preventDefault();
+          change.mutate(
+            {
+              action: 'preferences',
+              language,
+              resolution,
+              webhook: remove ? '' : hook.trim() || undefined,
+            },
+            {
+              onSuccess: () => {
+                setHook('');
+                setRemove(false);
+                toast.success(t`Preferences saved`);
+              },
+            }
+          );
+        }}
+      >
+        <p className="text-gray-300">{t`Follow a series to receive alerts here when a new episode matches both filters. Enable device notifications above for background alerts.`}</p>
+        <div className="flex flex-wrap gap-4">
+          <label className="grid gap-1">
+            {t`Audio language`}
+            <select
+              className={field}
+              value={language}
+              onChange={(e) => setLanguage(e.target.value)}
+            >
+              <option value="">{t`Any language`}</option>
+              {LANGUAGES.map((l) => (
+                <option key={l.name} value={l.name}>
+                  {languageName(l)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="grid gap-1">
+            {t`Resolution`}
+            <select
+              className={field}
+              value={resolution}
+              onChange={(e) => setResolution(e.target.value)}
+            >
+              <option value="">{t`Any resolution`}</option>
+              {['720p', '1080p', '2160p'].map((r) => (
+                <option key={r}>{r}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <label className="grid gap-1">
+          {t`Discord webhook (optional)`}
+          <input
+            type="password"
+            autoComplete="off"
+            className={field}
+            disabled={remove}
+            value={hook}
+            onChange={(e) => setHook(e.target.value)}
+            placeholder={
+              data.discord ? t`Connected` : 'https://discord.com/api/webhooks/…'
+            }
+          />
+        </label>
+        <p className="text-gray-300">{t`Everyone in that channel can see your episode alerts.`}</p>
+        {data.discord && (
+          <label>
+            <input
+              type="checkbox"
+              checked={remove}
+              onChange={(e) => setRemove(e.target.checked)}
+            />{' '}
+            {t`Disconnect Discord`}
+          </label>
+        )}
+        <button
+          className={button + ' justify-self-start'}
+          disabled={change.isPending}
+        >{t`Save`}</button>
+      </form>
+    </details>
+  );
+}
+
+export function EpisodeInbox({
+  episodes,
+}: {
+  episodes: GlobalNoticePage['episodes'];
+}) {
+  const { data } = useInterests();
+  const change = useChange();
+  const { user } = useSession();
+  if (!data) return null;
+  return (
+    <section className="mb-6 w-full max-w-3xl space-y-3">
+      <PreferencesForm key={user.Id} data={data} />
+      {episodes
+        ?.filter((a) => a.expiresAt > Date.now())
+        .map((a) => (
+          <article
+            key={a.id}
+            data-notice-id={a.id}
+            tabIndex={-1}
+            className="flex flex-wrap items-center gap-3 rounded-xl border border-white/10 p-4"
+          >
+            <div className="me-auto">
+              <h3 className="font-semibold">{a.title}</h3>
+              <p className="text-sm text-gray-300">{a.body}</p>
+            </div>
+            <button
+              className={button}
+              onClick={() =>
+                navigate(
+                  versionsPath({
+                    Type: 'Episode',
+                    SeriesId: a.item,
+                    Id: a.episode,
+                  })
+                )
+              }
+            >{t`Watch now`}</button>
+            <button
+              className={button}
+              disabled={change.isPending}
+              onClick={() => change.mutate({ action: 'read', alert: a.id })}
+            >{t`Mark as read`}</button>
+          </article>
+        ))}
+    </section>
+  );
+}

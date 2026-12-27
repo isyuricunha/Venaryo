@@ -63,6 +63,8 @@ import { legacyViewers } from './0067_legacy_viewers.js';
 import { discordOAuth } from './0066_discord_oauth.js';
 import { deviceNotices } from './0069_device_notices.js';
 import { viewerIdentity } from './0070_viewer_identity.js';
+import { discovery } from './0071_discovery.js';
+import { episodeDelivery } from './0072_episode_delivery.js';
 import { notices } from './0068_notices.js';
 import type { Migration } from './types.js';
 
@@ -133,6 +135,8 @@ export const MIGRATIONS: readonly Migration[] = [
   notices,
   deviceNotices,
   viewerIdentity,
+  discovery,
+  episodeDelivery,
 ];
 
 export type { Migration } from './types.js';

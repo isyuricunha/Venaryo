@@ -21,6 +21,31 @@ import { formatDateTime } from '@aiostreams/ui/core/format';
 import { copyToClipboard } from '@aiostreams/ui/utils/clipboard';
 
 interface ViewerControls {
+  episodes?: {
+    minutes: number;
+    last: number | null;
+    next: number | null;
+    running: boolean;
+    workers: number;
+    pending?: number;
+    history?: {
+      id: string;
+      started: number;
+      finished: number;
+      checked: number;
+      skipped: number;
+      alerts: number;
+      delivered: number;
+      retries: number;
+      abandoned: number;
+      errors: number;
+      failures: Record<string, number>;
+    }[];
+    checked: number;
+    alerts: number;
+    errors: number;
+    skipped: number;
+  };
   source: string | null;
   profiles: { id: string; name: string }[];
   blocked: string[];
@@ -86,9 +111,16 @@ export function UserManagement({ embedded = false }: { embedded?: boolean }) {
     refetchInterval: 30_000,
   });
 
+  const [failuresOnly, setFailuresOnly] = React.useState(false);
   const controls = useQuery({
-    queryKey: ['dashboard', 'viewer-controls'],
-    queryFn: () => api<ViewerControls>('/dashboard/viewer-controls'),
+    queryKey: ['dashboard', 'viewer-controls', failuresOnly],
+    placeholderData: (previous) => previous,
+    queryFn: () =>
+      api<ViewerControls>(
+        failuresOnly
+          ? '/dashboard/viewer-controls?failures=1'
+          : '/dashboard/viewer-controls'
+      ),
     refetchInterval: 30000,
   });
   const access = controls.data;
@@ -358,6 +390,134 @@ export function UserManagement({ embedded = false }: { embedded?: boolean }) {
               </div>
             ))}
           </details>
+          {access.episodes && (
+            <details>
+              <summary className="cursor-pointer">
+                Personal episode alerts ·{' '}
+                {access.episodes.running
+                  ? 'Checking now'
+                  : access.episodes.minutes
+                    ? `Every ${access.episodes.minutes} min`
+                    : 'Paused'}
+              </summary>
+              <div role="status" className="space-y-1 text-sm my-3">
+                <p>
+                  Last check ·{' '}
+                  {access.episodes.last
+                    ? new Date(access.episodes.last).toLocaleString()
+                    : 'Pending'}
+                </p>
+                <p>
+                  Next check ·{' '}
+                  {access.episodes.next
+                    ? new Date(access.episodes.next).toLocaleString()
+                    : access.episodes.running
+                      ? 'After this cycle'
+                      : 'Paused'}
+                </p>
+                <p>
+                  {access.episodes.checked} subscriptions checked ·{' '}
+                  {access.episodes.alerts} alerts · {access.episodes.skipped}{' '}
+                  profiles skipped · {access.episodes.errors} errors
+                </p>
+              </div>
+              {access.episodes.history && (
+                <details className="my-3 text-sm">
+                  <summary className="cursor-pointer font-medium">
+                    Check history · {access.episodes.pending ?? 0} Discord
+                    deliveries pending
+                  </summary>
+                  <p className="my-2 text-[--muted]">
+                    Latest 50 checks within 30 days
+                  </p>
+                  <label className="inline-flex gap-2 items-center">
+                    <input
+                      type="checkbox"
+                      checked={failuresOnly}
+                      onChange={(e) => setFailuresOnly(e.target.checked)}
+                    />
+                    Only checks with failures
+                  </label>
+                  <ol className="max-h-80 overflow-y-auto divide-y">
+                    {!access.episodes.history.length && (
+                      <li>
+                        {failuresOnly
+                          ? 'No failures recorded.'
+                          : 'No completed checks yet.'}
+                      </li>
+                    )}
+                    {access.episodes.history.map((entry) => (
+                      <li key={entry.id} className="py-2 space-y-1">
+                        <div className="font-medium">
+                          {new Date(entry.finished).toLocaleString()} ·{' '}
+                          {Math.max(
+                            0,
+                            (entry.finished - entry.started) / 1000
+                          ).toFixed(1)}{' '}
+                          s
+                        </div>
+                        <p>
+                          {entry.checked} checked · {entry.skipped} skipped ·{' '}
+                          {entry.alerts} alerts
+                        </p>
+                        <p>
+                          Discord · {entry.delivered} delivered ·{' '}
+                          {entry.retries} retries scheduled · {entry.abandoned}{' '}
+                          failed permanently
+                        </p>
+                        {entry.errors > 0 && (
+                          <p className="text-amber-600 dark:text-amber-400">
+                            {Object.entries(entry.failures)
+                              .map(([cause, count]) => cause + ' × ' + count)
+                              .join(' · ')}
+                          </p>
+                        )}
+                      </li>
+                    ))}
+                  </ol>
+                </details>
+              )}
+              <form
+                className="flex flex-wrap gap-3 items-end"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  update.mutate({
+                    action: 'episodes',
+                    minutes: Number(
+                      new FormData(event.currentTarget).get('minutes')
+                    ),
+                  });
+                }}
+              >
+                <label className="grid gap-1 text-sm">
+                  Minutes between checks
+                  <input
+                    key={access.episodes.minutes}
+                    className="rounded-md border bg-transparent p-2"
+                    type="number"
+                    name="minutes"
+                    required
+                    min={0}
+                    max={1440}
+                    step={1}
+                    defaultValue={access.episodes.minutes}
+                  />
+                </label>
+                <Button
+                  type="submit"
+                  intent="gray-outline"
+                  disabled={update.isPending}
+                >
+                  Save interval
+                </Button>
+              </form>
+              <p className="text-sm text-[--muted] mt-2">
+                Set 0 to pause. The server checks up to{' '}
+                {access.episodes.workers} profiles at once, even when all
+                players are closed.
+              </p>
+            </details>
+          )}
           <details>
             <summary className="cursor-pointer">
               Discord catalog notifications ·{' '}
