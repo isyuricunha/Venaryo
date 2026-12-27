@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
-import type { DbDriver } from '../driver/types.js';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -475,85 +474,124 @@ describe('instance notices, profile receipts and exact title scope', () => {
   });
   // SQLite already holds its mutex around the whole transaction.
   if (process.env.VENARYO_NOTICES_TEST_PG)
-    it('uses the same PostgreSQL snapshot for an episode committed between the updates', async (ctx) => {
+    it('keeps concurrent PostgreSQL mark-all requests idempotent without absorbing later alerts', async () => {
       const db = getDb();
       assert.equal(db.dialect, 'postgres');
-      await publish();
-      const cutoff = Date.now() + 100;
-      const id = randomUUID();
-      await db.exec(
-        'INSERT INTO viewer_interests(uuid,profile,item,followed,changed) VALUES (?,?,?,?,?)',
-        [a.uuid, a.profile, id, 1, 1]
-      );
-      let inserted = false;
-      const originalTx: DbDriver['tx'] = db.tx.bind(db);
-      let restored = false;
-      const override = ctx.mock.method(
-        db,
-        'tx',
-        async <T>(fn: (tx: DbDriver) => Promise<T>): Promise<T> =>
-          originalTx<T>(async (tx) => {
-            const originalExec = tx.exec.bind(tx);
-            tx.exec = async (...args: Parameters<DbDriver['exec']>) => {
-              const result = await originalExec(...args);
-              const statement = args[0];
-              if (
-                !inserted &&
-                (typeof statement === 'string'
-                  ? statement
-                  : statement.text
-                ).includes('INSERT INTO venaryo_notice_reads')
-              ) {
-                // Simulate a scan whose transaction began before the cutoff but commits
-                // after the global receipt statement. This is a separate pool checkout.
-                await db.exec(
-                  'INSERT INTO episode_alerts(uuid,profile,item,episode,id,title,body,created) VALUES (?,?,?,?,?,?,?,?)',
-                  [
-                    a.uuid,
-                    a.profile,
-                    id,
-                    id,
-                    id,
-                    'concurrent fixture',
-                    'body',
-                    cutoff - 1,
-                  ]
-                );
-                inserted = true;
-              }
-              return result;
-            };
-            return fn(tx);
-          })
-      );
-      try {
-        await repo.markAll(a, cutoff);
-        assert.equal(inserted, true);
-        const state = await db.one<{ seen: number }>(
-          'SELECT seen FROM episode_alerts WHERE id=?',
-          [id]
-        );
-        assert.equal(Number(state.seen), 0);
-        override.mock.restore();
-        restored = true;
-        await repo.markAll(a, cutoff);
-        assert.equal(
-          Number(
-            (
-              await db.one<{ seen: number }>(
-                'SELECT seen FROM episode_alerts WHERE id=?',
-                [id]
-              )
-            ).seen
-          ),
-          1
-        );
-      } finally {
-        if (!restored) override.mock.restore();
+      const existing = randomUUID(),
+        late = randomUUID();
+      const boundary = Date.now() + 100;
+      const insertAlert = async (id: string) => {
         await db.exec(
-          'DELETE FROM viewer_interests WHERE uuid=? AND profile=? AND item=?',
-          [a.uuid, a.profile, id]
+          'INSERT INTO episode_alerts(uuid,profile,item,episode,id,title,body,created) VALUES (?,?,?,?,?,?,?,?)',
+          [
+            a.uuid,
+            a.profile,
+            id,
+            id,
+            id,
+            'concurrent fixture',
+            'body',
+            boundary - 1,
+          ]
         );
+      };
+      const state = async (id: string) =>
+        Number(
+          (
+            await db.one<{ seen: number }>(
+              'SELECT seen FROM episode_alerts WHERE id=?',
+              [id]
+            )
+          ).seen
+        );
+      // Hold a target row until both callers are really executing and blocked.
+      // A separate pool checkout commits any intervening episode, without sleeps.
+      async function both(
+        lock: string,
+        args: unknown[],
+        cutoff: number,
+        afterBlocked?: () => Promise<void>
+      ) {
+        let settled: Promise<PromiseSettledResult<void>[]> | undefined;
+        try {
+          await db.tx(async (control) => {
+            await control.query(lock, args);
+            settled = Promise.allSettled([
+              repo.markAll(a, cutoff),
+              repo.markAll(a, cutoff),
+            ]);
+            let blocked = 0;
+            const deadline = Date.now() + 6000;
+            do {
+              await control.exec('SELECT pg_stat_clear_snapshot()');
+              blocked = await control.count(
+                "SELECT COUNT(*) FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid() AND wait_event_type='Lock' AND (query LIKE '%UPDATE episode_alerts%' OR query LIKE '%INSERT INTO venaryo_notice_reads%')"
+              );
+              if (blocked >= 2) break;
+              await new Promise((resolve) => setTimeout(resolve, 20));
+            } while (Date.now() < deadline);
+            assert.equal(
+              blocked,
+              2,
+              'both mark-all transactions must actually be blocked'
+            );
+            await afterBlocked?.();
+          });
+          const result = await settled!;
+          assert.deepEqual(
+            result.map((r) => r.status),
+            ['fulfilled', 'fulfilled'],
+            JSON.stringify(result)
+          );
+        } finally {
+          await settled;
+        }
+      }
+      try {
+        for (const id of [existing, late])
+          await db.exec(
+            'INSERT INTO viewer_interests(uuid,profile,item,followed,changed) VALUES (?,?,?,?,?)',
+            [a.uuid, a.profile, id, 1, 1]
+          );
+        await insertAlert(existing);
+        await both(
+          'SELECT id FROM episode_alerts WHERE id=? FOR UPDATE',
+          [existing],
+          boundary,
+          () => insertAlert(late)
+        );
+        assert.equal(await state(existing), 1);
+        assert.equal(await state(late), 0);
+        await repo.markAll(a, boundary);
+        assert.equal(await state(late), 1);
+        const initial = await publish();
+        await both(
+          'SELECT id FROM venaryo_notices WHERE id=? FOR UPDATE',
+          [initial.id],
+          Date.now() + 100
+        );
+        assert.equal((await repo.inbox(a, page)).unreadCount, 0);
+        await repo.mark(a, initial.id, initial.revision);
+        await repo.edit(
+          initial.id,
+          { ...input, title: 'Updated concurrent global' },
+          'test-admin',
+          initial.updatedAt
+        );
+        await both(
+          'SELECT notice_id FROM venaryo_notice_reads WHERE notice_id=? AND account_uuid=? AND profile_id=? FOR UPDATE',
+          [initial.id, a.uuid, a.profile],
+          Date.now() + 100
+        );
+        assert.equal((await repo.inbox(a, page)).unreadCount, 0);
+        assert.equal((await repo.inbox(b, page)).unreadCount, 1);
+        assert.equal((await repo.inbox(c, page)).unreadCount, 1);
+      } finally {
+        for (const id of [existing, late])
+          await db.exec(
+            'DELETE FROM viewer_interests WHERE uuid=? AND profile=? AND item=?',
+            [a.uuid, a.profile, id]
+          );
       }
     });
   it('reports the next unread-count change across all pages, excluding read, out-of-scope and already-ended notices', async () => {

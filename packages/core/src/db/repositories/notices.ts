@@ -297,19 +297,29 @@ export class NoticeRepository {
     });
   }
   static async markAll(o: Owner, now = Date.now()) {
-    return getDb().tx(async (db) => {
-      // The global and personal feeds share one write transaction and snapshot.
-      // Otherwise a new episode could become visible between statements on PostgreSQL.
-      if (db.dialect === 'postgres')
-        await db.exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
-      await db.exec(sql`INSERT INTO venaryo_notice_reads(notice_id,account_uuid,profile_id,revision,read_at)
-        SELECT n.id,${o.uuid},${o.profile},n.revision,${now} FROM venaryo_notices n ${reads(o)}
-        WHERE ${visible(now)} AND n.published_at<=${now}
-          AND n.target_kind IS NULL AND r.notice_id IS NULL
-        ON CONFLICT (notice_id,account_uuid,profile_id) DO UPDATE SET revision=excluded.revision,read_at=excluded.read_at
-        WHERE venaryo_notice_reads.revision < excluded.revision`);
-      await db.exec(sql`UPDATE episode_alerts SET seen=1 WHERE uuid=${o.uuid} AND profile=${o.profile}
-        AND seen=0 AND created>${now - 30 * 86_400_000} AND created<=${now}`);
+    const globalReceipts = sql`INSERT INTO venaryo_notice_reads(notice_id,account_uuid,profile_id,revision,read_at)
+      SELECT n.id,${o.uuid},${o.profile},n.revision,${now} FROM venaryo_notices n ${reads(o)}
+      WHERE ${visible(now)} AND n.published_at<=${now}
+        AND n.target_kind IS NULL AND r.notice_id IS NULL
+      ORDER BY n.id
+      ON CONFLICT (notice_id,account_uuid,profile_id) DO UPDATE SET revision=excluded.revision,read_at=excluded.read_at
+      WHERE venaryo_notice_reads.revision < excluded.revision`;
+    const personalReceipts = sql`UPDATE episode_alerts SET seen=1 WHERE uuid=${o.uuid} AND profile=${o.profile}
+      AND seen=0 AND created>${now - 30 * 86_400_000} AND created<=${now}`;
+    await getDb().tx(async (db) => {
+      if (db.dialect === 'postgres') {
+        // Both writes share one statement snapshot. READ COMMITTED lets a
+        // concurrent idempotent receipt recheck its predicate after waiting,
+        // rather than raising a serialization failure for an already-read row.
+        await db.exec('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
+        await db.exec(sql`WITH global_receipts AS (
+          ${globalReceipts} RETURNING notice_id
+        ) ${personalReceipts}`);
+      } else {
+        // SQLite serializes this transaction under its connection mutex.
+        await db.exec(globalReceipts);
+        await db.exec(personalReceipts);
+      }
     });
   }
 }

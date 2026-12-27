@@ -290,6 +290,54 @@ it('publishes, reads, edits, withdraws and deletes via actual loopback HTTP with
   );
 }, 30000);
 
+it('accepts two simultaneous read-all requests for the same viewer', async () => {
+  const input = {
+    title: 'Concurrent fixture',
+    body: 'Synthetic notice.',
+    severity: 'info',
+    banner: false,
+    target: null,
+    startsAt: null,
+    expiresAt: null,
+  };
+  const created = savedNotice.parse(
+    (await request(adminPath, 'POST', admin(), input)).body
+  ).data.notice;
+  const where = adminPath + '/' + created.id;
+  let current = created;
+  try {
+    const published = await request(where + '/publish', 'POST', admin(), {
+      expectedUpdatedAt: created.updatedAt,
+    });
+    expect(published.status).toBe(200);
+    current = savedNotice.parse(published.body).data.notice;
+    expect((await request(viewerPath, 'GET', valid())).body).toHaveProperty(
+      'unreadCount',
+      1
+    );
+    const responses = await Promise.all(
+      Array.from({ length: 2 }, () =>
+        request(viewerPath + '/read-all', 'POST', valid(), {})
+      )
+    );
+    for (const res of responses) {
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ ok: true });
+    }
+    const inbox = await request(viewerPath, 'GET', valid());
+    expect(inbox.body).toHaveProperty('unreadCount', 0);
+    expect(inbox.body).toHaveProperty('items.0.read', true);
+  } finally {
+    expect(
+      (
+        await request(where, 'DELETE', admin(), {
+          expectedUpdatedAt: current.updatedAt,
+        })
+      ).status
+    ).toBe(200);
+  }
+});
+
 it('delivers a series notice through the single-Ids lookup used by the player', async () => {
   const series = 'a12102000000d460eeffffffff000000';
   const movie = 'a11101000000d460eeffffffff000000';
