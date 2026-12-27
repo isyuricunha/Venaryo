@@ -15,7 +15,6 @@ type Delivery = {
   title: string;
   body: string;
   episode: string;
-  item: string;
   discord_target: string;
   discord_due: number;
   discord_attempts: number;
@@ -31,7 +30,7 @@ export async function deliverEpisodes(
   const now = Date.now();
   const viewer = sql`uuid=${ctx.uuid} AND profile=${ctx.profile.id}`;
   const rows =
-    await db.query<Delivery>(sql`SELECT id,title,body,item,episode,discord_target,discord_due,discord_attempts
+    await db.query<Delivery>(sql`SELECT id,title,body,episode,discord_target,discord_due,discord_attempts
  FROM episode_alerts WHERE ${viewer} AND discord_due<=${now}
  ORDER BY discord_due,id LIMIT 20`);
   for (const row of rows) {
@@ -53,18 +52,29 @@ export async function deliverEpisodes(
     }
     const attempt = Number(row.discord_attempts) + 1;
     let due: number | null = null;
-    let rateLimited = false;
+    let throttle: { scope: string; until: number } | undefined;
     const url = decryptString(prefs.webhook);
     if (!url.success || !url.data || !validWebhook(url.data)) {
       cycle.fail('Discord webhook unavailable');
       cycle.abandoned++;
     } else {
+      // Discord can share a route bucket among profiles using one webhook.
+      // Use the resource ID only, never a token, even as input to the digest.
+      const route = hash(url.data.slice(0, url.data.lastIndexOf('/')));
+      const cooldown = await db.one<{ deadline: number | string | null }>(
+        sql`SELECT MAX(not_before) AS deadline FROM episode_discord_cooldowns
+            WHERE scope IN (${route},'global') AND not_before>${Date.now()}`
+      );
+      if (cooldown.deadline !== null) {
+        await db.exec(
+          sql`UPDATE episode_alerts SET discord_due=${Number(cooldown.deadline)} WHERE ${owned}`
+        );
+        continue;
+      }
       try {
         const link = config.bootstrap.baseUrl?.startsWith('https://')
           ? new URL(config.bootstrap.baseUrl).origin +
             '/jellyfin/web/#/item/' +
-            row.item +
-            '?episode=' +
             row.episode
           : undefined;
         const receipt = await sendDigest(url.data, [
@@ -97,18 +107,27 @@ export async function deliverEpisodes(
             Math.max(minute * 2 ** (attempt - 1), http?.retryAfterMs ?? 0);
           cycle.retries++;
         } else cycle.abandoned++;
-        rateLimited = http?.status === 429;
+        if (http?.status === 429) {
+          throttle = {
+            scope: http.global ? 'global' : route,
+            // A hold survives the alert's final attempt and affects future
+            // arrivals. Per-alert exponential backoff remains independent.
+            until: Date.now() + Math.max(minute, http.retryAfterMs),
+          };
+        }
       }
     }
-    await db.exec(
-      sql`UPDATE episode_alerts SET discord_due=${due},discord_attempts=${attempt} WHERE ${owned}`
-    );
-    if (rateLimited) {
-      const until = due ?? Date.now() + minute;
-      await db.exec(
-        sql`UPDATE episode_alerts SET discord_due=${until} WHERE ${viewer} AND discord_target=${row.discord_target} AND discord_due<${until}`
-      );
+    const finish = sql`UPDATE episode_alerts SET discord_due=${due},discord_attempts=${attempt} WHERE ${owned}`;
+    if (throttle) {
+      const { scope, until } = throttle;
+      await db.tx(async (tx) => {
+        await tx.exec(sql`INSERT INTO episode_discord_cooldowns(scope,not_before) VALUES(${scope},${until})
+          ON CONFLICT(scope) DO UPDATE SET not_before=excluded.not_before
+          WHERE episode_discord_cooldowns.not_before<excluded.not_before`);
+        await tx.exec(finish);
+      });
       return;
     }
+    await db.exec(finish);
   }
 }

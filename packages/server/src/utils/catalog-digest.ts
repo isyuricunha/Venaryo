@@ -112,7 +112,8 @@ export function updates(
 export class DiscordHttpError extends Error {
   constructor(
     readonly status: number,
-    readonly retryAfterMs: number
+    readonly retryAfterMs: number,
+    readonly global = false
   ) {
     super('Discord HTTP ' + status);
   }
@@ -148,8 +149,18 @@ export async function sendDigest(
     response.ok && response.status === 200
       ? ((await response.json()) as { id?: string; embeds?: unknown[] })
       : null;
-  if (!response.bodyUsed) await response.body?.cancel();
   if (!response.ok) {
+    // Discord documents both Retry-After and a JSON rate-limit response. Never
+    // include the provider message, destination, or body in errors/logs.
+    const rate =
+      response.status === 429 &&
+      response.headers.get('content-type')?.startsWith('application/json')
+        ? ((await response.json().catch(() => null)) as {
+            retry_after?: number;
+            global?: boolean;
+          } | null)
+        : null;
+    if (!response.bodyUsed) await response.body?.cancel();
     const retry = response.headers.get('retry-after');
     const delay =
       retry && !Number.isFinite(Number(retry))
@@ -157,8 +168,24 @@ export async function sendDigest(
         : Number(retry) * 1000;
     throw new DiscordHttpError(
       response.status,
-      Number.isFinite(delay) ? Math.max(0, delay) : 0
+      Math.min(
+        Number.MAX_SAFE_INTEGER - Date.now(),
+        Math.ceil(
+          Math.max(
+            0,
+            Number.isFinite(delay) ? delay : 0,
+            typeof rate?.retry_after === 'number' &&
+              Number.isFinite(rate.retry_after)
+              ? rate.retry_after * 1000
+              : 0
+          )
+        )
+      ),
+      response.headers.get('x-ratelimit-scope') === 'global' ||
+        response.headers.get('x-ratelimit-global') === 'true' ||
+        rate?.global === true
     );
   }
+  if (!response.bodyUsed) await response.body?.cancel();
   return { confirmed: !!receipt?.id, embeds: receipt?.embeds?.length ?? 0 };
 }

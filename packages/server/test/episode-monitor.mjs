@@ -15,6 +15,9 @@ Object.assign(process.env, {
   NODE_ENV: 'test',
 });
 const originalFetch = globalThis.fetch;
+const originalNow = Date.now;
+let clockOffset = 0;
+Date.now = () => originalNow() + clockOffset;
 const core = await import('@aiostreams/core');
 let db = await core.initDb('sqlite://' + join(dir, 'monitor.db'));
 await core.initialiseConfig();
@@ -233,10 +236,15 @@ try {
     ]);
     await cycle();
   }
-  const ready = () =>
-    db.exec(
-      'UPDATE episode_alerts SET discord_due=1 WHERE discord_due IS NOT NULL'
+  // Advance the whole test clock, not one queue row: Discord's shared
+  // deadline and each delivery's persisted due time must both have elapsed.
+  const ready = async () => {
+    const { due } = await db.one(
+      'SELECT MIN(discord_due) AS due FROM episode_alerts WHERE discord_due IS NOT NULL'
     );
+    assert.notEqual(due, null);
+    clockOffset += Math.max(0, Number(due) - Date.now() + 1);
+  };
   const latest = async () => (await episodeHistory()).history[0];
   await premiere(10);
   assert.equal(attempts, 1);
@@ -261,6 +269,8 @@ try {
     ).discord_due >
       Date.now() + 590000
   );
+  await cycle();
+  assert.equal(attempts, 2);
   await ready();
   status = 200;
   await cycle();
@@ -299,6 +309,7 @@ try {
   );
 } finally {
   globalThis.fetch = originalFetch;
+  Date.now = originalNow;
   await stopEpisodeMonitor();
   await core.closeDb();
   await rm(dir, { recursive: true, force: true });

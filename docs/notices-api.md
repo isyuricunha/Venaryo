@@ -1,6 +1,6 @@
 # In-app notices
 
-Notices are authored in the Venaryo dashboard and read by a signed-in Venaryo viewer. They do not send email, Discord messages, or operating-system push notifications. They do not change a playback source or block the Play button. The standard Jellyfin and Stremio APIs are unchanged.
+Dashboard notices appear in the signed-in viewer’s inbox, banner or title details. If device notices are enabled, the desktop and Android apps poll the server and can show a local operating-system notification; the server does not send remote push notifications, emails or Discord messages for dashboard notices. Personal episode alerts are separate: a viewer can opt in to Discord delivery for their followed series. Neither type of notice changes a playback source or blocks the Play button. The standard Jellyfin and Stremio APIs are unchanged.
 
 ## Dashboard API
 
@@ -55,5 +55,7 @@ Desktop and Android can receive alerts through enabled device notices. An option
 Migration 72 adds a persistent delivery queue for personal episode alerts and a 30-day history of completed checks. Existing alerts are not replayed. In **Users & access → Personal episode alerts → Check history**, administrators can see the latest 50 checks or filter to the latest 50 checks with failures. Each entry includes its completion time, duration, counts and failure categories. History omits account identifiers, titles, webhook addresses and raw error messages.
 
 A network failure, missing confirmation, HTTP 408, HTTP 429 or a server error schedules another attempt. There are at most six attempts, including the initial send. Minimum delays are 1, 2, 4, 8 and 16 minutes. A longer Retry-After takes precedence. Due deliveries run during the next enabled monitoring cycle, including after a restart. Pausing monitoring pauses retries. A permanent client error ends delivery. Unfollowing deletes the pending alert, and a changed or disconnected webhook cancels delivery to the former destination.
+
+Migration 73 preserves Discord’s per-webhook and global rate-limit deadlines for personal episode alerts across restarts. New alerts respect those deadlines even if the alert that received the 429 already exhausted its attempts. Waiting does not spend an attempt. The table stores only the rate-limit scope (a resource fingerprint or a global marker) and its expiry; the monitor clears expired entries. On HTTPS instances, the notification links to the specific episode in the player. To roll back to a build that supports only migration 72, restore the matching pre-migration database along with the previous build.
 
 The server checks the Discord receipt before marking a delivery complete. A lost acknowledgement or a crash immediately after Discord accepts a message can result in a duplicate Discord post. Retries reuse the same in-app alert.

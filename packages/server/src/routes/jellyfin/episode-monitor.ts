@@ -64,6 +64,9 @@ async function run() {
   let skipped = 0;
   try {
     const db = getDb();
+    await db.exec(
+      sql`DELETE FROM episode_discord_cooldowns WHERE not_before<=${started}`
+    );
     const profiles = await db.query<{ uuid: string; profile: string }>(sql`
  SELECT uuid,profile FROM viewer_interests WHERE followed IS NOT NULL AND checked<=${started - interval}
  UNION SELECT uuid,profile FROM episode_alerts WHERE discord_due<=${started}
