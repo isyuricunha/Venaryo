@@ -23,6 +23,12 @@ function sign(value: object) {
   );
 }
 vi.mock('@aiostreams/core', () => ({
+  createLogger: () => ({
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+  }),
   config: {
     mail: { inheritFromUuid: null },
     jellyfin: { deniedViewers: [], maintenance: false },

@@ -29,6 +29,12 @@ const auth = vi.hoisted(() => ({
 const mac = (body: string) =>
   createHmac('sha256', 'synthetic-test-key').update(body).digest('hex');
 vi.mock('@aiostreams/core', () => ({
+  createLogger: () => ({
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+  }),
   readToken: (token: string) => (token === 'legacy' ? {} : { s: token }),
   DirectMediaSessionRepository: {
     isActive: async (id: string) => auth.active.has(id),
