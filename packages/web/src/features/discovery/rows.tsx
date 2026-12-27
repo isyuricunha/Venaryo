@@ -1,4 +1,3 @@
-import React from 'react';
 import { t } from '@lingui/core/macro';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { useSession } from '@/lib/jellyfin/session';
@@ -19,14 +18,20 @@ import { itemSubtitle, lacksDetails } from '@/lib/format';
 import { useInterests } from './interests';
 import { rank, seedTitles, trendingIds, type Suggestions } from './rank';
 
-export function DiscoverRows({ views }: { views: BaseItemDto[] }) {
-  return useFeature('discovery') ? <Rows views={views} /> : null;
+type RowProps = {
+  views: BaseItemDto[];
+  /** Only the dedicated recommendations view sets a duration or shows empty states. */
+  minutes?: number;
+  viewsFailed?: boolean;
+};
+
+export function DiscoverRows(props: RowProps) {
+  return useFeature('discovery') ? <Rows {...props} /> : null;
 }
 
-function Rows({ views }: { views: BaseItemDto[] }) {
+function Rows({ views, minutes, viewsFailed }: RowProps) {
   const { client, user } = useSession();
   const key = useKey();
-  const [minutes, setMinutes] = React.useState(0);
   const interests = useInterests();
   const query = useQuery({
     queryKey: [...key, 'suggestions'],
@@ -84,10 +89,25 @@ function Rows({ views }: { views: BaseItemDto[] }) {
     suggestions,
     known,
     similarIds,
-    minutes,
+    minutes ?? 0,
     new Date().getHours()
   );
-  if (!interests.data || (!all.length && !minutes)) return null;
+  if (!interests.data || !all.length) {
+    if (minutes === undefined) return null;
+    const sources = [interests, query, trending, related, ...details, ...heads];
+    const message = sources.some((s) => s.isLoading)
+      ? t`Loading…`
+      : viewsFailed || sources.some((s) => s.isError)
+        ? t`Could not load recommendations.`
+        : minutes
+          ? t`No suggestions fit this duration.`
+          : t`No recommendations yet.`;
+    return (
+      <p role="status" className="text-[--muted]">
+        {message}
+      </p>
+    );
+  }
   const because = all.filter((i) => similarIds.has(i.Id!)).slice(0, 10);
   const hot = ids
     .map((id) => all.find((i) => i.Id === id && !because.includes(i)))
@@ -95,7 +115,7 @@ function Rows({ views }: { views: BaseItemDto[] }) {
   const picks = all
     .filter((i) => !because.includes(i) && !hot.includes(i))
     .slice(0, 16);
-  const row = (id: string, title: string, items: BaseItemDto[]) =>
+  const row = (id: string, title: string | undefined, items: BaseItemDto[]) =>
     items.length ? (
       <MediaRow id={id} title={title} shape="poster" loading={false}>
         {items.map((item) => (
@@ -117,23 +137,11 @@ function Rows({ views }: { views: BaseItemDto[] }) {
   const name = source?.Name;
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2 px-4 lg:ps-0">
-        <span className="me-2 text-sm text-gray-300">{t`Time available`}</span>
-        {[0, 30, 60, 90, 120].map((m) => (
-          <button
-            key={m}
-            className="rounded-full bg-white/10 px-3 py-2 text-sm hover:bg-white/20 aria-pressed:bg-white aria-pressed:text-black"
-            aria-pressed={minutes === m}
-            onClick={() => setMinutes(m)}
-          >
-            {m ? t`${m} min` : t`Any length`}
-          </button>
-        ))}
-      </div>
-      {!all.length && (
-        <p className="px-4 text-gray-300">{t`No suggestions fit this duration.`}</p>
+      {row(
+        'picks',
+        minutes === undefined ? t`Picked for you` : undefined,
+        picks
       )}
-      {row('picks', t`Picked for you`, picks)}
       {name && row('because', t`Because you watched ${name}`, because)}
       {row('trending', t`Trending on this server`, hot)}
     </>

@@ -17,6 +17,7 @@ import { openStartPage } from './lib/start-page';
 import { HomePage } from './app/home/page';
 import { NoticesPage } from './features/notices/inbox';
 import { DiscoverIndex, DiscoverPage } from './app/discover/page';
+import { RecommendationsPage } from './app/discover/recommendations';
 import { FavouritesPage } from './app/favourites/page';
 import { CalendarPage } from './app/calendar/page';
 import { LiveTvPage } from './app/live-tv/page';
@@ -136,8 +137,16 @@ const searchRoute = createRoute({
 const discoverIndexRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: '/discover',
+  validateSearch: (search: Record<string, unknown>) => ({
+    section: search.section === 'for-you' ? 'for-you' : undefined,
+  }),
   staticData: {
-    page: () => <DiscoverIndex lastViewId={lastCatalog()} />,
+    page: ({ search }) =>
+      search.section === 'for-you' ? (
+        <RecommendationsPage />
+      ) : (
+        <DiscoverIndex lastViewId={lastCatalog()} />
+      ),
   },
 });
 

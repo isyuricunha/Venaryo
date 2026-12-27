@@ -1,5 +1,6 @@
 import { plural, t } from '@lingui/core/macro';
 import { Trans } from '@lingui/react/macro';
+import { RecommendationsLink } from './recommendations';
 import React from 'react';
 import { titleCards } from '@/lib/jellyfin/title-cards';
 import { Button } from '@aiostreams/ui/button';
@@ -396,6 +397,7 @@ export function DiscoverPage({
           }
           actions={
             <>
+              <RecommendationsLink />
               <CatalogPicker
                 views={siblings}
                 viewId={viewId}
@@ -482,6 +484,7 @@ export function DiscoverIndex({ lastViewId }: { lastViewId: string | null }) {
     return (
       <PageMessage>
         <NoCatalogs />
+        <RecommendationsLink centered />
       </PageMessage>
     );
   }

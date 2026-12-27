@@ -84,3 +84,21 @@ test('scores cast, genre and popularity while respecting time, feedback and dupl
     ['7', '5', '4']
   );
 });
+
+test('the recommendations cutoff is inclusive; Any length keeps unknown and long titles', () => {
+  const short = movie('half-hour', 'Drama', 30);
+  const over = {
+    ...movie('longer', 'Drama', 30),
+    RunTimeTicks: short.RunTimeTicks! + 10_000_000,
+  };
+  const unknown = { ...movie('unknown', 'Drama'), RunTimeTicks: undefined };
+  const candidates = [over, unknown, short];
+  const ids = new Set(candidates.map((c) => c.Id!));
+  const ranked = (limit: number) =>
+    rank(candidates, [], { history: [], trending: [] }, [], ids, limit, 12).map(
+      (c) => c.Id
+    );
+  assert.deepEqual(ranked(0), ['longer', 'unknown', 'half-hour']);
+  assert.deepEqual(ranked(30), ['half-hour']);
+  assert.deepEqual(ranked(60), ['longer', 'half-hour']);
+});
