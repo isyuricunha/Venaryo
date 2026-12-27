@@ -139,6 +139,18 @@ assert.ok(
     step.run?.includes('pnpm -F frontend lint')
   )
 );
+const serverSteps = serverCI.jobs.validate.steps;
+const monitorCheck = serverSteps.findIndex(
+  (step) => step.name === 'Exercise the episode monitor with isolated SQLite'
+);
+const buildCheck = serverSteps.findIndex(
+  (step) => step.run === 'pnpm run build'
+);
+assert.ok(buildCheck >= 0 && monitorCheck > buildCheck);
+assert.equal(
+  serverSteps[monitorCheck].run,
+  'pnpm -F server test:episode-monitor'
+);
 const tvCheck = workflow('smart-tv-check');
 assert.ok(tvCheck.on.push.paths.includes('packages/smart-tv/**'));
 assert.ok(tvCheck.on.push.paths.includes('.github/workflows/smart-tv-*.yml'));
@@ -155,6 +167,35 @@ assert.ok(
     (step) =>
       step.name === 'Install pinned release scope parser' &&
       step.if === "steps.dependency-scope.outputs.needed == 'true'"
+  )
+);
+const steps = classifier.jobs.classify.steps;
+const pending = steps.find((step) => step.id === 'pending');
+for (const condition of [
+  "github.event_name == 'push'",
+  "github.repository == 'isyuricunha/Venaryo'",
+  "github.repository_id == '1486835197'",
+  "github.ref == 'refs/heads/Venaryo'",
+  "inputs.product == 'server' || inputs.product == 'container-validation'",
+  "steps.classify.outputs.eligible == 'false'",
+])
+  assert.ok(pending.if.includes(condition));
+assert.equal(pending.env.GH_TOKEN, '${{ github.token }}');
+assert.ok(
+  steps
+    .filter((step) => step.run?.includes('npm ci'))
+    .every((step) => !step.env?.GH_TOKEN)
+);
+const carry = steps.find((step) => step.id === 'catchup');
+assert.equal(carry.if, "steps.pending.outputs.base != ''");
+assert.ok(carry.run.includes('scope.mjs server "$BASE" "$AFTER"'));
+assert.equal(
+  classifier.jobs.classify.outputs.eligible,
+  "${{ steps.classify.outputs.eligible == 'true' || steps.catchup.outputs.eligible == 'true' }}"
+);
+assert.ok(
+  validation.jobs.checks.steps.some((step) =>
+    step.run?.includes('test-server-catchup.mjs')
   )
 );
 const serverRelease = workflow('release');

@@ -87,6 +87,8 @@ try {
     '.github/release/test-release-index.py',
     '.github/workflows/venaryo-release-index.yml',
     '.github/release/scope.mjs',
+    '.github/release/server-catchup.mjs',
+    '.github/release/test-server-catchup.mjs',
     '.github/release/test-app-feed.py',
     '.github/release/test-app-workflows.mjs',
     '.github/release/test-dry-run.mjs',

@@ -64,6 +64,8 @@ const releaseInfrastructure = new Set([
   '.github/release/test-app-workflows.mjs',
   '.github/release/test-dry-run.mjs',
   '.github/release/test-scope.mjs',
+  '.github/release/server-catchup.mjs',
+  '.github/release/test-server-catchup.mjs',
   '.github/scripts/test-venaryo-release.py',
   '.github/workflows/android-release.yml',
   '.github/workflows/desktop-release.yml',

@@ -25,7 +25,8 @@ async function simulate(
   change,
   expected,
   previous,
-  file = 'server.txt'
+  file = 'server.txt',
+  validationRepair = false
 ) {
   const cwd = mkdtempSync(path.join(dir, 'fixture-'));
   const git = (...args) =>
@@ -54,6 +55,16 @@ async function simulate(
   writeFileSync(path.join(cwd, file), change);
   git('add', file);
   git('commit', '-qm', change);
+  if (validationRepair) {
+    // A repaired validation tip publishes a pending patch, not the synthetic
+    // breaking test commit; repeating it after that patch is tagged is a no-op.
+    if (validationRepair === 'already-released') git('tag', 'venaryo-v1.0.1');
+    const testFile = 'packages/server/src/recovery.test.ts';
+    mkdirSync(path.dirname(path.join(cwd, testFile)), { recursive: true });
+    writeFileSync(path.join(cwd, testFile), 'test fixture');
+    git('add', testFile);
+    git('commit', '-qm', 'feat!: repair validation fixture');
+  }
   const remote = path.join(cwd, 'remote.git');
   git('clone', '--bare', '-q', cwd, remote);
   git('remote', 'add', 'origin', pathToFileURL(remote).href);
@@ -84,7 +95,7 @@ async function simulate(
     assert.match(result.nextRelease.notes, /current Venaryo/);
     assert.doesNotMatch(
       result.nextRelease.notes,
-      /inherited baseline|desktop-only breaking change|v999\.0\.0/
+      /inherited baseline|desktop-only breaking change|repair validation fixture|v999\.0\.0/
     );
   } else {
     assert.equal(result, false);
@@ -156,6 +167,22 @@ try {
   mkdirSync(dir, { recursive: true });
   await simulate('Venaryo', 'feat: current Venaryo feature', '1.0.0');
   await simulate('Venaryo', 'fix: current Venaryo fix', '1.0.1', '1.0.0');
+  await simulate(
+    'Venaryo',
+    'fix: current Venaryo runtime repair',
+    '1.0.1',
+    '1.0.0',
+    'server.txt',
+    'pending'
+  );
+  await simulate(
+    'Venaryo',
+    'fix: current Venaryo runtime repair',
+    false,
+    '1.0.0',
+    'server.txt',
+    'already-released'
+  );
   await simulate('Venaryo', 'feat: current Venaryo feature', '1.1.0', '1.0.0');
   await simulate(
     'Venaryo',

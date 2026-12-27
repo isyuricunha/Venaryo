@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      eligible: ${{ steps.classify.outputs.eligible }}
+      eligible: ${{ steps.classify.outputs.eligible == 'true' || steps.catchup.outputs.eligible == 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: github.event_name == 'push'
@@ -67,3 +67,30 @@ jobs:
           else
             node .github/release/scope.mjs "$PRODUCT" "$BEFORE" "$AFTER" >> "$GITHUB_OUTPUT"
           fi
+      - name: Find a published baseline for a server validation repair
+        id: pending
+        if: >-
+          github.event_name == 'push' && github.repository == 'isyuricunha/Venaryo'
+          && github.repository_id == '1486835197' && github.ref == 'refs/heads/Venaryo'
+          && (inputs.product == 'server' || inputs.product == 'container-validation')
+          && steps.classify.outputs.eligible == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: node .github/release/server-catchup.mjs "$BEFORE" "$AFTER" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        if: steps.pending.outputs.needs_parser == 'true' && steps.dependency-scope.outputs.needed != 'true'
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install pinned scope parser for the unreleased range
+        if: steps.pending.outputs.needs_parser == 'true' && steps.dependency-scope.outputs.needed != 'true'
+        run: npm ci --prefix .github/release --ignore-scripts --no-audit --no-fund
+      - name: Classify net server changes since the stable release
+        id: catchup
+        if: steps.pending.outputs.base != ''
+        env:
+          BASE: ${{ steps.pending.outputs.base }}
+          AFTER: ${{ github.sha }}
+        run: node .github/release/scope.mjs server "$BASE" "$AFTER" >> "$GITHUB_OUTPUT"

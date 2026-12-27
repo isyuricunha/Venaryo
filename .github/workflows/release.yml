@@ -32,8 +32,8 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 0
-      # Only exact server payload/build changes authorize publication. Native-only,
-      # documentation-only and validation-only pushes cannot release the server.
+      # The candidate must contain server changes. A validation fix can carry a
+      # pending version through the same five gates; docs/native pushes cannot.
       - name: Require five successful native jobs and an unchanged branch tip
         id: candidate
         env:
