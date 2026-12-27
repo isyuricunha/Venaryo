@@ -26,7 +26,10 @@ describe('CustomStreamParser declared container', () => {
 
   it('ignores HLS streams and MP4 mentioned in a title', () => {
     assert.equal(containerOf('Title\n🎞️ 720p\nDublado'), undefined);
-    assert.equal(containerOf('Sample (2020)\nThe MP4 Story\n720p · HLS'), undefined);
+    assert.equal(
+      containerOf('Sample (2020)\nThe MP4 Story\n720p · HLS'),
+      undefined
+    );
   });
 
   it('keeps the container named by the file', () => {
