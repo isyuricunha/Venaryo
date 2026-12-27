@@ -103,6 +103,7 @@ const webValidationFiles = new Set([
   'packages/web/eslint.config.mjs',
   'packages/web/scripts/browser-compat-smoke.py',
   'packages/web/scripts/playback-recovery.mjs',
+  'packages/web/scripts/notices-browser.mjs',
 ]);
 
 function webValidationOnly(file) {
@@ -210,7 +211,11 @@ function nativeValidationOnly(file) {
 const pureManifestScripts = {
   'package.json': ['test:release'],
   'packages/core/package.json': ['test', 'test:watch'],
-  'packages/server/package.json': ['test', 'test:watch'],
+  'packages/server/package.json': [
+    'test',
+    'test:watch',
+    'test:episode-monitor',
+  ],
   'packages/frontend/package.json': ['test', 'test:watch', 'typecheck', 'lint'],
   'packages/web/package.json': ['test:venaryo', 'typecheck', 'lint'],
   'packages/ui/package.json': ['typecheck'],

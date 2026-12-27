@@ -141,6 +141,7 @@ try {
   for (const file of [
     'packages/web/src/lib/player.test.ts',
     'packages/web/scripts/playback-recovery.mjs',
+    'packages/web/scripts/notices-browser.mjs',
     'packages/web/README.md',
     'packages/ui/src/button.spec.tsx',
     'packages/web/eslint.config.mjs',
@@ -289,10 +290,15 @@ try {
       assert.equal(changed('server-validation', before, after, cwd), true);
     before = after;
   }
-  for (const [file, script] of [
-    ['package.json', 'test:release'],
-    ['packages/web/package.json', 'test:venaryo'],
-    ['packages/core/package.json', 'test'],
+  for (const [file, script, buildScopes] of [
+    ['package.json', 'test:release', [true, false, false]],
+    ['packages/web/package.json', 'test:venaryo', [true, true, true]],
+    ['packages/core/package.json', 'test', [true, true, true]],
+    [
+      'packages/server/package.json',
+      'test:episode-monitor',
+      [true, false, false],
+    ],
   ]) {
     write(
       file,
@@ -312,11 +318,7 @@ try {
       JSON.stringify({ scripts: { [script]: 'new test', build: 'new build' } })
     );
     after = commit();
-    check(
-      before,
-      after,
-      file === 'package.json' ? [true, false, false] : [true, true, true]
-    );
+    check(before, after, buildScopes);
     before = after;
     write(
       file,
@@ -329,13 +331,19 @@ try {
       })
     );
     after = commit();
-    check(
-      before,
-      after,
-      file === 'package.json' ? [true, false, false] : [true, true, true]
-    );
+    check(before, after, buildScopes);
     before = after;
   }
+  // Exempt the exact browser fixture, not shared runtime or unknown scripts.
+  write('packages/web/scripts/notices-browser.mjs', 'updated test cases');
+  write('packages/web/src/features/notices/model.ts', 'runtime change');
+  after = commit();
+  check(before, after, [true, true, true]);
+  before = after;
+  write('packages/web/scripts/future-build-step.mjs');
+  after = commit();
+  check(before, after, [true, true, true]);
+  before = after;
   write('packages/desktop/core/tests/fixtures/state.json', 'new fixture');
   write('packages/desktop/app/src/real.rs');
   after = commit();
