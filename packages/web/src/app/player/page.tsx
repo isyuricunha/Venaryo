@@ -1479,12 +1479,28 @@ function useNextVersion(
         const ordered = playableSources(info);
         const automatic = !!intent || prior?.automatic === true;
         const ranking = intent ? automaticRanking(intent) : prior?.ranking;
-        const remaining = automatic
+        let remaining = automatic
           ? rankedRecoveryCandidates(ordered, source.Id!, attempted, ranking)
           : nextVersions(client, item.Id!, ordered, source).filter(
               (entry) => entry.Id && !attempted.includes(entry.Id)
             );
-        return matchTimeline
+        // Carry the same verified proof from selection through the fresh named
+        // read. A later response must not silently alter an audio role.
+        const same = ordered.filter((entry) => entry.Id === source.Id);
+        const timeline =
+          matchTimeline && startMs > 0
+            ? (prior?.timeline ??
+              intent?.resume?.timeline ??
+              rememberResumeEvidence(source) ??
+              (same.length === 1 ? rememberResumeEvidence(same[0]) : undefined))
+            : undefined;
+        if (matchTimeline && startMs > 0) {
+          if (!timeline) return;
+          remaining = remaining.filter((entry) =>
+            matchesResumeEvidence(entry, timeline, startMs)
+          );
+        }
+        const next = matchTimeline
           ? persistentStallCandidate(
               ordered.filter(
                 (entry) => entry.Id === source.Id || remaining.includes(entry)
@@ -1495,8 +1511,9 @@ function useNextVersion(
               automatic ? remaining : undefined
             )
           : remaining[0];
+        return next ? { next, timeline } : undefined;
       },
-      (next) => {
+      ({ next, timeline }) => {
         if (!next.Id || next.Id === source.Id) return false;
         onDispatch?.();
         // eslint-disable-next-line lingui/no-unlocalized-strings -- internal diagnostic
@@ -1512,12 +1529,7 @@ function useNextVersion(
             limit,
             durationMs: runtime,
             ranking: intent ? automaticRanking(intent) : prior?.ranking,
-            timeline:
-              startMs > 0
-                ? (prior?.timeline ??
-                  intent?.resume?.timeline ??
-                  rememberResumeEvidence(source))
-                : undefined,
+            timeline,
             startupUntil,
             lookupUntil,
             automatic:

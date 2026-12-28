@@ -27,7 +27,10 @@ import { lastVersions, playableSources } from '@/lib/playback/sources';
 import { matchesResumeEvidence } from '@/lib/playback/persistent-stall';
 import { chosenPlayer } from '@/lib/playback/player-choice';
 import { firstPartyBase } from '@/lib/playback/venaryo-hls';
-import { stageVenaryoAutomaticIntent } from '@/lib/playback/venaryo-automatic';
+import {
+  eligibleContinuationVersions,
+  stageVenaryoAutomaticIntent,
+} from '@/lib/playback/venaryo-automatic';
 import { playerUrl, requiredHeaders } from '@/lib/playback/stream';
 import { openFromEngine, streamsFromEngine } from '@/lib/playback/start';
 import type { EngineStream } from '@/lib/streams';
@@ -101,13 +104,7 @@ function carryOn(
   current: SourceInfo,
   fallbackFirst: boolean
 ): SourceInfo | undefined {
-  const group = current.aiostreams?.bingeGroup;
-  const same = group
-    ? sources.find((s) => s.aiostreams?.bingeGroup === group)
-    : undefined;
-  return (
-    same ?? (sources.length === 1 || fallbackFirst ? sources[0] : undefined)
-  );
+  return eligibleContinuationVersions(sources, current, fallbackFirst)[0];
 }
 
 function resumeMs(item: BaseItemDto): number {
@@ -276,7 +273,12 @@ export function useUpNextPrompt({
           position > 0
             ? lastVersions.get(target.Id!, client.base, user.Id!)
             : undefined;
-        let version = carryOn(offers, source, fallbackFirst);
+        let eligible = eligibleContinuationVersions(
+          offers,
+          source,
+          fallbackFirst
+        );
+        let version: SourceInfo | undefined = eligible[0];
         // A browser episode transition is an owned automatic action, not a
         // manual selection of the carried version. Respect binge-only mode.
         const automatic =
@@ -289,8 +291,13 @@ export function useUpNextPrompt({
           settings.player.quality.read() === 0 &&
           settings.failover.enabled.read();
         if (automatic && last) {
-          const exact = offers.filter((entry) => entry.Id === last.id);
-          if (exact.length === 1 && !last.unavailable) version = exact[0];
+          const exact = eligible.find((entry) => entry.Id === last.id);
+          if (
+            exact &&
+            offers.filter((entry) => entry.Id === last.id).length === 1 &&
+            !last.unavailable
+          )
+            version = exact;
           else if (last.timeline) {
             // A full list is needed to establish a replacement's own media
             // facts, not the shared episode duration in a compact list.
@@ -301,20 +308,19 @@ export function useUpNextPrompt({
             );
             if (!owns()) return true;
             offers = full;
-            const carried = carryOn(full, source, fallbackFirst);
-            const matches = full.filter(
+            eligible = eligibleContinuationVersions(
+              full,
+              source,
+              fallbackFirst
+            );
+            const matches = eligible.filter(
               (entry) =>
                 entry.Id &&
                 full.filter((other) => other.Id === entry.Id).length === 1 &&
                 matchesResumeEvidence(entry, last.timeline!, position)
             );
             // Revalidate the named response too; an offer may rotate its URL.
-            version =
-              carried && matches.includes(carried)
-                ? carried
-                : fallbackFirst
-                  ? matches[0]
-                  : undefined;
+            version = matches[0];
           } else version = undefined;
         }
         if (
@@ -330,13 +336,7 @@ export function useUpNextPrompt({
           automatic &&
           offers.filter((entry) => entry.Id === version!.Id).length === 1
         ) {
-          const bunch = version.aiostreams?.bingeGroup;
-          const ranked = offers.filter(
-            (entry) =>
-              fallbackFirst ||
-              (bunch && entry.aiostreams?.bingeGroup === bunch) ||
-              entry.Id === version!.Id
-          );
+          const ranked = eligible;
           stageVenaryoAutomaticIntent(
             target.Id!,
             client,

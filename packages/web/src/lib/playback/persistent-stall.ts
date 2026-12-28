@@ -52,44 +52,70 @@ export function browserRecoveryDescriptor(source: SourceInfo): boolean {
 export interface ResumeEvidence {
   readonly durationMs: number;
   readonly roles: readonly string[];
+  readonly audioRoles: readonly string[];
 }
 
-function roleHashes(source: SourceInfo): string[] {
-  return (source.MediaStreams ?? [])
-    .filter((track) => track.Type === 'Audio' || track.Type === 'Subtitle')
-    .map((track) =>
-      bytesToHex(
-        sha256(
-          utf8ToBytes(
-            JSON.stringify([
-              track.Type,
-              track.Language?.trim().toLowerCase(),
-              track.Title?.trim().toLowerCase(),
-              !!track.IsForced,
-              !!track.IsHearingImpaired,
-            ])
-          )
-        )
+type SourceTrack = NonNullable<SourceInfo['MediaStreams']>[number];
+function roleHash(track: SourceTrack): string {
+  return bytesToHex(
+    sha256(
+      utf8ToBytes(
+        JSON.stringify([
+          track.Type,
+          track.Language?.trim().toLowerCase(),
+          track.Title?.trim().toLowerCase(),
+          !!track.IsForced,
+          !!track.IsHearingImpaired,
+        ])
       )
-    );
+    )
+  );
 }
 
-export function rememberResumeEvidence(
-  source: SourceInfo
+function knownAudioRoles(source: SourceInfo, requireAll: boolean) {
+  const audio = (source.MediaStreams ?? []).filter(
+    (track) => track.Type === 'Audio'
+  );
+  const known = audio.filter((track) => {
+    const lang = track.Language?.trim().toLowerCase();
+    // Undefined/multiple/unspecified language codes are not a positive match.
+    return (
+      !!lang &&
+      /^[a-z]{2,3}(?:[-_][a-z]{2,8})?$/.test(lang) &&
+      !['und', 'mul', 'mis', 'zxx', 'unk'].includes(lang.split(/[-_]/)[0])
+    );
+  });
+  if (!known.length || (requireAll && known.length !== audio.length)) return;
+  return known.map(roleHash);
+}
+
+function measuredResumeEvidence(
+  source: SourceInfo,
+  requireAllAudio: boolean
 ): ResumeEvidence | undefined {
   const durationMs = (source.RunTimeTicks ?? NaN) / 10_000;
+  const audioRoles = knownAudioRoles(source, requireAllAudio);
   if (
+    !audioRoles ||
     source.VenaryoSourceRuntimeVerified !== true ||
     !browserRecoveryDescriptor(source) ||
     !Number.isFinite(durationMs) ||
     durationMs <= 0
   )
     return;
-  const roles = roleHashes(source);
-  // Without measured track facts a later source may silently change the audio
-  // or accessibility role. A legacy/unknown bookmark retains the choices UI.
-  if (!roles.length || roles.length > 128) return;
-  return { durationMs, roles };
+  const tracks = (source.MediaStreams ?? []).filter(
+    (track) => track.Type === 'Audio' || track.Type === 'Subtitle'
+  );
+  if (tracks.length > 128) return;
+  return { durationMs, roles: tracks.map(roleHash), audioRoles };
+}
+
+export function rememberResumeEvidence(
+  source: SourceInfo
+): ResumeEvidence | undefined {
+  // Without known audio roles, a later version could silently change the
+  // selected language. An unverified/legacy bookmark retains the choices UI.
+  return measuredResumeEvidence(source, true);
 }
 
 export function matchesResumeEvidence(
@@ -103,15 +129,12 @@ export function matchesResumeEvidence(
     !Number.isFinite(positionMs) ||
     positionMs <= 0 ||
     evidence.durationMs - positionMs <= 1000 ||
-    !Array.isArray(evidence.roles) ||
-    !evidence.roles.length ||
-    evidence.roles.length > 128 ||
-    !evidence.roles.every(
-      (role) => typeof role === 'string' && /^[a-f0-9]{64}$/.test(role)
-    )
+    !validRoleHashes(evidence.roles) ||
+    !validRoleHashes(evidence.audioRoles) ||
+    !evidence.audioRoles.every((role) => evidence.roles.includes(role))
   )
     return false;
-  const current = rememberResumeEvidence(source);
+  const current = measuredResumeEvidence(source, false);
   if (
     !current ||
     !browserRecoveryDescriptor(source) ||
@@ -119,11 +142,29 @@ export function matchesResumeEvidence(
     current.durationMs - positionMs <= 1000
   )
     return false;
-  const roles = [...current.roles];
-  for (const expected of evidence.roles) {
-    const index = roles.indexOf(expected);
+  return (
+    includesRoles(current.roles, evidence.roles) &&
+    includesRoles(current.audioRoles, evidence.audioRoles)
+  );
+}
+
+function validRoleHashes(roles: readonly string[]) {
+  return (
+    Array.isArray(roles) &&
+    roles.length > 0 &&
+    roles.length <= 128 &&
+    roles.every(
+      (role) => typeof role === 'string' && /^[a-f0-9]{64}$/.test(role)
+    )
+  );
+}
+
+function includesRoles(actual: readonly string[], expected: readonly string[]) {
+  const remaining = [...actual];
+  for (const role of expected) {
+    const index = remaining.indexOf(role);
     if (index < 0) return false;
-    roles.splice(index, 1);
+    remaining.splice(index, 1);
   }
   return true;
 }
@@ -166,7 +207,10 @@ export function persistentStallCandidate(
   // A positively measured changed cut overrides evidence from the previous lookup.
   if (
     resume &&
-    !provenRuntime(from.VenaryoSourceRuntimeVerified === true ? from : prior)
+    (!provenRuntime(
+      from.VenaryoSourceRuntimeVerified === true ? from : prior
+    ) ||
+      !knownAudioRoles(from, true))
   )
     return;
   const roles = (source: SourceInfo) =>
@@ -193,7 +237,7 @@ export function persistentStallCandidate(
     )
       return false;
     if (!resume) return true;
-    if (!provenRuntime(source)) return false;
+    if (!provenRuntime(source) || !knownAudioRoles(source, false)) return false;
     // Do not confuse codec/container changes, track reordering, or extra
     // tracks with a different language or accessibility role.
     const available = roles(source);

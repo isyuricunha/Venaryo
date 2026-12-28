@@ -22,7 +22,7 @@ const source = (id: string, extra: Partial<SourceInfo> = {}): SourceInfo => ({
   SupportsTranscoding: false,
   RunTimeTicks: 400_000_000,
   VenaryoSourceRuntimeVerified: true,
-  MediaStreams: [],
+  MediaStreams: [{ Type: 'Audio', Language: 'por', Codec: 'aac', Index: 1 }],
   ...extra,
 });
 test('a named handoff gets a new read, while its own rerenders share it and ordinary plays stay cached', () => {
@@ -366,4 +366,39 @@ test('remembered recovery checks verified runtime and track roles without storin
     false
   );
   assert.equal(rememberResumeEvidence({ ...pt, MediaStreams: [] }), undefined);
+});
+
+test('unknown audio or subtitle-only metadata cannot authorize a cross-source bookmark', () => {
+  for (const streams of [
+    [{ Type: 'Audio' as const, Index: 1 }],
+    [{ Type: 'Audio' as const, Index: 1, Language: 'und' }],
+    [{ Type: 'Subtitle' as const, Index: 2, Language: 'por' }],
+    [],
+  ]) {
+    const old = source('old', { MediaStreams: streams });
+    const alternate = source('candidate', { MediaStreams: streams });
+    assert.equal(rememberResumeEvidence(old), undefined);
+    assert.equal(
+      persistentStallCandidate([old, alternate], old, 2000, 40000),
+      undefined
+    );
+    assert.equal(
+      persistentStallCandidate([old, alternate], old, 0, 40000),
+      alternate
+    );
+    assert.equal(exactRecoverySource([old], old.Id!, 2000, 40000, false), old);
+  }
+  const evidence = rememberResumeEvidence(source('prior'))!;
+  const noKnown = source('candidate', {
+    MediaStreams: [{ Type: 'Audio', Index: 1, Language: 'und' }],
+  });
+  assert.equal(matchesResumeEvidence(noKnown, evidence, 2000), false);
+  assert.equal(
+    matchesResumeEvidence(
+      source('candidate'),
+      { ...evidence, audioRoles: [] },
+      2000
+    ),
+    false
+  );
 });

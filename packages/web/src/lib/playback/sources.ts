@@ -29,9 +29,19 @@ function remembered(
   base: string,
   userId: string
 ): RememberedVersion | undefined {
-  const last =
-    scoped.get(versionKey(itemId, base, userId)) ?? legacy.get(itemId);
-  return typeof last === 'string' ? { id: last } : last;
+  const own = scoped.get(versionKey(itemId, base, userId));
+  if (own) return own;
+  const last = legacy.get(itemId);
+  if (typeof last === 'string') return { id: last };
+  // Earlier item-only data cannot establish measured evidence for the
+  // authenticated viewer or server, even if it happens to contain new fields.
+  return last
+    ? {
+        id: last.id,
+        ...(last.release && { release: last.release }),
+        ...(last.service && { service: last.service }),
+      }
+    : undefined;
 }
 
 /** The version each viewer last played. Older item-only entries are read-only. */

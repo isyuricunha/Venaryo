@@ -75,6 +75,21 @@ export function rankedRecoveryCandidates<T extends { Id?: string | null }>(
   return candidates;
 }
 
+/** Keep the binge-only policy, including the pre-existing single-version
+ * exception, before looking at a remembered source or its timeline proof. */
+export function eligibleContinuationVersions<
+  T extends { aiostreams?: { bingeGroup?: string | null } | null },
+>(sources: readonly T[], current: T, fallbackFirst: boolean): T[] {
+  const group = current.aiostreams?.bingeGroup;
+  const same = group
+    ? sources.filter((source) => source.aiostreams?.bingeGroup === group)
+    : [];
+  if (!fallbackFirst) return sources.length === 1 ? [...sources] : same;
+  // Prefer the same binge group in its ranked order, then preserve the order
+  // of other authorized choices.
+  return [...same, ...sources.filter((source) => !same.includes(source))];
+}
+
 let pending: VenaryoAutomaticIntent | undefined;
 const HANDOFF_MS = 2_000;
 const STARTUP_BUDGET_MS = 90_000;

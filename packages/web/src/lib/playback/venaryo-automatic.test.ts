@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   automaticRanking,
+  eligibleContinuationVersions,
   captureAutomaticRanking,
   rankedRecoveryCandidates,
   makeVenaryoNativeRetry,
@@ -586,5 +587,36 @@ test('a named next episode gets bounded automatic identity without overriding th
   assert.deepEqual(
     rankedRecoveryCandidates([{ Id: 'a' }], 'b', [], automaticRanking(current)),
     []
+  );
+});
+
+test('partially watched next or previous episodes cannot override the binge-only group through history', () => {
+  const current = { Id: 'current', aiostreams: { bingeGroup: 'preferred' } };
+  const one = { Id: 'one', aiostreams: { bingeGroup: 'other' } };
+  const two = { Id: 'two', aiostreams: { bingeGroup: 'other' } };
+  assert.deepEqual(
+    eligibleContinuationVersions([one, two], current, false),
+    []
+  );
+  assert.deepEqual(eligibleContinuationVersions([one], current, false), [one]);
+  const wrong = { Id: 'wrong', aiostreams: { bingeGroup: 'preferred' } };
+  const matching = { Id: 'matching', aiostreams: { bingeGroup: 'preferred' } };
+  const eligible = eligibleContinuationVersions(
+    [one, wrong, matching],
+    current,
+    false
+  );
+  assert.deepEqual(eligible, [wrong, matching]);
+  assert.equal(
+    eligible.find((x) => x.Id === one.Id),
+    undefined
+  );
+  assert.equal(
+    eligible.find((x) => x.Id === matching.Id),
+    matching
+  );
+  assert.deepEqual(
+    eligibleContinuationVersions([one, wrong, matching], current, true),
+    [wrong, matching, one]
   );
 });

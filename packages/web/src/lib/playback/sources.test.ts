@@ -11,7 +11,18 @@ test('only the same remembered version for the same viewer is marked unavailable
   const storage = new Map([
     [
       'aiostreams-web-last-versions',
-      JSON.stringify({ film: 'stale', other: 'other' }),
+      JSON.stringify({
+        film: 'stale',
+        other: 'other',
+        unscoped: {
+          id: 'unknown',
+          timeline: {
+            durationMs: 40000,
+            roles: ['fake'],
+            audioRoles: ['fake'],
+          },
+        },
+      }),
     ],
   ]);
   Object.defineProperty(globalThis, 'localStorage', {
@@ -40,6 +51,9 @@ test('only the same remembered version for the same viewer is marked unavailable
       { id: 'stale' }
     );
     assert.deepEqual(lastVersions.get('other', base, viewer), { id: 'other' });
+    assert.deepEqual(lastVersions.get('unscoped', base, viewer), {
+      id: 'unknown',
+    });
     lastVersions.set('film', base, viewer, { id: 'healthy' });
     lastVersions.markUnavailable('film', base, viewer, 'stale');
     assert.deepEqual(lastVersions.get('film', base, viewer), { id: 'healthy' });

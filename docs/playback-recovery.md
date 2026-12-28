@@ -12,8 +12,11 @@ selection remains available even when automatic playback is enabled.
 If an authenticated named lookup no longer offers the last version, a scoped
 browser Continue action may automatically choose another freshly offered source
 at the original bookmark. It requires the earlier successfully played version's
-verified runtime and known audio/subtitle role facts. Remembered evidence is
-stored locally by viewer, server and title (finite duration and fixed-size
+verified runtime and known audio/subtitle role facts. At least one identified
+audio language is required, and an unknown audio role, subtitle-only metadata,
+or a duration estimate cannot authorize a remembered source replacement.
+Same-source retries and zero-position playback retain their ordinary behavior.
+Remembered evidence is stored locally by viewer, server and title (finite duration and fixed-size
 track-role hashes, no media URLs or credentials). The replacement must match
 those facts in both the new ranked list and its own fresh named response. Equal
 catalog duration alone is not evidence. When evidence is absent, incompatible,
@@ -30,8 +33,11 @@ while leaving the current channel playing until the viewer picks a replacement.
 For same-origin browser **Next episode** and **Previous episode** actions without
 a playlist, the existing carried binge-group version remains the first choice.
 If it fails or vanishes, the new episode owns its own bounded automatic action.
-The viewer's first-version fallback policy continues to determine whether
-versions outside the binge group are eligible. Captured ordered IDs are
+The viewer's first-version fallback policy determines which versions are
+eligible before considering remembered history or matching timeline evidence.
+Binge-only mode retains the single-version exception; it never allows a saved
+outside-group ID to override the policy when several versions exist. Captured
+ordered IDs are
 reconciled against each freshly authenticated version list; duplicate IDs and
 already attempted versions never start again in that action. A disappearing
 failed source does not discard every remaining eligible source. A replacement

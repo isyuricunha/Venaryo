@@ -8,6 +8,7 @@ import argparse
 import asyncio
 import base64
 import hashlib
+import json
 import os
 from pathlib import Path
 import ssl
@@ -81,6 +82,7 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
     ranked_status = 503
     ranked_missing = False
     ranked_navigation = False
+    ranked_policy = ""
     ranked_refreshes = []
     ranked_missing_reads = []
     quota_reads = []
@@ -443,9 +445,11 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                             "Container":"mp4","IsRemote":True,"SupportsDirectPlay":True,
                             "SupportsTranscoding":False,"Path":origin+"/media/"+case,
                             "RunTimeTicks":400_000_000 if ranked_navigation else 40_000_000,"MediaStreams":[],
-                            **({"aiostreams":{"id":SOURCES[case],"bingeGroup":"fixture-group" if case in ("next","slow") else "other"}} if ranked_navigation else {})}
+                            **({"aiostreams":{"id":SOURCES[case],"bingeGroup":"fixture-group" if case in ("next","slow") else "other"}} if ranked_navigation else {}),
+                            **({"VenaryoSourceRuntimeVerified":True,
+                                "MediaStreams":[{"Type":"Audio","Index":1,"Language":"eng" if case=="slow" else "por","Codec":"aac","IsDefault":True}]} if ranked_policy else {})}
                 if ranked_navigation:
-                    cases = ["slow","next"] if not requested else [NAMES[requested]]
+                    cases = (["bad3","bad4"] if ranked_policy=="outside" and NEXT_EPISODE in path else ["slow","next"]) if not requested else [NAMES[requested]]
                 elif ranked_missing:
                     # A fails. B was ranked but is gone when opened; the named
                     # response contains A and C, not a substitute for B.
@@ -483,7 +487,7 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                         "IsRemote":True,"SupportsDirectPlay":True,"SupportsTranscoding":False,
                         "Path":origin+("/media/stall/index.m3u8" if case=="stall" else "/media/alternate.mp4"),
                         # Both are generated from the same 40 s fixture, not a catalog estimate.
-                        "MediaStreams":[],"RunTimeTicks":400_000_000,"VenaryoSourceRuntimeVerified":True}
+                        "MediaStreams":[{"Type":"Audio","Index":1,"Codec":"aac","Language":"por","IsDefault":True}],"RunTimeTicks":400_000_000,"VenaryoSourceRuntimeVerified":True}
                 cases = ["stall","next"] if requested in (None,"",ITEM) else [NAMES[requested]]
                 return web.json_response({"PlaySessionId":"persistent-session","MediaSources":[version(case) for case in cases]})
             if progress_watchdog and sid == SOURCES["stall"]:
@@ -689,20 +693,22 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
             return web.json_response({"VenaryoAutomaticMediated": ranked_capability if ranked_startup else True, **({"VenaryoAutomaticMediatedEpisodes": True} if ranked_episode_capability else {}), "VenaryoWebHls": True, "VenaryoDirectRelay": True, **({"VenaryoAudioRepair":True} if audio_repair else {})})
         if path == "/Users/Me":
             return web.json_response({"Id": VIEWER, "Name": "Fixture", "Configuration": ({"SubtitleMode": "None"} if optional_subtitle_off else {}), "Policy": {}})
+        def navigation_episode(item_id):
+            partial = ((ranked_policy=="outside" and item_id==NEXT_EPISODE)
+                       or (ranked_policy=="measured" and item_id==ITEM))
+            return {**TITLE,"Id":item_id,"Type":"Episode","SeriesId":SERIES,
+                    "IndexNumber":2 if item_id==NEXT_EPISODE else 1,"ParentIndexNumber":1,
+                    "RunTimeTicks":400_000_000,
+                    "UserData":{"PlaybackPositionTicks":20_000_000} if partial else {}}
         if ranked_navigation and path == f"/Shows/{SERIES}/Episodes":
-            return web.json_response({"Items":[
-                {**TITLE,"Type":"Episode","SeriesId":SERIES,"IndexNumber":1,"ParentIndexNumber":1},
-                {**TITLE,"Id":NEXT_EPISODE,"Type":"Episode","SeriesId":SERIES,"IndexNumber":2,"ParentIndexNumber":1}
-            ],"TotalRecordCount":2})
+            return web.json_response({"Items":[navigation_episode(ITEM),navigation_episode(NEXT_EPISODE)],"TotalRecordCount":2})
         if ranked_startup and path == "/Shows/NextUp":
             return web.json_response({"Items":[{**TITLE,"Type":"Episode","SeriesId":SERIES,"IndexNumber":1,"ParentIndexNumber":1}],"TotalRecordCount":1})
         if path.endswith("/Items") and req.query.get("Ids"):
             dto = TITLE
             if ranked_navigation:
                 requested_item = req.query.get("Ids")
-                dto = ({**TITLE,"Id":SERIES,"Type":"Series"} if requested_item==SERIES else
-                       {**TITLE,"Id":requested_item,"Type":"Episode","SeriesId":SERIES,
-                        "IndexNumber":2 if requested_item==NEXT_EPISODE else 1,"ParentIndexNumber":1})
+                dto = ({**TITLE,"Id":SERIES,"Type":"Series"} if requested_item==SERIES else navigation_episode(requested_item))
             elif ranked_startup:
                 dto = ({**TITLE,"Id":SERIES,"Type":"Series"} if req.query.get("Ids")==SERIES else {**TITLE,"Type":ranked_kind})
             elif remembered_version:
@@ -1216,6 +1222,50 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                 await page.keyboard.press("Shift+P")
                 await page.wait_for_function("([id,source])=>location.hash.includes(id)&&location.hash.includes('source='+source)&&"+decoded, arg=[ITEM,SOURCES["next"]], timeout=18000)
                 print("Verified previous episode returned to real video/AAC playback.",flush=True)
+                await context.close()
+
+                # In binge-only mode, an old remembered ID outside the current
+                # group must not override the viewer's "choose versions" policy.
+                ranked_policy = "outside"
+                context = await browser.new_context()
+                await context.add_init_script(init_script)
+                await context.add_init_script(f"""(() => {{
+                    localStorage.setItem('aiostreams-web-next-fallback-first','false');
+                    localStorage.setItem('aiostreams-web-last-versions',JSON.stringify({{{json.dumps(NEXT_EPISODE)}:{{id:'{SOURCES["bad3"]}'}}}}));
+                }})()""")
+                page = await launch(play("next"))
+                await page.wait_for_function(decoded, timeout=12000)
+                await page.locator('button[data-name="next"]:enabled').first.wait_for(state="attached",timeout=8000)
+                ranked_reads.clear()
+                await page.keyboard.press("Shift+N")
+                await page.locator('[data-ui="versions-list"]').wait_for(timeout=15000)
+                assert not any(name in ("/media/bad3","/media/bad4") for name in ranked_reads), ranked_reads
+                await page.get_by_role("button",name="Resume from 0:02").wait_for(timeout=8000)
+                print("Verified partial next episode respects binge-only policy even with an exact remembered ID outside the group.",flush=True)
+                await context.close()
+
+                # On a partially watched previous episode, the first same-group
+                # source has a different language. The second offers compatible
+                # measured facts and must win without opening the first.
+                ranked_policy = "measured"
+                context = await browser.new_context()
+                await context.add_init_script(init_script)
+                role = hashlib.sha256(b'["Audio","por",null,false,false]').hexdigest()
+                await context.add_init_script(f"""(() => {{
+                    localStorage.setItem('aiostreams-web-next-fallback-first','false');
+                    const key = JSON.stringify([location.origin+'/jellyfin','{VIEWER}','{ITEM}']);
+                    localStorage.setItem('aiostreams-web-last-versions-by-viewer',JSON.stringify({{[key]:{{
+                      id:'{SOURCES["invalid"]}',timeline:{{durationMs:40000,roles:['{role}'],audioRoles:['{role}']}}
+                    }}}}));
+                }})()""")
+                page = await launch(play("next").replace(ITEM,NEXT_EPISODE))
+                await page.wait_for_function(decoded, timeout=12000)
+                await page.locator('button[data-name="previous"]:enabled').first.wait_for(state="attached",timeout=8000)
+                ranked_reads.clear()
+                await page.keyboard.press("Shift+P")
+                await page.wait_for_function("([id,source])=>location.hash.includes(id)&&location.hash.includes('source='+source)&&(()=>{let v=document.querySelector('video');return v?.currentTime>2.15&&v.videoWidth>0&&v.webkitAudioDecodedByteCount>0})()", arg=[ITEM,SOURCES["next"]], timeout=18000)
+                assert "/media/slow" not in ranked_reads,ranked_reads
+                print("Verified partial previous episode chose the second eligible same-group version with measured Portuguese audio.",flush=True)
                 await browser.close()
                 return
             if prepared_expired_retry:
@@ -1832,6 +1882,7 @@ if __name__ == "__main__":
         if args.progress_watchdog or args.persistent_stall or args.managed_stall or args.prepared_stall or args.running_renewal:
             subprocess.run([
                 "ffmpeg","-hide_banner","-loglevel","error","-f","lavfi","-i","testsrc2=size=160x96:rate=12",
+                *(["-f","lavfi","-i","sine=frequency=440:sample_rate=48000","-c:a","aac"] if args.persistent_stall else []),
                 "-t","40","-c:v","libx264","-g","12","-keyint_min","12","-sc_threshold","0",
                 "-pix_fmt","yuv420p","-f","hls","-hls_time","1","-hls_playlist_type","vod",
                 "-hls_segment_filename",str(tmp / "seg%d.ts"),str(tmp / "stall.m3u8"),
