@@ -160,22 +160,7 @@ impl Downloads {
             shared: shared.clone(),
             agent: agent(),
         };
-        // Older versions admitted invalid specs. Never resume or remove their
-        // arbitrary paths; report the valid ID and leave the existing files alone.
-        let rejected = &mut queue.rejected;
-        queue.jobs.retain_mut(|job| {
-            if check(&job.spec).is_err() {
-                if valid_job_id(&job.spec.id) {
-                    rejected.insert(job.spec.id.clone());
-                }
-                return false;
-            }
-            if job.state == State::Downloading {
-                job.state = State::Queued;
-            }
-            job.error = job.error.as_deref().map(safe_download_error);
-            true
-        });
+        restore_jobs(&mut queue.jobs, &mut queue.rejected);
         thread::Builder::new()
             .name("downloads".into())
             .spawn(move || queue.run(received))
@@ -582,6 +567,32 @@ impl Queue {
         }
         log::info!("download files deleted id={}", job.spec.id);
     }
+}
+
+/// Keep the first valid saved row per ID, ignoring malformed duplicates.
+/// A rejected ID cannot shadow a valid retained job. Never delete files from
+/// discarded descriptors: they may refer to an existing download.
+fn restore_jobs(jobs: &mut Vec<Job>, rejected: &mut BTreeSet<String>) {
+    let mut accepted = BTreeSet::new();
+    jobs.retain_mut(|job| {
+        let id = &job.spec.id;
+        if accepted.contains(id) {
+            return false;
+        }
+        if check(&job.spec).is_err() {
+            if valid_job_id(id) {
+                rejected.insert(id.clone());
+            }
+            return false;
+        }
+        accepted.insert(id.clone());
+        rejected.remove(id);
+        if job.state == State::Downloading {
+            job.state = State::Queued;
+        }
+        job.error = job.error.as_deref().map(safe_download_error);
+        true
+    });
 }
 
 fn valid_job_id(id: &str) -> bool {
@@ -1814,6 +1825,77 @@ mod tests {
             crate::bridge::parse(r#"{"type":"download-add","jobs":["secret-fixture""#).is_none()
         );
         fs::remove_dir_all(&queue.folder).unwrap();
+    }
+
+    #[test]
+    fn restored_duplicate_rows_keep_one_valid_job_and_no_shadow_rejection() {
+        let (mut queue, messages) = admission_queue("restore-dedup");
+        let folder = queue.folder.clone();
+        let local = folder.join("movie.mp4");
+        fs::write(&local, b"existing fixture").unwrap();
+        let job = |id: &str, valid: bool, bytes: u64| {
+            let mut spec = admission_job(id);
+            if !valid {
+                spec.files[0].path = "../unsafe/movie.mp4".into();
+            }
+            Job {
+                spec,
+                folder: folder.clone(),
+                state: State::Paused,
+                bytes,
+                total: None,
+                error: Some("https://secret.invalid/fixture".into()),
+            }
+        };
+        let serialized = serde_json::to_vec(&Saved {
+            folder: Some(folder.clone()),
+            concurrent: Some(1),
+            jobs: vec![
+                job("late-valid", false, 1),
+                job("early-valid", true, 2),
+                job("late-valid", true, 3),
+                job("early-valid", false, 4),
+                job("early-valid", true, 5),
+                job("orphanned", false, 6),
+                job("invalid://id", false, 7),
+            ],
+        })
+        .unwrap();
+        queue.jobs = serde_json::from_slice::<Saved>(&serialized).unwrap().jobs;
+        restore_jobs(&mut queue.jobs, &mut queue.rejected);
+        assert_eq!(queue.jobs.len(), 2);
+        assert_eq!(
+            queue
+                .jobs
+                .iter()
+                .map(|j| (j.spec.id.as_str(), j.bytes))
+                .collect::<Vec<_>>(),
+            vec![("early-valid", 2), ("late-valid", 3)]
+        );
+        assert!(
+            queue
+                .jobs
+                .iter()
+                .all(|j| j.error.as_deref() == Some(DEVICE_ERROR))
+        );
+        assert_eq!(
+            queue
+                .rejected
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            vec!["orphanned"]
+        );
+        queue.command(Command::List);
+        let states = admission_state(&messages);
+        assert_eq!(states.len(), 3);
+        assert_eq!(
+            states.iter().map(|j| &j.id).collect::<BTreeSet<_>>().len(),
+            3
+        );
+        assert_eq!(states.iter().filter(|j| j.state == "failed").count(), 1);
+        assert_eq!(fs::read(&local).unwrap(), b"existing fixture");
+        fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]
