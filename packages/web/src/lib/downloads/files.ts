@@ -172,10 +172,14 @@ export function hostJob(
       }
     : normal;
   const at = `${place.folder}/${place.base}`;
-  const video = client.url(`/Items/${item.Id}/Download`, {
+  const selection = {
     MediaSourceId: source.Id,
     ApiKey: client.token,
-  });
+    ...(source.VenaryoDownloadKey && {
+      VenaryoDownloadKey: source.VenaryoDownloadKey,
+    }),
+  };
+  const video = client.url(`/Items/${item.Id}/Download`, selection);
   const subtitles = opts.subtitles
     ? subtitleFiles(client, source, at)
     : { files: [], streams: [] };
@@ -192,10 +196,7 @@ export function hostJob(
         torrent,
         usenet,
         choose: engine
-          ? client.url(`/Items/${item.Id}/ChooseFile`, {
-              MediaSourceId: source.Id,
-              ApiKey: client.token,
-            })
+          ? client.url(`/Items/${item.Id}/ChooseFile`, selection)
           : undefined,
         path: `${at}.${videoType(source)}`,
         kind: 'video',

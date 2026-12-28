@@ -1,7 +1,10 @@
 import express from 'express';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { MediaSourceRecord } from '@aiostreams/core';
 import { downloadHeaderScope } from './venaryo-download-header-scope.js';
 
@@ -23,6 +26,8 @@ const fixture = vi.hoisted(() => {
       ...base,
       msid: protectedId,
       needs: 'headers',
+      durationMs: 300_000,
+      verifiedDurationMs: 300_000,
       url: 'https://provider.example.test/media?token=fixture-private',
       requestHeaders: { Authorization: 'Bearer fixture-private' },
     },
@@ -46,6 +51,7 @@ const fixture = vi.hoisted(() => {
     token: 'fixture-viewer-token',
     profile: { id: 'viewer' },
     client: { name: 'AIOStreams Web' },
+    baseUrl: 'https://player.example.test',
     scope: () => 'fixture-scope',
     userData: {},
   };
@@ -60,11 +66,21 @@ const fixture = vi.hoisted(() => {
     memo: {
       itemId: item,
       sources: records,
+      more: undefined as number | undefined,
+      runtimeMs: 300_000,
+      uuid: 'fixture-config',
+      encryptedPassword: 'fixture-only',
       psid: 'fixture-session',
       retryableDiscovery: true,
       createdAt: Date.now(),
     },
-    writeMemo: vi.fn(async () => {}),
+    writeMemo: vi.fn(
+      async (
+        ..._args: Parameters<
+          typeof import('@aiostreams/core').writePlaybackMemo
+        >
+      ) => {}
+    ),
     writeSession: vi.fn(async () => {}),
     enrich: vi.fn(async () => {}),
     renew: vi.fn(async (): Promise<unknown> => undefined),
@@ -73,12 +89,18 @@ const fixture = vi.hoisted(() => {
 });
 
 vi.mock('@aiostreams/core', async () => {
-  const http = await import(
-    new URL('../../../../core/dist/playback/http-source.js', import.meta.url)
-      .href
-  );
+  vi.stubEnv('BASE_URL', 'https://player.example.test');
+  vi.stubEnv('SECRET_KEY', '4'.repeat(64));
+  vi.stubEnv('REDIS_URI', '');
+  // Load the same compiled ESM graph as the server, with Node's resolver;
+  // the test runner's workspace transform changes its circular import order.
+  const { createRequire } = await import('node:module');
+  const actual = createRequire(import.meta.url)(
+    '../../../../core/dist/index.js'
+  ) as typeof import('@aiostreams/core');
+  fixture.writeMemo.mockImplementation(actual.writePlaybackMemo);
   return {
-    Permission: { Admin: 'admin' },
+    ...actual,
     config: {
       bootstrap: {
         baseUrl: 'https://player.example.test',
@@ -91,21 +113,9 @@ vi.mock('@aiostreams/core', async () => {
         segments: { enabled: false },
       },
     },
-    constants: { HTTP_STREAM_TYPE: 'http' },
-    canUseResolvedPublicHttpSource: http.canUseResolvedPublicHttpSource,
     createLogger: () => ({ debug: vi.fn(), warn: vi.fn(), error: vi.fn() }),
     encodeItemId: () => fixture.item,
     isMemoFresh: () => true,
-    allSourcesOf: async () => fixture.records,
-    playableSources: (records: unknown[]) => records,
-    offeredSources: (
-      records: Array<{ needs?: string; notice?: boolean }>,
-      support: Record<string, boolean>,
-      max: number
-    ) =>
-      records
-        .filter((s) => !s.notice && (!s.needs || support[s.needs]))
-        .slice(0, max),
     resolveByMediaSource: async (id: string) =>
       id === fixture.item || fixture.records.some((s) => s.msid === id)
         ? {
@@ -122,6 +132,7 @@ vi.mock('@aiostreams/core', async () => {
   };
 });
 vi.mock('./context.js', () => ({
+  ANDROID_PLAYER_CLIENT: 'fixture-android',
   jfOptional: (handler: unknown) => handler,
   param: (req: express.Request, name: string) => String(req.params[name] ?? ''),
   qs: (req: express.Request, name: string) => req.query[name],
@@ -129,39 +140,26 @@ vi.mock('./context.js', () => ({
   bodyField: (req: express.Request, name: string) => req.body?.[name],
   contextFromCredentials: async () => fixture.ctx,
 }));
-vi.mock('./items.js', () => ({
-  decodeForRequest: async (_ctx: unknown, id: string) =>
-    id === fixture.item
-      ? { kind: 'descriptor', descriptor: fixture.descriptor }
-      : undefined,
-  mediaSourcesFrom: (
-    _req: unknown,
-    _ctx: unknown,
-    _memo: unknown,
-    opts: {
-      offered: typeof fixture.records;
-      includeVerifiedRuntime?: boolean;
-    }
-  ) =>
-    opts.offered.map((record) => ({
-      Id: record.msid,
-      ETag: record.msid,
-      Name: record.label,
-      Protocol: 'Http',
-      Path: record.url,
-      RunTimeTicks: 300 * 10_000_000,
-      ...(record.msid === fixture.protectedId &&
-        opts.includeVerifiedRuntime && {
-          VenaryoSourceRuntimeVerified: true,
-        }),
-      RequiredHttpHeaders:
-        'requestHeaders' in record ? (record.requestHeaders ?? {}) : {},
-      aiostreams: { ...record.extension, id: record.msid },
-      MediaStreams: [],
-    })),
-  trackPreferences: async () => ({}),
-  nothingToPlayPath: () => '',
-  placeholderSources: () => [],
+// Keep the real projection (items.ts and core/buildMediaSource), but
+// isolate metadata, preferences and source discovery from the network.
+vi.mock('./items.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./items.js')>();
+  const { trackPreferencesFrom } = await import('@aiostreams/core');
+  return {
+    ...actual,
+    decodeForRequest: async (_ctx: unknown, id: string) =>
+      id === fixture.item
+        ? { kind: 'descriptor', descriptor: fixture.descriptor }
+        : undefined,
+    trackPreferences: async () => trackPreferencesFrom(undefined),
+    placeholderSources: () => [],
+  };
+});
+vi.mock('../../middlewares/ratelimit.js', () => ({
+  stremioStreamRateLimiter: { tryConsume: async () => true },
+}));
+vi.mock('./preferences.js', () => ({
+  storedPreferences: async () => undefined,
 }));
 vi.mock('./resolve.js', () => ({
   readPlaybackMemo: async () => fixture.memo,
@@ -193,6 +191,28 @@ vi.mock('./venaryo-playback-log-runtime.js', () => ({
 }));
 
 import router from './playback.js';
+import {
+  closeDb,
+  initDb,
+  initialiseConfig,
+  writeMoreSources,
+  resolveByItem,
+} from '@aiostreams/core';
+
+let testDir: string;
+beforeAll(async () => {
+  testDir = await mkdtemp(join(tmpdir(), 'venaryo-header-listing-'));
+  await initDb('sqlite://' + join(testDir, 'fixture.db'));
+  await initialiseConfig();
+});
+afterAll(async () => {
+  try {
+    await closeDb();
+  } finally {
+    if (testDir) await rm(testDir, { recursive: true, force: true });
+    vi.unstubAllEnvs();
+  }
+});
 import { headerMediatedId } from './venaryo-native-policy.js';
 
 describe('mediated-only browser listing and legacy delivery boundary', () => {
@@ -285,7 +305,7 @@ describe('mediated-only browser listing and legacy delivery boundary', () => {
         );
       }
       expect(listed.MediaSources.map((s: { Id: string }) => s.Id)).toEqual([
-        fixture.plain,
+        fixture.item,
         alias,
       ]);
       expect(listed.MediaSources[1]).toMatchObject({
@@ -331,7 +351,7 @@ describe('mediated-only browser listing and legacy delivery boundary', () => {
         'Content-Type': 'application/json',
       });
       expect(anonymous.MediaSources.map((s: { Id: string }) => s.Id)).toEqual([
-        fixture.plain,
+        fixture.item,
       ]);
       const other = await post(
         { ...body, MediaSourceId: alias },
@@ -375,7 +395,8 @@ describe('mediated-only browser listing and legacy delivery boundary', () => {
         { ...viewer, 'X-Fixture-Mediated': 'false' }
       );
       expect(legacy.MediaSources[0]).toMatchObject({
-        Id: fixture.protectedId,
+        Id: fixture.item,
+        ETag: fixture.protectedId,
         RunTimeTicks: 300 * 10_000_000,
         RequiredHttpHeaders: { Authorization: 'Bearer fixture-private' },
       });
@@ -473,6 +494,306 @@ describe('download listing and authenticated resolver handoff', () => {
         { ...auth, ...opt }
       );
     } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it('projects and downloads the exact first protected version, while legacy IDs keep their item alias', async () => {
+    const app = express();
+    app.use(express.json());
+    app.use((req, _res, next) => {
+      const viewer = req.get('X-Fixture-Viewer');
+      if (viewer) req.jf = { ...fixture.ctx, userId: viewer } as typeof req.jf;
+      next();
+    });
+    app.use(router);
+    const server = app.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const root = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
+    const viewer = {
+      'Content-Type': 'application/json',
+      'X-Fixture-Viewer': 'viewer-one',
+      'X-AIOStreams-Purpose': 'download',
+    };
+    const body = {
+      AllVersions: true,
+      SkipSubtitles: true,
+      EnableRequiredHttpHeaders: true,
+      VenaryoDistinctHttpVersions: true,
+    };
+    const post = async (opts: Record<string, unknown>, auth = viewer) => {
+      const r = await fetch(root + '/Items/' + fixture.item + '/PlaybackInfo', {
+        method: 'POST',
+        headers: auth,
+        body: JSON.stringify(opts),
+      });
+      expect(r.status).toBe(200);
+      return (await r.json()) as {
+        MediaSources: {
+          Id: string;
+          ETag: string;
+          Path: string;
+          VenaryoDownloadKey?: string;
+        }[];
+      };
+    };
+    const redirect = async (
+      id: string,
+      key: string | undefined,
+      status: number,
+      location?: string,
+      auth: Record<string, string> = viewer,
+      scope?: string
+    ) => {
+      const query = new URLSearchParams({ MediaSourceId: id });
+      if (key !== undefined) query.set('VenaryoDownloadKey', key);
+      const r = await fetch(
+        root + '/Items/' + fixture.item + '/Download?' + query,
+        {
+          headers: { ...auth, 'X-Venaryo-Download-Header-Scope': '1' },
+          redirect: 'manual',
+        }
+      );
+      expect(r.status).toBe(status);
+      expect(r.headers.get('location')).toBe(location ?? null);
+      expect(r.headers.get('x-venaryo-download-header-scope')).toBe(
+        scope ?? null
+      );
+      await r.body?.cancel();
+    };
+    const originalExtension = fixture.records[0].extension;
+    try {
+      const [protectedSource, plain] = fixture.records;
+      // Stored probing can enrich the chosen source after dedup. Reflect
+      // that final descriptor in its issued key instead of a stale key.
+      fixture.probe.mockImplementationOnce(async () => {
+        protectedSource.extension = {
+          ...originalExtension,
+          ...{ languages: ['Portuguese (Brazil)'] },
+        };
+      });
+      const listing = await post(body);
+      expect(listing.MediaSources.map((s) => s.Id)).toEqual([
+        fixture.protectedId,
+        fixture.plain,
+        fixture.invalid,
+      ]);
+      expect(listing.MediaSources.map((s) => s.ETag)).toEqual([
+        fixture.protectedId,
+        fixture.plain,
+        fixture.invalid,
+      ]);
+      const first = listing.MediaSources[0],
+        second = listing.MediaSources[1];
+      expect(first.VenaryoDownloadKey).toMatch(/^[a-f0-9]{64}$/);
+      expect(second.VenaryoDownloadKey).toMatch(/^[a-f0-9]{64}$/);
+      await redirect(
+        first.Id,
+        first.VenaryoDownloadKey,
+        302,
+        protectedSource.url,
+        viewer,
+        downloadHeaderScope(protectedSource as unknown as MediaSourceRecord)
+      );
+      await redirect(second.Id, second.VenaryoDownloadKey, 302, plain.url);
+      await redirect(first.Id, first.VenaryoDownloadKey, 401, undefined, {});
+      await redirect(first.Id, first.VenaryoDownloadKey, 404, undefined, {
+        ...viewer,
+        'X-Fixture-Viewer': 'viewer-two',
+      });
+      await redirect(second.Id, first.VenaryoDownloadKey, 404);
+      await redirect(fixture.item, first.VenaryoDownloadKey, 404);
+      const legacy = await post({
+        ...body,
+        VenaryoDistinctHttpVersions: false,
+      });
+      expect(legacy.MediaSources[0]).toMatchObject({
+        Id: fixture.item,
+        ETag: fixture.protectedId,
+      });
+      expect(legacy.MediaSources[0].VenaryoDownloadKey).toBeUndefined();
+      await redirect(fixture.item, undefined, 302, plain.url);
+      const named = await post({ ...body, MediaSourceId: fixture.protectedId });
+      expect(named.MediaSources.map((s) => s.Id)).toEqual([
+        fixture.protectedId,
+      ]);
+      expect(named.MediaSources[0].VenaryoDownloadKey).toBeUndefined();
+      const anonymous = await post(body, { ...viewer, 'X-Fixture-Viewer': '' });
+      expect(anonymous.MediaSources[0].Id).toBe(fixture.item);
+      expect(anonymous.MediaSources[0].VenaryoDownloadKey).toBeUndefined();
+    } finally {
+      fixture.records[0].extension = originalExtension;
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it('keeps the healthy thirteenth version in the real retained cache and promotes only its exact authenticated choice', async () => {
+    const original = [...fixture.records];
+    const base = original[0];
+    const duplicate = (i: number) => ({
+      ...base,
+      msid: (100 + i).toString(16).padStart(32, '0'),
+      extension: { ...base.extension, index: i },
+    });
+    const repeated = Array.from({ length: 12 }, (_, i) => duplicate(i));
+    const mirror = {
+      ...duplicate(12),
+      msid: 'ef'.repeat(16),
+      url: 'https://mirror.example.test/working.mp4',
+    };
+    // Only the first two records fit in this memo's normal version cap.
+    fixture.records.splice(0, fixture.records.length, ...repeated.slice(0, 2));
+    fixture.memo.more = 11;
+    await writeMoreSources(fixture.memo.psid, [
+      ...repeated.slice(2),
+      mirror,
+    ] as unknown as MediaSourceRecord[]);
+    const app = express();
+    app.use(express.json());
+    app.use((req, _res, next) => {
+      const viewer = req.get('X-Fixture-Viewer');
+      if (viewer) req.jf = { ...fixture.ctx, userId: viewer } as typeof req.jf;
+      next();
+    });
+    app.use(router);
+    const server = app.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const root = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
+    const viewer = {
+      'Content-Type': 'application/json',
+      'X-Fixture-Viewer': 'viewer-one',
+      'X-AIOStreams-Purpose': 'download',
+      'X-Venaryo-Download-Header-Scope': '1',
+    };
+    const body = {
+      AllVersions: true,
+      SkipSubtitles: true,
+      EnableRequiredHttpHeaders: true,
+      VenaryoDistinctHttpVersions: true,
+    };
+    const path = '/Items/' + fixture.item;
+    try {
+      const response = await fetch(root + path + '/PlaybackInfo', {
+        method: 'POST',
+        headers: viewer,
+        body: JSON.stringify(body),
+      });
+      expect(response.status).toBe(200);
+      const list = (await response.json()) as {
+        MediaSources: {
+          Id: string;
+          Path: string;
+          VenaryoDownloadKey: string;
+        }[];
+      };
+      expect(list.MediaSources.map((s) => s.Id)).toEqual([
+        repeated[0].msid,
+        mirror.msid,
+      ]);
+      expect(
+        new Set(list.MediaSources.map((s) => s.VenaryoDownloadKey)).size
+      ).toBe(2);
+      expect(fixture.records).toHaveLength(2);
+      const selected = list.MediaSources[1];
+      const legacyPath = root + path + '/Download?MediaSourceId=' + selected.Id;
+      const exactPath =
+        legacyPath + '&VenaryoDownloadKey=' + selected.VenaryoDownloadKey;
+      const read = async (
+        url: string,
+        auth: Record<string, string>,
+        status: number,
+        destination?: string,
+        scope?: string
+      ) => {
+        const r = await fetch(url, { headers: auth, redirect: 'manual' });
+        expect(r.status).toBe(status);
+        expect(r.headers.get('location')).toBe(destination ?? null);
+        expect(r.headers.get('x-venaryo-download-header-scope')).toBe(
+          scope ?? null
+        );
+        await r.body?.cancel();
+      };
+      fixture.writeMemo.mockClear();
+      await read(legacyPath, viewer, 404);
+      await read(exactPath, {}, 401);
+      await read(
+        exactPath,
+        { ...viewer, 'X-Fixture-Viewer': 'viewer-two' },
+        404
+      );
+      await read(
+        legacyPath +
+          '&VenaryoDownloadKey=' +
+          list.MediaSources[0].VenaryoDownloadKey,
+        viewer,
+        404
+      );
+      expect(fixture.records).toHaveLength(2);
+      expect(fixture.writeMemo).not.toHaveBeenCalled();
+      await read(
+        exactPath,
+        viewer,
+        302,
+        mirror.url,
+        downloadHeaderScope(mirror as unknown as MediaSourceRecord)
+      );
+      expect(fixture.records.map((s) => s.msid)).toEqual([
+        repeated[0].msid,
+        repeated[1].msid,
+        mirror.msid,
+      ]);
+      expect(fixture.writeMemo).toHaveBeenCalledOnce();
+      expect(fixture.writeMemo).toHaveBeenCalledWith(
+        fixture.memo,
+        fixture.ctx.scope(),
+        fixture.ctx.profile.id
+      );
+      const promoted = await resolveByItem(
+        fixture.ctx.uuid,
+        fixture.ctx.scope(),
+        fixture.item
+      );
+      expect(promoted?.sources.map((s) => s.msid)).toEqual([
+        repeated[0].msid,
+        repeated[1].msid,
+        mirror.msid,
+      ]);
+      await read(
+        legacyPath,
+        viewer,
+        302,
+        mirror.url,
+        downloadHeaderScope(mirror as unknown as MediaSourceRecord)
+      );
+      // Reused slot IDs can no longer silently switch to another delivery.
+      fixture.records[2] = {
+        ...mirror,
+        url: 'https://mirror.example.test/replaced.mp4',
+      };
+      await read(exactPath, viewer, 404);
+      const rejected = await fetch(
+        root +
+          path +
+          '/ChooseFile?MediaSourceId=' +
+          mirror.msid +
+          '&VenaryoDownloadKey=' +
+          selected.VenaryoDownloadKey,
+        {
+          method: 'POST',
+          headers: viewer,
+          body: JSON.stringify({
+            Files: [{ Name: 'fixture.mp4', Size: 1024 }],
+          }),
+        }
+      );
+      expect(rejected.status).toBe(404);
+      await rejected.body?.cancel();
+    } finally {
+      fixture.records.splice(0, fixture.records.length, ...original);
+      fixture.memo.more = undefined;
+      fixture.writeMemo.mockClear();
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }

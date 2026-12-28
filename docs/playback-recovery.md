@@ -533,7 +533,12 @@ guessing. HTTP authentication failures (401/ambiguous 403), rate limits (429), s
 and a manual pause do not count as reasons to move to another source. A 403 is
 source-specific only after the initial authenticated download endpoint marks a
 validated redirect to the upstream media origin. Exact duplicate deliveries are
-collapsed in opted-in download listings, before the attempt count.
+collapsed in opted-in download listings, before the attempt count. That listing
+returns the actual source IDs, even at the first rank; the native job includes
+its viewer/item-scoped descriptor key. The authenticated download or release
+file selection resolves only that still-matching source in the current memo,
+including retained versions beyond the normal listing cap. An expired or changed
+descriptor is unavailable rather than silently replaced with another version.
 
 Each new native attempt has its own storage path and queue ID. A failed attempt
 is retired, not appended to a different source's partial video. Resume of that
