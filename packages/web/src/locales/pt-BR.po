@@ -1399,6 +1399,10 @@ msgstr "Não foi possível copiar o link"
 msgid "Could not copy them"
 msgstr "Não foi possível copiá-los"
 
+#: src/lib/downloads/index.ts
+msgid "Could not find download sources"
+msgstr "Não foi possível encontrar fontes para download"
+
 #: src/features/player/next-episode.tsx
 msgid "Could not find versions of that episode"
 msgstr "Não foi possível encontrar versões desse episódio"
@@ -1406,10 +1410,6 @@ msgstr "Não foi possível encontrar versões desse episódio"
 #: src/features/player/next-episode.tsx
 msgid "Could not find versions of that title"
 msgstr "Não foi possível encontrar versões desse título"
-
-#: src/lib/downloads/index.ts
-msgid "Could not find versions: {message}"
-msgstr "Não foi possível encontrar versões: {message}"
 
 #: src/features/party/not-in-party.tsx
 msgid "Could not join"
@@ -1505,6 +1505,10 @@ msgstr "Não foi possível salvar as preferências. Tente novamente."
 #: src/lib/jellyfin/user-config.ts
 msgid "Could not save that setting"
 msgstr "Não foi possível salvar essa configuração"
+
+#: src/lib/downloads/index.ts
+msgid "Could not save the download queue"
+msgstr "Não foi possível salvar a fila de downloads"
 
 #: src/features/notices/inbox.tsx
 msgid "Could not save your read status. Try again."
@@ -2165,6 +2169,10 @@ msgstr "Buscando versão para baixar"
 #: src/features/versions/version-picker.tsx
 msgid "Finding a version…"
 msgstr "Buscando uma versão…"
+
+#: src/lib/downloads/index.ts
+msgid "Finding download sources timed out"
+msgstr "Tempo esgotado ao buscar fontes para download"
 
 #: src/lib/streams/index.ts
 msgid "Finding peers…"
@@ -3274,6 +3282,10 @@ msgstr "Canal {typed} não encontrado"
 msgid "No channels in this group."
 msgstr "Não há canais neste grupo."
 
+#: src/lib/downloads/index.ts
+msgid "No compatible source succeeded after 12 attempts"
+msgstr "Nenhuma fonte compatível funcionou após 12 tentativas"
+
 #: src/lib/playback/video.ts
 msgid "No decoded data observed"
 msgstr "Nenhum dado decodificado observado"
@@ -3310,6 +3322,10 @@ msgstr "Não há TV ao vivo aqui"
 #: src/features/party/chat.tsx
 msgid "No messages yet. Say hello."
 msgstr "Ainda não há mensagens. Diga olá."
+
+#: src/lib/downloads/index.ts
+msgid "No more compatible download sources"
+msgstr "Não há mais fontes compatíveis para baixar"
 
 #: src/features/notices/inbox.tsx
 msgid "No notices to show."
@@ -5446,6 +5462,10 @@ msgstr "Som"
 msgid "Source"
 msgstr "Fonte"
 
+#: src/app/downloads/page.tsx
+msgid "Source attempt {attemptNumber} of 12"
+msgstr "Tentativa de fonte {attemptNumber} de 12"
+
 #: src/app/settings/about.tsx
 msgid "Source code"
 msgstr "Código-fonte"
@@ -6467,6 +6487,10 @@ msgstr "Reproduzir a primeira versão quando nenhuma corresponder à atual"
 #: src/app/settings/_components/version-settings.tsx
 msgid "Try them"
 msgstr "Testar"
+
+#: src/app/downloads/page.tsx
+msgid "Trying the next compatible source…"
+msgstr "Tentando a próxima fonte compatível…"
 
 #: src/app/settings/player.tsx
 msgid "Tunneled playback"

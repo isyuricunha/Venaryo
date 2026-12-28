@@ -1015,6 +1015,7 @@ msgid "Can’t reach the server"
 msgstr "Tidak dapat mencapai pelayan"
 
 #: src/app/downloads/page.tsx
+#: src/app/settings/_components/device-sessions.tsx
 #: src/app/settings/_components/version-settings.tsx
 #: src/app/settings/streaming.tsx
 #: src/components/send-report.tsx
@@ -1266,6 +1267,10 @@ msgstr "Sahkan"
 msgid "Confirm new PIN"
 msgstr ""
 
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Confirm sign out"
+msgstr ""
+
 #: src/app/servers/page.tsx
 msgid "Connect"
 msgstr "Sambung"
@@ -1401,6 +1406,10 @@ msgstr "Tidak dapat menyalin pautan"
 msgid "Could not copy them"
 msgstr "Tidak dapat menyalinnya"
 
+#: src/lib/downloads/index.ts
+msgid "Could not find download sources"
+msgstr ""
+
 #: src/features/player/next-episode.tsx
 msgid "Could not find versions of that episode"
 msgstr "Tidak dapat mencari versi episod tersebut"
@@ -1408,10 +1417,6 @@ msgstr "Tidak dapat mencari versi episod tersebut"
 #: src/features/player/next-episode.tsx
 msgid "Could not find versions of that title"
 msgstr "Tidak dapat mencari versi tajuk tersebut"
-
-#: src/lib/downloads/index.ts
-msgid "Could not find versions: {message}"
-msgstr "Tidak dapat mencari versi: {message}"
 
 #: src/features/party/not-in-party.tsx
 msgid "Could not join"
@@ -1508,6 +1513,10 @@ msgstr ""
 msgid "Could not save that setting"
 msgstr "Tidak dapat menyimpan tetapan tersebut"
 
+#: src/lib/downloads/index.ts
+msgid "Could not save the download queue"
+msgstr ""
+
 #: src/features/notices/inbox.tsx
 msgid "Could not save your read status. Try again."
 msgstr ""
@@ -1528,6 +1537,10 @@ msgstr ""
 msgid "Could not verify access to this video. Check your connection and try again."
 msgstr ""
 
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Couldn't load devices."
+msgstr ""
+
 #: src/lib/party/follow.ts
 msgid "Couldn't open {title}."
 msgstr "Tidak dapat membuka {title}."
@@ -1535,6 +1548,10 @@ msgstr "Tidak dapat membuka {title}."
 #: src/lib/party/party.ts
 msgid "Couldn't reach {relay}."
 msgstr "Tidak dapat menghubungi {relay}."
+
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Couldn't sign out the device. Please try again."
+msgstr ""
 
 #: src/app/settings/playback.tsx
 msgid "Countdown"
@@ -1718,6 +1735,11 @@ msgstr "Butiran, musim dan episod bagi apa yang anda buka."
 msgid "Device"
 msgstr "Peranti"
 
+#: src/app/settings/_components/device-sessions.tsx
+#: src/app/settings/account.tsx
+msgid "Devices and sessions"
+msgstr ""
+
 #: src/app/settings/apps.tsx
 msgid "Diagnostics copied"
 msgstr "Diagnostik disalin"
@@ -1826,6 +1848,7 @@ msgstr "Derma"
 msgid "Donate to Me"
 msgstr "Sumbang kepada Saya"
 
+#: src/app/settings/_components/device-sessions.tsx
 #: src/app/settings/_components/gesture-settings.tsx
 #: src/app/settings/_components/reaction-setting.tsx
 #: src/app/settings/_components/version-settings.tsx
@@ -2154,6 +2177,10 @@ msgstr "Mencari versi untuk dimuat turun"
 #: src/features/versions/version-picker.tsx
 msgid "Finding a version…"
 msgstr "Mencari versi…"
+
+#: src/lib/downloads/index.ts
+msgid "Finding download sources timed out"
+msgstr ""
 
 #: src/lib/streams/index.ts
 #, fuzzy
@@ -2738,6 +2765,14 @@ msgstr "Bahasa dan output"
 msgid "Large"
 msgstr "Besar"
 
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Last use is approximate. Older sessions may need a new sign-in to appear here. Existing external playback connections cannot always be stopped immediately."
+msgstr ""
+
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Last used: {lastUsed}"
+msgstr ""
+
 #: src/app/live-tv/_components/channel-details.tsx
 #: src/components/shell/update-prompt.tsx
 msgid "Later"
@@ -2852,6 +2887,10 @@ msgstr "TV Langsung"
 msgid "Loading"
 msgstr "Memuatkan"
 
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Loading devices…"
+msgstr ""
+
 #: src/features/notices/inbox.tsx
 msgid "Loading notices…"
 msgstr ""
@@ -2911,9 +2950,17 @@ msgstr "Utama"
 msgid "Maintenance in progress. Try again later."
 msgstr ""
 
+#: src/app/settings/account.tsx
+msgid "Manage devices"
+msgstr ""
+
 #: src/app.tsx
 msgid "Manage servers"
 msgstr "Urus pelayan"
+
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Manage signed-in devices without signing out this one."
+msgstr ""
 
 #: src/features/notices/inbox.tsx
 msgid "Mark all as read"
@@ -3173,6 +3220,7 @@ msgstr ""
 
 #: src/app/discover/following.tsx
 #: src/app/search/search-results.tsx
+#: src/app/settings/_components/device-sessions.tsx
 #: src/features/notices/inbox.tsx
 #: src/features/player/controls.tsx
 #: src/features/remote/remote-sheet.tsx
@@ -3248,6 +3296,10 @@ msgstr "Tiada saluran {typed}"
 msgid "No channels in this group."
 msgstr "Tiada saluran dalam kumpulan ini."
 
+#: src/lib/downloads/index.ts
+msgid "No compatible source succeeded after 12 attempts"
+msgstr ""
+
 #: src/lib/playback/video.ts
 msgid "No decoded data observed"
 msgstr ""
@@ -3284,6 +3336,10 @@ msgstr "Tiada TV langsung di sini"
 #: src/features/party/chat.tsx
 msgid "No messages yet. Say hello."
 msgstr "Belum ada mesej. Ucapkan salam."
+
+#: src/lib/downloads/index.ts
+msgid "No more compatible download sources"
+msgstr ""
 
 #: src/features/notices/inbox.tsx
 msgid "No notices to show."
@@ -4322,6 +4378,7 @@ msgstr "Pratonton"
 
 #: src/app/discover/following.tsx
 #: src/app/search/search-results.tsx
+#: src/app/settings/_components/device-sessions.tsx
 #: src/features/notices/inbox.tsx
 #: src/features/player/controls.tsx
 #: src/features/remote/remote-sheet.tsx
@@ -4735,6 +4792,7 @@ msgid "Retimed and synced automatically"
 msgstr "Dilaras semula dan disegerakkan secara automatik"
 
 #: src/app/search/page.tsx
+#: src/app/settings/_components/device-sessions.tsx
 #: src/lib/i18n.ts
 msgid "Retry"
 msgstr "Cuba lagi"
@@ -4930,6 +4988,10 @@ msgstr "Musim {season}"
 #: src/components/media/item-menu.tsx
 msgid "See the download"
 msgstr "Lihat muat turun"
+
+#: src/app/settings/account.tsx
+msgid "See where you are signed in and sign out other devices."
+msgstr ""
 
 #: src/lib/streams/index.ts
 msgid "Seeds"
@@ -5210,9 +5272,18 @@ msgstr ""
 
 #: src/app.tsx
 #: src/app/servers/page.tsx
+#: src/app/settings/_components/device-sessions.tsx
 #: src/app/settings/account.tsx
 msgid "Sign out"
 msgstr "Log keluar"
+
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Sign out all other devices"
+msgstr ""
+
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Sign out and sign in again to manage devices with this account."
+msgstr ""
 
 #: src/lib/playback/use-player.ts
 msgid "Sign out and sign in again to play this video."
@@ -5220,6 +5291,10 @@ msgstr ""
 
 #: src/app.tsx
 msgid "Sign out and sign in with Discord again to verify your membership."
+msgstr ""
+
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Sign out every other listed device? This device will stay signed in."
 msgstr ""
 
 #: src/app/servers/page.tsx
@@ -5234,12 +5309,20 @@ msgstr "Log keluar daripada pelayar ini?"
 msgid "Sign out of this server?"
 msgstr "Log keluar daripada pelayan ini?"
 
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Sign out this device? It will need to sign in again."
+msgstr ""
+
 #: src/app/servers/page.tsx
 msgid "Signed out"
 msgstr "Telah log keluar"
 
 #: src/lib/jellyfin/session.tsx
 msgid "Signed out on this device. Server sign-out could not be confirmed."
+msgstr ""
+
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Signed out successfully"
 msgstr ""
 
 #: src/app.tsx
@@ -5397,6 +5480,10 @@ msgstr "Bunyi"
 #: src/app/history/page.tsx
 msgid "Source"
 msgstr "Sumber"
+
+#: src/app/downloads/page.tsx
+msgid "Source attempt {attemptNumber} of 12"
+msgstr ""
 
 #: src/app/settings/about.tsx
 msgid "Source code"
@@ -6127,6 +6214,10 @@ msgstr "Kod ini telah tamat tempoh."
 msgid "This copy does not update itself."
 msgstr "Salinan ini tidak mengemas kini secara automatik."
 
+#: src/app/settings/_components/device-sessions.tsx
+msgid "This device"
+msgstr ""
+
 #: src/lib/playback/links.ts
 #, fuzzy
 msgid "This device can't play files by their path."
@@ -6145,6 +6236,10 @@ msgstr "Treler ini tidak dapat dimainkan dalam aplikasi."
 #: src/lib/party/follow.ts
 msgid "This device couldn't read what the party is playing."
 msgstr "Peranti ini tidak dapat membaca apa yang sedang dimainkan oleh sesi."
+
+#: src/app.tsx
+msgid "This device has been signed out. Sign in again to continue."
+msgstr ""
 
 #: src/app/sign-in/page.tsx
 msgid "This Discord sign-in link is invalid or expired. Start again."
@@ -6412,6 +6507,10 @@ msgstr "Main versi pertama apabila tiada yang sepadan"
 msgid "Try them"
 msgstr "Cuba mereka"
 
+#: src/app/downloads/page.tsx
+msgid "Trying the next compatible source…"
+msgstr ""
+
 #: src/app/settings/player.tsx
 msgid "Tunneled playback"
 msgstr "Main balik terowong"
@@ -6480,6 +6579,14 @@ msgstr ""
 
 #: src/app/discover/following.tsx
 msgid "Unfollow series: {name}"
+msgstr ""
+
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Unknown"
+msgstr ""
+
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Unknown device"
 msgstr ""
 
 #: src/lib/playback/controller.ts

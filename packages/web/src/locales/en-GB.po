@@ -1395,6 +1395,10 @@ msgstr "Could not copy the link"
 msgid "Could not copy them"
 msgstr "Could not copy them"
 
+#: src/lib/downloads/index.ts
+msgid "Could not find download sources"
+msgstr "Could not find download sources"
+
 #: src/features/player/next-episode.tsx
 msgid "Could not find versions of that episode"
 msgstr "Could not find versions of that episode"
@@ -1402,10 +1406,6 @@ msgstr "Could not find versions of that episode"
 #: src/features/player/next-episode.tsx
 msgid "Could not find versions of that title"
 msgstr "Could not find versions of that title"
-
-#: src/lib/downloads/index.ts
-msgid "Could not find versions: {message}"
-msgstr "Could not find versions: {message}"
 
 #: src/features/party/not-in-party.tsx
 msgid "Could not join"
@@ -1501,6 +1501,10 @@ msgstr "Could not save preferences. Try again."
 #: src/lib/jellyfin/user-config.ts
 msgid "Could not save that setting"
 msgstr "Could not save that setting"
+
+#: src/lib/downloads/index.ts
+msgid "Could not save the download queue"
+msgstr "Could not save the download queue"
 
 #: src/features/notices/inbox.tsx
 msgid "Could not save your read status. Try again."
@@ -2161,6 +2165,10 @@ msgstr "Finding a version to download"
 #: src/features/versions/version-picker.tsx
 msgid "Finding a version…"
 msgstr "Finding a version…"
+
+#: src/lib/downloads/index.ts
+msgid "Finding download sources timed out"
+msgstr "Finding download sources timed out"
 
 #: src/lib/streams/index.ts
 msgid "Finding peers…"
@@ -3270,6 +3278,10 @@ msgstr "No channel {typed}"
 msgid "No channels in this group."
 msgstr "No channels in this group."
 
+#: src/lib/downloads/index.ts
+msgid "No compatible source succeeded after 12 attempts"
+msgstr "No compatible source succeeded after 12 attempts"
+
 #: src/lib/playback/video.ts
 msgid "No decoded data observed"
 msgstr "No decoded data observed"
@@ -3306,6 +3318,10 @@ msgstr "No live TV here"
 #: src/features/party/chat.tsx
 msgid "No messages yet. Say hello."
 msgstr "No messages yet. Say hello."
+
+#: src/lib/downloads/index.ts
+msgid "No more compatible download sources"
+msgstr "No more compatible download sources"
 
 #: src/features/notices/inbox.tsx
 msgid "No notices to show."
@@ -5435,6 +5451,10 @@ msgstr "Sound"
 msgid "Source"
 msgstr "Source"
 
+#: src/app/downloads/page.tsx
+msgid "Source attempt {attemptNumber} of 12"
+msgstr "Source attempt {attemptNumber} of 12"
+
 #: src/app/settings/about.tsx
 msgid "Source code"
 msgstr "Source code"
@@ -6440,6 +6460,10 @@ msgstr "Try the next version when one doesn't start"
 #: src/app/settings/_components/version-settings.tsx
 msgid "Try them"
 msgstr "Try them"
+
+#: src/app/downloads/page.tsx
+msgid "Trying the next compatible source…"
+msgstr "Trying the next compatible source…"
 
 #: src/app/settings/player.tsx
 msgid "Tunneled playback"

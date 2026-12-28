@@ -1016,6 +1016,7 @@ msgid "Can’t reach the server"
 msgstr ""
 
 #: src/app/downloads/page.tsx
+#: src/app/settings/_components/device-sessions.tsx
 #: src/app/settings/_components/version-settings.tsx
 #: src/app/settings/streaming.tsx
 #: src/components/send-report.tsx
@@ -1265,6 +1266,10 @@ msgstr ""
 msgid "Confirm new PIN"
 msgstr ""
 
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Confirm sign out"
+msgstr ""
+
 #: src/app/servers/page.tsx
 msgid "Connect"
 msgstr ""
@@ -1397,16 +1402,16 @@ msgstr ""
 msgid "Could not copy them"
 msgstr ""
 
+#: src/lib/downloads/index.ts
+msgid "Could not find download sources"
+msgstr ""
+
 #: src/features/player/next-episode.tsx
 msgid "Could not find versions of that episode"
 msgstr ""
 
 #: src/features/player/next-episode.tsx
 msgid "Could not find versions of that title"
-msgstr ""
-
-#: src/lib/downloads/index.ts
-msgid "Could not find versions: {message}"
 msgstr ""
 
 #: src/features/party/not-in-party.tsx
@@ -1504,6 +1509,10 @@ msgstr ""
 msgid "Could not save that setting"
 msgstr ""
 
+#: src/lib/downloads/index.ts
+msgid "Could not save the download queue"
+msgstr ""
+
 #: src/features/notices/inbox.tsx
 msgid "Could not save your read status. Try again."
 msgstr ""
@@ -1524,12 +1533,20 @@ msgstr ""
 msgid "Could not verify access to this video. Check your connection and try again."
 msgstr ""
 
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Couldn't load devices."
+msgstr ""
+
 #: src/lib/party/follow.ts
 msgid "Couldn't open {title}."
 msgstr ""
 
 #: src/lib/party/party.ts
 msgid "Couldn't reach {relay}."
+msgstr ""
+
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Couldn't sign out the device. Please try again."
 msgstr ""
 
 #: src/app/settings/playback.tsx
@@ -1714,6 +1731,11 @@ msgstr ""
 msgid "Device"
 msgstr ""
 
+#: src/app/settings/_components/device-sessions.tsx
+#: src/app/settings/account.tsx
+msgid "Devices and sessions"
+msgstr ""
+
 #: src/app/settings/apps.tsx
 msgid "Diagnostics copied"
 msgstr ""
@@ -1822,6 +1844,7 @@ msgstr ""
 msgid "Donate to Me"
 msgstr ""
 
+#: src/app/settings/_components/device-sessions.tsx
 #: src/app/settings/_components/gesture-settings.tsx
 #: src/app/settings/_components/reaction-setting.tsx
 #: src/app/settings/_components/version-settings.tsx
@@ -2148,6 +2171,10 @@ msgstr ""
 #: src/app/player/page.tsx
 #: src/features/versions/version-picker.tsx
 msgid "Finding a version…"
+msgstr ""
+
+#: src/lib/downloads/index.ts
+msgid "Finding download sources timed out"
 msgstr ""
 
 #: src/lib/streams/index.ts
@@ -2730,6 +2757,14 @@ msgstr ""
 msgid "Large"
 msgstr ""
 
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Last use is approximate. Older sessions may need a new sign-in to appear here. Existing external playback connections cannot always be stopped immediately."
+msgstr ""
+
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Last used: {lastUsed}"
+msgstr ""
+
 #: src/app/live-tv/_components/channel-details.tsx
 #: src/components/shell/update-prompt.tsx
 msgid "Later"
@@ -2844,6 +2879,10 @@ msgstr ""
 msgid "Loading"
 msgstr ""
 
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Loading devices…"
+msgstr ""
+
 #: src/features/notices/inbox.tsx
 msgid "Loading notices…"
 msgstr ""
@@ -2903,8 +2942,16 @@ msgstr ""
 msgid "Maintenance in progress. Try again later."
 msgstr ""
 
+#: src/app/settings/account.tsx
+msgid "Manage devices"
+msgstr ""
+
 #: src/app.tsx
 msgid "Manage servers"
+msgstr ""
+
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Manage signed-in devices without signing out this one."
 msgstr ""
 
 #: src/features/notices/inbox.tsx
@@ -3162,6 +3209,7 @@ msgstr ""
 
 #: src/app/discover/following.tsx
 #: src/app/search/search-results.tsx
+#: src/app/settings/_components/device-sessions.tsx
 #: src/features/notices/inbox.tsx
 #: src/features/player/controls.tsx
 #: src/features/remote/remote-sheet.tsx
@@ -3237,6 +3285,10 @@ msgstr ""
 msgid "No channels in this group."
 msgstr ""
 
+#: src/lib/downloads/index.ts
+msgid "No compatible source succeeded after 12 attempts"
+msgstr ""
+
 #: src/lib/playback/video.ts
 msgid "No decoded data observed"
 msgstr ""
@@ -3272,6 +3324,10 @@ msgstr ""
 
 #: src/features/party/chat.tsx
 msgid "No messages yet. Say hello."
+msgstr ""
+
+#: src/lib/downloads/index.ts
+msgid "No more compatible download sources"
 msgstr ""
 
 #: src/features/notices/inbox.tsx
@@ -4300,6 +4356,7 @@ msgstr ""
 
 #: src/app/discover/following.tsx
 #: src/app/search/search-results.tsx
+#: src/app/settings/_components/device-sessions.tsx
 #: src/features/notices/inbox.tsx
 #: src/features/player/controls.tsx
 #: src/features/remote/remote-sheet.tsx
@@ -4713,6 +4770,7 @@ msgid "Retimed and synced automatically"
 msgstr ""
 
 #: src/app/search/page.tsx
+#: src/app/settings/_components/device-sessions.tsx
 #: src/lib/i18n.ts
 msgid "Retry"
 msgstr ""
@@ -4906,6 +4964,10 @@ msgstr ""
 
 #: src/components/media/item-menu.tsx
 msgid "See the download"
+msgstr ""
+
+#: src/app/settings/account.tsx
+msgid "See where you are signed in and sign out other devices."
 msgstr ""
 
 #: src/lib/streams/index.ts
@@ -5187,8 +5249,17 @@ msgstr ""
 
 #: src/app.tsx
 #: src/app/servers/page.tsx
+#: src/app/settings/_components/device-sessions.tsx
 #: src/app/settings/account.tsx
 msgid "Sign out"
+msgstr ""
+
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Sign out all other devices"
+msgstr ""
+
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Sign out and sign in again to manage devices with this account."
 msgstr ""
 
 #: src/lib/playback/use-player.ts
@@ -5197,6 +5268,10 @@ msgstr ""
 
 #: src/app.tsx
 msgid "Sign out and sign in with Discord again to verify your membership."
+msgstr ""
+
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Sign out every other listed device? This device will stay signed in."
 msgstr ""
 
 #: src/app/servers/page.tsx
@@ -5211,12 +5286,20 @@ msgstr ""
 msgid "Sign out of this server?"
 msgstr ""
 
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Sign out this device? It will need to sign in again."
+msgstr ""
+
 #: src/app/servers/page.tsx
 msgid "Signed out"
 msgstr ""
 
 #: src/lib/jellyfin/session.tsx
 msgid "Signed out on this device. Server sign-out could not be confirmed."
+msgstr ""
+
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Signed out successfully"
 msgstr ""
 
 #: src/app.tsx
@@ -5373,6 +5456,10 @@ msgstr ""
 
 #: src/app/history/page.tsx
 msgid "Source"
+msgstr ""
+
+#: src/app/downloads/page.tsx
+msgid "Source attempt {attemptNumber} of 12"
 msgstr ""
 
 #: src/app/settings/about.tsx
@@ -6095,6 +6182,10 @@ msgstr ""
 msgid "This copy does not update itself."
 msgstr ""
 
+#: src/app/settings/_components/device-sessions.tsx
+msgid "This device"
+msgstr ""
+
 #: src/lib/playback/links.ts
 msgid "This device can't play files by their path."
 msgstr ""
@@ -6109,6 +6200,10 @@ msgstr ""
 
 #: src/lib/party/follow.ts
 msgid "This device couldn't read what the party is playing."
+msgstr ""
+
+#: src/app.tsx
+msgid "This device has been signed out. Sign in again to continue."
 msgstr ""
 
 #: src/app/sign-in/page.tsx
@@ -6373,6 +6468,10 @@ msgstr ""
 msgid "Try them"
 msgstr ""
 
+#: src/app/downloads/page.tsx
+msgid "Trying the next compatible source…"
+msgstr ""
+
 #: src/app/settings/player.tsx
 msgid "Tunneled playback"
 msgstr ""
@@ -6440,6 +6539,14 @@ msgstr ""
 
 #: src/app/discover/following.tsx
 msgid "Unfollow series: {name}"
+msgstr ""
+
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Unknown"
+msgstr ""
+
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Unknown device"
 msgstr ""
 
 #: src/lib/playback/controller.ts

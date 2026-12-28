@@ -1013,6 +1013,7 @@ msgid "Can’t reach the server"
 msgstr "לא ניתן להתחבר לשרת"
 
 #: src/app/downloads/page.tsx
+#: src/app/settings/_components/device-sessions.tsx
 #: src/app/settings/_components/version-settings.tsx
 #: src/app/settings/streaming.tsx
 #: src/components/send-report.tsx
@@ -1262,6 +1263,10 @@ msgstr "אישור"
 msgid "Confirm new PIN"
 msgstr ""
 
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Confirm sign out"
+msgstr ""
+
 #: src/app/servers/page.tsx
 msgid "Connect"
 msgstr "התחברות"
@@ -1394,6 +1399,10 @@ msgstr "לא ניתן להעתיק את הקישור"
 msgid "Could not copy them"
 msgstr "לא ניתן להעתיק אותם"
 
+#: src/lib/downloads/index.ts
+msgid "Could not find download sources"
+msgstr ""
+
 #: src/features/player/next-episode.tsx
 msgid "Could not find versions of that episode"
 msgstr "לא נמצאו גרסאות לפרק הזה"
@@ -1401,10 +1410,6 @@ msgstr "לא נמצאו גרסאות לפרק הזה"
 #: src/features/player/next-episode.tsx
 msgid "Could not find versions of that title"
 msgstr "לא נמצאו גרסאות לכותר הזה"
-
-#: src/lib/downloads/index.ts
-msgid "Could not find versions: {message}"
-msgstr "לא ניתן למצוא גרסאות: {message}"
 
 #: src/features/party/not-in-party.tsx
 msgid "Could not join"
@@ -1501,6 +1506,10 @@ msgstr ""
 msgid "Could not save that setting"
 msgstr "לא ניתן לשמור את ההגדרה הזאת"
 
+#: src/lib/downloads/index.ts
+msgid "Could not save the download queue"
+msgstr ""
+
 #: src/features/notices/inbox.tsx
 msgid "Could not save your read status. Try again."
 msgstr ""
@@ -1521,6 +1530,10 @@ msgstr ""
 msgid "Could not verify access to this video. Check your connection and try again."
 msgstr ""
 
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Couldn't load devices."
+msgstr ""
+
 #: src/lib/party/follow.ts
 msgid "Couldn't open {title}."
 msgstr "לא ניתן לפתוח את {title}."
@@ -1528,6 +1541,10 @@ msgstr "לא ניתן לפתוח את {title}."
 #: src/lib/party/party.ts
 msgid "Couldn't reach {relay}."
 msgstr "לא ניתן להתחבר אל {relay}."
+
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Couldn't sign out the device. Please try again."
+msgstr ""
 
 #: src/app/settings/playback.tsx
 msgid "Countdown"
@@ -1711,6 +1728,11 @@ msgstr "פרטים, עונות ופרקים של הכותר שנפתח."
 msgid "Device"
 msgstr "מכשיר"
 
+#: src/app/settings/_components/device-sessions.tsx
+#: src/app/settings/account.tsx
+msgid "Devices and sessions"
+msgstr ""
+
 #: src/app/settings/apps.tsx
 msgid "Diagnostics copied"
 msgstr "נתוני האבחון הועתקו"
@@ -1819,6 +1841,7 @@ msgstr "תרומה"
 msgid "Donate to Me"
 msgstr "תרומה לפרויקט שלי"
 
+#: src/app/settings/_components/device-sessions.tsx
 #: src/app/settings/_components/gesture-settings.tsx
 #: src/app/settings/_components/reaction-setting.tsx
 #: src/app/settings/_components/version-settings.tsx
@@ -2146,6 +2169,10 @@ msgstr "חיפוש גרסה להורדה"
 #: src/features/versions/version-picker.tsx
 msgid "Finding a version…"
 msgstr "מחפשים גרסה…"
+
+#: src/lib/downloads/index.ts
+msgid "Finding download sources timed out"
+msgstr ""
 
 #: src/lib/streams/index.ts
 msgid "Finding peers…"
@@ -2727,6 +2754,14 @@ msgstr "שפה ופלט"
 msgid "Large"
 msgstr "גדול"
 
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Last use is approximate. Older sessions may need a new sign-in to appear here. Existing external playback connections cannot always be stopped immediately."
+msgstr ""
+
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Last used: {lastUsed}"
+msgstr ""
+
 #: src/app/live-tv/_components/channel-details.tsx
 #: src/components/shell/update-prompt.tsx
 msgid "Later"
@@ -2841,6 +2876,10 @@ msgstr "טלוויזיה בשידור חי"
 msgid "Loading"
 msgstr "טעינה"
 
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Loading devices…"
+msgstr ""
+
 #: src/features/notices/inbox.tsx
 msgid "Loading notices…"
 msgstr ""
@@ -2900,9 +2939,17 @@ msgstr "ראשי"
 msgid "Maintenance in progress. Try again later."
 msgstr ""
 
+#: src/app/settings/account.tsx
+msgid "Manage devices"
+msgstr ""
+
 #: src/app.tsx
 msgid "Manage servers"
 msgstr "ניהול שרתים"
+
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Manage signed-in devices without signing out this one."
+msgstr ""
 
 #: src/features/notices/inbox.tsx
 msgid "Mark all as read"
@@ -3159,6 +3206,7 @@ msgstr ""
 
 #: src/app/discover/following.tsx
 #: src/app/search/search-results.tsx
+#: src/app/settings/_components/device-sessions.tsx
 #: src/features/notices/inbox.tsx
 #: src/features/player/controls.tsx
 #: src/features/remote/remote-sheet.tsx
@@ -3234,6 +3282,10 @@ msgstr "אין ערוץ {typed}"
 msgid "No channels in this group."
 msgstr "אין ערוצים בקבוצה הזאת."
 
+#: src/lib/downloads/index.ts
+msgid "No compatible source succeeded after 12 attempts"
+msgstr ""
+
 #: src/lib/playback/video.ts
 msgid "No decoded data observed"
 msgstr ""
@@ -3270,6 +3322,10 @@ msgstr "אין כאן טלוויזיה בשידור חי"
 #: src/features/party/chat.tsx
 msgid "No messages yet. Say hello."
 msgstr "עדיין אין הודעות. אפשר לומר שלום."
+
+#: src/lib/downloads/index.ts
+msgid "No more compatible download sources"
+msgstr ""
 
 #: src/features/notices/inbox.tsx
 msgid "No notices to show."
@@ -4297,6 +4353,7 @@ msgstr "תצוגות מקדימות"
 
 #: src/app/discover/following.tsx
 #: src/app/search/search-results.tsx
+#: src/app/settings/_components/device-sessions.tsx
 #: src/features/notices/inbox.tsx
 #: src/features/player/controls.tsx
 #: src/features/remote/remote-sheet.tsx
@@ -4710,6 +4767,7 @@ msgid "Retimed and synced automatically"
 msgstr "התזמון הותאם והכתוביות סונכרנו אוטומטית"
 
 #: src/app/search/page.tsx
+#: src/app/settings/_components/device-sessions.tsx
 #: src/lib/i18n.ts
 msgid "Retry"
 msgstr "ניסיון חוזר"
@@ -4904,6 +4962,10 @@ msgstr "עונה {season}"
 #: src/components/media/item-menu.tsx
 msgid "See the download"
 msgstr "הצגת ההורדה"
+
+#: src/app/settings/account.tsx
+msgid "See where you are signed in and sign out other devices."
+msgstr ""
 
 #: src/lib/streams/index.ts
 msgid "Seeds"
@@ -5184,9 +5246,18 @@ msgstr ""
 
 #: src/app.tsx
 #: src/app/servers/page.tsx
+#: src/app/settings/_components/device-sessions.tsx
 #: src/app/settings/account.tsx
 msgid "Sign out"
 msgstr "יציאה מהחשבון"
+
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Sign out all other devices"
+msgstr ""
+
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Sign out and sign in again to manage devices with this account."
+msgstr ""
 
 #: src/lib/playback/use-player.ts
 msgid "Sign out and sign in again to play this video."
@@ -5194,6 +5265,10 @@ msgstr ""
 
 #: src/app.tsx
 msgid "Sign out and sign in with Discord again to verify your membership."
+msgstr ""
+
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Sign out every other listed device? This device will stay signed in."
 msgstr ""
 
 #: src/app/servers/page.tsx
@@ -5208,12 +5283,20 @@ msgstr "לצאת מהחשבון בדפדפן הזה?"
 msgid "Sign out of this server?"
 msgstr "לצאת מהחשבון בשרת הזה?"
 
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Sign out this device? It will need to sign in again."
+msgstr ""
+
 #: src/app/servers/page.tsx
 msgid "Signed out"
 msgstr "יצאת מהחשבון"
 
 #: src/lib/jellyfin/session.tsx
 msgid "Signed out on this device. Server sign-out could not be confirmed."
+msgstr ""
+
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Signed out successfully"
 msgstr ""
 
 #: src/app.tsx
@@ -5371,6 +5454,10 @@ msgstr "צליל"
 #: src/app/history/page.tsx
 msgid "Source"
 msgstr "מקור"
+
+#: src/app/downloads/page.tsx
+msgid "Source attempt {attemptNumber} of 12"
+msgstr ""
 
 #: src/app/settings/about.tsx
 msgid "Source code"
@@ -6092,6 +6179,10 @@ msgstr "תוקף הקוד פג."
 msgid "This copy does not update itself."
 msgstr "העותק הזה אינו מתעדכן אוטומטית."
 
+#: src/app/settings/_components/device-sessions.tsx
+msgid "This device"
+msgstr ""
+
 #: src/lib/playback/links.ts
 msgid "This device can't play files by their path."
 msgstr "המכשיר הזה לא תומך בניגון קבצים לפי הנתיב שלהם."
@@ -6107,6 +6198,10 @@ msgstr "המכשיר הזה לא תומך בניגון מקישורי YouTube."
 #: src/lib/party/follow.ts
 msgid "This device couldn't read what the party is playing."
 msgstr "המכשיר הזה לא הצליח לקרוא את התוכן שמופעל במסיבת הצפייה."
+
+#: src/app.tsx
+msgid "This device has been signed out. Sign in again to continue."
+msgstr ""
 
 #: src/app/sign-in/page.tsx
 msgid "This Discord sign-in link is invalid or expired. Start again."
@@ -6370,6 +6465,10 @@ msgstr "מעבר לגרסה הבאה אם הניגון לא מתחיל"
 msgid "Try them"
 msgstr "התנסות"
 
+#: src/app/downloads/page.tsx
+msgid "Trying the next compatible source…"
+msgstr ""
+
 #: src/app/settings/player.tsx
 msgid "Tunneled playback"
 msgstr "ניגון במנהרה (Tunneled playback)"
@@ -6437,6 +6536,14 @@ msgstr ""
 
 #: src/app/discover/following.tsx
 msgid "Unfollow series: {name}"
+msgstr ""
+
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Unknown"
+msgstr ""
+
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Unknown device"
 msgstr ""
 
 #: src/lib/playback/controller.ts
