@@ -690,9 +690,7 @@ fn work(
                     let fetched = held.map_err(Failure::Error).and_then(|url| {
                         fetch(
                             &agent,
-                            &url,
-                            &file.headers,
-                            None,
+                            DownloadRequest::new(&url, &file.headers, None),
                             &path,
                             &stop,
                             file.kind == FileKind::Video,
@@ -704,9 +702,7 @@ fn work(
                 }
                 _ => fetch(
                     &agent,
-                    &file.url,
-                    &file.headers,
-                    file.upstream_headers.as_ref(),
+                    DownloadRequest::new(&file.url, &file.headers, file.upstream_headers.as_ref()),
                     &path,
                     &stop,
                     file.kind == FileKind::Video,
@@ -750,10 +746,10 @@ fn total_of(response: &ureq::http::Response<ureq::Body>, offset: u64) -> Option<
         if start != offset || end < start || end >= total {
             return None;
         }
-        if let Some(length) = header("content-length") {
-            if length.parse::<u64>().ok()? != end - start + 1 {
-                return None;
-            }
+        if let Some(length) = header("content-length")
+            && length.parse::<u64>().ok()? != end - start + 1
+        {
+            return None;
         }
         return Some(total);
     }
@@ -1018,11 +1014,31 @@ fn get(
     Err(Failure::Error("Too many download redirects".into()))
 }
 
+/// One request keeps its initial and separately attested provider headers
+/// together. The transfer still owns its path, cancellation and progress.
+struct DownloadRequest<'a> {
+    url: &'a str,
+    headers: &'a BTreeMap<String, String>,
+    upstream_headers: Option<&'a BTreeMap<String, String>>,
+}
+
+impl<'a> DownloadRequest<'a> {
+    fn new(
+        url: &'a str,
+        headers: &'a BTreeMap<String, String>,
+        upstream_headers: Option<&'a BTreeMap<String, String>>,
+    ) -> Self {
+        Self {
+            url,
+            headers,
+            upstream_headers,
+        }
+    }
+}
+
 fn fetch(
     agent: &ureq::Agent,
-    url: &str,
-    headers: &BTreeMap<String, String>,
-    upstream_headers: Option<&BTreeMap<String, String>>,
+    request: DownloadRequest<'_>,
     path: &Path,
     stop: &AtomicBool,
     video: bool,
@@ -1066,9 +1082,9 @@ fn fetch(
         }
         let error = match get(
             agent,
-            url,
-            headers,
-            upstream_headers,
+            request.url,
+            request.headers,
+            request.upstream_headers,
             have,
             identity.as_ref(),
             stop,
@@ -1137,14 +1153,15 @@ fn fetch(
                     return Err(Failure::Error("Source range was invalid".into()));
                 }
                 let etag = response.headers().get("etag").and_then(|v| v.to_str().ok());
-                if response.status() == 206 && have > 0 {
-                    if identity.as_ref().is_none_or(|saved| {
+                if response.status() == 206
+                    && have > 0
+                    && identity.as_ref().is_none_or(|saved| {
                         next_total != Some(saved.length)
                             || etag != Some(saved.etag.as_str())
                             || saved.resource != reached.resource
-                    }) {
-                        return Err(Failure::Error("Source range was invalid".into()));
-                    }
+                    })
+                {
+                    return Err(Failure::Error("Source range was invalid".into()));
                 }
                 total = next_total.or(total);
                 let next_identity =
@@ -1197,14 +1214,14 @@ fn fetch(
                     .truncate(have == 0)
                     .open(&part)
                     .map_err(fail)?;
-                if have == 0 {
-                    if let Some(saved) = &identity {
-                        fs::write(
-                            identity_of(path),
-                            format!("{}\n{}\n{}", saved.etag, saved.length, saved.resource),
-                        )
-                        .map_err(fail)?;
-                    }
+                if have == 0
+                    && let Some(saved) = &identity
+                {
+                    fs::write(
+                        identity_of(path),
+                        format!("{}\n{}\n{}", saved.etag, saved.length, saved.resource),
+                    )
+                    .map_err(fail)?;
                 }
                 file.write_all(&prefix).map_err(fail)?;
                 let mut buffer = vec![0u8; 256 * 1024];
@@ -1385,9 +1402,7 @@ mod tests {
         assert!(matches!(
             fetch(
                 &agent(),
-                &url,
-                &BTreeMap::new(),
-                None,
+                DownloadRequest::new(&url, &BTreeMap::new(), None),
                 &p,
                 &AtomicBool::new(false),
                 true,
@@ -1414,9 +1429,7 @@ mod tests {
         assert!(matches!(
             fetch(
                 &agent(),
-                &url,
-                &BTreeMap::new(),
-                None,
+                DownloadRequest::new(&url, &BTreeMap::new(), None),
                 &p,
                 &AtomicBool::new(false),
                 true,
@@ -1444,9 +1457,7 @@ mod tests {
         assert!(matches!(
             fetch(
                 &agent(),
-                &url,
-                &BTreeMap::new(),
-                None,
+                DownloadRequest::new(&url, &BTreeMap::new(), None),
                 &p,
                 &AtomicBool::new(false),
                 true,
@@ -1471,9 +1482,7 @@ mod tests {
         );
         let result = fetch(
             &agent(),
-            &url,
-            &BTreeMap::new(),
-            None,
+            DownloadRequest::new(&url, &BTreeMap::new(), None),
             &p,
             &AtomicBool::new(false),
             true,
@@ -1500,9 +1509,7 @@ mod tests {
         assert!(
             fetch(
                 &agent(),
-                &url,
-                &BTreeMap::new(),
-                None,
+                DownloadRequest::new(&url, &BTreeMap::new(), None),
                 &p,
                 &AtomicBool::new(false),
                 true,
@@ -1529,9 +1536,7 @@ mod tests {
         assert!(
             fetch(
                 &agent(),
-                &url,
-                &BTreeMap::new(),
-                None,
+                DownloadRequest::new(&url, &BTreeMap::new(), None),
                 &p,
                 &AtomicBool::new(false),
                 true,
@@ -1644,9 +1649,11 @@ mod tests {
         assert!(
             fetch(
                 &agent(),
-                &format!("{entry}/Items/test/Download?ApiKey=first-party-fixture"),
-                &first_party_auth,
-                Some(&headers),
+                DownloadRequest::new(
+                    &format!("{entry}/Items/test/Download?ApiKey=first-party-fixture"),
+                    &first_party_auth,
+                    Some(&headers)
+                ),
                 &p,
                 &AtomicBool::new(false),
                 true,
@@ -1735,9 +1742,11 @@ mod tests {
             });
             let result = fetch(
                 &agent(),
-                &format!("{origin}/Items/test/Download"),
-                &BTreeMap::new(),
-                None,
+                DownloadRequest::new(
+                    &format!("{origin}/Items/test/Download"),
+                    &BTreeMap::new(),
+                    None,
+                ),
                 &p,
                 &AtomicBool::new(false),
                 true,
@@ -1770,9 +1779,11 @@ mod tests {
             });
             let result = fetch(
                 &agent(),
-                &format!("{entry}/Items/test/Download"),
-                &BTreeMap::new(),
-                None,
+                DownloadRequest::new(
+                    &format!("{entry}/Items/test/Download"),
+                    &BTreeMap::new(),
+                    None,
+                ),
                 &p,
                 &AtomicBool::new(false),
                 true,
@@ -1806,9 +1817,11 @@ mod tests {
         assert!(
             fetch(
                 &agent(),
-                &format!("{entry}/Items/test/Download"),
-                &BTreeMap::new(),
-                None,
+                DownloadRequest::new(
+                    &format!("{entry}/Items/test/Download"),
+                    &BTreeMap::new(),
+                    None
+                ),
                 &p,
                 &AtomicBool::new(false),
                 true,
