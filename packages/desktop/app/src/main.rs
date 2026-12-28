@@ -828,7 +828,7 @@ pub fn handle(
             "pause" => downloads.send(downloads::Command::Pause(id)),
             "resume" => downloads.send(downloads::Command::Resume(id)),
             "retry" => downloads.send(downloads::Command::Retry(id)),
-            _ => log::warn!("download-control: unknown action {action}"),
+            _ => log::warn!("download-control: unknown action"),
         },
         Inbound::DownloadRemove { id, files } => {
             downloads.send(downloads::Command::Remove { id, files })

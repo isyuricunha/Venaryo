@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use url::Url;
 
-use crate::bridge::{DownloadJob, DownloadStatus, FileKind, Outbound};
+use crate::bridge::{DownloadAddRow, DownloadJob, DownloadStatus, FileKind, Outbound};
 use crate::playback::{is_header_name, is_header_value};
 
 const PROGRESS_EVERY: Duration = Duration::from_millis(500);
@@ -86,7 +86,7 @@ struct Saved {
 }
 
 pub enum Command {
-    Add(Vec<DownloadJob>),
+    Add(Vec<DownloadAddRow>),
     Pause(String),
     Resume(String),
     Retry(String),
@@ -281,21 +281,28 @@ impl Queue {
 
     fn command(&mut self, command: Command) {
         match command {
-            Command::Add(jobs) => {
-                for spec in jobs {
+            Command::Add(rows) => {
+                for row in rows {
+                    let spec = match row {
+                        DownloadAddRow::Job(spec) => spec,
+                        DownloadAddRow::Rejected { id } => {
+                            self.reject_add(id);
+                            continue;
+                        }
+                        DownloadAddRow::Uncorrelated(_) => {
+                            self.reject_add(String::new());
+                            continue;
+                        }
+                    };
                     if !valid_job_id(&spec.id) {
-                        log::warn!("download request rejected: invalid id");
-                        (self.emit)(Outbound::Error {
-                            message: REJECTED_REQUEST.into(),
-                        });
+                        self.reject_add(spec.id);
                         continue;
                     }
                     if self.jobs.iter().any(|j| j.spec.id == spec.id) {
                         continue;
                     }
                     if check(&spec).is_err() {
-                        log::warn!("download request rejected id={}", spec.id);
-                        self.rejected.insert(spec.id);
+                        self.reject_add(spec.id);
                         continue;
                     }
                     self.rejected.remove(&spec.id);
@@ -343,6 +350,19 @@ impl Queue {
             Command::SetConcurrent(n) => self.concurrent = n.clamp(1, MAX_CONCURRENT),
         }
         self.changed();
+    }
+
+    fn reject_add(&mut self, id: String) {
+        if !valid_job_id(&id) {
+            log::warn!("download request rejected: invalid or missing id");
+            (self.emit)(Outbound::Error {
+                message: REJECTED_REQUEST.into(),
+            });
+        } else if !self.jobs.iter().any(|j| j.spec.id == id) {
+            // A malformed sibling must never overwrite a previously accepted job.
+            log::warn!("download request rejected id={id}");
+            self.rejected.insert(id);
+        }
     }
 
     fn set_state(&mut self, id: &str, when: impl Fn(State) -> bool, state: State) {
@@ -1601,7 +1621,7 @@ mod tests {
         invalid.title = "secret-title-fixture".into();
         invalid.files[0].url = "secret-url-fixture".into();
         invalid.files[0].path = "secret-path-fixture/movie.mp4".into();
-        queue.command(Command::Add(vec![invalid.clone()]));
+        queue.command(Command::Add(vec![DownloadAddRow::Job(invalid.clone())]));
         let states = admission_state(&messages);
         assert_eq!(states.len(), 1);
         let failed = &states[0];
@@ -1627,9 +1647,11 @@ mod tests {
         assert!(admission_state(&messages).is_empty());
         assert_eq!(fs::read(&original).unwrap(), b"unrelated fixture");
         // Explicit corrected Add can reuse the ID; invalid Add never creates a job.
-        queue.command(Command::Add(vec![invalid]));
+        queue.command(Command::Add(vec![DownloadAddRow::Job(invalid)]));
         assert_eq!(admission_state(&messages)[0].state, "failed");
-        queue.command(Command::Add(vec![admission_job("rejected-id")]));
+        queue.command(Command::Add(vec![DownloadAddRow::Job(admission_job(
+            "rejected-id",
+        ))]));
         assert_eq!(admission_state(&messages)[0].state, "queued");
         assert!(queue.rejected.is_empty());
         fs::remove_dir_all(&queue.folder).unwrap();
@@ -1638,13 +1660,17 @@ mod tests {
     #[test]
     fn invalid_ids_and_unknown_errors_never_escape_to_state() {
         let (mut queue, messages) = admission_queue("admission-errors");
-        queue.command(Command::Add(vec![admission_job("invalid://secret-id")]));
+        queue.command(Command::Add(vec![DownloadAddRow::Job(admission_job(
+            "invalid://secret-id",
+        ))]));
         match messages.recv_timeout(Duration::from_secs(1)).unwrap() {
             Outbound::Error { message } => assert_eq!(message, REJECTED_REQUEST),
             _ => panic!("Expected generic error for invalid ID"),
         }
         assert!(admission_state(&messages).is_empty());
-        queue.command(Command::Add(vec![admission_job("accepted")]));
+        queue.command(Command::Add(vec![DownloadAddRow::Job(admission_job(
+            "accepted",
+        ))]));
         assert_eq!(admission_state(&messages)[0].state, "queued");
         queue.finished(
             "accepted",
@@ -1693,6 +1719,99 @@ mod tests {
         assert_eq!(
             safe_io_error(&std::io::Error::from(std::io::ErrorKind::PermissionDenied)),
             "Permission denied"
+        );
+        fs::remove_dir_all(&queue.folder).unwrap();
+    }
+
+    #[test]
+    fn malformed_bridge_rows_ack_valid_id_and_keep_good_siblings() {
+        let (mut queue, messages) = admission_queue("bridge-ack");
+        let good = serde_json::to_value(admission_job("good")).unwrap();
+        let rescued = serde_json::to_value(admission_job("rescued")).unwrap();
+        let invalid = |id| {
+            serde_json::json!({
+                "id":id, "title":"secret-title-fixture",
+                "files":[{"path":"secret-path-fixture/movie.mp4",
+                    "kind":"invalid-secret-kind", "url":"https://secret.invalid/fixture"}]
+            })
+        };
+        let body = serde_json::json!({
+            "type":"download-add",
+            "jobs":[invalid("bad"),invalid("rescued"),rescued,good,invalid("good")]
+        })
+        .to_string();
+        let Some(crate::bridge::Inbound::DownloadAdd { jobs }) = crate::bridge::parse(&body) else {
+            panic!("Expected the mixed batch to decode");
+        };
+        queue.command(Command::Add(jobs));
+        let states = admission_state(&messages);
+        assert_eq!(states.len(), 3);
+        assert_eq!(queue.jobs.len(), 2);
+        assert_eq!(
+            queue
+                .rejected
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            vec!["bad"]
+        );
+        for id in ["good", "rescued"] {
+            let status = states.iter().find(|s| s.id == id).unwrap();
+            assert_eq!(status.state, "queued");
+        }
+        let bad = states.iter().find(|s| s.id == "bad").unwrap();
+        assert_eq!(bad.state, "failed");
+        assert_eq!(bad.error.as_deref(), Some(REJECTED_REQUEST));
+        assert!(bad.video.is_none() && bad.subtitles.is_empty());
+        assert!(
+            !fs::read_to_string(&queue.state_file)
+                .unwrap()
+                .contains("secret-")
+        );
+        let unrelated = queue.folder.join("secret-path-fixture").join("movie.mp4");
+        fs::create_dir_all(unrelated.parent().unwrap()).unwrap();
+        fs::write(&unrelated, b"existing local file").unwrap();
+        queue.command(Command::Remove {
+            id: "bad".into(),
+            files: true,
+        });
+        assert_eq!(admission_state(&messages).len(), 2);
+        assert_eq!(fs::read(&unrelated).unwrap(), b"existing local file");
+        fs::remove_dir_all(&queue.folder).unwrap();
+    }
+
+    #[test]
+    fn ambiguous_and_unidentified_bridge_rows_never_get_an_id_ack() {
+        let (mut queue, messages) = admission_queue("bridge-ambiguous");
+        let good = serde_json::to_string(&admission_job("good")).unwrap();
+        let body = format!(
+            r#"{{"type":"download-add","jobs":[
+                {{"id":"first","id":"second","title":"secret-fixture","files":[]}},
+                null,
+                {{"id":"invalid://secret","files":"not an array"}},
+                {good}
+            ]}}"#
+        );
+        let Some(crate::bridge::Inbound::DownloadAdd { jobs }) = crate::bridge::parse(&body) else {
+            panic!("A bad row must not discard a valid sibling");
+        };
+        queue.command(Command::Add(jobs));
+        for _ in 0..3 {
+            match messages.recv_timeout(Duration::from_secs(1)).unwrap() {
+                Outbound::Error { message } => assert_eq!(message, REJECTED_REQUEST),
+                _ => panic!("Expected a safe uncorrelated rejection"),
+            }
+        }
+        let states = admission_state(&messages);
+        assert_eq!(states.len(), 1);
+        assert_eq!(states[0].id, "good");
+        assert_eq!(states[0].state, "queued");
+        assert!(queue.rejected.is_empty());
+        assert!(
+            crate::bridge::parse(r#"{"type":"download-add","jobs":"secret-fixture"}"#).is_none()
+        );
+        assert!(
+            crate::bridge::parse(r#"{"type":"download-add","jobs":["secret-fixture""#).is_none()
         );
         fs::remove_dir_all(&queue.folder).unwrap();
     }

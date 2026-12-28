@@ -235,7 +235,7 @@ pub enum Inbound {
     LinksReady,
     /// Downloads to fetch; one already known keeps its state.
     DownloadAdd {
-        jobs: Vec<DownloadJob>,
+        jobs: Vec<DownloadAddRow>,
     },
     /// `pause`, `resume` or `retry`.
     DownloadControl {
@@ -263,24 +263,28 @@ pub enum Inbound {
     Stream(host::Request),
 }
 
-static REFUSED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+static REFUSED: Mutex<BTreeSet<&'static str>> = Mutex::new(BTreeSet::new());
 
-/// A page message, or `None` for one this version can't read, logged once per type.
+/// A page message, or None for an unsupported or malformed message.
+/// Serde errors and arbitrary message types can echo credentials or URLs.
 pub fn parse(body: &str) -> Option<Inbound> {
-    let error = match serde_json::from_str(body) {
-        Ok(message) => return Some(message),
-        Err(e) => e.to_string(),
-    };
+    if let Ok(message) = serde_json::from_str(body) {
+        return Some(message);
+    }
     let kind = serde_json::from_str::<Value>(body)
         .ok()
-        .and_then(|v| v["type"].as_str().map(String::from))
-        .unwrap_or_default();
-    if REFUSED.lock().is_ok_and(|mut r| r.insert(kind.clone())) {
-        if error.starts_with("unknown variant") {
-            log::warn!("ignored {kind} messages, which this version doesn't know");
-        } else {
-            log::warn!("ignored a {kind} message: {error}");
-        }
+        .and_then(|v| v["type"].as_str().map(String::from));
+    let category = match kind.as_deref() {
+        Some("download-add") => "download-add",
+        Some("download-control") => "download-control",
+        Some("download-remove") => "download-remove",
+        Some("download-config") => "download-config",
+        Some("download-open") => "download-open",
+        Some(t) if t.starts_with("download-") => "download",
+        _ => "bridge",
+    };
+    if REFUSED.lock().is_ok_and(|mut r| r.insert(category)) {
+        log::warn!("ignored a malformed or unsupported {category} message");
     }
     None
 }
@@ -349,6 +353,17 @@ pub struct DownloadJob {
     pub files: Vec<DownloadFile>,
     #[serde(default)]
     pub texts: Vec<DownloadText>,
+}
+
+/// Decode each row of a download-add independently. Untagged deserialization
+/// does not coerce an invalid file into a valid spec, or silently override
+/// duplicate ID fields through a JSON object map.
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+pub enum DownloadAddRow {
+    Job(DownloadJob),
+    Rejected { id: String },
+    Uncorrelated(serde::de::IgnoredAny),
 }
 
 #[derive(Debug, Serialize)]
