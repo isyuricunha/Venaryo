@@ -113,7 +113,7 @@ it.each([1, 7, 10])(
       expect(visible(e)).toMatch(labels[item.category]);
       expect(e.url).toBe(item.link);
       expect(e.thumbnail?.url).toBe(item.poster);
-      expect(e.image).toBeUndefined();
+      expect((e as WireEmbed).image).toBeUndefined();
     }
     expect(input.map((c) => c.title)).toEqual(
       cards(count)
@@ -131,7 +131,9 @@ it('labels a real episode name without repeating a generic numbered subtitle', (
   };
   for (const subtitle of ['Episódio 151', 'Episode 151', 'S22E151']) {
     const e = buildEmbeds([{ ...show, subtitle }], false, now)[0];
-    expect(e.description).not.toContain(subtitle);
+    // The UI can expand S22E151 into a readable slot, but an upstream
+    // subtitle like "Episode 151" must not append the same number again.
+    expect(visible(e).match(/151/g)).toHaveLength(1);
     expect(visible(e)).toMatch(/Episódio/i);
     expect(visible(e)).toMatch(/151/);
   }
@@ -166,7 +168,9 @@ it('keeps both episodes visible when the catalog only provides their shared seri
   const urls = embeds.map((e) => e.url).filter(Boolean);
   expect(new Set(urls).size).toBe(urls.length);
   for (const [i, e] of embeds.entries()) {
-    expect(visible(e)).toContain('S1E' + (i + 1));
+    expect(visible(e)).toMatch(
+      new RegExp('(?:S1E|Episódio )' + (i + 1) + '(?![0-9])', 'i')
+    );
     expect([e.url, e.description].join(' ')).toContain(items[i].link);
   }
 });
@@ -228,7 +232,7 @@ it('keeps missing or rejected artwork out and makes sanitized titles renderable'
   for (const e of embeds) {
     expect(e.title?.trim()).toBeTruthy();
     expect(e.thumbnail).toBeUndefined();
-    expect(e.image).toBeUndefined();
+    expect((e as WireEmbed).image).toBeUndefined();
     expect(e.url).toBeUndefined();
   }
   expect(JSON.stringify(embeds)).not.toMatch(
@@ -291,4 +295,75 @@ it('retains rate-limit and global cooldown evidence without retrying or leaking 
     message: 'Discord HTTP 429',
   });
   expect(send).toHaveBeenCalledTimes(1);
+});
+
+it('sorts finite release times before missing or invalid catalog dates without inventing premieres', () => {
+  const input = [
+    { ...card(1), released: undefined },
+    { ...card(2), released: now - 3000 },
+    { ...card(3), released: Number.NaN },
+    { ...card(4), released: now - 1000 },
+    { ...card(5), released: now - 1000 },
+  ];
+  const embeds = buildEmbeds(input, false, now);
+  expect(embeds.map((e) => e.url)).toEqual(
+    [4, 5, 2, 1, 3].map((i) => card(i).link)
+  );
+  expect(embeds.map(visible).join(' ')).not.toMatch(
+    /estreou|estreia confirmada|disponível para reproduzir/i
+  );
+});
+
+it('identifies an absolute anime episode without inventing season one', () => {
+  const [e] = buildEmbeds(
+    [
+      {
+        ...card(6),
+        title: 'Exemplo · EP 42',
+        category: 'Episódios de anime',
+        subtitle: 'Visita ao porto',
+      },
+    ],
+    false,
+    now
+  );
+  const text = visible(e);
+  expect(text).toContain('Exemplo');
+  expect(text).toMatch(/anime/i);
+  expect(text).toMatch(/(?:episódio|ep\.?)\s*42/i);
+  expect(text).not.toMatch(/temporada|S1E/i);
+  expect(text).toContain('Visita ao porto');
+});
+
+it('retains a personal episode notification body and its specific player link', async () => {
+  // The episode-delivery worker supplies no artwork or released date.
+  const link = 'https://example.org/jellyfin/web/#/item/b2' + '0'.repeat(30);
+  const body = 'Áudio em português do Brasil · 1080p';
+  const request = vi.fn<typeof fetch>(async () =>
+    Response.json({ id: 'confirmed', embeds: [{}] })
+  );
+  await expect(
+    sendDigest(
+      hook,
+      [
+        {
+          id: 'episode',
+          line: 'Exemplo',
+          card: () => ({
+            category: 'Episódios',
+            title: 'Exemplo · S1E4',
+            subtitle: body,
+            link,
+          }),
+        },
+      ],
+      request
+    )
+  ).resolves.toEqual({ confirmed: true, embeds: 1 });
+  const wire = JSON.parse(String(request.mock.calls[0][1]?.body));
+  expect(wire.embeds).toHaveLength(1);
+  expect(wire.embeds[0].url).toBe(link);
+  expect(visible(wire.embeds[0])).toContain(body);
+  expect(wire.embeds[0].thumbnail).toBeUndefined();
+  expect(wire.allowed_mentions).toEqual({ parse: [] });
 });
