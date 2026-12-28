@@ -69,6 +69,7 @@ const harness = vi.hoisted(() => ({
   authenticate: vi.fn(),
   readToken: vi.fn(),
   isAuthorizationRevisionCurrent: vi.fn(),
+  activeLoginSession: vi.fn(),
   decode: vi.fn(),
   resolve: vi.fn(),
   resolveLeading: vi.fn(),
@@ -95,6 +96,7 @@ vi.mock('@aiostreams/core', () => ({
   UserRepository: {
     isAuthorizationRevisionCurrent: harness.isAuthorizationRevisionCurrent,
   },
+  DirectMediaSessionRepository: { activeFor: harness.activeLoginSession },
   preparePlaybackAttempts: harness.prepareRanked,
   allSourcesOf: vi.fn(),
 }));
@@ -171,6 +173,7 @@ afterEach(async () => {
   harness.authenticate.mockReset();
   harness.readToken.mockReset();
   harness.isAuthorizationRevisionCurrent.mockReset();
+  harness.activeLoginSession.mockReset();
   harness.decode.mockReset();
   harness.resolve.mockReset();
   harness.resolveLeading.mockReset();
@@ -935,7 +938,9 @@ async function checkAutomaticGrant(descriptor: { k: string }) {
     })),
     start: vi.fn(),
   };
-  const inspectSource = vi.fn(async () => lease);
+  const inspectSource = vi.fn(
+    async (_source: unknown, _signal: AbortSignal) => lease
+  );
   harness.createRuntime.mockReturnValue({
     close: harness.closeRuntime,
     inspectSource,
@@ -956,6 +961,7 @@ async function checkAutomaticGrant(descriptor: { k: string }) {
       return { reason: 'settled', candidates };
     }
   );
+  const loginSessionId = 'f'.repeat(64);
   const owner = {
     uuid: 'fixture-config',
     profile: { id: 'viewer' },
@@ -965,9 +971,10 @@ async function checkAutomaticGrant(descriptor: { k: string }) {
   harness.readToken.mockReturnValue({
     u: owner.uuid,
     k: owner.profile.id,
-    s: 'fixture-active-session',
+    s: loginSessionId,
   });
   harness.isAuthorizationRevisionCurrent.mockResolvedValue(true);
+  harness.activeLoginSession.mockResolvedValue(true);
   initializeVenaryoPlayback();
   const armed = harness.createHls.mock.calls[0][0];
   const signal = new AbortController().signal;
@@ -1011,8 +1018,13 @@ async function checkAutomaticGrant(descriptor: { k: string }) {
     },
     expect.any(AbortSignal)
   );
+  expect(harness.activeLoginSession).toHaveBeenCalledExactlyOnceWith(
+    loginSessionId,
+    owner.uuid
+  );
   await publicPrepared.release();
   inspectSource.mockClear();
+  harness.activeLoginSession.mockClear();
 
   // A different viewer's private grant does not grant access to the private asset.
   const privateUrl = playerOrigin + '/af/r/' + '1'.repeat(32) + '.mp4';
@@ -1044,11 +1056,64 @@ async function checkAutomaticGrant(descriptor: { k: string }) {
       uuid: owner.uuid,
       profileId: owner.profile.id,
       revision: proof.revision,
-      session: 'fixture-active-session',
+      session: loginSessionId,
     }
   );
   expect(lease.start).not.toHaveBeenCalled();
+  expect(harness.activeLoginSession).toHaveBeenCalledExactlyOnceWith(
+    loginSessionId,
+    owner.uuid
+  );
   await prepared.release();
+
+  // A revoked tracked login must not hand off a prepared media lease.
+  inspectSource.mockClear();
+  harness.activeLoginSession.mockClear();
+  harness.activeLoginSession.mockResolvedValue(false);
+  harness.sourceUrl.mockReturnValue(publicGrant.origin + '/fixture.mp4');
+  await expect(
+    armed.prepareAutomatic(proof, input, signal)
+  ).resolves.toBeUndefined();
+  expect(harness.activeLoginSession).toHaveBeenCalledExactlyOnceWith(
+    loginSessionId,
+    owner.uuid
+  );
+  expect(inspectSource).toHaveBeenCalledOnce();
+  expect(inspectSource.mock.calls[0][1].aborted).toBe(true);
+  expect(lease.start).not.toHaveBeenCalled();
+
+  // Existing signed logins without a tracking ID remain compatible, subject
+  // to the same profile authorization revision as tracked logins.
+  harness.readToken.mockReturnValue({ u: owner.uuid, k: owner.profile.id });
+  harness.activeLoginSession.mockClear();
+  harness.isAuthorizationRevisionCurrent.mockClear();
+  const legacyPrepared = await armed.prepareAutomatic(proof, input, signal);
+  expect(legacyPrepared).toMatchObject({ target, container: 'mpegts' });
+  expect(harness.activeLoginSession).not.toHaveBeenCalled();
+  expect(
+    harness.isAuthorizationRevisionCurrent
+  ).toHaveBeenCalledExactlyOnceWith(
+    owner.uuid,
+    owner.profile.id,
+    proof.revision
+  );
+  await legacyPrepared.release();
+
+  // Already issued mediated HLS tickets are subject to the same revocation.
+  const ticket = {
+    uuid: owner.uuid,
+    profileId: owner.profile.id,
+    revision: proof.revision,
+    loginSessionId,
+  };
+  await expect(armed.isCurrent(ticket)).resolves.toBe(false);
+  harness.activeLoginSession.mockResolvedValue(true);
+  await expect(armed.isCurrent(ticket)).resolves.toBe(true);
+  harness.isAuthorizationRevisionCurrent.mockResolvedValue(false);
+  await expect(armed.isCurrent(ticket)).resolves.toBe(false);
+  await expect(
+    armed.isCurrent({ ...ticket, loginSessionId: undefined })
+  ).resolves.toBe(false);
 }
 
 it.each([
