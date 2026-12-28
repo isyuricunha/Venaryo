@@ -8,12 +8,28 @@ export type Card = {
   released?: number;
 };
 
-const colors = {
-  Filmes: 0xffb852,
-  Séries: 0x56bafc,
-  Animes: 0xff759d,
-  Episódios: 0x9c89ff,
-  'Episódios de anime': 0xff759d,
+const styles = {
+  Filmes: { label: 'Filme', color: 0xffb852 },
+  Séries: { label: 'Série', color: 0x56bafc },
+  Animes: { label: 'Anime', color: 0xff759d },
+  Episódios: { label: 'Episódio de série', color: 0x9c89ff },
+  'Episódios de anime': { label: 'Episódio de anime', color: 0xe88bba },
+} satisfies Record<Card['category'], { label: string; color: number }>;
+
+const MAX_EMBEDS = 10;
+const MAX_TEXT = 6000;
+const MAX_DESCRIPTION = 4096;
+const FALLBACK_TITLE = 'Título sem nome';
+
+type Embed = {
+  color: number;
+  title: string;
+  description: string;
+  url?: string;
+  author?: { name: string };
+  thumbnail?: { url: string };
+  footer?: { text: string };
+  timestamp?: string;
 };
 
 function artwork(value: unknown) {
@@ -44,112 +60,204 @@ function artwork(value: unknown) {
     return;
   }
 }
-const safe = (text: string, max: number) =>
-  text
-    .replace(/(?:https?:\/\/|www\.)\S+/gi, '')
-    .replace(/[^\p{L}\p{N} 🌸📺🎬▶️·.,:!?()’'–-]/gu, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, max);
-function link(card: Card) {
-  return card.link &&
-    /^https:\/\/[a-z0-9.-]+(?::\d+)?\/jellyfin\/web\/#\/item\/(?:a1|b2)[a-f0-9]{30}$/i.test(
-      card.link
-    )
-    ? card.link
-    : undefined;
-}
-function row(c: Card) {
-  const label = safe(c.title, 85);
-  const href = link(c);
-  return href ? '[' + label + '](' + href + ')' : label;
-}
-type Embed = {
-  color: number;
-  title: string;
-  url?: string;
-  description?: string;
-  author?: { name: string };
-  thumbnail?: { url: string };
-  image?: { url: string };
-  footer?: { text: string };
-  timestamp?: string;
-};
 
-export function buildEmbeds(cards: Card[], recap: boolean, now = Date.now()) {
-  const list = [...cards].sort((a, b) => (b.released ?? 0) - (a.released ?? 0));
-  if (!list.length) return [];
-  const embeds: Embed[] = [];
-  const banner = recap ? 'ÚLTIMAS 24 HORAS' : 'NOVIDADES';
-  const hero = list[0];
-  const title = safe(hero.title, 110);
-  const url = link(hero);
-  const subtitle = safe(hero.subtitle ?? '', 130);
-  const action =
-    hero.category === 'Episódios' ||
-    hero.category === 'Episódios de anime' ||
-    /S\d+E\d+/.test(title)
-      ? 'Abrir episódio'
-      : 'Ver no Venaryo';
-  embeds.push({
-    color: colors[hero.category],
-    author: {
-      name:
-        'VENARYO   /   ' +
-        banner +
-        '   •   ' +
-        list.length +
-        (list.length === 1 ? ' lançamento' : ' lançamentos'),
-    },
+function clip(text: string, max: number) {
+  if (text.length <= max) return text;
+  // Keep Discord's UTF-16 budget without splitting a supplementary character.
+  return (
+    text
+      .slice(0, max - 1)
+      .replace(/[\uD800-\uDBFF]$/, '')
+      .trimEnd() + '…'
+  );
+}
+
+const safe = (text: string, max: number) =>
+  clip(
+    text
+      .replace(/(?:https?:\/\/|www\.)\S+/gi, '')
+      .replace(/[^\p{L}\p{N} 🌸📺🎬▶️·.,:!?()’'–-]/gu, ' ')
+      .replace(/\s+/g, ' ')
+      .trim(),
+    max
+  );
+
+function link(card: Card) {
+  const href = card.link;
+  // This is the catalog's canonical player route, never a provider's stream URL.
+  if (
+    !href ||
+    href.length > 350 ||
+    href.trim() !== href ||
+    !/^https:\/\/[a-z0-9.-]+(?::\d+)?\/jellyfin\/web\/#\/item\/(?:a1|b2)[a-f0-9]{30}$/i.test(
+      href
+    ) ||
+    !URL.canParse(href)
+  )
+    return;
+  return href;
+}
+
+function details(card: Card) {
+  // The catalog appends this marker after the show name. Parse it before
+  // clipping the name, so long titles cannot displace the episode identity.
+  const split = card.title.lastIndexOf('·');
+  const code =
+    split >= 0 &&
+    (card.category === 'Episódios' || card.category === 'Episódios de anime')
+      ? /^(?:S(\d{1,16})E(\d{1,16})|EP\s+(\d{1,16}))$/i.exec(
+          card.title.slice(split + 1).trim()
+        )
+      : null;
+  const title =
+    safe(code ? card.title.slice(0, split) : card.title, 128) || FALLBACK_TITLE;
+  if (!code) return { title, detail: styles[card.category].label, short: '' };
+
+  const season = code[1]?.replace(/^0+(?=\d)/, '');
+  const episode = (code[2] ?? code[3]).replace(/^0+(?=\d)/, '');
+  const kind = card.category === 'Episódios de anime' ? 'Anime' : 'Série';
+  return {
     title,
-    url,
-    description:
-      [
-        hero.category === 'Episódios de anime'
-          ? '**Episódios de anime**'
-          : undefined,
-        subtitle,
-        url ? '[▶  ' + action + '](' + url + ')' : '',
-      ]
-        .filter(Boolean)
-        .join('\n\n') || undefined,
-    thumbnail: artwork(hero.poster),
-    image: artwork(hero.backdrop),
+    detail: [kind, season && 'Temporada ' + season, 'Episódio ' + episode]
+      .filter(Boolean)
+      .join(' · '),
+    short: (season ? 'T' + season + ' · ' : '') + 'Ep. ' + episode,
+    season,
+    episode,
+  };
+}
+
+function subtitle(card: Card, item: ReturnType<typeof details>) {
+  const value = safe(card.subtitle ?? '', 140);
+  if (!value) return;
+  const fold = (s: string) =>
+    s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  const normalized = fold(value);
+  if (
+    normalized === fold(item.title) ||
+    normalized === fold(safe(card.title, 140))
+  )
+    return;
+  if (item.episode) {
+    const generic =
+      /^(?:(?:season|temporada|[st])\s*(\d+)\s*[,.:–-]?\s*)?(?:episode|episodio|ep\.?|e)\s*[:.-]?\s*(\d+)\.?$/.exec(
+        normalized
+      );
+    const digits = (s: string) => s.replace(/^0+(?=\d)/, '');
+    if (
+      generic &&
+      (!generic[1] || digits(generic[1]) === item.season) &&
+      digits(generic[2]) === item.episode
+    )
+      return;
+  }
+  return value;
+}
+
+const linked = (text: string, href?: string) =>
+  href ? '[' + text + '](' + href + ')' : text;
+
+function individual(cards: Card[], budget: number) {
+  const used = new Set<string>();
+  const notes: (string | undefined)[] = [];
+  const embeds: Embed[] = cards.map((card) => {
+    const item = details(card);
+    const href = link(card);
+    // Discord hides all but the first embed with the same URL. Some catalog
+    // entries legitimately link to the same show instead of individual episodes.
+    const duplicate = href && used.has(href);
+    if (href) used.add(href);
+    const embed = {
+      color: styles[card.category].color,
+      title: item.title,
+      url: duplicate ? undefined : href,
+      description: linked(item.detail, duplicate ? href : undefined),
+      thumbnail: artwork(card.poster),
+    };
+    budget -= embed.title.length + embed.description.length;
+    notes.push(subtitle(card, item));
+    return embed;
   });
-  let left = 5000 - (url?.length ?? 0),
-    shown = 1;
-  for (const category of Object.keys(colors) as Card['category'][]) {
-    const group = list.slice(1).filter((c) => c.category === category);
-    if (!group.length) continue;
-    const size = list.length <= 5 ? 1 : 7;
-    for (let i = 0; i < group.length; i += size) {
-      if (embeds.length >= 10) break;
-      const slice = group.slice(i, i + size);
-      const thumbnail = artwork(slice[0].poster);
-      const lines: string[] = [];
-      for (const item of slice) {
-        const line = row(item);
-        if (line.length + 2 > left) break;
-        lines.push(line);
-        shown++;
-        left -= line.length + 2;
+  for (const [i, note] of notes.entries()) {
+    if (!note || note.length + 1 > budget) continue;
+    embeds[i].description += '\n' + note;
+    budget -= note.length + 1;
+  }
+  return { embeds, shown: embeds.length };
+}
+
+function grouped(cards: Card[], budget: number) {
+  const groups = (Object.keys(styles) as Card['category'][]).map(
+    (category) => ({
+      category,
+      cards: cards.filter((card) => card.category === category),
+      pages: [] as Embed[],
+    })
+  );
+  let count = 0,
+    shown = 0;
+  // Give every category a turn before a busy shelf consumes the whole message.
+  const longest = Math.max(...groups.map((group) => group.cards.length));
+  for (let i = 0; i < longest && budget > 2; i++) {
+    for (const group of groups) {
+      const card = group.cards[i];
+      if (!card) continue;
+      const item = details(card);
+      const name = [item.title, item.short].filter(Boolean).join(' · ');
+      const line = '• ' + linked(name, link(card));
+      let page = group.pages.at(-1);
+      const addPage =
+        !page || page.description.length + 1 + line.length > MAX_DESCRIPTION;
+      const title =
+        group.category + (group.pages.length ? ' (continuação)' : '');
+      const cost = line.length + (addPage ? title.length : 1);
+      if (cost > budget || (addPage && count === MAX_EMBEDS)) continue;
+      if (!page || addPage) {
+        page = {
+          color: styles[group.category].color,
+          title,
+          description: line,
+        };
+        group.pages.push(page);
+        count++;
+      } else {
+        page.description += '\n' + line;
       }
-      if (!lines.length) break;
-      embeds.push({
-        color: colors[category],
-        title: category + (i ? '  ·  ' + (1 + i / size) : ''),
-        description: lines.join('\n'),
-        thumbnail,
-      });
+      budget -= cost;
+      shown++;
     }
   }
-  const extra = cards.length - shown;
+  return { embeds: groups.flatMap((group) => group.pages), shown };
+}
+
+export function buildEmbeds(cards: Card[], recap: boolean, now = Date.now()) {
+  if (!cards.length) return [];
+  const releaseOrder = (card: Card) =>
+    typeof card.released === 'number' && Number.isFinite(card.released)
+      ? card.released
+      : -Number.MAX_VALUE;
+  const list = [...cards].sort((a, b) => releaseOrder(b) - releaseOrder(a));
+  const mode = recap ? 'ÚLTIMAS 24 HORAS' : 'NOVIDADES DO CATÁLOGO';
+  const banner =
+    'VENARYO · ' +
+    mode +
+    ' · ' +
+    list.length +
+    (list.length === 1 ? ' item' : ' itens');
+  const footer = recap
+    ? 'Datas informadas pelos catálogos'
+    : 'Atualização do catálogo';
+  const omitted = (n: number) => 'Mais ' + n + ' no catálogo · ';
+  const budget = MAX_TEXT - banner.length - footer.length;
+  const { embeds, shown } =
+    list.length <= MAX_EMBEDS
+      ? individual(list, budget)
+      : grouped(list, budget - omitted(list.length).length);
+
+  embeds[0].author = { name: banner };
   const last = embeds[embeds.length - 1];
   last.footer = {
-    text:
-      (extra ? 'Mais ' + extra + ' no catálogo    •    ' : '') +
-      'Venaryo    /    ' +
-      (recap ? 'Datas informadas pelos catálogos' : 'Novidades do catálogo'),
+    text: (shown < list.length ? omitted(list.length - shown) : '') + footer,
   };
   last.timestamp = new Date(now).toISOString();
   return embeds;
