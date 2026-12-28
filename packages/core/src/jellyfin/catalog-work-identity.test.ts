@@ -235,4 +235,24 @@ test('SQLite retains all opaque routes across pages and isolates profiles', asyn
       null
     );
   }
+  const mixed = item(
+    envelope(101, 202, 2024, 0, 0, 'legacy'),
+    'Shelter Season 2',
+    2024
+  );
+  const verified = item(
+    envelope(101, 201, 2024, 0, 0, 'legacy'),
+    'Shelter',
+    2024
+  );
+  assert.equal(
+    (await projectCatalogWorks(scope, [mixed], engine))[0].work,
+    undefined
+  );
+  const joined = await projectCatalogWorks(scope, [mixed, verified], engine);
+  assert.equal(joined.length, 1);
+  assert.equal(
+    joined[0].work?.members.find((m) => m.id === mixed.id)?.season,
+    1
+  );
 });

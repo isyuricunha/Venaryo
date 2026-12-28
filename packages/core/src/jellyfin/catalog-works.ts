@@ -19,7 +19,7 @@ import {
   identifyCatalogWork,
   catalogNikaProofs,
   possibleNikaAlias,
-  type CatalogIdentity,
+  nikaAliasCandidate,
   type CatalogMember,
   type CatalogWork,
 } from './catalog-work-identity.js';
@@ -266,9 +266,13 @@ async function getGroups(
       );
       const members: CatalogMember[] = [];
       for (const r of group) {
+        const parent =
+          r.numbering === 'show' && r.claims?.themoviedbId
+            ? { tmdbId: r.claims.themoviedbId }
+            : {};
         const hit = known.get(r.jid);
         if (hit) {
-          members.push(hit);
+          members.push({ ...hit, ...parent });
           continue;
         }
         const d = await decodeItemId(r.jid);
@@ -279,6 +283,7 @@ async function getGroups(
         )
           break;
         members.push({
+          ...parent,
           type: d.descriptor.t,
           id: d.descriptor.i,
           numbering: r.numbering,
@@ -369,16 +374,14 @@ export async function projectCatalogWorks(
       }
       if (found.size !== 1 || found.has(CONFLICT)) continue;
       const target = JSON.parse([...found][0]);
-      const candidates = x.records
-        .map((r) => identifyCatalogWork(x.item, [r], undefined, true))
-        .filter(
-          (c): c is CatalogIdentity =>
-            !!c &&
-            c.key === target.k &&
-            c.member.season === target.s &&
-            c.member.firstEpisode === target.e
-        );
-      if (candidates.length === 1) x.identity = candidates[0];
+      const c = nikaAliasCandidate(x.item, x.records);
+      if (
+        c &&
+        c.key === target.k &&
+        c.member.season === target.s &&
+        c.member.firstEpisode === target.e
+      )
+        x.identity = c;
     }
     const aliases = new Map<string, string>(),
       forward = new Map<string, string>(),

@@ -59,13 +59,24 @@ function memberSeason(member: CatalogMember, season: number): number {
     ? member.season
     : season;
 }
-function coordinates(member: CatalogMember, video: Video) {
+function coordinates(
+  member: CatalogMember,
+  video: Video,
+  absoluteBreak?: number
+) {
   if (
     !numbered(video.episode, 1) ||
     (video.season != null && !numbered(video.season, 0))
   )
     return;
   const local = video.season ?? 1;
+  if (local === 1 && absoluteBreak && video.episode > absoluteBreak)
+    return {
+      season: 2,
+      episode: video.episode - absoluteBreak,
+      local,
+      localEpisode: video.episode,
+    };
   const season = memberSeason(member, local);
   const offset =
     member.numbering === 'entry' &&
@@ -89,7 +100,11 @@ export function composeCatalogMeta(
       work.members.some((m) => same(m, member)) &&
       !meta.collection &&
       !hasProgrammeVideos(meta) &&
-      ((meta.type === member.type && meta.id === member.id) ||
+      ((meta.type === member.type &&
+        (meta.id === member.id ||
+          (member.numbering === 'show' &&
+            member.tmdbId &&
+            meta.id === 'tmdb:' + member.tmdbId))) ||
         work.members.some(
           (m) =>
             same(m, meta) &&
@@ -116,9 +131,21 @@ export function composeCatalogMeta(
     const unnumbered = new Map<string, Slot>();
     for (const { member, meta } of sorted) {
       const rawVideos = meta.videos ?? [];
+      // Blue Box has 25 episodes in its first season. The IMDb and AFHD
+      // feeds label S02E01..12 as S01E26..37. Keep their original video IDs
+      // and coordinates for playback and old links. Never renumber a feed
+      // that already declares season two or another show's absolute order.
+      const absoluteBreak =
+        (work.key === 'series:tt32639706' ||
+          work.key === 'series:tmdb:207347') &&
+        (member.numbering === 'show' || member.id.startsWith('afhd:')) &&
+        !rawVideos.some((v) => (v.season ?? 1) > 1) &&
+        rawVideos.some((v) => v.episode === 26)
+          ? 25
+          : undefined;
       for (const [index, v] of rawVideos.entries()) {
         if (!v.id) continue;
-        const coord = coordinates(member, v);
+        const coord = coordinates(member, v, absoluteBreak);
         if (!coord) {
           // Don't infer that video #2 in two different lists is the same cut.
           // Retain the original id; it may have no episode number at all.

@@ -10,6 +10,8 @@ export type CatalogMember = {
   type: string;
   id: string;
   numbering: 'show' | 'entry';
+  /** Verified alternative public parent ID returned by the metadata addon. */
+  tmdbId?: string;
   season?: number;
   firstEpisode?: number;
 };
@@ -450,24 +452,69 @@ export function catalogNikaProofs(
   }
   return [...accepted].slice(0, 128);
 }
+// Some Nika search responses carry a MAL ID and year for one season
+// alongside the AniList ID of a different season of that same show. Only
+// propose the MAL placement if both public parents agree. The caller must
+// also find an exact provider candidate already proved for that placement.
+export function nikaAliasCandidate(
+  item: MetaPreview,
+  records: readonly AnimeRecord[]
+) {
+  const packet = nika(item.id);
+  if (!packet || !packet.candidateKeys.length) return;
+  if (!packet.mal && !packet.anilist) {
+    const candidate = identifyCatalogWork(item, records, undefined, true);
+    if (
+      candidate &&
+      catalogEpisodeCoordinate(candidate.member, packet.season, packet.episode)
+    )
+      return candidate;
+    return;
+  }
+  if (
+    !packet.mal ||
+    !packet.anilist ||
+    !packet.year ||
+    packet.year !== catalogYear(item) ||
+    packet.episode ||
+    packet.season ||
+    keysFor(item).bad ||
+    !isTitle(item) ||
+    item.type === 'movie'
+  )
+    return;
+  const byMal = records.filter((r) => Number(r.ids.malId) === packet.mal);
+  const byAni = records.filter(
+    (r) => Number(r.ids.anilistId) === packet.anilist
+  );
+  if (byMal.length !== 1 || byAni.length !== 1) return;
+  const a = byMal[0],
+    b = byAni[0];
+  if (
+    a.rid === b.rid ||
+    a.type !== 'TV' ||
+    b.type !== 'TV' ||
+    a.animeSeason?.year !== packet.year ||
+    !a.ids.imdbId ||
+    !a.ids.themoviedbId ||
+    a.ids.imdbId !== b.ids.imdbId ||
+    a.ids.themoviedbId !== b.ids.themoviedbId ||
+    !placement(a) ||
+    !placement(b) ||
+    placement(a)?.season === placement(b)?.season
+  )
+    return;
+  const identity = identifyCatalogWork({ ...item, id: 'mal:' + packet.mal }, [
+    a,
+  ]);
+  if (!identity) return;
+  return { ...identity, member: { ...identity.member, id: item.id } };
+}
+
 export function possibleNikaAlias(
   item: MetaPreview,
   records: readonly AnimeRecord[]
 ): string[] {
-  const packet = nika(item.id);
-  if (
-    !packet ||
-    packet.mal ||
-    packet.anilist ||
-    !packet.episode ||
-    !packet.season
-  )
-    return [];
-  const identity = identifyCatalogWork(item, records, undefined, true);
-  if (
-    !identity ||
-    !catalogEpisodeCoordinate(identity.member, packet.season, packet.episode)
-  )
-    return [];
-  return proofs(packet, identity);
+  const candidate = nikaAliasCandidate(item, records);
+  return candidate ? proofs(nika(item.id)!, candidate) : [];
 }

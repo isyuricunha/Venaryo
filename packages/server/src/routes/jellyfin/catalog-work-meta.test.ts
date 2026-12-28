@@ -144,3 +144,29 @@ it('ignores a mismatched descriptor type, foreign work or collection and keeps m
     })
   ).toBeUndefined();
 });
+
+it('maps the continuous Blue Box grid to 25 + 12 and resolves the old absolute links', () => {
+  const show = { ...root, id: 'tt32639706', tmdbId: '207347' };
+  const group = { key: 'series:tt32639706', primary: show, members: [show, a] };
+  const feed = raw(
+    show,
+    Array.from({ length: 37 }, (_, i) => v('abs' + (i + 1), 1, i + 1))
+  );
+  feed.meta.id = 'tmdb:207347';
+  const meta = composeCatalogMeta(group, [feed, raw(a, [v('sub', 1, 12)])])!;
+  expect(meta.videos).toHaveLength(37);
+  expect(meta.videos?.filter((x) => x.season === 1)).toHaveLength(25);
+  const legacy = ep(show.id, 'abs37', 1, 37);
+  expect(mergedEpisode(meta, legacy)).toMatchObject({ season: 2, episode: 12 });
+  expect(catalogPlayTargets(meta, legacy)?.map((t) => t.videoId)).toEqual([
+    'abs37',
+    'sub',
+  ]);
+  expect(
+    catalogPlayTargets(meta, ep(show.id, 'abs12', 1, 12))?.map((t) => t.videoId)
+  ).toEqual(['abs12']);
+  const other = composeCatalogMeta({ ...group, key: 'series:tt12345' }, [
+    feed,
+  ])!;
+  expect(other.videos?.at(-1)?.season).toBe(1);
+});
