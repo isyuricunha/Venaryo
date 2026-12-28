@@ -30,6 +30,7 @@ const HOLD_WAIT: Duration = Duration::from_secs(120);
 const REJECTED_REQUEST: &str = "Download request rejected";
 const ACCESS_FILE_ERROR: &str = "Could not access download file";
 const DEVICE_ERROR: &str = "Download failed on device";
+const DOWNLOAD_BUSY: &str = "Download service temporarily busy";
 const VIDEO_EXTENSIONS: &[&str] = &[
     "mkv", "mp4", "m4v", "avi", "mov", "webm", "ts", "m2ts", "wmv", "flv", "mpg", "mpeg", "ogv",
     "3gp",
@@ -859,6 +860,7 @@ fn safe_download_error(error: &str) -> String {
         REJECTED_REQUEST
         | ACCESS_FILE_ERROR
         | DEVICE_ERROR
+        | DOWNLOAD_BUSY
         | "No space left on device"
         | "Permission denied"
         | "Read-only file system"
@@ -980,6 +982,26 @@ fn download_endpoint(url: &Url) -> bool {
             || parts[n - 1].eq_ignore_ascii_case("File"))
 }
 
+fn authenticated_download_control(url: &Url, headers: &BTreeMap<String, String>) -> bool {
+    let parts: Vec<_> = url.path().trim_end_matches('/').split('/').collect();
+    let n = parts.len();
+    let prepared = n >= 4
+        && parts[n - 4].eq_ignore_ascii_case("Venaryo")
+        && parts[n - 3].eq_ignore_ascii_case("Downloads")
+        && !parts[n - 2].is_empty()
+        && parts[n - 1].eq_ignore_ascii_case("File");
+    (download_endpoint(url) || prepared)
+        && (url
+            .query_pairs()
+            .any(|(name, value)| name.eq_ignore_ascii_case("ApiKey") && !value.trim().is_empty())
+            || headers.iter().any(|(name, value)| {
+                ["Authorization", "X-Emby-Token", "X-MediaBrowser-Token"]
+                    .iter()
+                    .any(|header| name.eq_ignore_ascii_case(header))
+                    && !value.trim().is_empty()
+            }))
+}
+
 fn resource_fingerprint(url: &Url, headers: &BTreeMap<String, String>) -> String {
     let mut hash = Sha256::new();
     let mut add = |value: &str| {
@@ -1061,6 +1083,16 @@ struct Reached {
     resource: String,
     from: u64,
     upstream: bool,
+    initial_control: bool,
+}
+
+impl Reached {
+    fn service_busy(&self) -> bool {
+        self.initial_control
+            && self.response.status() == 503
+            && single_header(self.response.headers(), "retry-after")
+                .is_some_and(|value| value.trim().parse::<u64>().is_ok())
+    }
 }
 
 /// All redirects are manual. First-party download requests use only their own
@@ -1147,6 +1179,9 @@ fn get(
                 upstream: marked
                     && address.origin() != initial.origin()
                     && !download_endpoint(&address),
+                // A redirected provider cannot impersonate the authenticated
+                // first-party control plane, even on a matching path.
+                initial_control: hop == 0 && authenticated_download_control(&initial, &scoped),
             });
         }
         if ![301, 302, 303, 307, 308].contains(&status.as_u16()) {
@@ -1255,6 +1290,9 @@ fn fetch(
             identity.as_ref(),
             stop,
         ) {
+            Ok(reached) if reached.service_busy() => {
+                return Err(Failure::Error(DOWNLOAD_BUSY.into()));
+            }
             Ok(reached) if reached.response.status() == 416 => {
                 return Err(Failure::Error("Source range was invalid".into()));
             }
@@ -2239,6 +2277,81 @@ mod tests {
             );
             assert!(external.recv_timeout(Duration::from_millis(150)).is_err());
         }
+    }
+
+    #[test]
+    fn authenticated_initial_busy_is_not_a_provider_failure() {
+        let response = (
+            "503 Service Unavailable".to_owned(),
+            "Retry-After: 1\r\nContent-Length: 0\r\n".to_owned(),
+            vec![],
+        );
+        let empty = BTreeMap::new();
+        for (path, label) in [
+            ("/Items/test/Download?ApiKey=fixture-only", "item"),
+            ("/Items/test/File?ApiKey=fixture-only", "item-file"),
+            (
+                "/Venaryo/Downloads/test/File?ApiKey=fixture-only",
+                "artifact",
+            ),
+        ] {
+            let (origin, requests) = capture_server(vec![response.clone()]);
+            let p = test_path(label);
+            let result = fetch(
+                &agent(),
+                DownloadRequest::new(&format!("{origin}{path}"), &empty, None),
+                &p,
+                &AtomicBool::new(false),
+                true,
+                |_, _| {},
+            );
+            assert!(matches!(result, Err(Failure::Error(error)) if error == DOWNLOAD_BUSY));
+            assert!(receive(&requests).contains("apikey=fixture-only"));
+            assert!(!p.exists() && !part_of(&p).exists());
+            fs::remove_dir_all(p.parent().unwrap()).unwrap();
+        }
+        assert_eq!(safe_download_error(DOWNLOAD_BUSY), DOWNLOAD_BUSY);
+
+        // A non-server URL or unauthenticated lookalike keeps the source 503.
+        for path in ["/Items/test/Download", "/provider/file?ApiKey=fixture-only"] {
+            let (origin, _) = capture_server(vec![response.clone()]);
+            let reached = get(
+                &agent(),
+                &format!("{origin}{path}"),
+                &empty,
+                None,
+                0,
+                None,
+                &AtomicBool::new(false),
+            )
+            .ok()
+            .unwrap();
+            assert_eq!(reached.response.status(), 503);
+            assert!(!reached.service_busy());
+        }
+        // Even a deliberately matching path, query, and Retry-After after
+        // a provider redirect must not be labelled first-party busy.
+        let (provider, _) = capture_server(vec![response]);
+        let (entry, _) = capture_server(vec![(
+            "302 Found".into(),
+            format!(
+                "Location: {provider}/Items/test/Download?ApiKey=provider-fixture\r\nX-Venaryo-Download-Source: 1\r\nContent-Length: 0\r\n"
+            ),
+            vec![],
+        )]);
+        let reached = get(
+            &agent(),
+            &format!("{entry}/Items/test/Download?ApiKey=fixture-only"),
+            &empty,
+            Some(&empty),
+            0,
+            None,
+            &AtomicBool::new(false),
+        )
+        .ok()
+        .unwrap();
+        assert_eq!(reached.response.status(), 503);
+        assert!(!reached.service_busy());
     }
 
     #[test]
