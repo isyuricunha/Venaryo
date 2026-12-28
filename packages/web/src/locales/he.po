@@ -5877,6 +5877,10 @@ msgstr "האפליקציה נסגרה באופן בלתי צפוי"
 msgid "The app did not answer"
 msgstr "האפליקציה לא הגיבה"
 
+#: src/lib/downloads/index.ts
+msgid "The app rejected the download request. Try again."
+msgstr ""
+
 #: src/app/settings/downloads.tsx
 msgid "The app saves what you download and plays it without a connection."
 msgstr "האפליקציה שומרת את הקבצים שהורדת ומאפשרת לצפות בהם גם ללא חיבור."
@@ -5909,12 +5913,24 @@ msgstr "ברירת המחדל לכל המכשירים. מכשיר שישנה א�
 msgid "The default for every profile. A profile that changes it keeps its own."
 msgstr "ברירת המחדל לכל הפרופילים. פרופיל שישנה אותה ישמור ערך משלו."
 
+#: src/lib/downloads/index.ts
+msgid "The device could not save the download. Check the storage and permissions."
+msgstr ""
+
 #: src/app/settings/account.tsx
 msgid "The device is signed in"
 msgstr "המכשיר מחובר לחשבון"
 
 #: src/app/sign-in/page.tsx
 msgid "The Discord account limit has been reached. Contact the administrator."
+msgstr ""
+
+#: src/lib/downloads/index.ts
+msgid "The download failed. Try again."
+msgstr ""
+
+#: src/lib/downloads/index.ts
+msgid "The download server returned HTTP {status}"
 msgstr ""
 
 #: src/lib/party/party.ts
@@ -6194,6 +6210,10 @@ msgstr "עבה"
 #: src/app/settings/subtitles.tsx
 msgid "Thin"
 msgstr "דק"
+
+#: src/lib/downloads/index.ts
+msgid "This app cannot download this type of source"
+msgstr ""
 
 #: src/app/settings/audio.tsx
 msgid "This app decodes Dolby and DTS audio itself, which loses Atmos."

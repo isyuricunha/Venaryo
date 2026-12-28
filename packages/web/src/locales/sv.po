@@ -5897,6 +5897,10 @@ msgstr ""
 msgid "The app did not answer"
 msgstr ""
 
+#: src/lib/downloads/index.ts
+msgid "The app rejected the download request. Try again."
+msgstr ""
+
 #: src/app/settings/downloads.tsx
 msgid "The app saves what you download and plays it without a connection."
 msgstr ""
@@ -5929,12 +5933,24 @@ msgstr ""
 msgid "The default for every profile. A profile that changes it keeps its own."
 msgstr ""
 
+#: src/lib/downloads/index.ts
+msgid "The device could not save the download. Check the storage and permissions."
+msgstr ""
+
 #: src/app/settings/account.tsx
 msgid "The device is signed in"
 msgstr ""
 
 #: src/app/sign-in/page.tsx
 msgid "The Discord account limit has been reached. Contact the administrator."
+msgstr ""
+
+#: src/lib/downloads/index.ts
+msgid "The download failed. Try again."
+msgstr ""
+
+#: src/lib/downloads/index.ts
+msgid "The download server returned HTTP {status}"
 msgstr ""
 
 #: src/lib/party/party.ts
@@ -6213,6 +6229,10 @@ msgstr ""
 
 #: src/app/settings/subtitles.tsx
 msgid "Thin"
+msgstr ""
+
+#: src/lib/downloads/index.ts
+msgid "This app cannot download this type of source"
 msgstr ""
 
 #: src/app/settings/audio.tsx

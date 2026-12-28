@@ -5891,6 +5891,10 @@ msgstr "O app foi fechado inesperadamente"
 msgid "The app did not answer"
 msgstr "O app não respondeu"
 
+#: src/lib/downloads/index.ts
+msgid "The app rejected the download request. Try again."
+msgstr "O aplicativo rejeitou a solicitação de download. Tente novamente."
+
 #: src/app/settings/downloads.tsx
 msgid "The app saves what you download and plays it without a connection."
 msgstr "O app salva o que você baixa e reproduz sem conexão."
@@ -5923,6 +5927,10 @@ msgstr "Padrão para todos os dispositivos. Cada um mantém suas alterações."
 msgid "The default for every profile. A profile that changes it keeps its own."
 msgstr "Padrão para todos os perfis. Cada um mantém suas alterações."
 
+#: src/lib/downloads/index.ts
+msgid "The device could not save the download. Check the storage and permissions."
+msgstr "O dispositivo não conseguiu salvar o download. Verifique o armazenamento e as permissões."
+
 #: src/app/settings/account.tsx
 msgid "The device is signed in"
 msgstr "Dispositivo autorizado"
@@ -5930,6 +5938,14 @@ msgstr "Dispositivo autorizado"
 #: src/app/sign-in/page.tsx
 msgid "The Discord account limit has been reached. Contact the administrator."
 msgstr "O limite de contas do Discord foi atingido. Fale com o administrador."
+
+#: src/lib/downloads/index.ts
+msgid "The download failed. Try again."
+msgstr "O download falhou. Tente novamente."
+
+#: src/lib/downloads/index.ts
+msgid "The download server returned HTTP {status}"
+msgstr "O servidor de download retornou HTTP {status}"
 
 #: src/lib/party/party.ts
 msgid "The host removed you from the party."
@@ -6210,6 +6226,10 @@ msgstr "Grosso"
 #: src/app/settings/subtitles.tsx
 msgid "Thin"
 msgstr "Fino"
+
+#: src/lib/downloads/index.ts
+msgid "This app cannot download this type of source"
+msgstr "O aplicativo não consegue baixar este tipo de fonte"
 
 #: src/app/settings/audio.tsx
 msgid "This app decodes Dolby and DTS audio itself, which loses Atmos."

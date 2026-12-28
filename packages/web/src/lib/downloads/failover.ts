@@ -14,6 +14,7 @@ export type DownloadAttempt = {
   lastSourceError?: string;
   /** Source failure of the terminal job still attached to the download. */
   terminalSourceError?: string;
+  terminalAdmissionRejected?: true;
   requested?: string;
   requestedAlias?: string;
   retired: string[];
@@ -135,6 +136,31 @@ export function sourceDownloadFailed(
   return sourceDownloadFailure(error) !== undefined;
 }
 
+/** Native failures outside the source policy have a separate sanitized
+ * classification. Unknown text, paths, and URLs are never shown verbatim. */
+export function localDownloadFailure(
+  error: string | null | undefined
+):
+  | { kind: 'http'; status: number }
+  | { kind: 'storage' | 'admission' | 'unsupported' | 'unknown' }
+  | undefined {
+  if (!error) return;
+  const http = /^The server answered ([1-5][0-9]{2})$/.exec(error);
+  if (http) return { kind: 'http', status: Number(http[1]) };
+  if (error === 'Download request rejected') return { kind: 'admission' };
+  if (error === "this app can't download torrents or usenet releases")
+    return { kind: 'unsupported' };
+  if (
+    /^(?:Could not (?:create download folder|read download file|open download file|save download identity|write download file|remove download identity)|No space left on device|permission denied)$/i.test(
+      error
+    )
+  )
+    return { kind: 'storage' };
+  // Native legacy I/O errors may append a local name or path; do not return it.
+  if (/^Could not save .+$/i.test(error)) return { kind: 'storage' };
+  return { kind: 'unknown' };
+}
+
 /** Existing queues predate delivery fingerprints. Only a recorded exact
  * source key or non-item slot can establish an initial automatic attempt. */
 export function legacyDownloadAttempt(
@@ -195,6 +221,7 @@ export function retireFailedAttempt(
         undefined,
       lastSourceError: job.error ?? undefined,
       terminalSourceError: undefined,
+      terminalAdmissionRejected: undefined,
       retired: [...attempt.retired, job.id],
     },
   };
@@ -228,6 +255,7 @@ export function restartDownloadAttempt(
     download.job &&
     !sourceDownloadFailed(attempt?.terminalSourceError) &&
     !sourceDownloadFailed(download.error) &&
+    !attempt?.terminalAdmissionRejected &&
     download.error !== 'Download request rejected' &&
     !(attempt?.exhausted && attempt.tried.length >= DOWNLOAD_ATTEMPT_LIMIT)
   )
@@ -257,6 +285,20 @@ export function restartDownloadAttempt(
       ],
     },
   };
+}
+
+/** A native snapshot may arrive while IndexedDB still contains the previous
+ * attempt. Only collect retired IDs after the retirement was persisted. */
+export function retiredDownloadJobs(
+  download: Download,
+  reported: { has(id: string): boolean },
+  removed: ReadonlySet<string>,
+  persisting: boolean
+): string[] {
+  if (persisting) return [];
+  return (download.failover?.retired ?? []).filter(
+    (id) => reported.has(id) && !removed.has(id)
+  );
 }
 
 /** A removed or manually replaced unresolved leader must release its batch.

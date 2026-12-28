@@ -13,6 +13,8 @@ import {
   nextDownloadSource,
   sourceDownloadFailed,
   sourceDownloadFailure,
+  localDownloadFailure,
+  retiredDownloadJobs,
   legacyDownloadAttempt,
   sourceKey,
   promoteDownloadBatches,
@@ -535,5 +537,62 @@ test('explicit retry renews known source and admission failures, not auth/storag
       },
     }),
     undefined
+  );
+});
+
+test('retired workers are never removed during an optimistic, undurable queue update', () => {
+  const old = {
+    ...base,
+    job,
+    failover: { ...downloadAttempt(), retired: ['earlier-job'] },
+  };
+  const optimistic = {
+    ...old,
+    failover: { ...old.failover, retired: ['earlier-job', job.id] },
+  };
+  const reported = new Set(['earlier-job', job.id]);
+  assert.deepEqual(
+    retiredDownloadJobs(optimistic, reported, new Set(), true),
+    []
+  );
+  // Failed persistence restored the old entry: the native job remains intact.
+  assert.deepEqual(retiredDownloadJobs(old, reported, new Set(), false), [
+    'earlier-job',
+  ]);
+  // Successfully persisted: the old transfer is now eligible for cleanup.
+  assert.deepEqual(
+    retiredDownloadJobs(optimistic, reported, new Set(['earlier-job']), false),
+    [job.id]
+  );
+});
+
+test('native non-source error labels discard unbounded text without changing fallback policy', () => {
+  const unknown =
+    'private URL https://example.invalid/token or path /device/private';
+  assert.deepEqual(localDownloadFailure(unknown), { kind: 'unknown' });
+  assert.deepEqual(localDownloadFailure('Could not save /device/private'), {
+    kind: 'storage',
+  });
+  assert.deepEqual(localDownloadFailure('The server answered 401'), {
+    kind: 'http',
+    status: 401,
+  });
+  assert.deepEqual(localDownloadFailure('Download request rejected'), {
+    kind: 'admission',
+  });
+  assert.equal(sourceDownloadFailed(unknown), false);
+  assert.equal(sourceDownloadFailed('Download request rejected'), false);
+  const rejected = {
+    ...base,
+    job,
+    error: 'Localized rejection',
+    failover: {
+      ...downloadAttempt(),
+      terminalAdmissionRejected: true as const,
+    },
+  };
+  assert.equal(
+    restartDownloadAttempt(rejected)?.failover?.refreshOnRetry,
+    true
   );
 });

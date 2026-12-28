@@ -5877,6 +5877,10 @@ msgstr "L'app si è chiusa inaspettatamente"
 msgid "The app did not answer"
 msgstr "L'app non ha risposto"
 
+#: src/lib/downloads/index.ts
+msgid "The app rejected the download request. Try again."
+msgstr ""
+
 #: src/app/settings/downloads.tsx
 msgid "The app saves what you download and plays it without a connection."
 msgstr "L'app salva cosa scarichi e riproduci senza una connessione."
@@ -5909,12 +5913,24 @@ msgstr "Il valore predefinito per ogni dispositivo. Un dispositivo che lo modifi
 msgid "The default for every profile. A profile that changes it keeps its own."
 msgstr "Il valore predefinito per ogni profilo. Un profilo che lo modifica mantiene il proprio."
 
+#: src/lib/downloads/index.ts
+msgid "The device could not save the download. Check the storage and permissions."
+msgstr ""
+
 #: src/app/settings/account.tsx
 msgid "The device is signed in"
 msgstr "Il dispositivo ha effettuato l'accesso"
 
 #: src/app/sign-in/page.tsx
 msgid "The Discord account limit has been reached. Contact the administrator."
+msgstr ""
+
+#: src/lib/downloads/index.ts
+msgid "The download failed. Try again."
+msgstr ""
+
+#: src/lib/downloads/index.ts
+msgid "The download server returned HTTP {status}"
 msgstr ""
 
 #: src/lib/party/party.ts
@@ -6194,6 +6210,10 @@ msgstr "Spesso"
 #: src/app/settings/subtitles.tsx
 msgid "Thin"
 msgstr "Sottile"
+
+#: src/lib/downloads/index.ts
+msgid "This app cannot download this type of source"
+msgstr ""
 
 #: src/app/settings/audio.tsx
 msgid "This app decodes Dolby and DTS audio itself, which loses Atmos."

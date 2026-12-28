@@ -17,6 +17,8 @@ import {
   nextDownloadSource,
   sourceDownloadFailed,
   sourceDownloadFailure,
+  localDownloadFailure,
+  retiredDownloadJobs,
   legacyDownloadAttempt,
   type SourceDownloadFailure,
   sourceKey,
@@ -127,7 +129,24 @@ function nativeFailureText(
   error: string | null | undefined
 ): string | undefined {
   const known = sourceDownloadFailure(error);
-  return known ? localizedSourceFailure(known) : (error ?? undefined);
+  if (known) return localizedSourceFailure(known);
+  const local = localDownloadFailure(error);
+  switch (local?.kind) {
+    case 'http': {
+      const status = local.status;
+      return t`The download server returned HTTP ${status}`;
+    }
+    case 'storage':
+      return t`The device could not save the download. Check the storage and permissions.`;
+    case 'admission':
+      return t`The app rejected the download request. Try again.`;
+    case 'unsupported':
+      return t`This app cannot download this type of source`;
+    case 'unknown':
+      return t`The download failed. Try again.`;
+    default:
+      return undefined;
+  }
 }
 
 function versionOf(source: SourceInfo): Download['version'] {
@@ -212,6 +231,7 @@ async function place(
           lookupErrors: 0,
           refreshOnRetry: undefined,
           terminalSourceError: undefined,
+          terminalAdmissionRejected: undefined,
           tried: [...failover.tried, sourceKey(source)],
           triedAliases: [...(failover.triedAliases ?? []), sourceAlias(source)],
         },
@@ -521,9 +541,9 @@ function onHostEvent(
       d.base === viewer.base &&
       d.userId === viewer.userId;
     const failover = d.failover;
-    for (const id of failover?.retired ?? []) {
-      if (reported.has(id) && !retired.has(id)) clean.push(id);
-    }
+    clean.push(
+      ...retiredDownloadJobs(d, reported, retired, retiring.has(d.id))
+    );
     // Never map a retired worker's update onto its replacement.
     const job = d.job && reported.get(d.job.id);
     if (job) {
@@ -575,9 +595,12 @@ function onHostEvent(
         job.state === 'failed' && sourceDownloadFailed(job.error)
           ? (job.error ?? undefined)
           : undefined;
+      const terminalAdmissionRejected =
+        job.state === 'failed' &&
+        localDownloadFailure(job.error)?.kind === 'admission';
       const observed =
         failover ??
-        (terminalSourceError
+        (terminalSourceError || terminalAdmissionRejected
           ? (legacyDownloadAttempt(d) ?? downloadAttempt())
           : undefined);
       const exhausted =
@@ -602,7 +625,14 @@ function onHostEvent(
               failover: {
                 ...observed,
                 terminalSourceError,
-                ...(exhausted && { exhausted: true }),
+                terminalAdmissionRejected: terminalAdmissionRejected
+                  ? true
+                  : undefined,
+                ...(exhausted
+                  ? { exhausted: true }
+                  : job.state === 'failed' && !terminalSourceError
+                    ? { exhausted: undefined }
+                    : {}),
                 ...(terminalSourceError && {
                   firstSourceError:
                     observed.firstSourceError ??
@@ -619,6 +649,8 @@ function onHostEvent(
         patch.error !== d.error ||
         patch.failover?.terminalSourceError !==
           d.failover?.terminalSourceError ||
+        patch.failover?.terminalAdmissionRejected !==
+          d.failover?.terminalAdmissionRejected ||
         local?.video !== d.local?.video ||
         (patch.state !== 'downloading' && patch.bytes !== d.bytes)
       )
