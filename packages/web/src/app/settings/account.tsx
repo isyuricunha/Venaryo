@@ -22,6 +22,7 @@ import { serverAddress } from '@/lib/jellyfin/servers';
 import { settings, useSetting } from '@/lib/settings';
 import { useServerInfo } from '@/lib/jellyfin/server-info';
 import { UserAvatar } from '@/components/user-avatar';
+import { DeviceSessionsDialog } from './_components/device-sessions';
 import { SettingsCard, SettingsRow } from './_components/settings-card';
 
 export function AccountSection() {
@@ -48,6 +49,7 @@ export function AccountSection() {
   });
   const [approving, setApproving] = React.useState(false);
   const [changingPin, setChangingPin] = React.useState(false);
+  const [managingDevices, setManagingDevices] = React.useState(false);
   const minimum = (user as AiostreamsUser).aiostreams?.selfPinMinimum;
 
   return (
@@ -134,6 +136,20 @@ export function AccountSection() {
             </Button>
           </SettingsRow>
         )}
+        {!!info.features.viewerSessions && (
+          <SettingsRow
+            label={t`Devices and sessions`}
+            help={t`See where you are signed in and sign out other devices.`}
+          >
+            <Button
+              intent="gray-outline"
+              className={button}
+              onClick={() => setManagingDevices(true)}
+            >
+              <Trans>Manage devices</Trans>
+            </Button>
+          </SettingsRow>
+        )}
         {quickConnect.data && (
           <SettingsRow
             label={t`Quick Connect`}
@@ -184,6 +200,9 @@ export function AccountSection() {
           minimum={minimum}
           onClose={() => setChangingPin(false)}
         />
+      )}
+      {managingDevices && (
+        <DeviceSessionsDialog onClose={() => setManagingDevices(false)} />
       )}
       <QuickConnectDialog
         open={approving}

@@ -14,6 +14,7 @@ import {
   isConfigUuid,
   isEncrypted,
   JellyfinAddressRepository,
+  DirectMediaSessionRepository,
   PROFILE_PIN_PATTERN,
   isOwner,
   ownerOf,
@@ -281,6 +282,11 @@ export interface TokenUser {
 export async function userForToken(token: string): Promise<TokenUser | null> {
   const payload = readToken(token);
   if (!payload || payload.a || discordRestriction(payload.u, payload.iat))
+    return null;
+  if (
+    payload.s !== undefined &&
+    !(await DirectMediaSessionRepository.activeFor(payload.s, payload.u))
+  )
     return null;
   // Resolved rather than verified: see `resolveConfigFor`.
   const resolved = await resolveConfigFor(payload.u, payload.p);
@@ -719,6 +725,11 @@ export async function venaryoFreshContext(
   const payload = readToken(token);
   if (!payload || payload.a || discordRestriction(payload.u, payload.iat))
     return undefined;
+  if (
+    payload.s !== undefined &&
+    !(await DirectMediaSessionRepository.activeFor(payload.s, payload.u))
+  )
+    return undefined;
   const picked = /^\/jellyfin\/(p|u)\/([a-z0-9][a-z0-9_-]*)$/.exec(req.baseUrl);
   if (picked) {
     const mount =
@@ -849,6 +860,26 @@ export const jellyfinContext: RequestHandler = async (req, res, next) => {
       return;
     }
 
+    if (
+      payload &&
+      !payload.a &&
+      payload.s !== undefined &&
+      !(await DirectMediaSessionRepository.activeFor(payload.s, uuid))
+    ) {
+      // Logout can race the browser's independent direct-media revoke request.
+      if (
+        req.method === 'POST' &&
+        req.path.toLowerCase() === '/sessions/logout'
+      ) {
+        res.status(204).end();
+      } else if (isAnonymousOk(req.path)) {
+        req.jfClient = client;
+        next();
+      } else {
+        res.status(401).json({ Message: 'Sign in again' });
+      }
+      return;
+    }
     if (discordRestriction(uuid, payload?.iat) === 'reauth') {
       res.status(401).json({ Message: 'Sign in with Discord again' });
       return;
@@ -879,6 +910,27 @@ export const jellyfinContext: RequestHandler = async (req, res, next) => {
         return;
       }
       res.status(401).json({ Message: 'Invalid credentials' });
+      return;
+    }
+    if (
+      payload &&
+      !payload.a &&
+      payload.s !== undefined &&
+      !(await DirectMediaSessionRepository.touch(payload.s, ctx.uuid, {
+        profileId: ctx.profile.id,
+        device: client.device,
+        client: client.name,
+        version: client.version,
+      }))
+    ) {
+      if (
+        req.method === 'POST' &&
+        req.path.toLowerCase() === '/sessions/logout'
+      ) {
+        res.status(204).end();
+      } else {
+        res.status(401).json({ Message: 'Sign in again' });
+      }
       return;
     }
     req.jf = ctx;

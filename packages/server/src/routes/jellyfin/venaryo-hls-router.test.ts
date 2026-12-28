@@ -62,6 +62,7 @@ async function harness({
   maxSessions = 2,
   cleanupTimeoutMs,
   direct = false,
+  trackLogin = false,
   beforeAuthenticate,
   beforeResolve,
 }: {
@@ -71,6 +72,7 @@ async function harness({
   maxSessions?: number;
   cleanupTimeoutMs?: number;
   direct?: boolean;
+  trackLogin?: boolean;
   beforeAuthenticate?: (viewer: typeof owner) => Promise<void>;
   beforeResolve?: (signal: AbortSignal) => Promise<void>;
 } = {}) {
@@ -136,6 +138,7 @@ async function harness({
     };
   });
   let current = true;
+  const revokedLogins = new Set<string>();
   const identify = (req: express.Request) => {
     const authorization = req.get('Authorization');
     if (authorization === 'Fixture owner') return owner;
@@ -146,7 +149,15 @@ async function harness({
     const viewer = identify(req);
     if (!viewer) return undefined;
     await beforeAuthenticate?.(viewer);
-    return { owner: viewer, snapshot, revision: 'revision-one' };
+    return {
+      owner: viewer,
+      snapshot,
+      revision: 'revision-one',
+      ...(trackLogin && {
+        loginSessionId:
+          viewer === owner ? 'fixture-login-one' : 'fixture-login-other',
+      }),
+    };
   });
   const observeRelay = vi.fn<(outcome: string) => void>();
   const bytes = Buffer.from('fixture-media-representation');
@@ -214,7 +225,11 @@ async function harness({
         };
       },
     }),
-    isCurrent: async () => current,
+    isCurrent: async (entitlement: { loginSessionId?: string }) =>
+      current &&
+      (!trackLogin ||
+        (!!entitlement.loginSessionId &&
+          !revokedLogins.has(entitlement.loginSessionId))),
   };
   const hls = createVenaryoHlsRouter(options);
   cleanups.push(() => hls.close().catch(() => {}));
@@ -238,8 +253,8 @@ async function harness({
       headers: { Authorization: identity, 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
-  async function grant() {
-    const result = await prepare();
+  async function grant(identity?: string) {
+    const result = await prepare(play, identity);
     expect(result.status).toBe(200);
     expect(result.headers.get('Cache-Control')).toBe('no-store');
     const cookie = result.headers.get('Set-Cookie')!.split(';', 1)[0];
@@ -269,6 +284,7 @@ async function harness({
       now += ms;
       tickLease();
     },
+    revokeLogin: (id: string) => revokedLogins.add(id),
     denyRevision: () => {
       current = false;
     },
@@ -418,6 +434,25 @@ describe('Venaryo Jellyfin HTTP/HLS adapter', () => {
     expect((await web(path, { headers: { Cookie: cookie } })).status).toBe(404);
     await hls.revokeViewer(owner);
     expect(release).toHaveBeenCalledOnce();
+  });
+
+  it('rechecks the tracked login behind a cookie-only HLS asset without revoking another device', async () => {
+    const { web, grant, revokeLogin } = await harness({ trackLogin: true });
+    const first = await grant();
+    const other = await grant('Fixture other');
+    expect(
+      (await web(first.path, { headers: { Cookie: first.cookie } })).status
+    ).toBe(200);
+    expect(
+      (await web(other.path, { headers: { Cookie: other.cookie } })).status
+    ).toBe(200);
+    revokeLogin('fixture-login-one');
+    expect(
+      (await web(first.path, { headers: { Cookie: first.cookie } })).status
+    ).toBe(404);
+    expect(
+      (await web(other.path, { headers: { Cookie: other.cookie } })).status
+    ).toBe(200);
   });
 
   it('only renews the lease or stops the job for the authenticated session owner', async () => {

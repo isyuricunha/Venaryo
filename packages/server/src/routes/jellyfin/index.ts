@@ -20,6 +20,7 @@ import usersRouter from './users.js';
 import quickConnectRouter from './quickconnect.js';
 import segmentsRouter from './segments.js';
 import noticesRouter from './notices.js';
+import viewerSessionsRouter from './viewer-sessions.js';
 import stubsRouter from './stubs.js';
 import liveTvRouter from './livetv.js';
 import syncPlayRouter from './syncplay.js';
@@ -216,6 +217,7 @@ export function createJellyfinRouter(): Router {
   router.use(venaryoPlaybackRouter);
   router.use(jellyfinContext);
   router.use('/Venaryo/Notices', noticesRouter);
+  router.use('/Venaryo/Sessions', viewerSessionsRouter);
   router.use(webRouter);
   router.use(systemRouter);
   router.use(syncPlayRouter);

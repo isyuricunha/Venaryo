@@ -15,6 +15,7 @@ export type Feature =
   | 'notices'
   | 'discovery'
   | 'deviceNotices'
+  | 'viewerSessions'
   | 'playedUpTo'
   | 'dropped'
   | 'refreshVersions'

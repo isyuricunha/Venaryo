@@ -25,9 +25,21 @@ type Target = Parameters<VenaryoPlaybackSessions['issue']>[1];
 interface PlaybackProof<Snapshot> {
   readonly owner: Owner;
   readonly revision: string;
+  readonly loginSessionId?: string;
   /** The same fresh, authenticated snapshot that produced revision. */
   readonly snapshot: Snapshot;
 }
+
+const entitlementOf = (
+  proof: PlaybackProof<unknown>
+): VenaryoWebEntitlement => ({
+  uuid: proof.owner.uuid,
+  profileId: proof.owner.profile.id,
+  revision: proof.revision,
+  ...(proof.loginSessionId !== undefined && {
+    loginSessionId: proof.loginSessionId,
+  }),
+});
 
 export interface VenaryoNamedPlayRequest {
   readonly target: Target;
@@ -455,13 +467,8 @@ export function createVenaryoHlsRouter<Snapshot>(options: Options<Snapshot>): {
       )
         return;
       try {
-        const { owner, revision } = verifiedProof;
         if (
-          (await options.isCurrent({
-            uuid: owner.uuid,
-            profileId: owner.profile.id,
-            revision,
-          })) &&
+          (await options.isCurrent(entitlementOf(verifiedProof))) &&
           !closed &&
           (loggedOut.get(viewer) ?? 0) <= performance.now() &&
           !controller.signal.aborted &&
@@ -528,11 +535,7 @@ export function createVenaryoHlsRouter<Snapshot>(options: Options<Snapshot>): {
         return;
       }
       if (
-        (await options.isCurrent({
-          uuid: verified.owner.uuid,
-          profileId: verified.owner.profile.id,
-          revision: verified.revision,
-        })) !== true ||
+        (await options.isCurrent(entitlementOf(verified))) !== true ||
         closed ||
         controller.signal.aborted
       ) {
@@ -568,11 +571,7 @@ export function createVenaryoHlsRouter<Snapshot>(options: Options<Snapshot>): {
         prepared,
         mountPath: req.baseUrl,
         revision: verified.revision,
-        entitlement: {
-          uuid: verified.owner.uuid,
-          profileId: verified.owner.profile.id,
-          revision: verified.revision,
-        },
+        entitlement: entitlementOf(verified),
         controller,
         expiresAt: performance.now() + options.sessionTtlMs,
         timer: setTimeout(
@@ -662,11 +661,7 @@ export function createVenaryoHlsRouter<Snapshot>(options: Options<Snapshot>): {
       return;
     }
     try {
-      const current = await options.isCurrent({
-        uuid: verified.owner.uuid,
-        profileId: verified.owner.profile.id,
-        revision: entry.revision,
-      });
+      const current = await options.isCurrent(entry.entitlement);
       if (current !== true || entries.get(resource.playSessionId) !== entry) {
         res.status(404).end();
         return;
@@ -751,7 +746,13 @@ export function createVenaryoHlsRouter<Snapshot>(options: Options<Snapshot>): {
           cookieHeader: req.get('Cookie'),
           headerAuth: existingAuth,
         },
-        (entitlement) => options.isCurrent(entitlement)
+        (entitlement) =>
+          options.isCurrent({
+            ...entitlement,
+            ...(entry.entitlement.loginSessionId !== undefined && {
+              loginSessionId: entry.entitlement.loginSessionId,
+            }),
+          })
       );
     if (!(await allowed()) || entry.controller.signal.aborted) {
       res.status(404).end();

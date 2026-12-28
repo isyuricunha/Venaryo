@@ -8,6 +8,8 @@ import {
   preparePlaybackAttempts,
   TICKS_PER_MS,
   UserRepository,
+  DirectMediaSessionRepository,
+  readToken,
   type HealthSource,
   type ExactSourceObservation,
 } from '@aiostreams/core';
@@ -153,7 +155,11 @@ export function initializeVenaryoPlayback(): void {
           /^\/Items\/[0-9a-f]{32}\/Venaryo\/Prepare$/.test(req.path)
       );
       return accepted
-        ? { ...accepted, snapshot: accepted.snapshot }
+        ? {
+            ...accepted,
+            snapshot: accepted.snapshot,
+            loginSessionId: readToken(accepted.owner.token)?.s,
+          }
         : undefined;
     },
     async prepareExactSource(
@@ -638,14 +644,22 @@ export function initializeVenaryoPlayback(): void {
                 if (!retained) owned.abort();
               }
             },
-            isCurrent: (authority) =>
-              viewerDenial(owner.uuid, owner.profile.id)
-                ? Promise.resolve(false)
-                : UserRepository.isAuthorizationRevisionCurrent(
-                    owner.uuid,
-                    owner.profile.id,
-                    authority.revision
-                  ),
+            isCurrent: async (authority) => {
+              const login = readToken(owner.token)?.s;
+              return (
+                !viewerDenial(owner.uuid, owner.profile.id) &&
+                (login === undefined ||
+                  (await DirectMediaSessionRepository.activeFor(
+                    login,
+                    owner.uuid
+                  ))) &&
+                (await UserRepository.isAuthorizationRevisionCurrent(
+                  owner.uuid,
+                  owner.profile.id,
+                  authority.revision
+                ))
+              );
+            },
             prepareRanked: preparePlaybackAttempts,
           },
           AUTO_PREPARATION_LIMITS,
@@ -656,14 +670,15 @@ export function initializeVenaryoPlayback(): void {
           : undefined;
       },
     }),
-    isCurrent: ({ uuid, profileId, revision }) =>
-      viewerDenial(uuid, profileId)
-        ? Promise.resolve(false)
-        : UserRepository.isAuthorizationRevisionCurrent(
-            uuid,
-            profileId,
-            revision
-          ),
+    isCurrent: async ({ uuid, profileId, revision, loginSessionId }) =>
+      !viewerDenial(uuid, profileId) &&
+      (loginSessionId === undefined ||
+        (await DirectMediaSessionRepository.activeFor(loginSessionId, uuid))) &&
+      (await UserRepository.isAuthorizationRevisionCurrent(
+        uuid,
+        profileId,
+        revision
+      )),
   });
   mounted = { origin: origin.origin, automatic, hls, runtime };
 }

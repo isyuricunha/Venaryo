@@ -286,7 +286,12 @@ export async function authenticationResult(
   // Switching a profile is not a fresh sign-in and must not revive logged-out media access.
   const session =
     opts.inheritMediaSessionFrom === undefined
-      ? await DirectMediaSessionRepository.create(uuid)
+      ? await DirectMediaSessionRepository.create(uuid, Date.now(), {
+          profileId: profile.id,
+          client: client.name,
+          device: client.device,
+          version: client.version,
+        })
       : readToken(opts.inheritMediaSessionFrom)?.s;
   return {
     User: {

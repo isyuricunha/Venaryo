@@ -29,6 +29,8 @@ export interface VenaryoWebEntitlement {
   readonly uuid: string;
   readonly profileId: string;
   readonly revision: string;
+  /** A tracked login, not an authorization credential. */
+  readonly loginSessionId?: string;
 }
 
 interface WebTransport {

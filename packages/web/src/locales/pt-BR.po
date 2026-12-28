@@ -1013,6 +1013,7 @@ msgid "Can’t reach the server"
 msgstr "Não foi possível acessar o servidor"
 
 #: src/app/downloads/page.tsx
+#: src/app/settings/_components/device-sessions.tsx
 #: src/app/settings/_components/version-settings.tsx
 #: src/app/settings/streaming.tsx
 #: src/components/send-report.tsx
@@ -1261,6 +1262,10 @@ msgstr "Confirmar"
 #: src/app/settings/account.tsx
 msgid "Confirm new PIN"
 msgstr "Confirme o novo PIN"
+
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Confirm sign out"
+msgstr "Confirmar saída"
 
 #: src/app/servers/page.tsx
 msgid "Connect"
@@ -1521,6 +1526,10 @@ msgstr "Não foi possível atualizar sua foto. Escolha uma imagem JPG, PNG ou We
 msgid "Could not verify access to this video. Check your connection and try again."
 msgstr "Não foi possível verificar o acesso a este vídeo. Confira sua conexão e tente de novo."
 
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Couldn't load devices."
+msgstr "Não foi possível carregar os dispositivos."
+
 #: src/lib/party/follow.ts
 msgid "Couldn't open {title}."
 msgstr "Não foi possível abrir {title}."
@@ -1528,6 +1537,10 @@ msgstr "Não foi possível abrir {title}."
 #: src/lib/party/party.ts
 msgid "Couldn't reach {relay}."
 msgstr "Não foi possível conectar ao {relay}."
+
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Couldn't sign out the device. Please try again."
+msgstr "Não foi possível encerrar a sessão. Tente novamente."
 
 #: src/app/settings/playback.tsx
 msgid "Countdown"
@@ -1711,6 +1724,11 @@ msgstr "Detalhes, temporadas e episódios do conteúdo que você abrir."
 msgid "Device"
 msgstr "Dispositivo"
 
+#: src/app/settings/_components/device-sessions.tsx
+#: src/app/settings/account.tsx
+msgid "Devices and sessions"
+msgstr "Dispositivos e sessões"
+
 #: src/app/settings/apps.tsx
 msgid "Diagnostics copied"
 msgstr "Diagnóstico copiado"
@@ -1819,6 +1837,7 @@ msgstr "Doar"
 msgid "Donate to Me"
 msgstr "Apoie meu trabalho"
 
+#: src/app/settings/_components/device-sessions.tsx
 #: src/app/settings/_components/gesture-settings.tsx
 #: src/app/settings/_components/reaction-setting.tsx
 #: src/app/settings/_components/version-settings.tsx
@@ -2727,6 +2746,14 @@ msgstr "Idioma e saída de áudio"
 msgid "Large"
 msgstr "Grande"
 
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Last use is approximate. Older sessions may need a new sign-in to appear here. Existing external playback connections cannot always be stopped immediately."
+msgstr "O último uso é aproximado. Sessões antigas podem precisar de um novo login para aparecer aqui. Conexões de reprodução externas nem sempre podem ser interrompidas imediatamente."
+
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Last used: {lastUsed}"
+msgstr "Último uso: {lastUsed}"
+
 #: src/app/live-tv/_components/channel-details.tsx
 #: src/components/shell/update-prompt.tsx
 msgid "Later"
@@ -2841,6 +2868,10 @@ msgstr "TV ao vivo"
 msgid "Loading"
 msgstr "Carregando"
 
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Loading devices…"
+msgstr "Carregando dispositivos…"
+
 #: src/features/notices/inbox.tsx
 msgid "Loading notices…"
 msgstr "Carregando avisos…"
@@ -2900,9 +2931,17 @@ msgstr "Principal"
 msgid "Maintenance in progress. Try again later."
 msgstr "Estamos em manutenção. Tente novamente em alguns minutos."
 
+#: src/app/settings/account.tsx
+msgid "Manage devices"
+msgstr "Gerenciar dispositivos"
+
 #: src/app.tsx
 msgid "Manage servers"
 msgstr "Gerenciar servidores"
+
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Manage signed-in devices without signing out this one."
+msgstr "Gerencie os dispositivos conectados sem sair deste."
 
 #: src/features/notices/inbox.tsx
 msgid "Mark all as read"
@@ -3159,6 +3198,7 @@ msgstr "Mais recentes"
 
 #: src/app/discover/following.tsx
 #: src/app/search/search-results.tsx
+#: src/app/settings/_components/device-sessions.tsx
 #: src/features/notices/inbox.tsx
 #: src/features/player/controls.tsx
 #: src/features/remote/remote-sheet.tsx
@@ -4303,6 +4343,7 @@ msgstr "Prévias"
 
 #: src/app/discover/following.tsx
 #: src/app/search/search-results.tsx
+#: src/app/settings/_components/device-sessions.tsx
 #: src/features/notices/inbox.tsx
 #: src/features/player/controls.tsx
 #: src/features/remote/remote-sheet.tsx
@@ -4716,6 +4757,7 @@ msgid "Retimed and synced automatically"
 msgstr "Sincronizadas com ajuste de tempo automaticamente"
 
 #: src/app/search/page.tsx
+#: src/app/settings/_components/device-sessions.tsx
 #: src/lib/i18n.ts
 msgid "Retry"
 msgstr "Tentar novamente"
@@ -4911,6 +4953,10 @@ msgstr "Temporada {season}"
 #: src/components/media/item-menu.tsx
 msgid "See the download"
 msgstr "Ver o download"
+
+#: src/app/settings/account.tsx
+msgid "See where you are signed in and sign out other devices."
+msgstr "Veja onde sua conta está conectada e encerre sessões de outros dispositivos."
 
 #: src/lib/streams/index.ts
 msgid "Seeds"
@@ -5191,9 +5237,18 @@ msgstr "Entrar com Discord"
 
 #: src/app.tsx
 #: src/app/servers/page.tsx
+#: src/app/settings/_components/device-sessions.tsx
 #: src/app/settings/account.tsx
 msgid "Sign out"
 msgstr "Sair"
+
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Sign out all other devices"
+msgstr "Sair de todos os outros dispositivos"
+
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Sign out and sign in again to manage devices with this account."
+msgstr "Saia e entre novamente para gerenciar os dispositivos desta conta."
 
 #: src/lib/playback/use-player.ts
 msgid "Sign out and sign in again to play this video."
@@ -5202,6 +5257,10 @@ msgstr "Saia da sua conta e entre de novo para reproduzir este vídeo."
 #: src/app.tsx
 msgid "Sign out and sign in with Discord again to verify your membership."
 msgstr "Saia e entre novamente pelo Discord para confirmar sua participação no servidor."
+
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Sign out every other listed device? This device will stay signed in."
+msgstr "Sair de todos os outros dispositivos da lista? Este dispositivo continuará conectado."
 
 #: src/app/servers/page.tsx
 msgid "Sign out of {targetName}?"
@@ -5215,6 +5274,10 @@ msgstr "Sair deste navegador?"
 msgid "Sign out of this server?"
 msgstr "Sair deste servidor?"
 
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Sign out this device? It will need to sign in again."
+msgstr "Encerrar a sessão deste dispositivo? Será necessário entrar novamente nele."
+
 #: src/app/servers/page.tsx
 msgid "Signed out"
 msgstr "Desconectado"
@@ -5222,6 +5285,10 @@ msgstr "Desconectado"
 #: src/lib/jellyfin/session.tsx
 msgid "Signed out on this device. Server sign-out could not be confirmed."
 msgstr ""
+
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Signed out successfully"
+msgstr "Sessão encerrada com sucesso"
 
 #: src/app.tsx
 msgid "Signing in from the browser did not finish"
@@ -6108,6 +6175,10 @@ msgstr "Este código expirou."
 msgid "This copy does not update itself."
 msgstr "Esta cópia não se atualiza automaticamente."
 
+#: src/app/settings/_components/device-sessions.tsx
+msgid "This device"
+msgstr "Este dispositivo"
+
 #: src/lib/playback/links.ts
 #, fuzzy
 msgid "This device can't play files by their path."
@@ -6126,6 +6197,10 @@ msgstr "Este trailer não pode ser reproduzido no aplicativo."
 #: src/lib/party/follow.ts
 msgid "This device couldn't read what the party is playing."
 msgstr "Este dispositivo não conseguiu ler o que a sessão está reproduzindo."
+
+#: src/app.tsx
+msgid "This device has been signed out. Sign in again to continue."
+msgstr "A sessão deste dispositivo foi encerrada. Entre novamente para continuar."
 
 #: src/app/sign-in/page.tsx
 msgid "This Discord sign-in link is invalid or expired. Start again."
@@ -6462,6 +6537,14 @@ msgstr "Deixar de seguir"
 #: src/app/discover/following.tsx
 msgid "Unfollow series: {name}"
 msgstr "Deixar de seguir a série: {name}"
+
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Unknown"
+msgstr "Desconhecido"
+
+#: src/app/settings/_components/device-sessions.tsx
+msgid "Unknown device"
+msgstr "Dispositivo desconhecido"
 
 #: src/lib/playback/controller.ts
 msgid "Unknown language"

@@ -381,7 +381,9 @@ function Session({
         const { reason } = await r.json();
         if (active)
           setRestriction(
-            ['blocked', 'maintenance', 'role', 'reauth'].includes(reason)
+            ['blocked', 'maintenance', 'role', 'reauth', 'session'].includes(
+              reason
+            )
               ? reason
               : null
           );
@@ -542,11 +544,13 @@ function Session({
       <div role="alert" className="bg-zinc-900 p-5 text-center text-white">
         {restriction === 'role'
           ? t`Discord access is suspended. Check your server membership and required role.`
-          : restriction === 'reauth'
-            ? t`Sign out and sign in with Discord again to verify your membership.`
-            : blocked
-              ? t`Your access is blocked. Contact the administrator.`
-              : t`Maintenance in progress. Try again later.`}
+          : restriction === 'session'
+            ? t`This device has been signed out. Sign in again to continue.`
+            : restriction === 'reauth'
+              ? t`Sign out and sign in with Discord again to verify your membership.`
+              : blocked
+                ? t`Your access is blocked. Contact the administrator.`
+                : t`Maintenance in progress. Try again later.`}
       </div>
     );
     if (ready || accessToken)

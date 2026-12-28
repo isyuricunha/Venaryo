@@ -57,6 +57,7 @@ const FEATURES = {
   notices: 1,
   discovery: 1,
   deviceNotices: 1,
+  viewerSessions: 1,
   /** `/AIOStreams/PlayedUpTo/{id}`. */
   playedUpTo: 1,
   /** A series rated `Likes=false` is dropped. */

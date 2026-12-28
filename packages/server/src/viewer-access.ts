@@ -1,6 +1,7 @@
 import { discordRestriction } from './discord-membership.js';
 import {
   config,
+  DirectMediaSessionRepository,
   readToken,
   sessionHasPermission,
   Permission,
@@ -24,15 +25,24 @@ export function adminRequest(req: Request) {
   const user = verifySession(readCookie(req, SESSION_COOKIE));
   return !!user && sessionHasPermission(user, Permission.Admin);
 }
-export const viewerStatus: RequestHandler = (req, res) => {
+export const viewerStatus: RequestHandler = async (req, res) => {
   const token = readToken(req.get('X-Emby-Token') || '');
-  const reason =
+  let reason: string | null =
     token && !token.a
       ? (discordRestriction(token.u, token.iat) ??
         viewerDenial(token.u, token.k ?? ''))
       : config.jellyfin.maintenance
         ? 'maintenance'
         : null;
+  if (
+    !reason &&
+    token &&
+    !token.a &&
+    token.s !== undefined &&
+    !(await DirectMediaSessionRepository.activeFor(token.s, token.u))
+  ) {
+    reason = 'session';
+  }
   res.set('Cache-Control', 'private, no-store').json({ reason });
 };
 export const maintenanceGate: RequestHandler = (req, res, next) => {
