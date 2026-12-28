@@ -208,6 +208,7 @@ export function refreshExpiredHls(
       refresh: true,
     },
     hlsRenewed: true,
+    retirementError: undefined,
     artifactId: undefined,
     job: undefined,
     local: undefined,

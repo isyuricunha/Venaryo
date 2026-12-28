@@ -58,6 +58,8 @@ export interface Download {
   bytes: number;
   total?: number;
   error?: string;
+  /** Fixed native source error awaiting explicit retry after a failed queue write. */
+  retirementError?: string;
   /** Persisted automatic attempts, independent of native job IDs. */
   failover?: DownloadAttempt;
   /** In-progress server packaging; no provider credential is stored here. */

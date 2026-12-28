@@ -16,6 +16,8 @@ import {
 } from './hls-prepare.js';
 import {
   downloadAttempt,
+  failedRetirementPatch,
+  retiredDownloadJobs,
   nextDownloadSource,
   localDownloadFailure,
   sourceDownloadFailed,
@@ -410,4 +412,109 @@ test('only a rejected source or timed-out preparation can move to another source
     assert.equal(hlsSourceError(reason), undefined);
   for (const reason of ['unsupported', 'unavailable', 'timeout'] as const)
     assert.match(hlsSourceError(reason) ?? '', /^hls-/);
+});
+
+test('failed native expiry persistence restores the full old job and artifact, without overriding explicit changes', () => {
+  const job = {
+    id: 'old-job',
+    title: 'video',
+    versionId: source.Id,
+    files: [],
+    texts: [],
+  };
+  const old: Download = {
+    id: 'logical',
+    base: 'fixture',
+    userId: 'viewer',
+    item: { Id: 'ep' },
+    state: 'downloading',
+    source: { ...source, Container: 'mkv' },
+    artifactId: id,
+    job,
+    failover: { ...downloadAttempt(), tried: [source.VenaryoDownloadKey] },
+    version: { id: source.Id, label: 'video' },
+    bytes: 123,
+    total: 456,
+    local: { video: 'old.partial', subtitles: ['old.srt'] },
+    subtitleStreams: [3],
+    addedAt: 1,
+  };
+  const failure = {
+    id: job.id,
+    state: 'failed',
+    error: 'The server answered 404',
+  };
+  const transition = nativeHlsExpiry(old, failure, true)!;
+  const optimistic = { ...old, ...transition };
+  assert.deepEqual(
+    retiredDownloadJobs(optimistic, new Set([job.id]), new Set(), true),
+    []
+  );
+  const rollback = failedRetirementPatch(
+    old,
+    transition,
+    optimistic,
+    'save failed',
+    failure.error
+  )!;
+  const restored = { ...optimistic, ...rollback };
+  assert.equal(restored.state, 'failed');
+  assert.equal(restored.job, job);
+  assert.equal(restored.artifactId, id);
+  assert.equal(restored.preparation, undefined);
+  assert.equal(restored.hlsRenewed, undefined);
+  assert.equal(restored.local, old.local);
+  assert.deepEqual(restored.subtitleStreams, [3]);
+  assert.equal(restored.bytes, 123);
+  assert.equal(restored.total, 456);
+  assert.deepEqual(restored.failover, old.failover);
+  assert.equal(restored.retirementError, failure.error);
+  assert.deepEqual(
+    retiredDownloadJobs(restored, new Set([job.id]), new Set(), false),
+    []
+  );
+  assert.equal(
+    nativeHlsExpiry(restored, failure, true)?.preparation?.refresh,
+    true
+  );
+  assert.equal(
+    failedRetirementPatch(
+      old,
+      transition,
+      { ...optimistic, state: 'paused' },
+      'save failed',
+      failure.error
+    )?.state,
+    'paused'
+  );
+  assert.equal(
+    failedRetirementPatch(
+      old,
+      transition,
+      undefined,
+      'save failed',
+      failure.error
+    ),
+    undefined
+  );
+  assert.equal(
+    failedRetirementPatch(
+      old,
+      transition,
+      { ...optimistic, id: 'replacement' },
+      'save failed',
+      failure.error
+    ),
+    undefined
+  );
+  assert.equal(
+    failedRetirementPatch(
+      old,
+      transition,
+      { ...optimistic, failover: downloadAttempt() },
+      'save failed',
+      failure.error
+    ),
+    undefined
+  );
 });

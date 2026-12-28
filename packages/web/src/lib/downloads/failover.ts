@@ -220,6 +220,7 @@ export function retireFailedAttempt(
     preparation: undefined,
     artifactId: undefined,
     hlsRenewed: undefined,
+    retirementError: undefined,
     local: undefined,
     version: undefined,
     source: undefined,
@@ -239,6 +240,40 @@ export function retireFailedAttempt(
       terminalAdmissionRejected: undefined,
       retired: [...attempt.retired, job.id],
     },
+  };
+}
+
+/** Restore every field changed by an undurable retirement, including fields
+ * that were absent before. A removed/replaced or independently advanced job
+ * must never be resurrected; preserve an explicit pause made meanwhile. */
+export function failedRetirementPatch(
+  previous: Download,
+  transition: Partial<Download>,
+  current: Download | undefined,
+  message: string,
+  sourceError: string | null | undefined
+): Partial<Download> | undefined {
+  if (
+    !current ||
+    current.id !== previous.id ||
+    current.job ||
+    current.failover !== transition.failover ||
+    ![transition.state, 'paused'].includes(current.state)
+  )
+    return;
+  const restored = Object.fromEntries(
+    (Object.keys(transition) as (keyof Download)[]).map((key) => [
+      key,
+      previous[key],
+    ])
+  ) as Partial<Download>;
+  return {
+    ...restored,
+    state: current.state === 'paused' ? 'paused' : 'failed',
+    error: message,
+    retirementError: sourceDownloadFailed(sourceError)
+      ? (sourceError ?? undefined)
+      : undefined,
   };
 }
 
@@ -270,6 +305,7 @@ export function restartDownloadAttempt(
     download.job &&
     !sourceDownloadFailed(attempt?.terminalSourceError) &&
     !sourceDownloadFailed(download.error) &&
+    !sourceDownloadFailed(download.retirementError) &&
     !attempt?.terminalAdmissionRejected &&
     download.error !== 'Download request rejected' &&
     !(attempt?.exhausted && attempt.tried.length >= DOWNLOAD_ATTEMPT_LIMIT)
@@ -283,6 +319,7 @@ export function restartDownloadAttempt(
     preparation: undefined,
     artifactId: undefined,
     hlsRenewed: undefined,
+    retirementError: undefined,
     source: undefined,
     local: undefined,
     subtitleStreams: undefined,

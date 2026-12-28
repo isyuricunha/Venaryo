@@ -27,6 +27,7 @@ import {
   type SourceDownloadFailure,
   sourceKey,
   retireFailedAttempt,
+  failedRetirementPatch,
   sourceAlias,
   promoteDownloadBatches,
 } from './failover';
@@ -195,6 +196,20 @@ function versionOf(source: SourceInfo): Download['version'] {
 const seriesCache = new Map<string, Promise<BaseItemDto>>();
 const staging = new Set<string>();
 const retiring = new Set<string>();
+const deferredRetirementState = new Set<string>();
+
+/** Pause/resume may change the optimistic row while its prior native job is
+ * being retired. Do not durably write that row ahead of the retirement. */
+function saveDownloadState(id: string): boolean {
+  if (!retiring.has(id)) return true;
+  deferredRetirementState.add(id);
+  return false;
+}
+
+function finishRetirement(id: string) {
+  retiring.delete(id);
+  void updateDownloads([{ id, patch: {} }], deferredRetirementState.delete(id));
+}
 
 function seriesOf(
   client: JellyfinClient,
@@ -838,7 +853,10 @@ export function pauseDownload(
   download: Download,
   client?: JellyfinClient
 ): void {
-  void updateDownloads([{ id: download.id, patch: { state: 'paused' } }]);
+  void updateDownloads(
+    [{ id: download.id, patch: { state: 'paused' } }],
+    saveDownloadState(download.id)
+  );
   if (download.job) downloadsHost()?.control(download.job.id, 'pause');
   else if (client?.base === download.base)
     void releaseHlsArtifact(client, download.preparation?.id);
@@ -846,22 +864,33 @@ export function pauseDownload(
 
 export function resumeDownload(download: Download): void {
   if (download.job) {
-    void updateDownloads([{ id: download.id, patch: { state: 'queued' } }]);
+    void updateDownloads(
+      [
+        {
+          id: download.id,
+          patch: { state: 'queued', retirementError: undefined },
+        },
+      ],
+      saveDownloadState(download.id)
+    );
     downloadsHost()?.control(download.job.id, 'resume');
     downloadsHost()?.control(download.job.id, 'retry');
     downloadsHost()?.list();
   } else
-    void updateDownloads([
-      {
-        id: download.id,
-        patch: download.preparation
-          ? {
-              state: 'preparing',
-              preparation: { ...download.preparation, startedAt: Date.now() },
-            }
-          : { state: 'finding' },
-      },
-    ]);
+    void updateDownloads(
+      [
+        {
+          id: download.id,
+          patch: download.preparation
+            ? {
+                state: 'preparing',
+                preparation: { ...download.preparation, startedAt: Date.now() },
+              }
+            : { state: 'finding' },
+        },
+      ],
+      saveDownloadState(download.id)
+    );
 }
 
 /** Starts a fresh bounded search after exhaustion, or retries a native job. */
@@ -884,7 +913,7 @@ export function retryDownload(
         {
           id: latest.job.id,
           state: 'failed',
-          error: latest.failover?.terminalSourceError,
+          error: latest.retirementError ?? latest.failover?.terminalSourceError,
         },
         true
       )) ??
@@ -902,17 +931,19 @@ export function retryDownload(
             void releaseHlsArtifact(client, latest.artifactId);
           }
         } else {
-          void updateDownloads([
-            {
-              id: latest.id,
-              patch: { ...latest, error: t`Could not save the download queue` },
-            },
-          ]);
+          const rollback = failedRetirementPatch(
+            latest,
+            restart,
+            allDownloads().find((entry) => entry.id === latest.id),
+            t`Could not save the download queue`,
+            latest.retirementError ?? latest.failover?.terminalSourceError
+          );
+          if (rollback)
+            return updateDownloads([{ id: latest.id, patch: rollback }]);
         }
       })
       .finally(() => {
-        retiring.delete(latest.id);
-        void updateDownloads([{ id: latest.id, patch: {} }], false);
+        finishRetirement(latest.id);
       });
   } else if (latest.job) {
     host?.control(latest.job.id, 'retry');
@@ -986,6 +1017,7 @@ export function useReplaceVersion() {
         preparation: undefined,
         artifactId: undefined,
         hlsRenewed: undefined,
+        retirementError: undefined,
         source: undefined,
         bytes: 0,
         total: undefined,
@@ -1101,6 +1133,7 @@ function onHostEvent(
     // Never map a retired worker's update onto its replacement.
     const job = d.job && reported.get(d.job.id);
     if (job) {
+      if (d.retirementError && job.state === 'failed') continue;
       if (
         d.state === 'paused' &&
         job.state !== 'paused' &&
@@ -1130,24 +1163,21 @@ function onHostEvent(
             if (saved) {
               downloadsHost()?.remove(id, true);
               void releaseHlsArtifact(viewer.client, d.artifactId);
-            } else
-              void updateDownloads([
-                {
-                  id: d.id,
-                  patch: {
-                    state: 'failed',
-                    job: d.job,
-                    failover: d.failover
-                      ? { ...d.failover, exhausted: true }
-                      : undefined,
-                    error: t`Could not save the download queue`,
-                  },
-                },
-              ]);
+            } else {
+              retired.delete(id);
+              const rollback = failedRetirementPatch(
+                d,
+                patchNext,
+                allDownloads().find((entry) => entry.id === d.id),
+                t`Could not save the download queue`,
+                job.error
+              );
+              if (rollback)
+                return updateDownloads([{ id: d.id, patch: rollback }]);
+            }
           })
           .finally(() => {
-            retiring.delete(d.id);
-            void updateDownloads([{ id: d.id, patch: {} }], false);
+            finishRetirement(d.id);
           });
         continue;
       }
@@ -1180,6 +1210,7 @@ function onHostEvent(
           terminalAdmissionRejected);
       const patch: Partial<Download> = {
         state: job.state,
+        retirementError: undefined,
         ...(removeArtifact && { artifactId: undefined }),
         bytes: job.bytes,
         total: job.total ?? undefined,
@@ -1220,6 +1251,7 @@ function onHostEvent(
       if (
         patch.state !== d.state ||
         patch.error !== d.error ||
+        d.retirementError !== undefined ||
         patch.failover?.terminalSourceError !==
           d.failover?.terminalSourceError ||
         patch.failover?.terminalAdmissionRejected !==
