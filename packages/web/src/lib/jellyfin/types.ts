@@ -33,6 +33,8 @@ export type SourceInfo = MediaSourceInfo & {
   VenaryoOfferId?: string;
   /** Viewer/item-scoped opaque descriptor key, only in an opted-in download list. */
   VenaryoDownloadKey?: string;
+  /** Attested listing scope paired with the download descriptor key. */
+  VenaryoDownloadScope?: string;
   VenaryoRequiresMediation?: true;
   VenaryoSourceRuntimeVerified?: true;
   aiostreams?: AiostreamsSourceExtension;

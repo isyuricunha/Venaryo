@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { SourceInfo } from '@/lib/jellyfin/types';
 import type { Download } from './types';
+import { downloadSelection } from './selection.js';
 import {
   DOWNLOAD_ATTEMPT_LIMIT,
   downloadFailureDetail,
@@ -595,4 +596,24 @@ test('native non-source error labels discard unbounded text without changing fal
     restartDownloadAttempt(rejected)?.failover?.refreshOnRetry,
     true
   );
+});
+
+test('the exact scoped download key accompanies native requests; legacy scope stays absent', () => {
+  const s = {
+    Id: 'actual',
+    VenaryoDownloadKey: 'opaque-key',
+    VenaryoDownloadScope: 'opaque-scope',
+  };
+  assert.deepEqual(downloadSelection(s), {
+    MediaSourceId: 'actual',
+    VenaryoDownloadKey: 'opaque-key',
+    VenaryoDownloadScope: 'opaque-scope',
+  });
+  assert.deepEqual(
+    downloadSelection({ ...s, VenaryoDownloadScope: undefined }),
+    { MediaSourceId: 'actual', VenaryoDownloadKey: 'opaque-key' }
+  );
+  assert.deepEqual(downloadSelection({ ...s, VenaryoDownloadKey: undefined }), {
+    MediaSourceId: 'actual',
+  });
 });

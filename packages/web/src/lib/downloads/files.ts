@@ -6,6 +6,7 @@ import { textSubtitles, subtitleUrl } from '@/lib/subtitles/tracks';
 import { torrentRef, usenetRef } from '@/lib/streams';
 import type { BaseItemDto, SourceInfo } from '@/lib/jellyfin/types';
 import type { HostFile, HostJob } from './types';
+import { downloadSelection } from './selection';
 
 /** What the desktop app accepts; anything else is saved as Matroska, which players sniff anyway. */
 const VIDEO_TYPES = new Set([
@@ -173,11 +174,8 @@ export function hostJob(
     : normal;
   const at = `${place.folder}/${place.base}`;
   const selection = {
-    MediaSourceId: source.Id,
+    ...downloadSelection(source),
     ApiKey: client.token,
-    ...(source.VenaryoDownloadKey && {
-      VenaryoDownloadKey: source.VenaryoDownloadKey,
-    }),
   };
   const video = client.url(`/Items/${item.Id}/Download`, selection);
   const subtitles = opts.subtitles
