@@ -183,3 +183,4 @@ export type {
 
 export * from './repositories/notice-contract.js';
 export * from './repositories/notices.js';
+export * from './repositories/notification-history.js';

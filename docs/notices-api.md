@@ -59,3 +59,34 @@ A network failure, missing confirmation, HTTP 408, HTTP 429 or a server error sc
 Migration 73 preserves Discord’s per-webhook and global rate-limit deadlines for personal episode alerts across restarts. New alerts respect those deadlines even if the alert that received the 429 already exhausted its attempts. Waiting does not spend an attempt. The table stores only the rate-limit scope (a resource fingerprint or a global marker) and its expiry; the monitor clears expired entries. On HTTPS instances, the notification links to the specific episode in the player. To roll back to a build that supports only migration 72, restore the matching pre-migration database along with the previous build.
 
 The server checks the Discord receipt before marking a delivery complete. A lost acknowledgement or a crash immediately after Discord accepts a message can result in a duplicate Discord post. Retries reuse the same in-app alert.
+
+## Administrative notification history
+
+The administrator's **Notices → History** view reads
+`GET /api/v1/dashboard/notification-history`, with optional `days=1|7|30`,
+`limit=1..100`, `kind=catalog|episode|notice`,
+`channel=webhook|inbox|device`, and a fixed `state` filter. Pass both
+`beforeAt` and `beforeId` from the returned `next` cursor to load the
+next page. Aggregate counts use the selected filters, not only the current
+page. Pending episode webhook counts describe the live queue, not historic
+attempts; receipt counts describe retained native read records.
+
+The additive history migration records new observations, never schedules,
+replays or edits an old notification. An HTTP acceptance without a valid
+Discord receipt is not delivery confirmation. A receipt confirms a Discord
+message, not a viewer reading it. A device-feed response records items in a
+completed HTTP response, not recipient counts, OS notifications, display,
+or push delivery. Network errors or missing/invalid outcome evidence remain
+ambiguous. Existing retries and per-destination acknowledgement are unchanged.
+Inbox reads are counted only on an actual receipt transition. Past receipts
+still appear in the retained-read summary; no historical send evidence is
+invented.
+
+The ledger stores fixed event codes, UTC timestamps, item counts, HTTP status,
+attempt number, retry hint, and known scheduling, expiration and next-attempt times. It does
+not store webhook destinations or tokens, viewer or notice IDs, notification
+titles, provider bodies, or message receipt identifiers. The history retains
+at most 30 days with a 50,000-row periodic cap (brief bursts between prunes
+can exceed it). A scheduled task cleans up idle instances; additional
+housekeeping runs after batches of inserts. Failure to record evidence is
+reported separately without changing the notification flow.

@@ -63,6 +63,7 @@ import {
   ConfigSessionRepository,
   pruneQuickConnect,
   AppReportRepository,
+  NotificationHistoryRepository,
   TaskManager,
   instanceId,
   flushWatchState,
@@ -535,6 +536,22 @@ async function start() {
     registerConfigSessionTask();
     registerQuickConnectTask();
     registerAppReportTask();
+    TaskManager.register({
+      id: 'prune-notification-history',
+      label: 'Prune notification history',
+      description:
+        'Removes expired/excess operational notification events; never modifies delivery queues.',
+      category: 'users',
+      kind: 'scheduled',
+      intervalMs: 60 * 60 * 1000,
+      enabled: true,
+      destructive: false,
+      multiReplica: 'single',
+      run: async () => ({
+        ok: true,
+        message: `pruned ${await NotificationHistoryRepository.prune()} events`,
+      }),
+    });
     registerCacheTasks();
     registerUsenetTasks();
     registerStreamTasks();

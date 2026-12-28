@@ -1,8 +1,12 @@
+import {
+  sendObservedDigest,
+  nextNotification,
+  recordNotification,
+} from '../../utils/notification-history.js';
 import { config, decryptString, getDb, sql } from '@aiostreams/core';
 import {
   DiscordHttpError,
   hash,
-  sendDigest,
   validWebhook,
 } from '../../utils/catalog-digest.js';
 import type { JellyfinRequestContext } from './context.js';
@@ -64,11 +68,21 @@ export async function deliverEpisodes(
     }
     const attempt = Number(row.discord_attempts) + 1;
     let due: number | null = null;
+    const observation: { id?: string } = {};
+    let abandoned = false;
     let throttle: { scope: string; until: number } | undefined;
     const url = decryptString(prefs.webhook);
     if (!url.success || !url.data || !validWebhook(url.data)) {
       cycle.fail('Discord webhook unavailable');
       cycle.abandoned++;
+      abandoned = true;
+      observation.id = await recordNotification({
+        kind: 'episode',
+        channel: 'webhook',
+        state: 'error',
+        count: 1,
+        attempt,
+      });
     } else {
       // Discord can share a route bucket among profiles using one webhook.
       // Use the resource ID only, never a token, even as input to the digest.
@@ -111,7 +125,7 @@ export async function deliverEpisodes(
             '/jellyfin/web/#/item/' +
             row.episode
           : undefined;
-        const receipt = await sendDigest(
+        const receipt = await sendObservedDigest(
           url.data,
           [
             {
@@ -125,9 +139,7 @@ export async function deliverEpisodes(
               }),
             },
           ],
-          fetch,
-          false,
-          'followed-episode'
+          { kind: 'episode', attempt, observation }
         );
         if (!receipt?.confirmed) throw Error('Unconfirmed');
         cycle.delivered++;
@@ -146,7 +158,10 @@ export async function deliverEpisodes(
             Date.now() +
             Math.max(minute * 2 ** (attempt - 1), http?.retryAfterMs ?? 0);
           cycle.retries++;
-        } else cycle.abandoned++;
+        } else {
+          cycle.abandoned++;
+          abandoned = true;
+        }
         if (http?.status === 429) {
           throttle = {
             scope: http.global ? 'global' : route,
@@ -160,14 +175,24 @@ export async function deliverEpisodes(
     const finish = sql`UPDATE episode_alerts SET discord_due=${due},discord_attempts=${attempt} WHERE ${owned}`;
     if (throttle) {
       const { scope, until } = throttle;
-      await db.tx(async (tx) => {
+      const changed = await db.tx(async (tx) => {
         await tx.exec(sql`INSERT INTO episode_discord_cooldowns(scope,not_before) VALUES(${scope},${until})
           ON CONFLICT(scope) DO UPDATE SET not_before=excluded.not_before
           WHERE episode_discord_cooldowns.not_before<excluded.not_before`);
-        await tx.exec(finish);
+        return tx.exec(finish);
       });
+      if (changed.rowCount) {
+        if (due !== null)
+          await nextNotification(observation.id, 'retry_scheduled', due);
+        else if (abandoned) await nextNotification(observation.id, 'abandoned');
+      }
       return;
     }
-    await db.exec(finish);
+    const changed = await db.exec(finish);
+    if (changed.rowCount) {
+      if (due !== null)
+        await nextNotification(observation.id, 'retry_scheduled', due);
+      else if (abandoned) await nextNotification(observation.id, 'abandoned');
+    }
   }
 }

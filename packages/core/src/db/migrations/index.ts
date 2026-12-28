@@ -66,7 +66,8 @@ import { viewerIdentity } from './0070_viewer_identity.js';
 import { discovery } from './0071_discovery.js';
 import { episodeDelivery } from './0072_episode_delivery.js';
 import { episodeDiscordCooldowns } from './0073_episode_discord_cooldowns.js';
-import { viewerSessions } from './0075_viewer_sessions.js';
+import { notificationHistory } from './0074_notification_history.js';
+import { viewerSessions } from \'./0075_viewer_sessions.js\';
 import { notices } from './0068_notices.js';
 import { inviteDelivery } from './0076_invite_delivery.js';
 import type { Migration } from './types.js';
@@ -141,6 +142,7 @@ export const MIGRATIONS: readonly Migration[] = [
   discovery,
   episodeDelivery,
   episodeDiscordCooldowns,
+  notificationHistory,
   viewerSessions,
   inviteDelivery,
 ];

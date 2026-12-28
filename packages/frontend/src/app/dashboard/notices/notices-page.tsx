@@ -1,6 +1,6 @@
 import React from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { BiBell, BiPlus } from 'react-icons/bi';
+import { BiBell, BiHistory, BiPlus } from 'react-icons/bi';
 import { Button } from '@aiostreams/ui/button';
 import { Card } from '@aiostreams/ui/card';
 import {
@@ -12,6 +12,7 @@ import { DashboardPage } from '@/app/dashboard/dashboard-page';
 import { DashboardQueryBoundary } from '@/components/shared/dashboard-query-boundary';
 import { APIError } from '@/lib/api';
 import { Editor } from './editor';
+import { NotificationHistory, useHistoryLabels } from './notification-history';
 import {
   kindLabel,
   PROVIDERS,
@@ -63,6 +64,8 @@ function Placement({ item }: { item: AdminNotice }) {
 
 export function NoticesPage() {
   const cache = useQueryClient();
+  const tr = useHistoryLabels();
+  const [history, setHistory] = React.useState(false);
   // undefined is the list; null creates a new draft.
   const [editing, setEditing] = React.useState<AdminNotice | null | undefined>(
     undefined
@@ -191,22 +194,43 @@ export function NoticesPage() {
     setError('');
     confirming.open();
   };
+  if (history)
+    return (
+      <DashboardPage
+        actions={
+          <Button intent="gray-basic" onClick={() => setHistory(false)}>
+            {tr('Back to notices', 'Voltar aos avisos')}
+          </Button>
+        }
+      >
+        <NotificationHistory />
+      </DashboardPage>
+    );
   return (
     <DashboardPage
       actions={
         editing === undefined ? (
-          <Button
-            ref={newButton}
-            disabled={actionMutation.isPending}
-            leftIcon={<BiPlus aria-hidden />}
-            onClick={() => {
-              setEditing(null);
-              setError('');
-              lastButton.current = null;
-            }}
-          >
-            New notice
-          </Button>
+          <>
+            <Button
+              intent="gray-basic"
+              leftIcon={<BiHistory aria-hidden />}
+              onClick={() => setHistory(true)}
+            >
+              {tr('History', 'Histórico')}
+            </Button>
+            <Button
+              ref={newButton}
+              disabled={actionMutation.isPending}
+              leftIcon={<BiPlus aria-hidden />}
+              onClick={() => {
+                setEditing(null);
+                setError('');
+                lastButton.current = null;
+              }}
+            >
+              New notice
+            </Button>
+          </>
         ) : null
       }
     >

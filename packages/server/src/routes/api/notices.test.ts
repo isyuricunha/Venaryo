@@ -502,3 +502,125 @@ it('accepts exactly one canonical title ID per viewer query, without combining u
       ).toBe(200);
   }
 }, 30000);
+
+it('shows admin-only notification evidence, deduplicated reads and paginated records without content or account data', async () => {
+  const path = '/api/v1/dashboard/notification-history';
+  expect((await request(path)).status).toBe(401);
+  expect((await request(path, 'GET', valid())).status).toBe(401);
+  expect((await request(path + '?limit=101', 'GET', admin())).status).toBe(400);
+  expect((await request(path + '?beforeAt=123', 'GET', admin())).status).toBe(
+    400
+  );
+  const list = async (query = '?days=7&kind=notice&limit=100') => {
+    const response = await request(path + query, 'GET', admin());
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toContain('no-store');
+    return z
+      .object({
+        data: z
+          .object({
+            items: z.array(
+              z
+                .object({
+                  id: z.string(),
+                  state: z.string(),
+                  channel: z.string(),
+                  httpStatus: z.number().nullable(),
+                })
+                .passthrough()
+            ),
+            counts: z.record(z.string(), z.number()),
+            next: z.object({ at: z.number(), id: z.string() }).nullable(),
+          })
+          .passthrough(),
+      })
+      .parse(response.body).data;
+  };
+  const before = await list();
+  const input = {
+    title: 'private_history_fixture_title',
+    body: 'private_history_fixture_text',
+    severity: 'info',
+    banner: false,
+    notifyDevice: true,
+    target: null,
+    startsAt: null,
+    expiresAt: null,
+  };
+  const created = savedNotice.parse(
+    (await request(adminPath, 'POST', admin(), input)).body
+  ).data.notice;
+  const where = adminPath + '/' + created.id;
+  let current = created;
+  try {
+    current = savedNotice.parse(
+      (
+        await request(where + '/publish', 'POST', admin(), {
+          expectedUpdatedAt: current.updatedAt,
+        })
+      ).body
+    ).data.notice;
+    const devicePath = viewerPath + '/Device';
+    const grant = z
+      .object({ grant: z.string() })
+      .parse((await request(devicePath, 'POST', valid())).body).grant;
+    const delivered = await request(devicePath, 'GET', {
+      Authorization: 'Bearer ' + grant,
+    });
+    expect(
+      z
+        .object({ items: z.array(z.object({ id: z.string() })) })
+        .parse(delivered.body)
+        .items.some((item) => item.id === created.id)
+    ).toBe(true);
+    for (let i = 0; i < 2; i++)
+      expect(
+        (
+          await request(
+            viewerPath + '/' + created.id + '/read',
+            'POST',
+            valid(),
+            { revision: current.revision }
+          )
+        ).status
+      ).toBe(200);
+    await expect
+      .poll(async () => (await list()).counts.feed_written ?? 0)
+      .toBeGreaterThan(before.counts.feed_written ?? 0);
+    const after = await list();
+    expect(after.counts.published).toBe((before.counts.published ?? 0) + 1);
+    expect(after.counts.read).toBe((before.counts.read ?? 0) + 1);
+    expect(
+      after.items.some(
+        (event: any) =>
+          event.state === 'feed_written' &&
+          event.channel === 'device' &&
+          event.httpStatus === 200
+      )
+    ).toBe(true);
+    const wire = JSON.stringify(after);
+    for (const privateValue of [
+      input.title,
+      input.body,
+      created.id,
+      fixture.uuid,
+      token,
+      grant,
+    ])
+      expect(wire).not.toContain(privateValue);
+    const first = await list('?limit=1&kind=notice');
+    expect(first.items.length).toBe(1);
+    expect(first.next).toBeTruthy();
+    const second = await list(
+      '?limit=1&kind=notice&beforeAt=' +
+        first.next!.at +
+        '&beforeId=' +
+        first.next!.id
+    );
+    expect(second.items[0].id).not.toBe(first.items[0].id);
+  } finally {
+    await request(where, 'DELETE', admin(), {
+      expectedUpdatedAt: current.updatedAt,
+    });
+  }
+}, 30000);

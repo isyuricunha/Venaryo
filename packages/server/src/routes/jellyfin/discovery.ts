@@ -1,3 +1,4 @@
+import { recordNotification } from '../../utils/notification-history.js';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import {
@@ -71,9 +72,16 @@ export async function updateInterest(ctx: Context, input: unknown) {
   const profile = ctx.profile.id;
   const now = Date.now();
   if (data.action === 'read') {
-    await db.exec(
-      sql`UPDATE episode_alerts SET seen=1 WHERE ${scope(ctx)} AND id=${data.alert}`
+    const changed = await db.exec(
+      sql`UPDATE episode_alerts SET seen=1 WHERE ${scope(ctx)} AND id=${data.alert} AND seen=0`
     );
+    if (changed.rowCount)
+      await recordNotification({
+        kind: 'episode',
+        channel: 'inbox',
+        state: 'read',
+        count: changed.rowCount,
+      });
   } else if (data.action === 'preferences') {
     const encrypted = data.webhook ? encryptString(data.webhook) : null;
     if (encrypted && (!encrypted.success || !encrypted.data))
@@ -386,6 +394,24 @@ async function checkSeries(
    SELECT uuid,profile,item,${e.Id},${alert},${title},${body},${alertCreated},${targetHash},${targetHash ? alertCreated : null} FROM viewer_interests
    WHERE ${scope(ctx)} AND item=${item} AND followed=${followed}
    ON CONFLICT(uuid,profile,item,episode) DO NOTHING`);
-    if (result.rowCount) cycle.alerts++;
+    if (result.rowCount) {
+      cycle.alerts++;
+      const expiresAt = alertCreated + 30 * 86400000;
+      await recordNotification({
+        kind: 'episode',
+        channel: 'inbox',
+        state: 'published',
+        count: 1,
+        expiresAt,
+      });
+      if (targetHash)
+        await recordNotification({
+          kind: 'episode',
+          channel: 'webhook',
+          state: 'queued',
+          count: 1,
+          expiresAt,
+        });
+    }
   }
 }

@@ -1,8 +1,8 @@
+import { sendObservedDigest } from './notification-history.js';
 import {
   hash,
   type Entry,
   type Snapshot,
-  sendDigest,
   webhookList,
   selectReleases,
   updates,
@@ -385,7 +385,9 @@ export async function checkCatalogs(recap = false) {
       if (!entries.length) return { count: 0, summary };
       await prepareCards(entries);
       const receipts = await Promise.allSettled(
-        urls.map((u) => sendDigest(u, entries, fetch, true))
+        urls.map((u) =>
+          sendObservedDigest(u, entries, { kind: 'catalog', recap: true })
+        )
       );
       const receipt = receipts.map((r) =>
         r.status === 'fulfilled' ? r.value : undefined
@@ -417,7 +419,7 @@ export async function checkCatalogs(recap = false) {
         const pending = entries.filter((e) => !sent.has(e.id));
         if (pending.length) {
           try {
-            await sendDigest(destination, pending);
+            await sendObservedDigest(destination, pending, { kind: 'catalog' });
             for (const e of pending) sent.add(e.id);
           } catch (error) {
             failure = error;

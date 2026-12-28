@@ -1,3 +1,4 @@
+import { recordNotification } from '../../utils/notification-history.js';
 import {
   episodeAlerts,
   interests,
@@ -61,7 +62,23 @@ router.post(
 router.get(
   '/Device',
   handler(async (_req, res, owner) => {
-    res.json(await NoticeRepository.device(owner));
+    const { items, counts } = await NoticeRepository.device(owner);
+    // A completed response is evidence of a server feed write only. It is not
+    // proof a device downloaded, displayed, or read a local notification.
+    res.once('finish', () => {
+      if (res.statusCode !== 200 || !counts) return;
+      for (const kind of ['notice', 'episode'] as const) {
+        if (counts[kind])
+          void recordNotification({
+            kind,
+            channel: 'device',
+            state: 'feed_written',
+            count: counts[kind],
+            httpStatus: 200,
+          });
+      }
+    });
+    res.json({ items });
   })
 );
 
@@ -86,7 +103,15 @@ router.post(
   '/read-all',
   handler(async (req, res, owner) => {
     z.strictObject({}).parse(req.body ?? {});
-    await NoticeRepository.markAll(owner);
+    const counts = await NoticeRepository.markAll(owner);
+    for (const kind of ['notice', 'episode'] as const)
+      if (counts?.[kind])
+        await recordNotification({
+          kind,
+          channel: 'inbox',
+          state: 'read',
+          count: counts[kind],
+        });
     res.json({ ok: true });
   })
 );
@@ -97,7 +122,14 @@ router.post(
     const { revision } = z
       .strictObject({ revision: z.number().int().positive() })
       .parse(req.body);
-    await NoticeRepository.mark(owner, id, revision);
+    const count = await NoticeRepository.mark(owner, id, revision);
+    if (count)
+      await recordNotification({
+        kind: 'notice',
+        channel: 'inbox',
+        state: 'read',
+        count,
+      });
     res.json({ ok: true });
   })
 );

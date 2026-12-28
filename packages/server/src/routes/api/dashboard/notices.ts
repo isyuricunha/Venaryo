@@ -1,3 +1,4 @@
+import { recordNotification } from '../../../utils/notification-history.js';
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import {
@@ -170,6 +171,16 @@ for (const [action, status] of [
         actor(req),
         expectedUpdatedAt
       );
+      // Concurrent or idempotent publication does not create a second event.
+      if (n.updatedAt !== expectedUpdatedAt)
+        await recordNotification({
+          kind: 'notice',
+          channel: 'inbox',
+          state: status,
+          count: 1,
+          availableAt: status === 'published' ? n.startsAt : null,
+          expiresAt: n.expiresAt,
+        });
       logChange(id, action, actor(req));
       success(res, { notice: n });
     })

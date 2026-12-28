@@ -20,6 +20,7 @@ vi.mock('@aiostreams/core', async () => {
   return {
     ...(await import(path + 'db/db.js')),
     ...(await import(path + 'db/sql.js')),
+    ...(await import(path + 'db/repositories/notification-history.js')),
     config: { bootstrap: { baseUrl: 'https://example.invalid' } },
     decryptString: (sealed: string) => ({
       success: true,
@@ -135,6 +136,15 @@ it('keeps a Discord deadline for fresh episodes, restarts, and other profiles sh
   vi.stubGlobal('fetch', outbound);
   await enqueue('a', 'first', 1);
   await send('a');
+  const history = await db.one(
+    'SELECT state,http_status,attempt,retry_after_ms,next_action,next_at FROM notification_history'
+  );
+  expect(history.state).toBe('rate_limited');
+  expect(history.http_status).toBe(429);
+  expect(Number(history.attempt)).toBe(1);
+  expect(Number(history.retry_after_ms)).toBe(600_000);
+  expect(history.next_action).toBe('retry_scheduled');
+  expect(Number(history.next_at)).toBe(now + 600_000);
   const { closeDb } = await import('@aiostreams/core');
   await closeDb();
   await open();
@@ -237,6 +247,13 @@ it('emits a personal episode card through the real delivery worker', async () =>
   expect(embed.author?.name).toMatch(/alerta de episódio/i);
   expect(embed.author?.name).not.toMatch(/novidades|24 horas/i);
   expect(embed.footer?.text).toMatch(/série acompanhada/i);
+  const receipt = await db.one(
+    'SELECT kind,state,http_status,item_count FROM notification_history'
+  );
+  expect(receipt.kind).toBe('episode');
+  expect(receipt.state).toBe('confirmed');
+  expect(Number(receipt.http_status)).toBe(200);
+  expect(Number(receipt.item_count)).toBe(1);
   expect((await send('a')).delivered).toBe(0);
   expect(outbound).toHaveBeenCalledTimes(1);
 }, 30000);

@@ -128,7 +128,8 @@ export async function sendDigest(
   lines: (string | Entry)[],
   send: typeof fetch = fetch,
   recap = false,
-  audience: DigestAudience = 'catalog'
+  audience: DigestAudience = 'catalog',
+  observeReceipt?: (confirmed: boolean) => void
 ) {
   if (!validWebhook(url)) throw Error('Invalid Discord webhook');
   if (!lines.length) return;
@@ -194,5 +195,8 @@ export async function sendDigest(
     );
   }
   if (!response.bodyUsed) await response.body?.cancel();
+  // The observer never stores the receipt ID or provider body. Preserve the
+  // existing delivery contract while requiring actual string evidence for history.
+  observeReceipt?.(typeof receipt?.id === 'string' && receipt.id.length > 0);
   return { confirmed: !!receipt?.id, embeds: receipt?.embeds?.length ?? 0 };
 }

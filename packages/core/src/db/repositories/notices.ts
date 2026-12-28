@@ -247,19 +247,23 @@ export class NoticeRepository {
     const lifetime = 30 * 86_400_000;
     // Apply one limit after merging both feeds, not before comparing their ages.
     const rows = await getDb().query<Row>(sql`
-      SELECT id,title,body,revision,expires_at FROM (
-        SELECT n.id,n.title,n.body,n.revision,n.expires_at,
+      SELECT id,title,body,revision,expires_at,feed_kind FROM (
+        SELECT n.id,n.title,n.body,n.revision,n.expires_at, 'notice' AS feed_kind,
           CASE WHEN n.starts_at>n.published_at THEN n.starts_at ELSE n.published_at END AS available_at,
           n.published_at AS published_at
         FROM venaryo_notices n ${reads(o)}
         WHERE ${visible(now)} AND n.target_kind IS NULL AND n.notify_device=1 AND r.notice_id IS NULL
         UNION ALL
-        SELECT a.id,a.title,a.body,1 AS revision,a.created+${lifetime} AS expires_at,
+        SELECT a.id,a.title,a.body,1 AS revision,a.created+${lifetime} AS expires_at, 'episode' AS feed_kind,
           a.created AS available_at,a.created AS published_at
         FROM episode_alerts a WHERE a.uuid=${o.uuid} AND a.profile=${o.profile}
           AND a.seen=0 AND a.created>${now - lifetime}
       ) AS feed ORDER BY available_at DESC,published_at DESC,id DESC LIMIT 50`);
     return {
+      counts: {
+        notice: rows.filter((r) => r.feed_kind === 'notice').length,
+        episode: rows.filter((r) => r.feed_kind === 'episode').length,
+      },
       items: rows.map((r) => ({
         id: r.id,
         revision: Number(r.revision),
@@ -290,10 +294,12 @@ export class NoticeRepository {
           409,
           'Notice updated; refresh before marking as read'
         );
-      await db.exec(sql`INSERT INTO venaryo_notice_reads(notice_id,account_uuid,profile_id,revision,read_at)
+      const changed =
+        await db.exec(sql`INSERT INTO venaryo_notice_reads(notice_id,account_uuid,profile_id,revision,read_at)
         VALUES (${id},${o.uuid},${o.profile},${revision},${now})
         ON CONFLICT (notice_id,account_uuid,profile_id) DO UPDATE SET revision=excluded.revision,read_at=excluded.read_at
         WHERE venaryo_notice_reads.revision < excluded.revision`);
+      return changed.rowCount;
     });
   }
   static async markAll(o: Owner, now = Date.now()) {
@@ -306,19 +312,30 @@ export class NoticeRepository {
       WHERE venaryo_notice_reads.revision < excluded.revision`;
     const personalReceipts = sql`UPDATE episode_alerts SET seen=1 WHERE uuid=${o.uuid} AND profile=${o.profile}
       AND seen=0 AND created>${now - 30 * 86_400_000} AND created<=${now}`;
-    await getDb().tx(async (db) => {
+    return getDb().tx(async (db) => {
       if (db.dialect === 'postgres') {
         // Both writes share one statement snapshot. READ COMMITTED lets a
         // concurrent idempotent receipt recheck its predicate after waiting,
         // rather than raising a serialization failure for an already-read row.
         await db.exec('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
-        await db.exec(sql`WITH global_receipts AS (
+        const counts = await db.one<{
+          notice: number | string;
+          episode: number | string;
+        }>(sql`WITH global_receipts AS (
           ${globalReceipts} RETURNING notice_id
-        ) ${personalReceipts}`);
+        ), personal_receipts AS (
+          ${personalReceipts} RETURNING id
+        ) SELECT (SELECT COUNT(*) FROM global_receipts) AS notice,
+          (SELECT COUNT(*) FROM personal_receipts) AS episode`);
+        return {
+          notice: Number(counts.notice),
+          episode: Number(counts.episode),
+        };
       } else {
         // SQLite serializes this transaction under its connection mutex.
-        await db.exec(globalReceipts);
-        await db.exec(personalReceipts);
+        const notice = await db.exec(globalReceipts);
+        const episode = await db.exec(personalReceipts);
+        return { notice: notice.rowCount, episode: episode.rowCount };
       }
     });
   }

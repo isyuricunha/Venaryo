@@ -1,3 +1,4 @@
+import notificationHistory from './notification-history.js';
 import notices from './notices.js';
 import viewerControls from './viewer-controls.js';
 import { Router } from 'express';
@@ -49,6 +50,7 @@ const logger = createLogger('dashboard');
 router.use(requireAdmin);
 router.use('/viewer-controls', viewerControls);
 router.use('/notices', notices);
+router.use('/notification-history', notificationHistory);
 
 // Native usenet engine: stats, providers, library.
 router.use('/usenet', usenetDashboard);
