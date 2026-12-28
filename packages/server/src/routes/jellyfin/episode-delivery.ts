@@ -111,18 +111,24 @@ export async function deliverEpisodes(
             '/jellyfin/web/#/item/' +
             row.episode
           : undefined;
-        const receipt = await sendDigest(url.data, [
-          {
-            id: row.id,
-            line: row.title,
-            card: () => ({
-              category: 'Episódios',
-              title: row.title,
-              subtitle: row.body,
-              link,
-            }),
-          },
-        ]);
+        const receipt = await sendDigest(
+          url.data,
+          [
+            {
+              id: row.id,
+              line: row.title,
+              card: () => ({
+                category: 'Episódios',
+                title: row.title,
+                subtitle: row.body,
+                link,
+              }),
+            },
+          ],
+          fetch,
+          false,
+          'followed-episode'
+        );
         if (!receipt?.confirmed) throw Error('Unconfirmed');
         cycle.delivered++;
       } catch (error) {

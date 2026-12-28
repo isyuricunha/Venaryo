@@ -1,4 +1,8 @@
-import { buildEmbeds, type Card } from './catalog-embeds.js';
+import {
+  buildEmbeds,
+  type Card,
+  type DigestAudience,
+} from './catalog-embeds.js';
 import { createHash } from 'node:crypto';
 export const validWebhook = (url: string) =>
   /^https:\/\/discord\.com\/api\/webhooks\/[0-9]{16,22}\/[A-Za-z0-9_-]{30,180}$/.test(
@@ -123,7 +127,8 @@ export async function sendDigest(
   url: string,
   lines: (string | Entry)[],
   send: typeof fetch = fetch,
-  recap = false
+  recap = false,
+  audience: DigestAudience = 'catalog'
 ) {
   if (!validWebhook(url)) throw Error('Invalid Discord webhook');
   if (!lines.length) return;
@@ -133,7 +138,9 @@ export async function sendDigest(
         ? { category: 'Filmes', title: entry }
         : (entry.card?.() ?? { category: 'Séries', title: entry.line })
     ),
-    recap
+    recap,
+    undefined,
+    audience
   );
   const response = await send(url + '?wait=true', {
     method: 'POST',

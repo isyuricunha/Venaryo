@@ -231,19 +231,33 @@ function grouped(cards: Card[], budget: number) {
   return { embeds: groups.flatMap((group) => group.pages), shown };
 }
 
-export function buildEmbeds(cards: Card[], recap: boolean, now = Date.now()) {
+export type DigestAudience = 'catalog' | 'followed-episode';
+
+export function buildEmbeds(
+  cards: Card[],
+  recap: boolean,
+  now = Date.now(),
+  audience: DigestAudience = 'catalog'
+) {
   if (!cards.length) return [];
   const releaseOrder = (card: Card) =>
     typeof card.released === 'number' && Number.isFinite(card.released)
       ? card.released
       : -Number.MAX_VALUE;
   const list = [...cards].sort((a, b) => releaseOrder(b) - releaseOrder(a));
-  const mode = recap ? 'ÚLTIMAS 24 HORAS' : 'NOVIDADES DO CATÁLOGO';
+  const personal = audience === 'followed-episode';
+  const mode = personal
+    ? 'ALERTA DE EPISÓDIO'
+    : recap
+      ? 'ÚLTIMAS 24 HORAS'
+      : 'NOVIDADES DO CATÁLOGO';
   const banner =
     mode + ' · ' + list.length + (list.length === 1 ? ' item' : ' itens');
-  const footer = recap
-    ? 'Datas informadas pelos catálogos'
-    : 'Atualização do catálogo';
+  const footer = personal
+    ? 'Série acompanhada'
+    : recap
+      ? 'Datas informadas pelos catálogos'
+      : 'Atualização do catálogo';
   const omitted = (n: number) => 'Mais ' + n + ' no catálogo · ';
   const budget = MAX_TEXT - banner.length - footer.length;
   const { embeds, shown } =
