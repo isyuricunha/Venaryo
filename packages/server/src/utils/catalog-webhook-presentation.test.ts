@@ -338,7 +338,7 @@ it('identifies an absolute anime episode without inventing season one', () => {
 it('retains a personal episode notification body and its specific player link', async () => {
   // The episode-delivery worker supplies no artwork or released date.
   const link = 'https://example.org/jellyfin/web/#/item/b2' + '0'.repeat(30);
-  const body = 'Áudio em português do Brasil · 1080p';
+  const body = 'S2E12 · 1080p · Brazilian Portuguese';
   const request = vi.fn<typeof fetch>(async () =>
     Response.json({ id: 'confirmed', embeds: [{}] })
   );
@@ -351,7 +351,7 @@ it('retains a personal episode notification body and its specific player link', 
           line: 'Exemplo',
           card: () => ({
             category: 'Episódios',
-            title: 'Exemplo · S1E4',
+            title: 'Exemplo',
             subtitle: body,
             link,
           }),
@@ -362,8 +362,27 @@ it('retains a personal episode notification body and its specific player link', 
   ).resolves.toEqual({ confirmed: true, embeds: 1 });
   const wire = JSON.parse(String(request.mock.calls[0][1]?.body));
   expect(wire.embeds).toHaveLength(1);
+  expect(wire.embeds[0].title).toBe('Exemplo');
   expect(wire.embeds[0].url).toBe(link);
   expect(visible(wire.embeds[0])).toContain(body);
   expect(wire.embeds[0].thumbnail).toBeUndefined();
   expect(wire.allowed_mentions).toEqual({ parse: [] });
+});
+
+it('retains accents from decomposed Portuguese metadata in titles and subtitles', () => {
+  const title = 'Ação e emoção';
+  const subtitle = 'O início de São João';
+  const [embed] = buildEmbeds(
+    [
+      {
+        ...card(0),
+        title: title.normalize('NFD'),
+        subtitle: subtitle.normalize('NFD'),
+      },
+    ],
+    false,
+    now
+  );
+  expect(embed.title).toBe(title);
+  expect(visible(embed)).toContain(subtitle);
 });

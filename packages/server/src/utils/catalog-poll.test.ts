@@ -1,7 +1,8 @@
 import { it, vi, expect } from 'vitest';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { hash, type Snapshot } from './catalog-digest.js';
 const state = vi.hoisted(() => ({
   folder: '',
   round: 1,
@@ -63,6 +64,7 @@ vi.mock('@aiostreams/core', async () => ({
             {
               season: 1,
               episode: state.round,
+              title: 'O início'.normalize('NFD'),
               released:
                 state.round === 2 && id === 'show'
                   ? new Date(Date.now() - 1000).toISOString()
@@ -112,7 +114,7 @@ vi.mock('@aiostreams/core', async () => ({
             {
               id: 'filmMix' + state.round,
               type: 'movie',
-              name: 'Mixed film ' + state.round,
+              name: 'Início'.normalize('NFD') + ' ' + state.round,
             },
           ]
         : c.type === 'movie'
@@ -124,8 +126,8 @@ vi.mock('@aiostreams/core', async () => ({
               },
             ]
           : [
-              { id: 'show', type: 'anime', name: 'Show' },
-              { id: 'alias', type: 'anime', name: 'Show' },
+              { id: 'show', type: 'anime', name: 'Ação'.normalize('NFD') },
+              { id: 'alias', type: 'anime', name: 'Ação'.normalize('NFD') },
               {
                 id: 'anime' + state.round,
                 type: 'series',
@@ -160,17 +162,18 @@ it('baselines, retries a failed delivery, then persists only delivered updates',
     // One card per title: no baseline replay, stale episode, special, future
     // episode, unknown air date, or second copy via the anime alias shelf.
     expect(embeds.map((e) => e.title).sort()).toEqual([
-      'Mixed film 2',
+      'Ação',
+      'Início 2',
       'Movie 2',
       'Series 2',
-      'Show',
     ]);
     const byTitle = (title: string) => embeds.find((e) => e.title === title)!;
     expect(byTitle('Movie 2').description).toMatch(/filme/i);
-    expect(byTitle('Mixed film 2').description).toMatch(/filme/i);
+    expect(byTitle('Início 2').description).toMatch(/filme/i);
     expect(byTitle('Series 2').description).toMatch(/série/i);
-    const episode = byTitle('Show');
+    const episode = byTitle('Ação');
     expect(episode.description).toMatch(/anime/i);
+    expect(episode.description).toContain('O início');
     expect(episode.description).toMatch(/Temporada 1\b/);
     expect(episode.description).toMatch(/Episódio 2\b/);
     expect(episode.description).not.toMatch(
@@ -181,6 +184,17 @@ it('baselines, retries a failed delivery, then persists only delivered updates',
         '/jellyfin/web/#/item/'
       );
     }
+    // Display normalization must not invalidate existing snapshot/alias keys
+    // or cause the same NFD entry to be announced after an upgrade.
+    const snapshot = JSON.parse(
+      await readFile(join(state.folder, 'venaryo-catalog-alerts.json'), 'utf8')
+    ) as Snapshot;
+    const legacySeriesKey = hash('series:ac a o');
+    expect(snapshot.seen).toContain(legacySeriesKey);
+    expect(snapshot.seen).toContain(hash(legacySeriesKey + ':S1E2'));
+    expect(snapshot.seen).not.toContain(hash('series:ação'));
+    await checkCatalogs();
+    expect(send).toHaveBeenCalledTimes(2);
     state.enabled = false;
     state.round = 3;
     await checkCatalogs();
