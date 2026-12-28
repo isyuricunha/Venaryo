@@ -23,6 +23,9 @@ vi.mock('@aiostreams/core', async () => {
   return createRequire(import.meta.url)('../../../../core/dist/index.js');
 });
 vi.mock('../../viewer-access.js', () => ({ viewerDenial: () => undefined }));
+vi.mock('../../discord-membership.js', () => ({
+  discordRestriction: vi.fn(() => null),
+}));
 vi.mock('./context.js', () => ({
   param: (req: express.Request, name: string) => String(req.params[name] ?? ''),
   qs: (req: express.Request, name: string) => req.query[name],
@@ -31,12 +34,18 @@ vi.mock('./context.js', () => ({
 import {
   createFiniteDownloadRouter,
   finiteHlsInput,
+  isFiniteDownloadOwnerCurrent,
 } from './venaryo-finite-downloads.js';
 import {
+  DirectMediaSessionRepository,
   HlsDownloadError,
+  UserRepository,
   packageFiniteHlsVod,
   type MediaSourceRecord,
 } from '@aiostreams/core';
+
+import { discordRestriction } from '../../discord-membership.js';
+import { revisionKey } from './committed-config-revision.js';
 
 const itemId = 'a'.repeat(32),
   sourceId = 'b'.repeat(32),
@@ -47,6 +56,7 @@ const owner = {
   userId: 'viewer',
   revision: 'revision',
   sessionId: 'session',
+  issuedAt: 1,
   tokenHash: 'token-hash',
 };
 const auth = { 'X-Fixture-Viewer': 'yes' };
@@ -88,6 +98,51 @@ it('finite HLS admission is direct, non-live and exact public origin only', () =
     expect(finiteHlsInput(candidate, owner)).toBeUndefined();
 });
 
+it('rechecks the signed login and committed child/parent witness without a bearer', async () => {
+  const state = {
+    revision: 'child-1',
+    parentUuid: 'parent',
+    parentRevision: 'parent-1',
+  };
+  const inherited = { ...owner, revision: revisionKey(state) };
+  const revisions = vi
+    .spyOn(UserRepository, 'getConfigRevisionWithParent')
+    .mockResolvedValue(state);
+  const session = vi
+    .spyOn(DirectMediaSessionRepository, 'activeFor')
+    .mockResolvedValue(true);
+  const discord = vi.mocked(discordRestriction);
+  try {
+    expect(await isFiniteDownloadOwnerCurrent(inherited)).toBe(true);
+    expect(session).toHaveBeenCalledWith(owner.sessionId, owner.uuid);
+    expect(discord).toHaveBeenCalledWith(owner.uuid, owner.issuedAt);
+    for (const next of [
+      { ...state, revision: 'child-2' },
+      { ...state, parentRevision: 'parent-2' },
+      { ...state, parentRevision: null },
+      null,
+    ]) {
+      revisions.mockResolvedValue(next);
+      expect(await isFiniteDownloadOwnerCurrent(inherited)).toBe(false);
+    }
+    revisions.mockResolvedValue(state);
+    session.mockResolvedValue(false);
+    expect(await isFiniteDownloadOwnerCurrent(inherited)).toBe(false);
+    session.mockResolvedValue(true);
+    discord.mockReturnValue('reauth');
+    expect(await isFiniteDownloadOwnerCurrent(inherited)).toBe(false);
+    discord.mockReturnValue('role');
+    expect(await isFiniteDownloadOwnerCurrent(inherited)).toBe(false);
+    discord.mockReturnValue(null);
+    revisions.mockRejectedValue(new Error('database unavailable'));
+    expect(await isFiniteDownloadOwnerCurrent(inherited)).toBe(false);
+  } finally {
+    revisions.mockRestore();
+    session.mockRestore();
+    discord.mockReturnValue(null);
+  }
+});
+
 it('prepares asynchronously, reattaches only exact owner+selection and serves immutable range bytes', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'finite-download-route-test-'));
   const path = join(dir, 'fixture.mkv');
@@ -97,8 +152,17 @@ it('prepares asynchronously, reattaches only exact owner+selection and serves im
   const gated = new Promise<void>((resolve) => {
     release = resolve;
   });
-  let active = true,
-    disposed = 0;
+  const revision = vi
+    .spyOn(UserRepository, 'getConfigRevisionWithParent')
+    .mockResolvedValue({
+      revision: owner.revision,
+      parentUuid: null,
+      parentRevision: null,
+    });
+  const session = vi
+    .spyOn(DirectMediaSessionRepository, 'activeFor')
+    .mockResolvedValue(true);
+  let disposed = 0;
   const pack = vi.fn(async () => {
     await gated;
     return {
@@ -125,7 +189,7 @@ it('prepares asynchronously, reattaches only exact owner+selection and serves im
           ? { ...owner, sessionId: 'other', tokenHash: 'other' }
           : undefined;
     },
-    active: async () => active,
+    active: isFiniteDownloadOwnerCurrent,
     validateSelection: (req) =>
       req.query.VenaryoDownloadScope === 'fixture-ticket',
     resolve,
@@ -220,7 +284,11 @@ it('prepares asynchronously, reattaches only exact owner+selection and serves im
     const head = await request(job + '/File', 'HEAD');
     expect(head.headers.get('Content-Length')).toBe('1024');
     expect(head.headers.get('Cache-Control')).toBe('private, no-store');
-    active = false;
+    revision.mockResolvedValue({
+      revision: 'new-config',
+      parentUuid: null,
+      parentRevision: null,
+    });
     const revoked = await request(job + '/File', 'GET');
     expect([401, 404]).toContain(revoked.status);
     await revoked.body?.cancel();
@@ -231,66 +299,105 @@ it('prepares asynchronously, reattaches only exact owner+selection and serves im
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await rm(dir, { recursive: true, force: true });
+    revision.mockRestore();
+    session.mockRestore();
   }
 });
 
-it('cancelled preparation aborts the worker and never publishes a partial file', async () => {
-  let aborted = false;
-  const runtime = createFiniteDownloadRouter({
-    enabled: () => true,
-    owner: (req) => (req.get('X-Fixture-Viewer') === 'yes' ? owner : undefined),
-    active: async () => true,
-    validateSelection: (req) =>
-      req.query.VenaryoDownloadScope === 'fixture-ticket',
-    resolve: async () => ({
-      ...selection,
-      owner,
-      url: 'https://source.example.test/index.m3u8',
-      origin: 'https://source.example.test',
-    }),
-    package: async (_input, signal) =>
-      new Promise((_resolve, reject) =>
-        signal.addEventListener(
-          'abort',
-          () => {
-            aborted = true;
-            reject(new HlsDownloadError('cancelled'));
-          },
-          { once: true }
-        )
-      ),
-    sweepMs: 10,
-  });
-  const server = express().use(runtime.router).listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const root =
-    'http://127.0.0.1:' + (server.address() as { port: number }).port;
-  try {
-    const response = await fetch(
-      root +
-        '/Items/' +
-        itemId +
-        '/VenaryoDownload/Prepare?MediaSourceId=' +
-        sourceId +
-        '&VenaryoDownloadKey=' +
-        key +
-        '&VenaryoDownloadScope=fixture-ticket',
-      { method: 'POST', headers: auth }
-    );
-    const { Id } = (await response.json()) as { Id: string };
-    const job = root + '/Venaryo/Downloads/' + Id;
-    const removed = await fetch(job, { method: 'DELETE', headers: auth });
-    expect(removed.status).toBe(204);
-    await waitUntil(() => aborted);
-    const file = await fetch(job + '/File', { headers: auth });
-    expect(file.status).toBe(404);
-    await file.body?.cancel();
-  } finally {
-    await runtime.close();
-    server.closeAllConnections();
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+it.each(['cancelled', 'cleanup', 'revision'] as const)(
+  'retirement %s aborts preparation, never publishes partial files and retains failed cleanup',
+  async (cause) => {
+    let aborted = false;
+    const revision = vi
+      .spyOn(UserRepository, 'getConfigRevisionWithParent')
+      .mockResolvedValue({
+        revision: owner.revision,
+        parentUuid: null,
+        parentRevision: null,
+      });
+    const session = vi
+      .spyOn(DirectMediaSessionRepository, 'activeFor')
+      .mockResolvedValue(true);
+    const runtime = createFiniteDownloadRouter({
+      enabled: () => true,
+      owner: (req) =>
+        req.get('X-Fixture-Viewer') === 'yes' ? owner : undefined,
+      active: isFiniteDownloadOwnerCurrent,
+      validateSelection: (req) =>
+        req.query.VenaryoDownloadScope === 'fixture-ticket',
+      resolve: async () => ({
+        ...selection,
+        owner,
+        url: 'https://source.example.test/index.m3u8',
+        origin: 'https://source.example.test',
+      }),
+      package: async (_input, signal) =>
+        new Promise((_resolve, reject) =>
+          signal.addEventListener(
+            'abort',
+            () => {
+              aborted = true;
+              reject(
+                new HlsDownloadError(
+                  cause === 'cleanup' ? 'cleanup' : 'cancelled'
+                )
+              );
+            },
+            { once: true }
+          )
+        ),
+      sweepMs: 10,
+    });
+    const server = express().use(runtime.router).listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const root =
+      'http://127.0.0.1:' + (server.address() as { port: number }).port;
+    try {
+      const response = await fetch(
+        root +
+          '/Items/' +
+          itemId +
+          '/VenaryoDownload/Prepare?MediaSourceId=' +
+          sourceId +
+          '&VenaryoDownloadKey=' +
+          key +
+          '&VenaryoDownloadScope=fixture-ticket',
+        { method: 'POST', headers: auth }
+      );
+      const { Id } = (await response.json()) as { Id: string };
+      const job = root + '/Venaryo/Downloads/' + Id;
+      if (cause === 'revision') {
+        revision.mockResolvedValue({
+          revision: 'new-config',
+          parentUuid: null,
+          parentRevision: null,
+        });
+      } else {
+        const removed = await fetch(job, { method: 'DELETE', headers: auth });
+        expect(removed.status).toBe(204);
+      }
+      await waitUntil(() => aborted);
+      const file = await fetch(job + '/File', { headers: auth });
+      expect([401, 404]).toContain(file.status);
+      await file.body?.cancel();
+      await runtime.close();
+      if (cause === 'cleanup') {
+        const second = await fetch(response.url, {
+          method: 'POST',
+          headers: { ...auth },
+        });
+        expect(second.status).toBe(429);
+        await second.body?.cancel();
+      }
+    } finally {
+      await runtime.close();
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      revision.mockRestore();
+      session.mockRestore();
+    }
   }
-});
+);
 
 it('packages a real finite clear HLS VOD and transfers a complete independently decodable offline MKV', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'finite-download-route-real-'));

@@ -1,4 +1,8 @@
 import { discordRestriction } from '../../discord-membership.js';
+import {
+  revisionKey,
+  type ConfigRevisionState,
+} from './committed-config-revision.js';
 import { viewerDenial, notice, ViewerDenied } from '../../viewer-access.js';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import {
@@ -131,18 +135,6 @@ function sendConfigBusy(res: Response, error: JellyfinConfigBusyError): void {
     .set('Cache-Control', 'no-store')
     .status(503)
     .json({ Message: error.message });
-}
-
-type ConfigRevisionState = NonNullable<
-  Awaited<ReturnType<typeof UserRepository.getConfigRevisionWithParent>>
->;
-
-function revisionKey(state: ConfigRevisionState): string {
-  return state.parentUuid
-    ? getSimpleTextHash(
-        JSON.stringify([state.revision, state.parentUuid, state.parentRevision])
-      )
-    : state.revision;
 }
 
 async function loadConfig(

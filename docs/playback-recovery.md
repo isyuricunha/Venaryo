@@ -580,7 +580,6 @@ This applies to the app-owned native download queue and does not turn browsers,
 external download apps or TVs into offline download clients. No permanent server-side
 copy of the movie or episode is saved.
 
-
 ### Optional finite HLS downloads
 
 An operator may set `VENARYO_FINITE_HLS_DOWNLOAD_ENABLED=true` after FFmpeg
@@ -600,7 +599,12 @@ normal file, rather than a manifest that still needs a network connection.
 There is one server preparation/artifact slot per process, with at most
 2 GiB source bytes and 2 GiB output, a 4 GiB free-space reserve and a 15-minute
 preparation deadline. Losing the preparation heartbeat, canceling, revoking
-the login, or expiring the artifact releases the temporary data. A ready idle
+the login or its committed viewer/inherited configuration, or expiring the
+artifact releases the temporary data. A ready idle
 artifact expires after 20 minutes; no job is retained longer than two hours.
 If cleanup fails, the slot remains reserved until safe disposal/restart cleanup,
-instead of admitting more temporary media. Direct-file downloads are unchanged.
+instead of admitting more temporary media. The dedicated startup cleanup only
+removes owned package directories older than three hours. A newer directory
+left by a crash is not swept during that running process; it becomes eligible
+on a later restart. The free-space reserve still applies before and during all
+preparations. Direct-file downloads are unchanged.

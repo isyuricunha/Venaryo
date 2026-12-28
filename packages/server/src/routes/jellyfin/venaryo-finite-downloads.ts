@@ -26,6 +26,8 @@ import {
   type MediaSourceRecord,
 } from '@aiostreams/core';
 import { viewerDenial } from '../../viewer-access.js';
+import { discordRestriction } from '../../discord-membership.js';
+import { isCommittedConfigurationRevisionCurrent } from './committed-config-revision.js';
 import { param, qs, type JellyfinRequestContext } from './context.js';
 import { verifyDownloadScope } from './venaryo-download-scope.js';
 
@@ -56,6 +58,7 @@ type Owner = {
   userId: string;
   revision: string;
   sessionId: string;
+  issuedAt: number;
   tokenHash: string;
 };
 
@@ -155,6 +158,8 @@ export function finiteDownloadOwner(
   const payload = readToken(ctx.token);
   if (
     !payload?.s ||
+    !Number.isSafeInteger(payload.iat) ||
+    payload.iat <= 0 ||
     payload.a ||
     payload.u.toLowerCase() !== ctx.uuid.toLowerCase() ||
     (payload.k ?? '') !== ctx.profile.id
@@ -168,6 +173,7 @@ export function finiteDownloadOwner(
     // native artifact GET may present a different client than the WebView.
     revision: ctx.configurationRevision,
     sessionId: payload.s,
+    issuedAt: payload.iat,
     tokenHash: createHash('sha256').update(ctx.token).digest('hex'),
   };
 }
@@ -198,15 +204,30 @@ function sameOwner(a: Owner, b: Owner): boolean {
     a.userId === b.userId &&
     a.revision === b.revision &&
     a.sessionId === b.sessionId &&
+    a.issuedAt === b.issuedAt &&
     a.tokenHash === b.tokenHash
   );
 }
 
-async function current(owner: Owner): Promise<boolean> {
-  return (
-    !viewerDenial(owner.uuid, owner.profileId) &&
-    (await DirectMediaSessionRepository.activeFor(owner.sessionId, owner.uuid))
-  );
+export async function isFiniteDownloadOwnerCurrent(
+  owner: Owner
+): Promise<boolean> {
+  try {
+    return (
+      !viewerDenial(owner.uuid, owner.profileId) &&
+      !discordRestriction(owner.uuid, owner.issuedAt) &&
+      (await DirectMediaSessionRepository.activeFor(
+        owner.sessionId,
+        owner.uuid
+      )) &&
+      (await isCommittedConfigurationRevisionCurrent(
+        owner.uuid,
+        owner.revision
+      ))
+    );
+  } catch {
+    return false;
+  }
 }
 
 /** Only an already resolved ordinary direct HLS candidate, not a client URL.
@@ -315,8 +336,12 @@ async function packageSource(
 ) {
   const executables = runtimeOptions();
   if (!executables) throw new HlsDownloadError('invalid-request');
-  const root = await privateTempRoot();
-  const free = await statfs(root, { bigint: true });
+  const root = await privateTempRoot().catch(() => {
+    throw new HlsDownloadError('io');
+  });
+  const free = await statfs(root, { bigint: true }).catch(() => {
+    throw new HlsDownloadError('io');
+  });
   if (
     free.bsize * free.bavail <
     BigInt(limits.minFreeBytes + limits.maxTotalBytes + limits.maxOutputBytes)
@@ -341,7 +366,7 @@ async function packageSource(
       async fetch(url, request) {
         if (url.origin !== input.origin)
           throw new HlsDownloadError('transport-policy');
-        if (!(await current(input.owner)))
+        if (!(await isFiniteDownloadOwnerCurrent(input.owner)))
           throw new HlsDownloadError('authorization');
         try {
           return await reader.readFiniteResource(
@@ -381,8 +406,13 @@ async function packageSource(
     try {
       await reader.close();
     } catch {
-      if (artifact) await artifact.dispose();
-      throw new HlsDownloadError('cleanup');
+      // Preserve the typed cleanup failure even if disposing the artifact
+      // itself fails. The router must retain the slot when its lease is lost.
+      try {
+        if (artifact) await artifact.dispose();
+      } finally {
+        throw new HlsDownloadError('cleanup');
+      }
     }
   }
 }
@@ -469,6 +499,9 @@ export function createFiniteDownloadRouter(options: RouteOptions): {
     if (target.cleanupBlocked) return Promise.resolve();
     target.retiring = target.settled
       .then(async () => {
+        // Cancellation can fail inside the packager's cleanup after retire
+        // began. Never admit another job until the settled result is known.
+        if (target.cleanupBlocked) return;
         if (target.artifact) await target.artifact.dispose();
         if (job === target) {
           job = undefined;
@@ -535,6 +568,14 @@ export function createFiniteDownloadRouter(options: RouteOptions): {
     if (!(await options.active(owner).catch(() => false))) {
       void retire(current);
       res.status(401).json({ Message: 'Authentication required' });
+      return;
+    }
+    if (
+      job !== current ||
+      current.retiring ||
+      current.controller.signal.aborted
+    ) {
+      res.status(404).json({ Message: 'Download not found' });
       return;
     }
     current.touched = Date.now();
@@ -604,6 +645,12 @@ export function createFiniteDownloadRouter(options: RouteOptions): {
         res.status(404).json({ Message: 'Download not found' });
         return;
       }
+      // Exact resolution may wait on discovery. Recheck the committed
+      // authorization before admitting a job after that wait.
+      if (!(await options.active(owner).catch(() => false))) {
+        res.status(401).json({ Message: 'Authentication required' });
+        return;
+      }
       // Two requests may resolve concurrently. Only one can claim the slot.
       if (existing()) return;
       const target: Job = {
@@ -640,18 +687,20 @@ export function createFiniteDownloadRouter(options: RouteOptions): {
           }
           if (bytes !== artifact.size || bytes <= 0)
             throw new HlsDownloadError('verify');
-          if (
-            target.controller.signal.aborted ||
-            !(await options.active(owner))
-          )
+          if (target.controller.signal.aborted)
             throw new HlsDownloadError('cancelled');
+          if (!(await options.active(owner)))
+            throw new HlsDownloadError('authorization');
           target.etag = '"' + hash.digest('hex') + '"';
           target.state = 'ready';
         } catch (error) {
           target.state = 'failed';
-          target.error = target.controller.signal.aborted
-            ? 'cancelled'
-            : failureOf(error);
+          target.error =
+            error instanceof HlsDownloadError && error.code === 'cleanup'
+              ? 'resource-limit'
+              : target.controller.signal.aborted
+                ? 'cancelled'
+                : failureOf(error);
           if (
             error instanceof HlsDownloadError &&
             error.code === 'cleanup' &&
@@ -776,7 +825,7 @@ export function finiteDownloadRoutes(
   return createFiniteDownloadRouter({
     enabled: finiteDownloadEnabled,
     owner: (req) => finiteDownloadOwner(req.jf),
-    active: current,
+    active: isFiniteDownloadOwnerCurrent,
     validateSelection(req, owner, selection) {
       const ticket = qs(req, 'VenaryoDownloadScope');
       return (
