@@ -19,14 +19,18 @@ action uses the native share sheet or copies the canonical link. Examples:
 - `/title/series/tt0944947`
 
 No account, profile, session, playback source, watch position or configuration
-identifier is included. Public titles are identified by canonical IMDb IDs,
-not by a user's catalog membership. A shared link does not promise that an
-account has a compatible source. The first version does not expose sharing for
-items without an IMDb ID, collections, live channels, or individual episodes.
+identifier is included. For titles without IMDb IDs, the authenticated
+Share action asks the server to save a projection of the catalog metadata.
+The public URL is `/title/catalog/<digest>`. Its read-only handler uses the
+SQL cache (365-day TTL, subject to cache eviction). Anyone with the URL can
+read the metadata while sharing is enabled. The public endpoint never
+contacts the catalog or accepts client-supplied metadata. Public artwork
+is restricted to approved HTTPS hosts and paths without query strings.
+Collections, live channels and individual episodes remain excluded.
 
 ## Public metadata and presentation
 
-The public route uses the same public Cinemeta metadata endpoint family used
+The IMDb route uses the same public Cinemeta metadata endpoint family used
 by the existing IMDb metadata service, through a dedicated bounded loader.
 Only a fixed metadata origin and strictly validated movie/series IMDb IDs are
 accepted; no request cookies, authorization, custom addon URLs or user
@@ -39,7 +43,7 @@ for successful results and thirty seconds for missing titles).
 The explicit projection retains only the title, synopsis, release/runtime,
 available rating/certification, genres, cast, and up to 500 distinct episode
 names/numbers. It drops streams, links, arbitrary thumbnails, and other
-provider fields. Only canonical public Metahub HTTPS poster/background URLs
+provider fields. For IMDb links, only canonical public Metahub HTTPS poster/background URLs
 for the exact IMDb title are permitted; the server never fetches or relays
 artwork. The Portuguese UI does not translate upstream metadata, which may
 be supplied in English.
@@ -48,24 +52,25 @@ The server-rendered responsive HTML contains Open Graph title, description,
 canonical URL and poster when available. Actual preview rendering and cache
 retention are controlled by the recipient's messaging application. The page
 is not a catalog, search API, or availability check. It requests no media.
-It always sends noindex/nofollow, no-store, restrictive CSP, no-referrer,
+The pages include Movie or TVSeries JSON-LD, Open Graph and Twitter Card
+metadata. IMDb pages allow indexing only when the administrator enables
+search indexing. Catalog snapshots and error pages always request noindex
+and nofollow. All responses use no-store, restrictive CSP, no-referrer,
 nosniff and frame denial. Noindex is advisory, not access control. Public
 metadata and share previews may be copied or cached by other parties.
 
 ## Authentication and compatibility
 
 The Enter to watch action opens the normal Jellyfin web sign-in using only
-the deterministic native packed IMDb movie/series item ID as a return target.
+a packed item ID or the server-mapped catalog item ID as the return target.
 The first-party web client validates that target, retains it through the
 existing login and PIN/profile-selection flow, then consumes it once the
 normal session is ready. It opens the title, not a player or source list.
 No auth decisions or permissions are changed. Existing client preferences
-and private metadata resolution still apply. The destination is the native
-IMDb identity; a configuration without matching metadata support may not
-resolve that title. Clients that do not advertise the feature are unchanged.
+and private metadata resolution still apply. The receiving account needs matching metadata support to resolve the title. Clients that do not advertise the feature are unchanged.
 
 The public route is disabled by the operator independently of playback and
-does not modify existing Jellyfin/Stremio routes or grant anonymous access.
+does not grant anonymous access to playback or account data.
 See the [Stremio metadata contract](https://stremio.github.io/stremio-addon-sdk/api/responses/meta.html),
 [Open Graph protocol](https://ogp.me/), and
 [Content Security Policy reference](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy).

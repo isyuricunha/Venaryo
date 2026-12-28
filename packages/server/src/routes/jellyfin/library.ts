@@ -1,3 +1,8 @@
+import { publicTitlesEnabled } from '../public-title/index.js';
+import {
+  catalogProjection,
+  publishCatalogTitle,
+} from '../public-title/catalog.js';
 import { Router, type Request, type Response } from 'express';
 import {
   releaseTime,
@@ -990,6 +995,38 @@ async function handleItems(
   }
   send(req, res, items, more ? want + limit : offset, startIndex);
 }
+
+router.post(
+  '/Items/:itemId/PublicTitle',
+  jf(async (req, res, ctx) => {
+    const itemId = param(req, 'itemId');
+    if (
+      !publicTitlesEnabled() ||
+      !/^(?:b2[0-9a-f]{30}|a1[12][0-9a-f]{29})$/.test(itemId)
+    ) {
+      res.sendStatus(404);
+      return;
+    }
+    const d = await decodeItemForRequest(ctx, itemId);
+    if (
+      !d ||
+      (d.k !== 'series' && d.k !== 'movie') ||
+      encodeItemId(d) !== itemId
+    ) {
+      res.sendStatus(404);
+      return;
+    }
+    const meta = await getMeta(ctx, d.t, d.i);
+    const title = meta && !meta.collection && catalogProjection(meta, d.k);
+    if (!title) {
+      res.sendStatus(404);
+      return;
+    }
+    res
+      .set('Cache-Control', 'no-store')
+      .json({ token: await publishCatalogTitle(title, itemId) });
+  })
+);
 
 router.get(['/Items', '/Users/:userId/Items'], jf(handleItems));
 

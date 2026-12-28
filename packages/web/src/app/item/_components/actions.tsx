@@ -16,7 +16,12 @@ import {
 import { IconButton } from '@aiostreams/ui/button';
 import { Tooltip } from '@aiostreams/ui/tooltip';
 import { useFeature, useServerInfo } from '@/lib/jellyfin/server-info';
-import { publicTitleUrl } from '@/lib/public-title';
+import { useSession } from '@/lib/jellyfin/session';
+import {
+  publicTitleUrl,
+  catalogTitleId,
+  catalogTitleUrl,
+} from '@/lib/public-title';
 import { copyToClipboard } from '@aiostreams/ui/utils/clipboard';
 import { toast } from 'sonner';
 import {
@@ -73,7 +78,7 @@ function useOffered(item: BaseItemDto, target?: BaseItemDto) {
     favourite: offersFavourite(type, !!item.UserData?.IsFavorite),
     share:
       !!info.features.publicTitlePages &&
-      !!publicTitleUrl(info.publicTitleOrigin, item),
+      !!(publicTitleUrl(info.publicTitleOrigin, item) || catalogTitleId(item)),
     download:
       mayDownload &&
       ((type === 'Movie' && item.LocationType !== 'Virtual') ||
@@ -168,10 +173,13 @@ export function SecondaryActions({
   const picker = useVersionPicker();
   const inParty = !!useParty();
   const offered = useOffered(item, target);
-  const shareUrl = publicTitleUrl(useServerInfo().publicTitleOrigin, item);
+  const { client } = useSession();
+  const origin = useServerInfo().publicTitleOrigin;
+  const canonical = publicTitleUrl(origin, item);
+  const catalogId = catalogTitleId(item);
   return (
     <>
-      {offered.share && shareUrl && (
+      {offered.share && (canonical || catalogId) && (
         <Captioned ui={caption} name="share" label={t`Share`}>
           <ActionTip
             caption={caption}
@@ -184,6 +192,21 @@ export function SecondaryActions({
                 icon={<BiShareAlt />}
                 aria-label={t`Share title`}
                 onClick={async () => {
+                  let shareUrl = canonical;
+                  if (!shareUrl && catalogId) {
+                    try {
+                      const result = await client.post<{ token: string }>(
+                        '/Items/' + catalogId + '/PublicTitle'
+                      );
+                      shareUrl = catalogTitleUrl(origin, result.token);
+                    } catch {
+                      // Never substitute an authenticated URL for a public page.
+                    }
+                  }
+                  if (!shareUrl) {
+                    toast.error(t`Could not copy link`);
+                    return;
+                  }
                   if (typeof navigator.share === 'function') {
                     try {
                       await navigator.share({

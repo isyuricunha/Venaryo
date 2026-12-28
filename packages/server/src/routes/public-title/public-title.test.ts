@@ -1,9 +1,12 @@
+import { catalogProjection, publishCatalogTitle } from './catalog.js';
+const snapshots = new Map<string, unknown>();
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@aiostreams/core', () => ({
+  Cache: { getInstance: () => snapshots },
   config: {
     branding: { publicTitlePages: false },
     jellyfin: { enabled: true },
@@ -208,7 +211,31 @@ describe('public title HTML route', () => {
       const url = root + '/title/series/tt0944947';
       expect((await fetch(url)).status).toBe(404);
       expect(lookup).not.toHaveBeenCalled();
+      const id = 'b27e2f1f7c6719814948d7eb75fc4da0';
+      const projected = catalogProjection(
+        {
+          ...fixture.meta,
+          id: 'afhd:123',
+          name: 'Anime de teste',
+          poster: 'https://image.tmdb.org/t/p/w500/abc.jpg',
+          background: 'https://private.example/?token=secret',
+          streams: [{ url: 'secret' }],
+        },
+        'series'
+      )!;
+      const token = await publishCatalogTitle(projected, id);
+      const catalog = root + '/title/catalog/' + token;
+      expect((await fetch(catalog)).status).toBe(404);
       enabled = true;
+      const shared = await fetch(catalog);
+      expect(shared.status).toBe(200);
+      const body = await shared.text();
+      expect(body).toContain('Anime de teste');
+      expect(body).toContain('Temporada 2');
+      expect(body).toContain('venaryoTitle=' + id);
+      expect(body).toContain('https://image.tmdb.org/t/p/w500/abc.jpg');
+      expect(body).not.toMatch(/afhd:123|secret|private.example/);
+      expect((await fetch(catalog + 'x')).status).toBe(404);
       for (const suffix of [
         '/title/series/https%3A%2F%2Fprivate.example.test',
         '/title/episode/tt0944947',
@@ -241,6 +268,17 @@ describe('public title HTML route', () => {
         '/jellyfin/web/?venaryoTitle=a121020000000e6b33ffffffff000000'
       );
       expect(html).toContain('Temporada 2');
+      expect(html).not.toMatch(/<details[^>]* open/);
+      expect(html).toContain('name="twitter:card"');
+      expect(html).toContain('property="og:type" content="video.tv_show"');
+      const schema = html.match(
+        /<script type="application\/ld\+json">([^<]+)<\/script>/
+      );
+      expect(JSON.parse(schema![1])).toMatchObject({
+        '@type': 'TVSeries',
+        name: fixture.meta.name,
+        url: 'https://public.example.test/title/series/tt0944947',
+      });
       expect(html).not.toContain('private.example');
       expect(html).not.toContain('untrusted.example');
       expect(html).not.toContain('secret');

@@ -1,3 +1,4 @@
+import { readCatalogTitle } from './catalog.js';
 import { Router } from 'express';
 import { config as appConfig, encodeItemId } from '@aiostreams/core';
 import { createTitleLookup, MetadataBusy, titleKey } from './metadata.js';
@@ -50,6 +51,28 @@ export function createPublicTitleRouter(
     });
     next();
   });
+  router.get('/catalog/:token', async (req, res) => {
+    const origin = options.origin();
+    const token = req.params.token;
+    const snapshot =
+      origin && options.enabled() && (await readCatalogTitle(token));
+    if (!snapshot) {
+      res
+        .status(404)
+        .type('html')
+        .send(renderUnavailable('Título indisponível.'));
+      return;
+    }
+    res
+      .type('html')
+      .send(
+        renderTitle(
+          snapshot.title,
+          origin + '/title/catalog/' + token,
+          snapshot.itemId
+        )
+      );
+  });
   router.get('/:kind/:id', async (req, res) => {
     const key = titleKey(req.params.kind, req.params.id);
     const origin = options.origin();
@@ -69,11 +92,19 @@ export function createPublicTitleRouter(
           .send(renderUnavailable('Título indisponível.'));
         return;
       }
+      const indexable = !!appConfig.branding.allowSearchIndexing;
+      if (indexable)
+        res.set('X-Robots-Tag', 'index, follow, max-image-preview:large');
       const item = options.itemId({ k: key.kind, t: key.kind, i: key.id });
       res
         .type('html')
         .send(
-          renderTitle(title, origin + '/title/' + key.kind + '/' + key.id, item)
+          renderTitle(
+            title,
+            origin + '/title/' + key.kind + '/' + key.id,
+            item,
+            indexable
+          )
         );
     } catch (error) {
       if (error instanceof MetadataBusy) res.set('Retry-After', '5');

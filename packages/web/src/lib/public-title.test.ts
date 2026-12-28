@@ -1,7 +1,12 @@
 /* eslint-disable lingui/no-unlocalized-strings -- fixture values */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { publicTitleUrl, sharedTitleTarget } from './public-title.js';
+import {
+  publicTitleUrl,
+  sharedTitleTarget,
+  catalogTitleId,
+  catalogTitleUrl,
+} from './public-title.js';
 test('public share links carry only the canonical public title identity', () => {
   const item = {
     Type: 'Movie',
@@ -53,4 +58,18 @@ test('the login return target is a single packed IMDb title, never a URL or play
     'a111010000000207e5ffffffff000000&venaryoTitle=x',
   ])
     assert.equal(sharedTitleTarget('?venaryoTitle=' + target), undefined);
+});
+
+test('catalog links contain only a server-issued snapshot token', () => {
+  const id = 'b27e2f1f7c6719814948d7eb75fc4da0';
+  const origin = 'https://public.example.test';
+  const token = 'a'.repeat(64);
+  assert.equal(catalogTitleId({ Type: 'Series', Id: id }), id);
+  assert.equal(catalogTitleId({ Type: 'Episode', Id: id }), undefined);
+  assert.equal(
+    catalogTitleUrl(origin, token),
+    origin + '/title/catalog/' + token
+  );
+  assert.equal(catalogTitleUrl(origin, '../play'), undefined);
+  assert.equal(sharedTitleTarget('?venaryoTitle=' + id), id);
 });
