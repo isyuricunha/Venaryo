@@ -145,7 +145,6 @@ export async function requestPlaybackInfo(
             opts.renewSource && { VenaryoRenewSource: true }),
           AllVersions: true,
           ...(!opts.sourceId &&
-            opts.purpose !== 'download' &&
             opts.distinctHttpVersions === true && {
               VenaryoDistinctHttpVersions: true,
             }),
@@ -293,7 +292,7 @@ export function usePlaybackInfoOptions() {
           ...(headerMediation && opts.purpose !== 'download'
             ? ['venaryo-mediated-headers']
             : []),
-          ...(distinctHttpVersions && !sourceId && opts.purpose !== 'download'
+          ...(distinctHttpVersions && !sourceId
             ? ['venaryo-distinct-http']
             : []),
           ...(discoveryStatus && !sourceId && opts.purpose !== 'download'

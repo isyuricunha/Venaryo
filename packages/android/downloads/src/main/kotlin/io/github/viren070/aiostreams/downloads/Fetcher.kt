@@ -5,7 +5,10 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
+import java.security.MessageDigest
 import okhttp3.Request
 import okhttp3.Response
 
@@ -15,7 +18,7 @@ internal class Stopped : Exception()
 internal class Failed(message: String) : Exception(message)
 
 /** Fetches one file into a `.part` beside it, resuming from what is there. */
-internal class Fetcher(userAgent: String) {
+internal class Fetcher(private val userAgent: String) {
     private val client = OkHttpClient.Builder()
         // A healthy large transfer has no wall-clock expiry; a stalled socket does.
         .callTimeout(0, TimeUnit.SECONDS)
@@ -44,34 +47,28 @@ internal class Fetcher(userAgent: String) {
         val part = partOf(target)
         // Later ranges go to where the first request was sent on to; an address
         // that has since expired is asked for again through `url`.
-        var address = url
         var failures = 0
         var identity = savedIdentity(target)
         var total: Long? = identity?.total
         var highest = 0L
-        var renewed = false
         while (true) {
             if (stop.get()) throw Stopped()
             var have = if (identity != null && part.exists()) part.length() else 0L
-            if (total != null && have == total && have > 0) {
-                if (video && !part.inputStream().use { mediaPrefix(prefixOf(it)) }) throw Failed("Source returned an invalid media body")
-                return finish(part, target)
-            }
-            if (total != null && have > total) throw Failed("Source range was invalid")
+            // If an interruption left a full-length part, the validator still
+            // needs the current effective resource. A zero request restarts it.
+            if (total != null && have >= total) { have = 0; identity = null; total = null; forgetIdentity(target) }
             val error = try {
-                call(address, headers, have, identity?.etag).use { response ->
+                val reached = call(url, headers, have, identity, stop)
+                reached.response.use { response ->
+                    have = reached.from
                     when {
                         response.code == 416 -> throw Failed("Source range was invalid")
-                        response.code in EXPIRED && address != url && !renewed -> {
-                            address = url
-                            renewed = true
-                            null
-                        }
+                        response.code == 403 && reached.upstream -> throw Failed("Source denied access (HTTP 403)")
                         !response.isSuccessful && response.code < 500 ->
                             throw Failed("The server answered ${response.code}")
                         !response.isSuccessful -> "The server answered ${response.code}"
                         else -> {
-                            if (response.code == 200) {
+                            if (response.code == 200 || have == 0L) {
                                 have = 0; total = null; identity = null
                                 forgetIdentity(target)
                             }
@@ -85,10 +82,9 @@ internal class Fetcher(userAgent: String) {
                             if (response.code == 206 && have > 0 && (existing == null || range != existing.total || etag != existing.etag)) throw Failed("Source range was invalid")
                             total = range ?: total
                             if (have == 0L) {
-                                identity = etag?.takeIf(::strongEtag)?.let { tag -> total?.let { n -> Identity(tag, n) } }
+                                identity = etag?.takeIf(::strongEtag)?.let { tag -> total?.let { n -> Identity(tag, n, reached.resource) } }
                                 forgetIdentity(target)
                             }
-                            address = response.request.url.toString()
                             val copied = copy(response, part, have, stop, video, target, identity) { report(have + it, total) }
                             val size = have + copied.written
                             if (response.code == 206) {
@@ -121,22 +117,79 @@ internal class Fetcher(userAgent: String) {
         }
     }
 
-    /** With headers, follows redirects itself, as OkHttp drops `Authorization` on the way to another host. */
-    private fun call(url: String, headers: Map<String, String>, from: Long, etag: String?): Response {
-        var address = url
-        repeat(MAX_REDIRECTS + 1) {
+    private data class Reached(val response: Response, val resource: String, val from: Long, val upstream: Boolean)
+
+    /** Custom headers belong to the initial exact origin, never another host,
+     * port, scheme or a bounce back. A Range's validator belongs only to its
+     * exact effective resource. The authenticated first-party download redirect
+     * is the only trusted source of the upstream classification marker.
+     */
+    private fun call(
+        url: String, headers: Map<String, String>, from: Long,
+        identity: Identity?, stop: AtomicBoolean,
+    ): Reached {
+        val initial = validated(url.toHttpUrlOrNull())
+        var address = initial
+        var crossed = false
+        var marked = false
+        val seen = mutableSetOf<HttpUrl>()
+        repeat(MAX_REDIRECTS + 1) { hop ->
+            if (stop.get()) throw Stopped()
+            if (!seen.add(address)) throw Failed("Invalid download redirect")
+            val scoped = if (!crossed && sameOrigin(initial,address)) headers.filterKeys { key ->
+                key.lowercase() !in listOf("range", "if-range", "accept-encoding", "host")
+            } else emptyMap()
+            val resource = fingerprint(address, scoped)
+            val offset = if (from > 0 && identity?.resource == resource) from else 0L
             val request = Request.Builder().url(address)
-                .apply { for ((name, value) in headers) if (name.lowercase() !in listOf("range", "if-range", "accept-encoding")) header(name, value) }
-                .header("Accept-Encoding", "identity")
-                .apply { if (from > 0) { header("Range", "bytes=$from-"); if (etag != null) header("If-Range", etag) } }
+                .apply { for ((name,value) in scoped) header(name,value) }
+                .header("Accept-Encoding","identity")
+                .apply { if (offset > 0) { header("Range","bytes=$offset-"); header("If-Range",identity!!.etag) } }
                 .build()
-            if (headers.isEmpty()) return client.newCall(request).execute()
             val response = manual.newCall(request).execute()
-            val location = response.header("Location")?.takeIf { response.isRedirect } ?: return response
-            response.close()
-            address = response.request.url.resolve(location)?.toString() ?: throw Failed("Bad redirect to $location")
+            if (!response.isRedirect) {
+                return Reached(response, resource, offset,
+                    marked && !sameOrigin(initial,address) && !downloadEndpoint(address))
+            }
+            val next = try {
+                if (response.code !in listOf(301,302,303,307,308)) throw Failed("Invalid download redirect")
+                if (hop == 0 && downloadEndpoint(initial) &&
+                    response.code == 302 && response.header("X-Venaryo-Download-Source") == "1") marked = true
+                validated(response.header("Location")?.let { address.resolve(it) })
+            } finally { response.close() }
+            if (!sameOrigin(initial,next)) crossed = true
+            address = next
         }
-        throw Failed("Too many redirects")
+        throw Failed("Too many download redirects")
+    }
+
+    private fun validated(url: HttpUrl?): HttpUrl {
+        if (url == null || url.scheme !in listOf("http","https") ||
+            url.username.isNotEmpty() || url.password.isNotEmpty() || url.fragment != null) {
+            throw Failed("Invalid download redirect")
+        }
+        return url
+    }
+
+    private fun sameOrigin(a: HttpUrl,b: HttpUrl): Boolean =
+        a.scheme == b.scheme && a.host == b.host && a.port == b.port
+
+    private fun downloadEndpoint(url: HttpUrl): Boolean =
+        Regex("(?i)/Items/[^/]+/(Download|File)/?$").containsMatchIn(url.encodedPath)
+
+    internal fun fingerprint(url: HttpUrl, headers: Map<String,String>): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        fun add(s: String) {
+            val bytes=s.toByteArray(Charsets.UTF_8)
+            md.update(bytes.size.toString().toByteArray(Charsets.US_ASCII))
+            md.update(0.toByte())
+            md.update(bytes)
+        }
+        add("venaryo-download-resource-v1")
+        add(url.toString())
+        add(userAgent)
+        headers.toSortedMap().forEach { (k,v) -> add(k); add(v) }
+        return md.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
     }
 
     /** `whole` once the answer ended; a dropped connection leaves the rest to the next range. */
@@ -154,7 +207,7 @@ internal class Fetcher(userAgent: String) {
         val output = try { FileOutputStream(part, have > 0) } catch (_: IOException) { throw Failed("Could not open download file") }
         output.use { file ->
             if (have == 0L && identity != null) {
-                try { identityOf(target).writeText("${identity.etag}\n${identity.total}") } catch (_: IOException) { throw Failed("Could not save download identity") }
+                try { identityOf(target).writeText("${identity.etag}\n${identity.total}\n${identity.resource}") } catch (_: IOException) { throw Failed("Could not save download identity") }
             }
             val buffer = ByteArray(256 * 1024)
             if (prefix.isNotEmpty()) {
@@ -190,7 +243,7 @@ internal class Fetcher(userAgent: String) {
     companion object {
         private val RETRY_SECONDS = longArrayOf(2, 5)
         private const val MAX_REDIRECTS = 10
-        private val EXPIRED = setOf(401, 403, 404, 410)
+
 
         /** A header OkHttp takes without throwing. */
         fun allowed(name: String, value: String) =
@@ -236,18 +289,20 @@ internal class Fetcher(userAgent: String) {
 
         internal fun identityOf(path: File): File = File(partOf(path).path + ".etag")
 
-        private data class Identity(val etag: String, val total: Long)
+        private data class Identity(val etag: String, val total: Long, val resource: String)
 
         private fun strongEtag(value: String): Boolean = value.length in 2..256 &&
             value.first() == '"' && value.last() == '"' && value.drop(1).dropLast(1).all { it.code == 0x21 || it.code in 0x23..0x7e }
 
         private fun savedIdentity(path: File): Identity? = runCatching {
             val file = identityOf(path)
-            if (!file.exists() || file.length() > 300) return null
+            if (!file.exists() || file.length() > 380) return null
             val lines = file.readLines()
             val tag = lines.firstOrNull()?.takeIf(::strongEtag) ?: return null
             val total = lines.getOrNull(1)?.toLongOrNull()?.takeIf { it > 0 } ?: return null
-            Identity(tag, total)
+            val resource = lines.getOrNull(2)?.takeIf { it.matches(Regex("[a-f0-9]{64}")) } ?: return null
+            if (lines.size != 3) return null
+            Identity(tag, total, resource)
         }.getOrNull()
 
         private fun forgetIdentity(path: File) {

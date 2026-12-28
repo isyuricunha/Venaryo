@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import type { MediaSourceRecord } from '@aiostreams/core';
 
 /** Canonicalize JSON object order, not URL syntax, headers, arrays or values. */
@@ -37,4 +38,60 @@ export function distinctHttpVersions<T extends MediaSourceRecord>(
     seen.add(key);
     return true;
   });
+}
+
+/** Download-only fingerprint. Ignore the generated slot IDs, not provider facts,
+ * URL or headers. HMAC scope binds the opaque key to the current viewer/item.
+ * This is an attempt identifier, not an authorization token.
+ */
+export function downloadVersionKey(
+  secret: string,
+  scope: readonly string[],
+  record: MediaSourceRecord
+): string {
+  const e = record.extension;
+  // The media probe and subtitle enrichment may update a memo between retries.
+  // Those mutable observations cannot turn the same delivery into a new
+  // attempt. Keep every distinct address/transport/header policy, language
+  // and edition claim (not presentation labels or generated slot IDs).
+  const descriptor = {
+    url: record.url,
+    headers: record.requestHeaders,
+    requiresResponseHeaders: record.requiresResponseHeaders,
+    needs: record.needs,
+    type: e.type,
+    proxied: e.proxied,
+    externalUrl: e.externalUrl,
+    torrent: e.torrent,
+    usenet: e.usenet,
+    ytId: e.ytId,
+    languages: e.languages,
+    editions: e.editions,
+  };
+  return createHmac('sha256', secret)
+    .update(JSON.stringify(['download-version-v1', ...scope]))
+    .update('\0')
+    .update(exactJson(descriptor))
+    .digest('hex');
+}
+
+/** Unlike playback-only projection this handles every identical download
+ * descriptor, including header-bearing and proxied records. A different URL,
+ * headers, file/transport or compatibility metadata is never collapsed. */
+export function distinctDownloadVersions<T extends MediaSourceRecord>(
+  versions: T[],
+  secret: string,
+  scope: readonly string[]
+): { records: T[]; keys: Map<T, string> } {
+  const seen = new Set<string>();
+  const keys = new Map<T, string>();
+  const records = versions.filter((record) => {
+    if (record.notice || record.live) return true;
+    const key = downloadVersionKey(secret, scope, record);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    keys.set(record, key);
+    return true;
+  });
+  return { records, keys };
 }

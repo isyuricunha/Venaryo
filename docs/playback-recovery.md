@@ -525,15 +525,22 @@ intent, including a pause while the full descriptor response is pending.
 Desktop and Android downloads select versions with the same download-capability
 query used for manual picks. A confirmed source failure can trigger another
 authorized, compatible version in server order, with at most 12 distinct source
-attempts per job. Language, subtitle and edition metadata must match; explicit
-duration conflicts are excluded. If that metadata is absent and a release
+attempts per job. Language, edition, and the selected subtitle track (when subtitle downloads
+are enabled) must be compatible; a different release requires verified source
+runtime, not a catalog duration. If that metadata is absent and a release
 cannot be identified, the app asks the viewer to pick a version rather than
-guessing. HTTP authentication failures (401), rate limits (429), storage errors
-and a manual pause do not count as reasons to move to another source.
+guessing. HTTP authentication failures (401/ambiguous 403), rate limits (429), storage errors
+and a manual pause do not count as reasons to move to another source. A 403 is
+source-specific only after the initial authenticated download endpoint marks a
+validated redirect to the upstream media origin. Exact duplicate deliveries are
+collapsed in opted-in download listings, before the attempt count.
 
 Each new native attempt has its own storage path and queue ID. A failed attempt
 is retired, not appended to a different source's partial video. Resume of that
-attempt validates partial-response framing. The current transfer may keep
+attempt validates partial-response framing, strong ETag, length and an opaque
+fingerprint of the effective resource and request variant. A changed resource
+restarts rather than appending. Provider headers are never forwarded across an
+origin change (including a change of scheme or port). The current transfer may keep
 running while the native app is closed; discovery of alternate sources requires
 the current authenticated web session. Reopening the app continues that
 discovery from the persisted attempt history, without storing future source URLs.

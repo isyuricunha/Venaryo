@@ -51,7 +51,10 @@ import {
   renewVenaryoSource,
 } from './resolve.js';
 import { playbackLogs } from './venaryo-playback-log-runtime.js';
-import { distinctHttpVersions } from './venaryo-distinct-versions.js';
+import {
+  distinctHttpVersions,
+  distinctDownloadVersions,
+} from './venaryo-distinct-versions.js';
 import { discoveryResponse } from './venaryo-discovery-progress.js';
 import type { DiscoveryObserver } from '@aiostreams/core';
 import { advertisesVenaryoPlayback } from './venaryo-native.js';
@@ -377,14 +380,22 @@ async function playbackInfo(req: Request, res: Response) {
       ]
     : versions;
   const playing = isPlaying(req, loc);
-  const candidates =
+  const optedList =
     req.jf &&
     !loc.requestedMsid &&
     !playing &&
-    bodyOf(req).VenaryoDistinctHttpVersions === true &&
-    req.get('X-AIOStreams-Purpose') !== 'download'
-      ? distinctHttpVersions(ordered)
-      : ordered;
+    bodyOf(req).VenaryoDistinctHttpVersions === true;
+  const optedDownloads =
+    optedList && req.get('X-AIOStreams-Purpose') === 'download';
+  const downloads = optedDownloads
+    ? distinctDownloadVersions(ordered, appConfig.bootstrap.secretKey, [
+        loc.ctx.scope(),
+        loc.ctx.userId,
+        loc.itemId,
+      ])
+    : undefined;
+  const candidates =
+    downloads?.records ?? (optedList ? distinctHttpVersions(ordered) : ordered);
   const effectiveSupport = mediated.size
     ? { ...support, headers: true }
     : support;
@@ -478,9 +489,12 @@ async function playbackInfo(req: Request, res: Response) {
     hasSegments: hasSegments(loc.ctx, memo),
     fields: fieldsOf(req),
     includeVerifiedRuntime:
-      req.get('X-AIOStreams-Purpose') !== 'download' &&
-      advertisesVenaryoPlayback(req),
+      !!optedDownloads ||
+      (req.get('X-AIOStreams-Purpose') !== 'download' &&
+        advertisesVenaryoPlayback(req)),
   }).map((source, i) => {
+    const key = downloads?.keys.get(records[i]);
+    if (key) Object.assign(source, { VenaryoDownloadKey: key });
     const id = mediated.get(records[i]);
     return id ? projectHeaderMediatedSource(source, id) : source;
   });
@@ -561,6 +575,14 @@ async function streamHandler(req: Request, res: Response, isPlayback = false) {
       return;
     }
     res.setHeader('Cache-Control', 'no-store');
+    if (
+      req.jf &&
+      authenticated &&
+      !source.notice &&
+      /\/Items\/[^/]+\/(?:Download|File)$/i.test(req.path)
+    ) {
+      res.setHeader('X-Venaryo-Download-Source', '1');
+    }
     res.redirect(
       302,
       source.notice ? nothingToPlayPath(req, loc.ctx) : source.url

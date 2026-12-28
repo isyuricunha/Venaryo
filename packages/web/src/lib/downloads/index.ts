@@ -17,6 +17,8 @@ import {
   sourceDownloadFailed,
   sourceKey,
   retireFailedAttempt,
+  sourceAlias,
+  promoteDownloadBatches,
 } from './failover';
 import { useSession } from '@/lib/jellyfin/session';
 import { onSettingsChange, settings } from '@/lib/settings';
@@ -167,9 +169,10 @@ async function place(
           ...failover,
           preference: failover.tried.length
             ? failover.preference
-            : downloadPreference(source),
+            : downloadPreference(source, settings.downloads.subtitles.read()),
           lookupErrors: 0,
           tried: [...failover.tried, sourceKey(source)],
+          triedAliases: [...(failover.triedAliases ?? []), sourceAlias(source)],
         },
       },
     },
@@ -249,7 +252,11 @@ export function useAddDownloads() {
             ? {
                 ...downloadAttempt(),
                 requested: sourceKey(version),
-                preference: downloadPreference(version),
+                requestedAlias: sourceAlias(version),
+                preference: downloadPreference(
+                  version,
+                  settings.downloads.subtitles.read()
+                ),
               }
             : downloadAttempt(),
         state: 'finding',
@@ -318,6 +325,9 @@ export function removeDownloads(downloads: Download[], files: boolean): void {
     for (const id of d.failover?.retired ?? [])
       downloadsHost()?.remove(id, true);
   }
+  void updateDownloads(
+    promoteDownloadBatches(allDownloads(), new Set(downloads.map((d) => d.id)))
+  );
   deleteDownloads(downloads.map((d) => d.id));
 }
 
@@ -343,7 +353,11 @@ export function useReplaceVersion() {
         failover: {
           ...downloadAttempt(),
           requested: sourceKey(source),
-          preference: downloadPreference(source),
+          requestedAlias: sourceAlias(source),
+          preference: downloadPreference(
+            source,
+            settings.downloads.subtitles.read()
+          ),
         },
         job: undefined,
         local: undefined,
@@ -354,6 +368,9 @@ export function useReplaceVersion() {
         state: 'finding',
         addedAt: download.addedAt,
       };
+      void updateDownloads(
+        promoteDownloadBatches(allDownloads(), new Set([download.id]))
+      );
       deleteDownloads([download.id]);
       addDownloads([fresh]);
     },
@@ -637,6 +654,7 @@ export function useDownloadRunner(paused: boolean): void {
             profile: DOWNLOAD_PROFILE,
             support: downloadSupport(),
             purpose: 'download',
+            distinctHttpVersions: true,
             signal: controller.signal,
           }
         );

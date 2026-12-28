@@ -31,6 +31,8 @@ export type PlaybackInfoResponse = NativePlaybackInfoResponse & {
 /** A media source with the parsed stream details this server adds. */
 export type SourceInfo = MediaSourceInfo & {
   VenaryoOfferId?: string;
+  /** Viewer/item-scoped opaque descriptor key, only in an opted-in download list. */
+  VenaryoDownloadKey?: string;
   VenaryoRequiresMediation?: true;
   VenaryoSourceRuntimeVerified?: true;
   aiostreams?: AiostreamsSourceExtension;

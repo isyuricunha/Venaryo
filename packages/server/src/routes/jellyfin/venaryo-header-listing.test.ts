@@ -78,7 +78,10 @@ vi.mock('@aiostreams/core', async () => {
   return {
     Permission: { Admin: 'admin' },
     config: {
-      bootstrap: { baseUrl: 'https://player.example.test' },
+      bootstrap: {
+        baseUrl: 'https://player.example.test',
+        secretKey: 'synthetic-download-projection-key',
+      },
       mail: { inheritFromUuid: '' },
       jellyfin: {
         deniedViewers: [],
@@ -379,6 +382,122 @@ describe('mediated-only browser listing and legacy delivery boundary', () => {
       );
     } finally {
       server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+});
+
+describe('download listing and authenticated resolver handoff', () => {
+  it('collapses the exact 12 duplicate slots before the healthy thirteenth and marks only authenticated source redirects', async () => {
+    const original = [...fixture.records];
+    const base = original[1];
+    const repeated = Array.from({ length: 12 }, (_, i) => ({
+      ...base,
+      msid: i === 0 ? fixture.plain : String(i + 10).padStart(32, '0'),
+      extension: { ...base.extension },
+    }));
+    const mirror = {
+      ...base,
+      msid: 'ef'.repeat(16),
+      url: 'https://mirror.example.test/working.mp4',
+    };
+    fixture.records.splice(0, fixture.records.length, ...repeated, mirror);
+    const app = express();
+    app.use(express.json());
+    app.use((req, _res, next) => {
+      const viewer = req.get('X-Fixture-Viewer');
+      if (viewer) req.jf = { ...fixture.ctx, userId: viewer } as typeof req.jf;
+      next();
+    });
+    app.use(router);
+    const server = app.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const root = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
+    const viewer = {
+      'Content-Type': 'application/json',
+      'X-Fixture-Viewer': 'viewer-one',
+      'X-AIOStreams-Purpose': 'download',
+    };
+    const body = {
+      AllVersions: true,
+      VenaryoDistinctHttpVersions: true,
+      SkipSubtitles: true,
+    };
+    const post = async (
+      headers: Record<string, string>,
+      opts: Record<string, unknown> = body
+    ) => {
+      const r = await fetch(root + '/Items/' + fixture.item + '/PlaybackInfo', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(opts),
+      });
+      expect(r.status).toBe(200);
+      return (await r.json()) as {
+        MediaSources: {
+          Id: string;
+          Path: string;
+          VenaryoDownloadKey?: string;
+        }[];
+      };
+    };
+    try {
+      const selected = await post(viewer);
+      expect(selected.MediaSources.map((s) => s.Id)).toEqual([
+        fixture.plain,
+        mirror.msid,
+      ]);
+      const keys = selected.MediaSources.map((s) => s.VenaryoDownloadKey);
+      expect(keys.every((k) => /^[a-f0-9]{64}$/.test(k ?? ''))).toBe(true);
+      expect(new Set(keys).size).toBe(2);
+      const different = await post({
+        ...viewer,
+        'X-Fixture-Viewer': 'viewer-two',
+      });
+      expect(different.MediaSources[0].VenaryoDownloadKey).not.toBe(keys[0]);
+      const oldClient = await post(viewer, {
+        ...body,
+        VenaryoDistinctHttpVersions: false,
+      });
+      expect(oldClient.MediaSources).toHaveLength(13);
+      expect(oldClient.MediaSources.every((s) => !s.VenaryoDownloadKey)).toBe(
+        true
+      );
+      const anon = await post({
+        'Content-Type': 'application/json',
+        'X-AIOStreams-Purpose': 'download',
+      });
+      expect(anon.MediaSources.every((s) => !s.VenaryoDownloadKey)).toBe(true);
+      const named = await post(viewer, {
+        ...body,
+        MediaSourceId: repeated[11].msid,
+      });
+      expect(named.MediaSources[0].Id).toBe(repeated[11].msid);
+      expect(named.MediaSources[0].VenaryoDownloadKey).toBeUndefined();
+      const path =
+        '/Items/' + fixture.item + '/Download?MediaSourceId=' + fixture.plain;
+      const good = await fetch(root + path, {
+        headers: viewer,
+        redirect: 'manual',
+      });
+      expect(good.status).toBe(302);
+      expect(good.headers.get('x-venaryo-download-source')).toBe('1');
+      await good.body?.cancel();
+      const without = await fetch(root + path, { redirect: 'manual' });
+      expect(without.headers.get('x-venaryo-download-source')).toBeNull();
+      await without.body?.cancel();
+      const legacy = await fetch(
+        root +
+          '/Videos/' +
+          fixture.item +
+          '/stream?MediaSourceId=' +
+          fixture.plain,
+        { headers: viewer, redirect: 'manual' }
+      );
+      expect(legacy.headers.get('x-venaryo-download-source')).toBeNull();
+      await legacy.body?.cancel();
+    } finally {
+      fixture.records.splice(0, fixture.records.length, ...original);
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });

@@ -7,6 +7,9 @@ import java.net.ServerSocket
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 import kotlin.io.path.createTempDirectory
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 
 class FetcherTest {
     private fun media(): ByteArray = ByteArray(1024).apply {
@@ -57,8 +60,8 @@ class FetcherTest {
             val target = File(dir, "video.mp4")
             val body = media()
             partOf(target).writeBytes(body.copyOfRange(0,512))
-            Fetcher.identityOf(target).writeText("\"fixture\"\n1024")
             val url = local("206 Partial Content", "Content-Range: bytes 512-1023/1024\r\nContent-Length: 512\r\nETag: \"fixture\"\r\nContent-Type: video/mp4\r\n", body.copyOfRange(512,1024))
+            seedIdentity(target,url)
             Fetcher("Fixture").fetch(url, emptyMap(), target, AtomicBoolean(), true) { _, _ -> }
             assertArrayEquals(body,target.readBytes())
             assertFalse(partOf(target).exists())
@@ -76,12 +79,92 @@ class FetcherTest {
                 val target = File(dir,"video.mp4")
                 val body=media()
                 partOf(target).writeBytes(body.copyOfRange(0,512))
-                Fetcher.identityOf(target).writeText("\"fixture\"\n1024")
-                val url=local(status,headers,if (status.startsWith("206")) body.copyOfRange(512,1024) else byteArrayOf())
+                    val url=local(status,headers,if (status.startsWith("206")) body.copyOfRange(512,1024) else byteArrayOf())
+                seedIdentity(target,url)
                 assertTrue(runCatching { Fetcher("Fixture").fetch(url,emptyMap(),target,AtomicBoolean(),true) { _, _ -> }}.isFailure)
                 assertFalse(target.exists())
                 assertArrayEquals(body.copyOfRange(0,512),partOf(target).readBytes())
             } finally { dir.deleteRecursively() }
         }
     }
+    private fun seedIdentity(target: File,url: String) {
+        val id=Fetcher("Fixture").fingerprint(url.toHttpUrl(),emptyMap())
+        Fetcher.identityOf(target).writeText("\"fixture\"\n1024\n$id")
+    }
+
+    private fun capture(replies: List<Triple<String,String,ByteArray>>): Pair<String,LinkedBlockingQueue<String>> {
+        val listener=ServerSocket(0,1,java.net.InetAddress.getByName("127.0.0.1"))
+        val queue=LinkedBlockingQueue<String>()
+        thread(isDaemon=true) {
+            listener.use { server ->
+                for ((status,headers,body) in replies) {
+                    server.accept().use { socket ->
+                        socket.soTimeout=5000
+                        val reader=socket.getInputStream().bufferedReader()
+                        val request=buildString {
+                            while(true) {
+                                val line=reader.readLine() ?: break
+                                if(line.isEmpty())break
+                                appendLine(line)
+                            }
+                        }
+                        queue.add(request.lowercase())
+                        val output=socket.getOutputStream()
+                        output.write("HTTP/1.1 $status\r\nConnection: close\r\n$headers\r\n".toByteArray())
+                        output.write(body);output.flush()
+                    }
+                }
+            }
+        }
+        return "http://127.0.0.1:"+listener.localPort to queue
+    }
+
+    private fun receive(q:LinkedBlockingQueue<String>)=q.poll(5,TimeUnit.SECONDS) ?: error("No captured request")
+
+    @Test fun originHeaderScopeAndAuthClassification() {
+        val headers=mapOf("Authorization" to "fixture auth","Cookie" to "fixture=cookie","X-Fixture-Key" to "secret-only-fixture")
+        val dir=createTempDirectory("venaryo-auth-fixture-").toFile()
+        try {
+            val body=media()
+            val good=Triple("200 OK","Content-Type: video/mp4\r\nContent-Length: 1024\r\n",body)
+            val (same,sameRequests)=capture(listOf(Triple("302 Found","Location: /video\r\nContent-Length: 0\r\n",byteArrayOf()),good))
+            Fetcher("Fixture").fetch("$same/Items/test/Download",headers,File(dir,"same.mp4"),AtomicBoolean(),true){_,_->}
+            assertTrue(receive(sameRequests).contains("authorization: fixture auth"))
+            assertTrue(receive(sameRequests).contains("cookie: fixture=cookie"))
+            val (external,externalRequests)=capture(listOf(good))
+            val (entry,entryRequests)=capture(listOf(Triple("302 Found","Location: $external/file\r\nContent-Length: 0\r\n",byteArrayOf())))
+            Fetcher("Fixture").fetch("$entry/Items/test/Download",headers,File(dir,"external.mp4"),AtomicBoolean(),true){_,_->}
+            assertTrue(receive(entryRequests).contains("x-fixture-key: secret-only-fixture"))
+            val received=receive(externalRequests)
+            assertFalse(received.contains("authorization:"));assertFalse(received.contains("cookie:"));assertFalse(received.contains("x-fixture-key:"))
+            for ((code,status) in listOf("401" to "401 Unauthorized","403" to "403 Forbidden")) {
+                val (first,_)=capture(listOf(Triple(status,"Content-Length: 0\r\n",byteArrayOf())))
+                val outcome=runCatching{Fetcher("Fixture").fetch("$first/Items/test/Download",emptyMap(),File(dir,"$code.mp4"),AtomicBoolean(),true){_,_->}}
+                assertTrue(outcome.exceptionOrNull()?.message=="The server answered $code")
+            }
+            for ((marker,expected) in listOf("" to "The server answered 403","X-Venaryo-Download-Source: 1\r\n" to "Source denied access (HTTP 403)")) {
+                val (upstream,_)=capture(listOf(Triple("403 Forbidden","X-Venaryo-Download-Source: 1\r\nContent-Length: 0\r\n",byteArrayOf())))
+                val (initial,_)=capture(listOf(Triple("302 Found","Location: $upstream/file\r\n$marker"+"Content-Length: 0\r\n",byteArrayOf())))
+                val outcome=runCatching{Fetcher("Fixture").fetch("$initial/Items/test/Download",emptyMap(),File(dir,"marked.mp4"),AtomicBoolean(),true){_,_->}}
+                assertTrue(outcome.exceptionOrNull()?.message==expected)
+            }
+        }finally{dir.deleteRecursively()}
+    }
+
+    @Test fun differentResourceWithSameTagAndLengthRestarts() {
+        val dir=createTempDirectory("venaryo-resource-fixture-").toFile()
+        try {
+            val target=File(dir,"video.mp4")
+            val previous=media();val next=media().apply{this[32]=42}
+            partOf(target).writeBytes(previous.copyOfRange(0,512))
+            seedIdentity(target,"http://127.0.0.1:1/old-resource")
+            val (external,received)=capture(listOf(Triple("200 OK","Content-Type: video/mp4\r\nContent-Length: 1024\r\nETag: \"fixture\"\r\n",next)))
+            val (entry,initial)=capture(listOf(Triple("302 Found","Location: $external/new\r\nX-Venaryo-Download-Source: 1\r\nContent-Length: 0\r\n",byteArrayOf())))
+            Fetcher("Fixture").fetch("$entry/Items/test/Download",emptyMap(),target,AtomicBoolean(),true){_,_->}
+            assertFalse(receive(initial).contains("if-range:"))
+            assertFalse(receive(received).contains("range:"))
+            assertArrayEquals(next,target.readBytes())
+        }finally{dir.deleteRecursively()}
+    }
+
 }

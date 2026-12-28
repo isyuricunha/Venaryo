@@ -12,7 +12,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use ureq::ResponseExt;
+use sha2::{Digest, Sha256};
+use url::Url;
 
 use crate::bridge::{DownloadJob, DownloadStatus, FileKind, Outbound};
 use crate::playback::{is_header_name, is_header_value};
@@ -601,15 +602,34 @@ fn strong_etag(value: &str) -> bool {
             .all(|b| b == 0x21 || (0x23..=0x7e).contains(&b))
 }
 
-fn saved_identity(path: &Path) -> Option<(String, u64)> {
+struct PartialIdentity {
+    etag: String,
+    length: u64,
+    resource: String,
+}
+
+fn saved_identity(path: &Path) -> Option<PartialIdentity> {
     let file = identity_of(path);
-    if fs::metadata(&file).ok()?.len() > 300 {
+    if fs::metadata(&file).ok()?.len() > 380 {
         return None;
     }
     let contents = fs::read_to_string(file).ok()?;
-    let (etag, total) = contents.split_once('\n')?;
-    let total = total.parse::<u64>().ok()?;
-    (strong_etag(etag) && total > 0).then(|| (etag.to_string(), total))
+    let mut lines = contents.lines();
+    let etag = lines.next()?;
+    let length = lines.next()?.parse::<u64>().ok()?;
+    let resource = lines.next()?;
+    (lines.next().is_none()
+        && strong_etag(etag)
+        && length > 0
+        && resource.len() == 64
+        && resource
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()))
+    .then(|| PartialIdentity {
+        etag: etag.to_owned(),
+        length,
+        resource: resource.to_owned(),
+    })
 }
 
 fn forget_identity(path: &Path) -> std::io::Result<()> {
@@ -769,48 +789,151 @@ fn has_media_prefix(path: &Path) -> std::io::Result<bool> {
     Ok(media_prefix(&prefix))
 }
 
-/// With headers, follows redirects itself, as ureq drops `Authorization` and `Cookie` on the way.
+const DOWNLOAD_AGENT: &str = concat!("Venaryo Desktop/", env!("CARGO_PKG_VERSION"));
+
+fn validated_url(url: Option<Url>) -> Result<Url, Failure> {
+    url.filter(|u| {
+        matches!(u.scheme(), "http" | "https")
+            && u.host_str().is_some()
+            && u.username().is_empty()
+            && u.password().is_none()
+            && u.fragment().is_none()
+    })
+    .ok_or_else(|| Failure::Error("Invalid download redirect".into()))
+}
+
+fn download_endpoint(url: &Url) -> bool {
+    let parts: Vec<_> = url.path().trim_end_matches('/').split('/').collect();
+    let n = parts.len();
+    n >= 3
+        && parts[n - 3].eq_ignore_ascii_case("Items")
+        && !parts[n - 2].is_empty()
+        && (parts[n - 1].eq_ignore_ascii_case("Download")
+            || parts[n - 1].eq_ignore_ascii_case("File"))
+}
+
+fn resource_fingerprint(url: &Url, headers: &BTreeMap<String, String>) -> String {
+    let mut hash = Sha256::new();
+    let mut add = |value: &str| {
+        hash.update(value.len().to_string().as_bytes());
+        hash.update([0]);
+        hash.update(value.as_bytes());
+    };
+    add("venaryo-download-resource-v1");
+    add(url.as_str());
+    add(DOWNLOAD_AGENT);
+    for (name, value) in headers {
+        add(name);
+        add(value);
+    }
+    hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+struct Reached {
+    response: ureq::http::Response<ureq::Body>,
+    resource: String,
+    from: u64,
+    upstream: bool,
+}
+
+/// All redirects are manual. Provider headers are scoped to the initial exact
+/// origin and aren't restored after a cross-origin bounce. Apply If-Range only
+/// to the exact effective resource bound to the persisted opaque fingerprint.
 fn get(
     agent: &ureq::Agent,
     url: &str,
     headers: &BTreeMap<String, String>,
     from: u64,
-    validator: Option<&str>,
-) -> Result<ureq::http::Response<ureq::Body>, ureq::Error> {
-    let mut address = url.to_string();
-    for _ in 0..=MAX_REDIRECTS {
-        let mut request = agent.get(&address);
-        if from > 0 {
-            request = request.header("Range", format!("bytes={from}-"));
-            if let Some(tag) = validator {
-                request = request.header("If-Range", tag);
-            }
+    identity: Option<&PartialIdentity>,
+    stop: &AtomicBool,
+) -> Result<Reached, Failure> {
+    let initial = validated_url(Url::parse(url).ok())?;
+    let mut address = initial.clone();
+    let mut crossed = false;
+    let mut marked = false;
+    let mut seen = std::collections::HashSet::new();
+    for hop in 0..=MAX_REDIRECTS {
+        if stop.load(Ordering::Relaxed) {
+            return Err(Failure::Stopped);
         }
-        request = request.header("Accept-Encoding", "identity");
-        if headers.is_empty() {
-            return request.call();
+        if !seen.insert(address.clone()) {
+            return Err(Failure::Error("Invalid download redirect".into()));
         }
-        for (name, value) in headers {
-            if !["range", "if-range", "accept-encoding"]
+        let scoped: BTreeMap<String, String> = if !crossed && address.origin() == initial.origin() {
+            headers
                 .iter()
-                .any(|k| name.eq_ignore_ascii_case(k))
-            {
-                request = request.header(name, value);
-            }
-        }
-        let response = request.config().max_redirects(0).build().call()?;
-        let location = response.headers().get("location");
-        let Some(location) = location.filter(|_| response.status().is_redirection()) else {
-            return Ok(response);
+                .filter(|(name, _)| {
+                    !["range", "if-range", "accept-encoding", "host"]
+                        .iter()
+                        .any(|k| name.eq_ignore_ascii_case(k))
+                })
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect()
+        } else {
+            BTreeMap::new()
         };
-        let next = location
-            .to_str()
-            .ok()
-            .and_then(|l| url::Url::parse(&address).ok()?.join(l).ok())
-            .ok_or_else(|| ureq::Error::BadUri(format!("{location:?}")))?;
-        address = next.into();
+        let resource = resource_fingerprint(&address, &scoped);
+        let offset = if from > 0 && identity.is_some_and(|i| i.resource == resource) {
+            from
+        } else {
+            0
+        };
+        let mut request = agent
+            .get(address.as_str())
+            .header("Accept-Encoding", "identity");
+        for (name, value) in &scoped {
+            request = request.header(name, value);
+        }
+        if offset > 0 {
+            request = request
+                .header("Range", format!("bytes={offset}-"))
+                .header("If-Range", &identity.expect("checked identity").etag);
+        }
+        let response = request
+            .config()
+            .max_redirects(0)
+            .http_status_as_error(false)
+            .build()
+            .call()
+            .map_err(|_| Failure::Error("Source disconnected".into()))?;
+        let status = response.status();
+        if !status.is_redirection() {
+            return Ok(Reached {
+                response,
+                resource,
+                from: offset,
+                upstream: marked
+                    && address.origin() != initial.origin()
+                    && !download_endpoint(&address),
+            });
+        }
+        if ![301, 302, 303, 307, 308].contains(&status.as_u16()) {
+            return Err(Failure::Error("Invalid download redirect".into()));
+        }
+        if hop == 0
+            && status == 302
+            && download_endpoint(&initial)
+            && response
+                .headers()
+                .get("x-venaryo-download-source")
+                .and_then(|v| v.to_str().ok())
+                == Some("1")
+        {
+            marked = true;
+        }
+        let next = validated_url(
+            response
+                .headers()
+                .get("location")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|l| address.join(l).ok()),
+        )?;
+        if next.origin() != initial.origin() {
+            crossed = true;
+        }
+        address = next;
     }
-    Err(ureq::Error::TooManyRedirects)
+    Err(Failure::Error("Too many download redirects".into()))
 }
 
 fn fetch(
@@ -838,12 +961,10 @@ fn fetch(
     let part = part_of(path);
     // Later ranges go to where the first request was sent on to; an address
     // that has since expired is asked for again through `url`.
-    let mut address = url.to_string();
     let mut failures = 0;
     let mut identity = saved_identity(path);
-    let mut total = identity.as_ref().map(|(_, n)| *n);
+    let mut total = identity.as_ref().map(|i| i.length);
     let mut highest = 0;
-    let mut renewed = false;
     loop {
         if stop.load(Ordering::Relaxed) {
             return Err(Failure::Stopped);
@@ -853,30 +974,36 @@ fn fetch(
         } else {
             0
         };
-        if total.is_some_and(|t| have == t && have > 0) {
-            if video && !has_media_prefix(&part).map_err(fail)? {
-                return Err(Failure::Error(
-                    "Source returned an invalid media body".into(),
-                ));
+        if total.is_some_and(|t| have >= t) {
+            // Never promote a previous partial before checking its current resource.
+            have = 0;
+            total = None;
+            identity = None;
+            forget_identity(path).map_err(fail)?;
+        }
+        let error = match get(agent, url, headers, have, identity.as_ref(), stop) {
+            Ok(reached) if reached.response.status() == 416 => {
+                return Err(Failure::Error("Source range was invalid".into()));
             }
-            return commit_download(&part, path).map_err(fail);
-        }
-        if total.is_some_and(|t| have > t) {
-            return Err(Failure::Error("Source range was invalid".into()));
-        }
-        let error = match get(
-            agent,
-            &address,
-            headers,
-            have,
-            identity.as_ref().map(|(v, _)| v.as_str()),
-        ) {
-            Ok(response) => {
-                if response.status() == 200 {
+            Ok(reached) if reached.response.status() == 403 && reached.upstream => {
+                return Err(Failure::Error("Source denied access (HTTP 403)".into()));
+            }
+            Ok(reached) if reached.response.status().is_client_error() => {
+                return Err(Failure::Error(format!(
+                    "The server answered {}",
+                    reached.response.status().as_u16()
+                )));
+            }
+            Ok(reached) if reached.response.status().is_server_error() => {
+                format!("The server answered {}", reached.response.status().as_u16())
+            }
+            Ok(reached) => {
+                let response = reached.response;
+                have = reached.from;
+                if response.status() == 200 || have == 0 {
                     have = 0;
                     total = None;
                     identity = None;
-                    // A 200 disregarded the Range: the old partial must not be resumed.
                     forget_identity(path).map_err(fail)?;
                 }
                 if video && ![200, 206].contains(&response.status().as_u16()) {
@@ -920,22 +1047,27 @@ fn fetch(
                 }
                 let etag = response.headers().get("etag").and_then(|v| v.to_str().ok());
                 if response.status() == 206 && have > 0 {
-                    if identity.as_ref().is_none_or(|(saved, n)| {
-                        next_total != Some(*n) || etag != Some(saved.as_str())
+                    if identity.as_ref().is_none_or(|saved| {
+                        next_total != Some(saved.length)
+                            || etag != Some(saved.etag.as_str())
+                            || saved.resource != reached.resource
                     }) {
                         return Err(Failure::Error("Source range was invalid".into()));
                     }
                 }
                 total = next_total.or(total);
-                let next_identity = etag
-                    .filter(|tag| strong_etag(tag))
-                    .zip(total)
-                    .map(|(tag, n)| (tag.to_string(), n));
+                let next_identity =
+                    etag.filter(|tag| strong_etag(tag))
+                        .zip(total)
+                        .map(|(tag, n)| PartialIdentity {
+                            etag: tag.to_owned(),
+                            length: n,
+                            resource: reached.resource.clone(),
+                        });
                 if have == 0 {
                     identity = next_identity;
                     forget_identity(path).map_err(fail)?;
                 }
-                address = response.get_uri().to_string();
                 let mut reader = response.into_body().into_reader();
                 let mut prefix = Vec::new();
                 if video && have == 0 {
@@ -975,8 +1107,12 @@ fn fetch(
                     .open(&part)
                     .map_err(fail)?;
                 if have == 0 {
-                    if let Some((tag, n)) = &identity {
-                        fs::write(identity_of(path), format!("{tag}\n{n}")).map_err(fail)?;
+                    if let Some(saved) = &identity {
+                        fs::write(
+                            identity_of(path),
+                            format!("{}\n{}\n{}", saved.etag, saved.length, saved.resource),
+                        )
+                        .map_err(fail)?;
                     }
                 }
                 file.write_all(&prefix).map_err(fail)?;
@@ -1028,22 +1164,8 @@ fn fetch(
                 }
                 "Source response was incomplete".to_owned()
             }
-            Err(ureq::Error::StatusCode(416)) => {
-                return Err(Failure::Error("Source range was invalid".into()));
-            }
-            Err(ureq::Error::StatusCode(code @ (401 | 403 | 404 | 410)))
-                if address != url && !renewed =>
-            {
-                renewed = true;
-                log::info!("download address expired ({code}), asking again");
-                address = url.to_string();
-                continue;
-            }
-            Err(ureq::Error::StatusCode(code)) if code < 500 => {
-                return Err(Failure::Error(format!("The server answered {code}")));
-            }
-            Err(ureq::Error::StatusCode(code)) => format!("The server answered {code}"),
-            Err(_) => "Source disconnected".to_owned(),
+            Err(Failure::Stopped) => return Err(Failure::Stopped),
+            Err(Failure::Error(error)) => error,
         };
         let Some(wait) = RETRY_SECONDS.get(failures) else {
             return Err(Failure::Error(error));
@@ -1081,6 +1203,50 @@ mod tests {
             let _ = stream.write_all(&bytes);
         });
         format!("http://{address}/file")
+    }
+
+    fn seed_identity(path: &Path, url: &str) {
+        let id = resource_fingerprint(&Url::parse(url).unwrap(), &BTreeMap::new());
+        fs::write(identity_of(path), format!("\"fixture\"\n1024\n{id}")).unwrap();
+    }
+
+    fn capture_server(replies: Vec<(String, String, Vec<u8>)>) -> (String, mpsc::Receiver<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (tx, rx) = mpsc::channel();
+        thread::spawn(move || {
+            for (status, headers, body) in replies {
+                let (mut stream, _) = listener.accept().unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(5)))
+                    .unwrap();
+                let mut data = Vec::new();
+                let mut byte = [0; 1];
+                while stream.read_exact(&mut byte).is_ok() {
+                    data.push(byte[0]);
+                    if data.ends_with(b"\r\n\r\n") || data.len() > 8192 {
+                        break;
+                    }
+                }
+                let _ = tx.send(String::from_utf8_lossy(&data).to_ascii_lowercase());
+                let mut response =
+                    format!("HTTP/1.1 {status}\r\nConnection: close\r\n{headers}\r\n").into_bytes();
+                response.extend(body);
+                let _ = stream.write_all(&response);
+            }
+        });
+        (format!("http://{addr}"), rx)
+    }
+
+    fn receive(rx: &mpsc::Receiver<String>) -> String {
+        rx.recv_timeout(Duration::from_secs(5)).unwrap()
+    }
+    fn provider_headers() -> BTreeMap<String, String> {
+        BTreeMap::from([
+            ("Authorization".into(), "fixture auth".into()),
+            ("Cookie".into(), "fixture=cookie".into()),
+            ("X-Fixture-Key".into(), "secret-only-fixture".into()),
+        ])
     }
 
     fn test_path(name: &str) -> PathBuf {
@@ -1138,12 +1304,13 @@ mod tests {
     fn range_unsatisfied_never_promotes_partial_file() {
         let p = test_path("range416");
         fs::write(part_of(&p), &synthetic()[..512]).unwrap();
-        fs::write(identity_of(&p), "\"fixture\"\n1024").unwrap();
+        // partial identity is bound after the fixture URL is known.
         let url = fixture(
             b"",
             "416 Range Not Satisfiable",
             "Content-Range: bytes */1024\r\nContent-Length: 0\r\n",
         );
+        seed_identity(&p, &url);
         assert!(matches!(
             fetch(
                 &agent(),
@@ -1166,12 +1333,13 @@ mod tests {
         let p = test_path("range-wrong-offset");
         let original = synthetic();
         fs::write(part_of(&p), &original[..512]).unwrap();
-        fs::write(identity_of(&p), "\"fixture\"\n1024").unwrap();
+        // partial identity is bound after the fixture URL is known.
         let url = fixture(
             &original[0..512],
             "206 Partial Content",
             "Content-Type: video/mp4\r\nContent-Range: bytes 0-511/1024\r\nContent-Length: 512\r\n",
         );
+        seed_identity(&p, &url);
         assert!(matches!(
             fetch(
                 &agent(),
@@ -1219,12 +1387,13 @@ mod tests {
         let p = test_path("range-ok");
         let payload = synthetic();
         fs::write(part_of(&p), &payload[..512]).unwrap();
-        fs::write(identity_of(&p), "\"fixture\"\n1024").unwrap();
+        // partial identity is bound after the fixture URL is known.
         let url = fixture(
             &payload[512..],
             "206 Partial Content",
             "Content-Type: video/mp4\r\nContent-Range: bytes 512-1023/1024\r\nContent-Length: 512\r\nETag: \"fixture\"\r\n",
         );
+        seed_identity(&p, &url);
         assert!(
             fetch(
                 &agent(),
@@ -1246,12 +1415,13 @@ mod tests {
         let p = test_path("different-etag");
         let payload = synthetic();
         fs::write(part_of(&p), &payload[..512]).unwrap();
-        fs::write(identity_of(&p), "\"fixture\"\n1024").unwrap();
+        // partial identity is bound after the fixture URL is known.
         let url = fixture(
             &payload[512..],
             "206 Partial Content",
             "Content-Type: video/mp4\r\nContent-Range: bytes 512-1023/1024\r\nContent-Length: 512\r\nETag: \"different\"\r\n",
         );
+        seed_identity(&p, &url);
         assert!(
             fetch(
                 &agent(),
@@ -1266,6 +1436,156 @@ mod tests {
         );
         assert!(!p.exists());
         assert_eq!(fs::read(part_of(&p)).unwrap(), payload[..512]);
+        fs::remove_dir_all(p.parent().unwrap()).unwrap();
+    }
+    #[test]
+    fn exact_origin_headers_are_preserved_but_cross_origin_headers_are_absent() {
+        let (same, received) = capture_server(vec![
+            (
+                "302 Found".into(),
+                "Location: /video\r\nContent-Length: 0\r\n".into(),
+                vec![],
+            ),
+            ("200 OK".into(), "Content-Length: 0\r\n".into(), vec![]),
+        ]);
+        let _ = get(
+            &agent(),
+            &format!("{same}/Items/test/Download"),
+            &provider_headers(),
+            0,
+            None,
+            &AtomicBool::new(false),
+        );
+        assert!(receive(&received).contains("authorization: fixture auth"));
+        assert!(receive(&received).contains("cookie: fixture=cookie"));
+        let (dest, external) = capture_server(vec![(
+            "200 OK".into(),
+            "Content-Length: 0\r\n".into(),
+            vec![],
+        )]);
+        let (entry, initial) = capture_server(vec![(
+            "302 Found".into(),
+            format!("Location: {dest}/file\r\nContent-Length: 0\r\n"),
+            vec![],
+        )]);
+        assert!(
+            get(
+                &agent(),
+                &format!("{entry}/Items/test/Download"),
+                &provider_headers(),
+                0,
+                None,
+                &AtomicBool::new(false)
+            )
+            .is_ok()
+        );
+        assert!(receive(&initial).contains("x-fixture-key: secret-only-fixture"));
+        let forwarded = receive(&external);
+        assert!(!forwarded.contains("authorization:"));
+        assert!(!forwarded.contains("cookie:"));
+        assert!(!forwarded.contains("x-fixture-key:"));
+    }
+
+    #[test]
+    fn first_party_and_unmarked_auth_denials_fail_closed() {
+        for (status, expected) in [
+            ("401 Unauthorized", "The server answered 401"),
+            ("403 Forbidden", "The server answered 403"),
+        ] {
+            let (origin, _) = capture_server(vec![(
+                status.into(),
+                "Content-Length: 0\r\n".into(),
+                vec![],
+            )]);
+            let p = test_path(if status.starts_with("401") {
+                "auth401"
+            } else {
+                "auth403"
+            });
+            let result = fetch(
+                &agent(),
+                &format!("{origin}/Items/test/Download"),
+                &BTreeMap::new(),
+                &p,
+                &AtomicBool::new(false),
+                true,
+                |_, _| {},
+            );
+            assert!(matches!(result, Err(Failure::Error(e)) if e==expected));
+            fs::remove_dir_all(p.parent().unwrap()).unwrap();
+        }
+        for (marker, expected) in [
+            ("", "The server answered 403"),
+            (
+                "X-Venaryo-Download-Source: 1\r\n",
+                "Source denied access (HTTP 403)",
+            ),
+        ] {
+            let (dest, _) = capture_server(vec![(
+                "403 Forbidden".into(),
+                "X-Venaryo-Download-Source: 1\r\nContent-Length: 0\r\n".into(),
+                vec![],
+            )]);
+            let (entry, _) = capture_server(vec![(
+                "302 Found".into(),
+                format!("Location: {dest}/file\r\n{marker}Content-Length: 0\r\n"),
+                vec![],
+            )]);
+            let p = test_path(if marker.is_empty() {
+                "unmarked"
+            } else {
+                "marked"
+            });
+            let result = fetch(
+                &agent(),
+                &format!("{entry}/Items/test/Download"),
+                &BTreeMap::new(),
+                &p,
+                &AtomicBool::new(false),
+                true,
+                |_, _| {},
+            );
+            assert!(matches!(result,Err(Failure::Error(e)) if e==expected));
+            fs::remove_dir_all(p.parent().unwrap()).unwrap();
+        }
+    }
+
+    #[test]
+    fn resource_change_with_same_etag_and_length_restarts_without_range() {
+        let p = test_path("resource-change");
+        let a = synthetic();
+        let mut b = synthetic();
+        b[32] = 42;
+        fs::write(part_of(&p), &a[..512]).unwrap();
+        seed_identity(&p, "http://127.0.0.1:1/old-resource");
+        let (dest, external) = capture_server(vec![(
+            "200 OK".into(),
+            "Content-Type: video/mp4\r\nETag: \"fixture\"\r\nContent-Length: 1024\r\n".into(),
+            b.clone(),
+        )]);
+        let (entry, initial) = capture_server(vec![(
+            "302 Found".into(),
+            format!(
+                "Location: {dest}/new\r\nX-Venaryo-Download-Source: 1\r\nContent-Length: 0\r\n"
+            ),
+            vec![],
+        )]);
+        assert!(
+            fetch(
+                &agent(),
+                &format!("{entry}/Items/test/Download"),
+                &BTreeMap::new(),
+                &p,
+                &AtomicBool::new(false),
+                true,
+                |_, _| {}
+            )
+            .is_ok()
+        );
+        assert!(!receive(&initial).contains("if-range:"));
+        let final_request = receive(&external);
+        assert!(!final_request.contains("range:"));
+        assert_eq!(fs::read(&p).unwrap(), b);
         fs::remove_dir_all(p.parent().unwrap()).unwrap();
     }
 }
