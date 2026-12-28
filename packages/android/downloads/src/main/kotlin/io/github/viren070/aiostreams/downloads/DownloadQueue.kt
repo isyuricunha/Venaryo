@@ -54,6 +54,7 @@ class DownloadQueue(
     private var concurrent = 2
     private var wifiOnly = true
     private var jobs = mutableListOf<Job>()
+    private val rejections = DownloadRejections()
     private val running = mutableMapOf<String, AtomicBoolean>()
     /** Removed while running: its files go once its worker lets go of them. */
     private val removing = mutableMapOf<String, Job>()
@@ -75,21 +76,27 @@ class DownloadQueue(
         thread.scheduleWithFixedDelay(::reportProgress, PROGRESS_MS, PROGRESS_MS, TimeUnit.MILLISECONDS)
     }
 
-    fun add(specs: List<DownloadSpec>) = post {
+    fun add(specs: List<DownloadSpec>, rejectedIds: List<String> = emptyList()) = post {
+        for (id in rejectedIds) reject(id)
         for (spec in specs) {
             if (jobs.any { it.spec.id == spec.id }) continue
             val problem = runCatching { check(spec) }.exceptionOrNull()
             if (problem != null) {
-                AppLog.w(TAG, "download ${spec.id}: ${problem.message}")
-                send?.invoke(buildJsonObject {
-                    put("type", "error")
-                    put("message", "Can't download ${spec.title}: ${problem.message}")
-                })
+                reject(spec.id)
                 continue
             }
+            rejections.clear(spec.id)
             jobs += Job(spec, folder.path)
         }
         changed()
+    }
+
+    private fun reject(id: String) {
+        // A rejected spec never becomes a filesystem-owning job. State
+        // acknowledges it by ID so the page can display a terminal failure.
+        if (jobs.none { it.spec.id == id } && rejections.add(id)) {
+            AppLog.w(TAG, "download admission rejected id=$id")
+        }
     }
 
     fun pause(id: String) = post {
@@ -109,7 +116,12 @@ class DownloadQueue(
     }
 
     fun remove(id: String, files: Boolean) = post {
-        val job = jobs.find { it.spec.id == id } ?: return@post
+        rejections.clear(id)
+        val job = jobs.find { it.spec.id == id }
+        if (job == null) {
+            changed()
+            return@post
+        }
         jobs.remove(job)
         val stop = running[id]
         if (stop != null) {
@@ -173,7 +185,7 @@ class DownloadQueue(
             // Paused, removed or waiting for Wi-Fi, which is already recorded.
             error is Stopped -> {}
             else -> {
-                AppLog.w(TAG, "download failed id=$id: ${error.message}")
+                AppLog.w(TAG, "download failed id=$id reason=${downloadFailureReason(error)}")
                 job.state = State.Failed
                 job.error = error.message
             }
@@ -233,7 +245,7 @@ class DownloadQueue(
                     fetcher.fetch(file.url, file.headers, place(folder, file.path), stop) { _, _ -> }
                 } catch (e: Failed) {
                     // Art or a subtitle missing never costs the video.
-                    AppLog.w(TAG, "download ${spec.id}: skipped ${file.path}: ${e.message}")
+                    AppLog.w(TAG, "download ${spec.id}: optional file skipped kind=${file.kind} reason=${downloadFailureReason(e)}")
                 }
             }
         }
@@ -329,6 +341,7 @@ class DownloadQueue(
                     }
                 }
             }
+            for (rejection in rejections.states()) add(rejection)
         }
     }
 
@@ -368,7 +381,7 @@ class DownloadQueue(
             .mapNotNull { runCatching { place(File(job.folder), it) }.getOrNull() }
 
     private fun check(spec: DownloadSpec) {
-        require(spec.id.isNotEmpty() && spec.id.length <= 64 && spec.id.all { it.isLetterOrDigit() || it in "-_" }) { "bad id" }
+        require(validDownloadId(spec.id)) { "bad id" }
         for (file in spec.files) {
             val http = file.url.startsWith("http://") || file.url.startsWith("https://")
             require(file.held() != null || http) { "only http(s) addresses" }

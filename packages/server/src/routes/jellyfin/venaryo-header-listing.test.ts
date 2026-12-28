@@ -81,6 +81,7 @@ const fixture = vi.hoisted(() => {
         >
       ) => {}
     ),
+    downloadLog: vi.fn(),
     writeSession: vi.fn(async () => {}),
     enrich: vi.fn(async () => {}),
     renew: vi.fn(async (): Promise<unknown> => undefined),
@@ -113,7 +114,12 @@ vi.mock('@aiostreams/core', async () => {
         segments: { enabled: false },
       },
     },
-    createLogger: () => ({ debug: vi.fn(), warn: vi.fn(), error: vi.fn() }),
+    createLogger: () => ({
+      info: fixture.downloadLog,
+      debug: vi.fn(),
+      warn: vi.fn(),
+      error: vi.fn(),
+    }),
     encodeItemId: () => fixture.item,
     isMemoFresh: () => true,
     resolveByMediaSource: async (id: string) =>
@@ -586,6 +592,7 @@ describe('download listing and authenticated resolver handoff', () => {
       ]);
       const first = listing.MediaSources[0],
         second = listing.MediaSources[1];
+      fixture.downloadLog.mockClear();
       expect(first.VenaryoDownloadKey).toMatch(/^[a-f0-9]{64}$/);
       expect(second.VenaryoDownloadKey).toMatch(/^[a-f0-9]{64}$/);
       await redirect(
@@ -604,6 +611,24 @@ describe('download listing and authenticated resolver handoff', () => {
       });
       await redirect(second.Id, first.VenaryoDownloadKey, 404);
       await redirect(fixture.item, first.VenaryoDownloadKey, 404);
+      const observed = fixture.downloadLog.mock.calls.filter(
+        (call) => call[1] === 'native download handoff'
+      );
+      expect(observed.map(([event]) => event)).toEqual([
+        { operation: 'resolve', status: 302, authenticated: true, exact: true },
+        { operation: 'resolve', status: 302, authenticated: true, exact: true },
+        {
+          operation: 'resolve',
+          status: 401,
+          authenticated: false,
+          exact: true,
+        },
+        { operation: 'resolve', status: 404, authenticated: true, exact: true },
+        { operation: 'resolve', status: 404, authenticated: true, exact: true },
+        { operation: 'resolve', status: 404, authenticated: true, exact: true },
+      ]);
+      expect(JSON.stringify(observed)).not.toContain('fixture-private');
+      expect(JSON.stringify(observed)).not.toContain(first.VenaryoDownloadKey);
       const legacy = await post({
         ...body,
         VenaryoDistinctHttpVersions: false,

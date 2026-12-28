@@ -591,8 +591,31 @@ async function exactDownloadSource(
   return source;
 }
 
+/** Record only the first-party handoff result. The native transfer runs on
+ * the device; a redirect does not mean the provider delivered any bytes. */
+function observeDownloadHandoff(
+  req: Request,
+  res: Response,
+  operation: 'resolve' | 'choose-file',
+  exact: boolean
+) {
+  res.once('finish', () => {
+    logger.info(
+      {
+        operation,
+        status: res.statusCode,
+        authenticated: !!req.jf,
+        exact,
+      },
+      'native download handoff'
+    );
+  });
+}
+
 async function chooseFile(req: Request, res: Response) {
   const exactKey = qs(req, 'VenaryoDownloadKey');
+  if (exactKey !== undefined)
+    observeDownloadHandoff(req, res, 'choose-file', true);
   if (exactKey !== undefined && !req.jf) {
     res.status(401).json({ Message: 'Authentication required' });
     return;
@@ -628,14 +651,29 @@ async function chooseFile(req: Request, res: Response) {
   res.json({ Index: index ?? null });
 }
 
-router.post('/Items/:itemId/ChooseFile', jfOptional(chooseFile));
+router.post(
+  '/Items/:itemId/ChooseFile',
+  jfOptional(async (req, res) => {
+    try {
+      await chooseFile(req, res);
+    } catch (error) {
+      if (qs(req, 'VenaryoDownloadKey') === undefined) throw error;
+      // Never send a credential-bearing request URL or exception to jfOptional.
+      if (!res.headersSent)
+        res.status(500).json({ Message: 'Download file selection failed' });
+      else res.end();
+    }
+  })
+);
 
 async function streamHandler(req: Request, res: Response, isPlayback = false) {
   const log = isPlayback && req.method === 'GET';
   let authenticated = !!req.jf;
+  const download = /\/Items\/[^/]+\/(?:Download|File)\/?$/i.test(req.path);
+  const exactKey = download ? qs(req, 'VenaryoDownloadKey') : undefined;
+  if (download)
+    observeDownloadHandoff(req, res, 'resolve', exactKey !== undefined);
   try {
-    const download = /\/Items\/[^/]+\/(?:Download|File)\/?$/i.test(req.path);
-    const exactKey = download ? qs(req, 'VenaryoDownloadKey') : undefined;
     if (exactKey !== undefined && !req.jf) {
       res.status(401).json({ Message: 'Authentication required' });
       return;
@@ -696,7 +734,13 @@ async function streamHandler(req: Request, res: Response, isPlayback = false) {
       );
     }
   } catch (error) {
-    if (!log) throw error;
+    if (!log && !download) throw error;
+    if (download) {
+      if (!res.headersSent)
+        res.status(500).json({ Message: 'Download handoff failed' });
+      else res.end();
+      return;
+    }
     if (authenticated)
       playbackLogs.attempt('direct', 'direct-delivery-error')('failed');
     // This path may have obtained a signed URL. Do not send this error to the
