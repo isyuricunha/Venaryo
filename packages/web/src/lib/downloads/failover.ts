@@ -92,7 +92,10 @@ export type SourceDownloadFailure =
         | 'invalid-media'
         | 'redirect'
         | 'redirect-limit'
-        | 'header-scope';
+        | 'header-scope'
+        | 'hls-unsupported'
+        | 'hls-unavailable'
+        | 'hls-timeout';
     };
 
 /** Fixed native failures only. Rejected redirects and unverified provider
@@ -122,6 +125,12 @@ export function sourceDownloadFailure(
       return { kind: 'redirect' };
     case 'Too many download redirects':
       return { kind: 'redirect-limit' };
+    case 'hls-unsupported':
+      return { kind: 'hls-unsupported' };
+    case 'hls-unavailable':
+      return { kind: 'hls-unavailable' };
+    case 'hls-timeout':
+      return { kind: 'hls-timeout' };
     case 'Download provider headers could not be scoped':
       return { kind: 'header-scope' };
   }
@@ -205,6 +214,8 @@ export function retireFailedAttempt(
   return {
     state: 'finding',
     job: undefined,
+    preparation: undefined,
+    artifactId: undefined,
     local: undefined,
     version: undefined,
     source: undefined,
@@ -265,6 +276,8 @@ export function restartDownloadAttempt(
     error: undefined,
     version: undefined,
     job: undefined,
+    preparation: undefined,
+    artifactId: undefined,
     source: undefined,
     local: undefined,
     subtitleStreams: undefined,

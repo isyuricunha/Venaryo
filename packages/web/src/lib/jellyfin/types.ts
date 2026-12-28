@@ -35,6 +35,8 @@ export type SourceInfo = MediaSourceInfo & {
   VenaryoDownloadKey?: string;
   /** Attested listing scope paired with the download descriptor key. */
   VenaryoDownloadScope?: string;
+  /** Finite HLS may be packaged into an offline file by an opted-in server. */
+  VenaryoDownloadFormat?: 'hls-mkv';
   VenaryoRequiresMediation?: true;
   VenaryoSourceRuntimeVerified?: true;
   aiostreams?: AiostreamsSourceExtension;

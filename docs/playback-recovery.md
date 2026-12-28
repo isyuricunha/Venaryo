@@ -558,8 +558,22 @@ A failed lookup or exhausted source list can be retried explicitly with a fresh
 12-attempt budget, or by selecting a version. Terminal errors retain the last
 recognized source failure when available.
 
+Finite HLS is eligible only when the server advertises its opt-in
+`hls-mkv` preparation capability for the exact version and viewer-scoped
+download key. The app persists that selection and displays preparation
+separately from the native transfer, polling the authenticated job with a
+bounded deadline. A paused, cancelled or expired preparation does not
+become a completed download. A ready job exposes an opaque, authenticated
+Matroska file path; the native queue receives that file, never a playlist
+or provider headers. The temporary server artifact is released after a
+completed or abandoned transfer and also has a server lease. Live,
+unbounded, unsupported or protected playlists are not silently treated
+as offline files. Closing the app may let an unfinished preparation
+expire; reopening can request the same selection again under the normal
+authorization and time limits.
+
 This applies to the app-owned native download queue and does not turn browsers,
-external download apps or TVs into offline download clients. No server-side
+external download apps or TVs into offline download clients. No permanent server-side
 copy of the movie or episode is saved.
 
 

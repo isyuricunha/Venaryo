@@ -1,9 +1,11 @@
 import type { BaseItemDto, SourceInfo } from '@/lib/jellyfin/types';
 import type { TorrentRef, UsenetRef } from '@/lib/streams';
 import type { DownloadAttempt } from './failover';
+import type { HlsPreparation } from './hls-prepare';
 
 export type DownloadState =
   | 'finding'
+  | 'preparing'
   | 'needs-version'
   | 'queued'
   | 'downloading'
@@ -58,6 +60,10 @@ export interface Download {
   error?: string;
   /** Persisted automatic attempts, independent of native job IDs. */
   failover?: DownloadAttempt;
+  /** In-progress server packaging; no provider credential is stored here. */
+  preparation?: HlsPreparation;
+  /** Ready server artifact retained while its native worker fetches it. */
+  artifactId?: string;
   /** Set once a version is chosen. */
   job?: HostJob;
   /** The version without its addresses, to play the file from. */

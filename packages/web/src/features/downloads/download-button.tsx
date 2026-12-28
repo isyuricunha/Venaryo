@@ -69,6 +69,8 @@ function describe(download: Download | undefined): string {
       return t`Download needs attention`;
     case 'finding':
       return t`Finding a version to download`;
+    case 'preparing':
+      return t`Preparing video for offline viewing…`;
     case 'paused':
       return t`Download paused`;
     default: {
@@ -99,7 +101,13 @@ export function DownloadButton({
   ) : state === 'failed' || state === 'needs-version' ? (
     <BiErrorCircle />
   ) : (
-    <ProgressRing percent={state === 'finding' ? null : percentOf(download)} />
+    <ProgressRing
+      percent={
+        state === 'finding' || state === 'preparing'
+          ? null
+          : percentOf(download)
+      }
+    />
   );
   return (
     <Tooltip

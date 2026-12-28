@@ -1,7 +1,11 @@
 import { plural, t } from '@lingui/core/macro';
 import React from 'react';
 import { toast } from 'sonner';
-import { JellyfinError, type JellyfinClient } from '@/lib/jellyfin/client';
+import {
+  ConnectionError,
+  JellyfinError,
+  type JellyfinClient,
+} from '@/lib/jellyfin/client';
 import { currentHost } from '@/lib/hosts';
 import { playableSources } from '@/lib/playback/sources';
 import { closePlayback, playbackNow, titleOf } from '@/lib/playback/session';
@@ -37,6 +41,19 @@ import type {
 } from '@/lib/jellyfin/types';
 import { useLatest } from '@/hooks/use-latest';
 import { hostJob, versionDetails } from './files';
+import {
+  HLS_PREPARATION_MS,
+  HLS_PREPARE_REQUEST_MS,
+  hlsDownload,
+  hlsSourceError,
+  hlsDelay,
+  preparationOf,
+  validHlsId,
+  waitForHlsArtifact,
+  type HlsError,
+  type HlsPreparation,
+  type HlsReply,
+} from './hls-prepare';
 import {
   addDownloads,
   allDownloads,
@@ -81,11 +98,15 @@ export function downloadable(source: SourceInfo): boolean {
     !source.VenaryoRequiresMediation &&
     !source.IsInfiniteStream &&
     !source.aiostreams?.externalUrl &&
-    !/^(hls|m3u8|dash|mpd)$/i.test(source.Container ?? '') &&
+    (hlsDownload(source)
+      ? !downloadsHost()?.handsOff
+      : !source.VenaryoDownloadFormat &&
+        !/^(hls|m3u8|dash|mpd)$/i.test(source.Container ?? '') &&
+        !/\.(?:m3u8|mpd)(?:$|[?#])/i.test(source.Path ?? '')) &&
     !source.aiostreams?.ytId &&
     (support.torrent || !source.aiostreams?.torrent) &&
     (support.usenet || !source.aiostreams?.usenet) &&
-    (support.headers || !requiredHeaders(source))
+    (hlsDownload(source) || support.headers || !requiredHeaders(source))
   );
 }
 
@@ -122,6 +143,12 @@ function localizedSourceFailure(reason: SourceDownloadFailure): string {
       return t`The source redirected too many times`;
     case 'header-scope':
       return t`The source headers could not be verified safely`;
+    case 'hls-unsupported':
+      return hlsPreparationError('unsupported');
+    case 'hls-unavailable':
+      return hlsPreparationError('unavailable');
+    case 'hls-timeout':
+      return hlsPreparationError('timeout');
   }
 }
 
@@ -194,23 +221,29 @@ async function place(
   download: Download,
   source: SourceInfo,
   current: () => boolean,
-  signal: AbortSignal
-): Promise<void> {
-  if (!current() || !downloadable(source)) return;
+  signal: AbortSignal,
+  preparedHlsId?: string
+): Promise<boolean> {
+  if (!current() || !downloadable(source)) return false;
+  if (hlsDownload(source) !== !!preparedHlsId) return false;
   const host = downloadsHost();
-  if (!host) return;
+  if (!host) return false;
   const failover = download.failover ?? downloadAttempt();
   const id = host.handsOff ? download.id : newId();
   const series = await seriesOf(client, download.userId, download.item, signal);
   if (signal.aborted) throw Error('lookup interrupted');
-  if (!current()) return;
+  if (!current()) return false;
   const { job, subtitleStreams } = hostJob(
     client,
     id,
     download.item,
     series,
     source,
-    { subtitles: settings.downloads.subtitles.read(), isolated: !host.handsOff }
+    {
+      subtitles: settings.downloads.subtitles.read(),
+      isolated: !host.handsOff,
+      preparedHlsId,
+    }
   );
   staging.add(job.id);
   const saved = await updateDownloads([
@@ -220,7 +253,11 @@ async function place(
         state: host.handsOff ? 'sent' : 'queued',
         version: versionOf(source),
         job,
-        source: versionDetails(source),
+        source: versionDetails(
+          preparedHlsId ? { ...source, Container: 'mkv' } : source
+        ),
+        preparation: undefined,
+        artifactId: preparedHlsId,
         subtitleStreams,
         bytes: 0,
         total: undefined,
@@ -232,36 +269,417 @@ async function place(
           refreshOnRetry: undefined,
           terminalSourceError: undefined,
           terminalAdmissionRejected: undefined,
-          tried: [...failover.tried, sourceKey(source)],
-          triedAliases: [...(failover.triedAliases ?? []), sourceAlias(source)],
+          tried: preparedHlsId
+            ? failover.tried
+            : [...failover.tried, sourceKey(source)],
+          triedAliases: preparedHlsId
+            ? failover.triedAliases
+            : [...(failover.triedAliases ?? []), sourceAlias(source)],
         },
       },
     },
   ]);
   // The native command is sent only after the attempt identity is durable.
   // This avoids retrying a previously retired source when the WebView restarts.
-  staging.delete(job.id);
-  if (!saved) {
-    void updateDownloads([
+  try {
+    if (!saved) {
+      await updateDownloads([
+        {
+          id: download.id,
+          patch: {
+            state: 'failed',
+            job: undefined,
+            artifactId: undefined,
+            error: t`Could not save the download queue`,
+          },
+        },
+      ]);
+      return false;
+    }
+    const latest = allDownloads().find((d) => d.id === download.id);
+    if (
+      !current() ||
+      latest?.job?.id !== job.id ||
+      !['queued', 'sent'].includes(latest.state)
+    ) {
+      if (preparedHlsId && latest?.job?.id === job.id) {
+        // A pause, sign-out, or profile switch overtook the durable handoff.
+        // No native work was sent. Restore the preparation for a fresh lease
+        // rather than leave a queued file that points at a disposed artifact.
+        await updateDownloads([
+          {
+            id: download.id,
+            patch: {
+              state: latest.state === 'paused' ? 'paused' : 'preparing',
+              job: undefined,
+              artifactId: undefined,
+              preparation: download.preparation,
+            },
+          },
+        ]);
+      }
+      return false;
+    }
+    try {
+      host.add([job]);
+      return true;
+    } catch (error) {
+      if (!preparedHlsId) throw error;
+      await updateDownloads([
+        {
+          id: download.id,
+          patch: {
+            state: 'failed',
+            job: undefined,
+            artifactId: undefined,
+            error: t`The app rejected the download request. Try again.`,
+          },
+        },
+      ]);
+      return false;
+    }
+  } finally {
+    staging.delete(job.id);
+  }
+}
+
+/** Keep server packaging distinct from native file transfer. Every request
+ * has a bounded socket time and the whole preparation has its own deadline. */
+async function boundedHlsCall<T>(
+  signal: AbortSignal,
+  request: (signal: AbortSignal) => Promise<T>,
+  timeout = HLS_PREPARE_REQUEST_MS
+): Promise<T> {
+  if (signal.aborted) throw signal.reason;
+  const child = new AbortController();
+  const cancel = () => child.abort(signal.reason);
+  const timer = setTimeout(() => child.abort(), timeout);
+  signal.addEventListener('abort', cancel, { once: true });
+  try {
+    return await request(child.signal);
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', cancel);
+  }
+}
+
+async function releaseHlsArtifact(
+  client: JellyfinClient,
+  id: string | undefined
+) {
+  if (!validHlsId(id)) return;
+  try {
+    await boundedHlsCall(
+      new AbortController().signal,
+      (signal) =>
+        client.request('DELETE', `/Venaryo/Downloads/${id}`, {
+          keepalive: true,
+          connectivity: false,
+          signal,
+        }),
+      5000
+    );
+  } catch {
+    // The server lease also expires abandoned or already-disposed artifacts.
+  }
+}
+
+function hlsPreparationError(
+  error: HlsError | 'invalid' | 'timeout' | 'queue-save'
+): string {
+  switch (error) {
+    case 'unsupported':
+      return t`This source cannot be prepared for offline viewing`;
+    case 'unavailable':
+      return t`The source failed while preparing the offline video`;
+    case 'authorization':
+      return t`The offline video could not be authorized. Sign in again.`;
+    case 'rate-limit':
+      return t`The server is busy preparing another download. Try again.`;
+    case 'resource-limit':
+      return t`The server cannot prepare this file within its resource limits`;
+    case 'cancelled':
+      return t`Video preparation was cancelled. Try again.`;
+    case 'timeout':
+      return t`Video preparation timed out`;
+    case 'invalid':
+      return t`The server did not return a valid offline video`;
+    case 'queue-save':
+      return t`Could not save the download queue`;
+  }
+}
+
+async function prepareAndPlace(
+  client: JellyfinClient,
+  download: Download,
+  source: SourceInfo,
+  current: () => boolean,
+  signal: AbortSignal
+) {
+  let preparation: HlsPreparation | undefined = download.preparation;
+  let ownedId = preparation?.id;
+  let handedOff = false;
+  let waitingForSlot = false;
+  let timedOut = false;
+  const initial = !preparation;
+  if (!current()) return;
+  if (initial) {
+    preparation = preparationOf(source);
+    if (!preparation) return;
+    const attempt = download.failover ?? downloadAttempt();
+    const saved = await updateDownloads([
+      {
+        id: download.id,
+        patch: {
+          state: 'preparing',
+          preparation,
+          source: versionDetails(source),
+          version: versionOf(source),
+          error: undefined,
+          bytes: 0,
+          total: undefined,
+          failover: {
+            ...attempt,
+            tried: [...attempt.tried, sourceKey(source)],
+            triedAliases: [
+              ...(attempt.triedAliases ?? []),
+              sourceAlias(source),
+            ],
+            refreshOnRetry: undefined,
+            terminalSourceError: undefined,
+            terminalAdmissionRejected: undefined,
+            lookupErrors: 0,
+          },
+        },
+      },
+    ]);
+    if (!saved) {
+      await updateDownloads([
+        {
+          id: download.id,
+          patch: {
+            ...download,
+            preparation: undefined,
+            artifactId: undefined,
+            state: 'failed',
+            error: t`Could not save the download queue`,
+          },
+        },
+      ]);
+      return;
+    }
+  }
+  if (!preparation || !current()) return;
+  const selected = preparation.selection;
+  if (
+    selected.MediaSourceId !== source.Id ||
+    selected.VenaryoDownloadKey !== source.VenaryoDownloadKey ||
+    !source.Id ||
+    !download.item.Id
+  ) {
+    await updateDownloads([
       {
         id: download.id,
         patch: {
           state: 'failed',
-          job: undefined,
-          error: t`Could not save the download queue`,
+          preparation: undefined,
+          error: hlsPreparationError('invalid'),
         },
       },
     ]);
     return;
   }
+  const deadline = new AbortController();
+  const cancel = () => deadline.abort(signal.reason);
+  signal.addEventListener('abort', cancel, { once: true });
+  if (signal.aborted) cancel();
+  const remaining = Math.min(
+    HLS_PREPARATION_MS,
+    preparation.startedAt + HLS_PREPARATION_MS - Date.now()
+  );
+  const expiredBeforeStart = remaining <= 0;
+  if (expiredBeforeStart) deadline.abort();
+  const timer = setTimeout(
+    () => {
+      timedOut = true;
+      deadline.abort();
+    },
+    Math.max(1, remaining)
+  );
+  const alive = () => current() && !deadline.signal.aborted;
+  const request = async (
+    method: 'GET' | 'POST',
+    path: string,
+    query?: HlsPreparation['selection']
+  ): Promise<unknown> => {
+    let transientRetry = false;
+    while (alive()) {
+      try {
+        const answer = await boundedHlsCall(deadline.signal, (requestSignal) =>
+          client.request<unknown>(method, path, {
+            query,
+            purpose: 'download',
+            connectivity: false,
+            signal: requestSignal,
+          })
+        );
+        waitingForSlot = false;
+        return answer;
+      } catch (error) {
+        // POST is idempotent for this exact authenticated selection. A lost
+        // response may be retried once without allocating a different job.
+        if (
+          alive() &&
+          !transientRetry &&
+          (error instanceof ConnectionError ||
+            (error instanceof Error && error.name === 'AbortError'))
+        ) {
+          transientRetry = true;
+          await hlsDelay(1000, deadline.signal);
+          continue;
+        }
+        if (
+          !(error instanceof JellyfinError) ||
+          error.status !== 429 ||
+          !alive()
+        )
+          throw error;
+        // A global server packaging slot is not a source failure. Wait for the
+        // bounded Retry-After and try this same exact selection, not another.
+        waitingForSlot = true;
+        await hlsDelay(
+          Math.min(30_000, Math.max(1000, error.retryAfterMs ?? 5000)),
+          deadline.signal
+        );
+      }
+    }
+    throw Error('HLS preparation interrupted');
+  };
+  let saveFailed = false;
+  let resultError: HlsError | 'invalid' | 'timeout' | 'queue-save' | undefined;
+  try {
+    const result = await waitForHlsArtifact(
+      {
+        start: () =>
+          request(
+            'POST',
+            `/Items/${encodeURIComponent(download.item.Id!)}/VenaryoDownload/Prepare`,
+            selected
+          ),
+        status: async (id) => {
+          try {
+            return await request('GET', `/Venaryo/Downloads/${id}`);
+          } catch (e) {
+            if (e instanceof JellyfinError && e.status === 404)
+              return undefined;
+            throw e;
+          }
+        },
+      },
+      ownedId,
+      deadline.signal,
+      alive,
+      async (reply: HlsReply) => {
+        const changedId = ownedId !== reply.Id;
+        ownedId = reply.Id;
+        preparation = {
+          ...preparation!,
+          id: reply.Id,
+          progress: reply.Progress,
+        };
+        if (alive()) {
+          const saved = await updateDownloads(
+            [{ id: download.id, patch: { preparation } }],
+            changedId
+          );
+          if (!saved) {
+            saveFailed = true;
+            throw Error('could not save preparation');
+          }
+        }
+      }
+    );
+    if (!alive()) {
+      if (timedOut) throw Error('HLS preparation deadline');
+      return;
+    }
+    if (result.State === 'failed') {
+      resultError = result.Error ?? 'invalid';
+    } else if (result.State === 'ready') {
+      const latest = allDownloads().find((d) => d.id === download.id);
+      if (latest && alive())
+        handedOff = await place(
+          client,
+          latest,
+          source,
+          alive,
+          deadline.signal,
+          result.Id
+        );
+      else return;
+      if (!handedOff && alive()) resultError = 'invalid';
+    }
+  } catch (error) {
+    if (signal.aborted || !current()) return;
+    if (saveFailed) resultError = 'queue-save';
+    else if (expiredBeforeStart) resultError = 'cancelled';
+    else if (timedOut) resultError = waitingForSlot ? 'rate-limit' : 'timeout';
+    else if (
+      error instanceof JellyfinError &&
+      [401, 403, 404].includes(error.status)
+    )
+      resultError = 'authorization';
+    else if (error instanceof JellyfinError && error.status === 429)
+      resultError = 'rate-limit';
+    else resultError = 'invalid';
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', cancel);
+    if (!handedOff) await releaseHlsArtifact(client, ownedId);
+  }
+  if (!resultError || !current()) return;
   const latest = allDownloads().find((d) => d.id === download.id);
-  if (
-    !current() ||
-    latest?.job?.id !== job.id ||
-    !['queued', 'sent'].includes(latest.state)
-  )
-    return;
-  host.add([job]);
+  if (!latest || latest.state !== 'preparing') return;
+  const attempt = latest.failover ?? downloadAttempt();
+  // Only authenticated, explicit source-specific packaging failures justify
+  // a different candidate. First-party auth, capacity and cancellation do not.
+  const sourceError = hlsSourceError(resultError);
+  const exhausted = attempt.tried.length >= DOWNLOAD_ATTEMPT_LIMIT;
+  const next = !!sourceError && !exhausted;
+  await updateDownloads([
+    {
+      id: download.id,
+      patch: {
+        state: next ? 'finding' : 'failed',
+        preparation: undefined,
+        version: next ? undefined : latest.version,
+        source: next ? undefined : latest.source,
+        bytes: 0,
+        total: undefined,
+        error: next
+          ? undefined
+          : sourceError && exhausted
+            ? downloadFailureDetail(
+                t`No download source succeeded after 12 attempts`,
+                sourceError,
+                attempt.firstSourceError ?? attempt.lastSourceError,
+                localizedSourceFailure
+              )
+            : hlsPreparationError(resultError),
+        failover: sourceError
+          ? {
+              ...attempt,
+              firstSourceError:
+                attempt.firstSourceError ??
+                attempt.lastSourceError ??
+                sourceError,
+              lastSourceError: sourceError,
+              ...(exhausted && { exhausted: true }),
+            }
+          : attempt,
+      },
+    },
+  ]);
 }
 
 /** The rest of a batch follows its leader's binge group, or none if it has none. */
@@ -334,9 +752,14 @@ export function useAddDownloads() {
   );
 }
 
-export function pauseDownload(download: Download): void {
+export function pauseDownload(
+  download: Download,
+  client?: JellyfinClient
+): void {
   void updateDownloads([{ id: download.id, patch: { state: 'paused' } }]);
   if (download.job) downloadsHost()?.control(download.job.id, 'pause');
+  else if (client?.base === download.base)
+    void releaseHlsArtifact(client, download.preparation?.id);
 }
 
 export function resumeDownload(download: Download): void {
@@ -346,11 +769,24 @@ export function resumeDownload(download: Download): void {
     downloadsHost()?.control(download.job.id, 'retry');
     downloadsHost()?.list();
   } else
-    void updateDownloads([{ id: download.id, patch: { state: 'finding' } }]);
+    void updateDownloads([
+      {
+        id: download.id,
+        patch: download.preparation
+          ? {
+              state: 'preparing',
+              preparation: { ...download.preparation, startedAt: Date.now() },
+            }
+          : { state: 'finding' },
+      },
+    ]);
 }
 
 /** Starts a fresh bounded search after exhaustion, or retries a native job. */
-export function retryDownload(download: Download): void {
+export function retryDownload(
+  download: Download,
+  client?: JellyfinClient
+): void {
   const latest = allDownloads().find((d) => d.id === download.id);
   if (
     !latest ||
@@ -368,6 +804,10 @@ export function retryDownload(download: Download): void {
       .then((saved) => {
         if (saved) {
           if (latest.job) host?.remove(latest.job.id, true);
+          if (client?.base === latest.base) {
+            void releaseHlsArtifact(client, latest.preparation?.id);
+            void releaseHlsArtifact(client, latest.artifactId);
+          }
         } else {
           void updateDownloads([
             {
@@ -389,7 +829,11 @@ export function retryDownload(download: Download): void {
 }
 
 /** `files` also deletes what it saved, which the mini player may be playing. */
-export function removeDownloads(downloads: Download[], files: boolean): void {
+export function removeDownloads(
+  downloads: Download[],
+  files: boolean,
+  client?: JellyfinClient
+): void {
   const now = titleOf(playbackNow());
   if (
     files &&
@@ -402,6 +846,10 @@ export function removeDownloads(downloads: Download[], files: boolean): void {
   )
     closePlayback();
   for (const d of downloads) {
+    if (client?.base === d.base) {
+      void releaseHlsArtifact(client, d.preparation?.id);
+      void releaseHlsArtifact(client, d.artifactId);
+    }
     if (d.job) downloadsHost()?.remove(d.job.id, files);
     for (const id of d.failover?.retired ?? [])
       downloadsHost()?.remove(id, true);
@@ -414,7 +862,7 @@ export function removeDownloads(downloads: Download[], files: boolean): void {
 
 /** Uses another version for a download that has not finished. */
 export function useReplaceVersion() {
-  const { user } = useSession();
+  const { client, user } = useSession();
   return React.useCallback(
     (download: Download, source: SourceInfo) => {
       if (
@@ -422,6 +870,10 @@ export function useReplaceVersion() {
         !downloadable(source)
       )
         return;
+      if (client.base === download.base) {
+        void releaseHlsArtifact(client, download.preparation?.id);
+        void releaseHlsArtifact(client, download.artifactId);
+      }
       if (download.job) downloadsHost()?.remove(download.job.id, true);
       for (const id of download.failover?.retired ?? [])
         downloadsHost()?.remove(id, true);
@@ -438,6 +890,8 @@ export function useReplaceVersion() {
         },
         job: undefined,
         local: undefined,
+        preparation: undefined,
+        artifactId: undefined,
         source: undefined,
         bytes: 0,
         total: undefined,
@@ -451,7 +905,7 @@ export function useReplaceVersion() {
       deleteDownloads([download.id]);
       addDownloads([fresh]);
     },
-    [user.Policy?.EnableContentDownloading]
+    [client, user.Policy?.EnableContentDownloading]
   );
 }
 
@@ -520,7 +974,12 @@ function onHostEvent(
   readded: Set<string>,
   retired: Set<string>,
   paused: boolean,
-  viewer: { base: string; userId?: string; canDownload: boolean }
+  viewer: {
+    base: string;
+    userId?: string;
+    canDownload: boolean;
+    client: JellyfinClient;
+  }
 ) {
   if (event.type === 'progress') {
     const owner = allDownloads().find(
@@ -535,6 +994,7 @@ function onHostEvent(
   const changes: { id: string; patch: Partial<Download> }[] = [];
   const missing: Download[] = [];
   const clean: string[] = [];
+  const releaseArtifacts: string[] = [];
   for (const d of allDownloads()) {
     const mine =
       viewer.canDownload &&
@@ -566,8 +1026,10 @@ function onHostEvent(
         // the old partial files. Each replacement has a fresh path and ID.
         void updateDownloads([{ id: d.id, patch: patchNext }])
           .then((saved) => {
-            if (saved) downloadsHost()?.remove(id, true);
-            else
+            if (saved) {
+              downloadsHost()?.remove(id, true);
+              void releaseHlsArtifact(viewer.client, d.artifactId);
+            } else
               void updateDownloads([
                 {
                   id: d.id,
@@ -607,8 +1069,15 @@ function onHostEvent(
         observed &&
         terminalSourceError &&
         observed.tried.length >= DOWNLOAD_ATTEMPT_LIMIT;
+      const removeArtifact =
+        mine &&
+        !!d.artifactId &&
+        (job.state === 'done' ||
+          !!terminalSourceError ||
+          terminalAdmissionRejected);
       const patch: Partial<Download> = {
         state: job.state,
+        ...(removeArtifact && { artifactId: undefined }),
         bytes: job.bytes,
         total: job.total ?? undefined,
         error: exhausted
@@ -651,10 +1120,13 @@ function onHostEvent(
           d.failover?.terminalSourceError ||
         patch.failover?.terminalAdmissionRejected !==
           d.failover?.terminalAdmissionRejected ||
+        (removeArtifact && d.artifactId !== undefined) ||
         local?.video !== d.local?.video ||
         (patch.state !== 'downloading' && patch.bytes !== d.bytes)
-      )
+      ) {
         changes.push({ id: d.id, patch });
+        if (removeArtifact && d.artifactId) releaseArtifacts.push(d.artifactId);
+      }
     } else if (
       mine &&
       d.state !== 'paused' &&
@@ -667,7 +1139,11 @@ function onHostEvent(
       missing.push(d);
     }
   }
-  void updateDownloads(changes);
+  void updateDownloads(changes).then((saved) => {
+    if (saved)
+      for (const artifact of releaseArtifacts)
+        void releaseHlsArtifact(viewer.client, artifact);
+  });
   for (const id of clean) {
     retired.add(id);
     downloadsHost()?.remove(id, true);
@@ -694,11 +1170,15 @@ export function useDownloadRunner(paused: boolean): void {
   const viewer = React.useRef({
     base: client.base,
     userId: user.Id,
+    token: client.token,
+    client,
     canDownload: !blocked,
   });
   viewer.current = {
     base: client.base,
     userId: user.Id,
+    token: client.token,
+    client,
     canDownload: !blocked,
   };
   const active = React.useRef(new Map<string, AbortController>());
@@ -754,10 +1234,12 @@ export function useDownloadRunner(paused: boolean): void {
         viewer.current.canDownload &&
         viewer.current.base === download.base &&
         viewer.current.userId === download.userId &&
+        viewer.current.token === client.token &&
         allDownloads().some(
           (d) =>
             d.id === download.id &&
             (d.state === 'finding' ||
+              d.state === 'preparing' ||
               (d.job && (d.state === 'queued' || d.state === 'sent')))
         );
       let timedOut = false;
@@ -766,6 +1248,21 @@ export function useDownloadRunner(paused: boolean): void {
         controller.abort();
       }, DOWNLOAD_LOOKUP_MS);
       try {
+        if (
+          download.preparation &&
+          download.source &&
+          hlsDownload(download.source)
+        ) {
+          clearTimeout(timer);
+          await prepareAndPlace(
+            client,
+            download,
+            download.source,
+            current,
+            controller.signal
+          );
+          return;
+        }
         const state = download.failover ?? downloadAttempt();
         const info = await requestPlaybackInfo(
           client,
@@ -813,7 +1310,16 @@ export function useDownloadRunner(paused: boolean): void {
         }
         if (!state.tried.length)
           release(download, pick.aiostreams?.bingeGroup ?? null);
-        await place(client, download, pick, current, controller.signal);
+        if (hlsDownload(pick)) {
+          clearTimeout(timer);
+          await prepareAndPlace(
+            client,
+            download,
+            pick,
+            current,
+            controller.signal
+          );
+        } else await place(client, download, pick, current, controller.signal);
       } catch (e) {
         if (!current()) {
           if (
@@ -877,7 +1383,7 @@ export function useDownloadRunner(paused: boolean): void {
     const cap = settings.downloads.searches.read();
     const waiting = list.filter(
       (d) =>
-        d.state === 'finding' &&
+        (d.state === 'finding' || d.state === 'preparing') &&
         d.base === client.base &&
         d.userId === user.Id &&
         !active.current.has(d.id) &&
@@ -893,13 +1399,23 @@ export function useDownloadRunner(paused: boolean): void {
         updateDownloads([{ id: d.id, patch: {} }], false);
       });
     }
-  }, [host, ready, blocked, list, client.base, user.Id, resolve, retry]);
+  }, [
+    host,
+    ready,
+    blocked,
+    list,
+    client.base,
+    client.token,
+    user.Id,
+    resolve,
+    retry,
+  ]);
   React.useEffect(
     () => () => {
       const attempts = active.current;
       for (const control of attempts.values()) control.abort();
     },
-    []
+    [client.base, client.token, user.Id]
   );
   React.useEffect(() => {
     for (const [id, control] of active.current) {

@@ -4360,6 +4360,15 @@ msgstr "Postere, fundaluri, logo-uri și fotografii."
 msgid "Preferences saved"
 msgstr ""
 
+#: src/app/downloads/page.tsx
+msgid "Preparing offline video: {done} of {count} segments"
+msgstr ""
+
+#: src/app/downloads/page.tsx
+#: src/features/downloads/download-button.tsx
+msgid "Preparing video for offline viewing…"
+msgstr ""
+
 #: src/app/settings/theme.tsx
 msgid "Presets"
 msgstr "Preșabloane"
@@ -6033,6 +6042,10 @@ msgstr "Bitratele maxim la care poate fi transmisă o versiune. Peste el, server
 msgid "The movie or show whose page is open."
 msgstr "Filmul sau serialul a cărui pagină este deschisă."
 
+#: src/lib/downloads/index.ts
+msgid "The offline video could not be authorized. Sign in again."
+msgstr ""
+
 #: src/app/settings/player.tsx
 msgid "The older way mpv draws, for Macs where the others fail. Some Dolby Vision videos show the wrong colours."
 msgstr "Modul mai vechi de afișare al mpv, pentru Mac-urile unde celelalte eșuează. Unele videoclipuri Dolby Vision afișează culori greșite."
@@ -6105,6 +6118,10 @@ msgstr "Restul așteaptă rândul."
 msgid "The same for episodes marked as a recap."
 msgstr "La fel și pentru episoadele marcate ca recapitulare."
 
+#: src/lib/downloads/index.ts
+msgid "The server cannot prepare this file within its resource limits"
+msgstr ""
+
 #. Follows "Playback failed:"
 #: src/lib/playback/transcoding.ts
 msgid "the server could not convert this version"
@@ -6114,8 +6131,16 @@ msgstr "serverul nu a putut converti această versiune"
 msgid "The server denied access to this video. Try another account or contact the server administrator."
 msgstr ""
 
+#: src/lib/downloads/index.ts
+msgid "The server did not return a valid offline video"
+msgstr ""
+
 #: src/app/sign-in/page.tsx
 msgid "The server is busy"
+msgstr ""
+
+#: src/lib/downloads/index.ts
+msgid "The server is busy preparing another download. Try again."
 msgstr ""
 
 #: src/app/sign-in/page.tsx
@@ -6136,6 +6161,10 @@ msgstr ""
 
 #: src/lib/downloads/index.ts
 msgid "The source disconnected"
+msgstr ""
+
+#: src/lib/downloads/index.ts
+msgid "The source failed while preparing the offline video"
 msgstr ""
 
 #: src/lib/downloads/index.ts
@@ -6405,6 +6434,10 @@ msgstr ""
 #: src/components/media/random-pick.tsx
 msgid "This show has no episodes to pick from yet."
 msgstr "Acest serial nu are încă episoade din care să alegi."
+
+#: src/lib/downloads/index.ts
+msgid "This source cannot be prepared for offline viewing"
+msgstr ""
 
 #: src/app/player/page.tsx
 msgid "This source is taking longer to start. You can keep waiting or choose another version."
@@ -6901,6 +6934,14 @@ msgstr "Doar video"
 #: src/app/settings/player.tsx
 msgid "Video output"
 msgstr "Ieșire video"
+
+#: src/lib/downloads/index.ts
+msgid "Video preparation timed out"
+msgstr ""
+
+#: src/lib/downloads/index.ts
+msgid "Video preparation was cancelled. Try again."
+msgstr ""
 
 #: src/app/settings/_components/licenses.tsx
 msgid "View"

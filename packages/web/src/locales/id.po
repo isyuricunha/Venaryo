@@ -4372,6 +4372,15 @@ msgstr "Poster, gambar latar, logo, dan foto."
 msgid "Preferences saved"
 msgstr ""
 
+#: src/app/downloads/page.tsx
+msgid "Preparing offline video: {done} of {count} segments"
+msgstr ""
+
+#: src/app/downloads/page.tsx
+#: src/features/downloads/download-button.tsx
+msgid "Preparing video for offline viewing…"
+msgstr ""
+
 #: src/app/settings/theme.tsx
 msgid "Presets"
 msgstr "Prasetel"
@@ -6047,6 +6056,10 @@ msgstr ""
 msgid "The movie or show whose page is open."
 msgstr "Film atau serial yang halamannya sedang dibuka."
 
+#: src/lib/downloads/index.ts
+msgid "The offline video could not be authorized. Sign in again."
+msgstr ""
+
 #: src/app/settings/player.tsx
 msgid "The older way mpv draws, for Macs where the others fail. Some Dolby Vision videos show the wrong colours."
 msgstr "Metode rendering lama mpv, untuk Mac yang tidak dapat menggunakan metode lainnya. Beberapa video Dolby Vision menampilkan warna yang keliru."
@@ -6119,6 +6132,10 @@ msgstr "Sisanya menunggu giliran."
 msgid "The same for episodes marked as a recap."
 msgstr "Hal yang sama berlaku untuk episode yang ditandai sebagai ringkasan."
 
+#: src/lib/downloads/index.ts
+msgid "The server cannot prepare this file within its resource limits"
+msgstr ""
+
 #. Follows "Playback failed:"
 #: src/lib/playback/transcoding.ts
 #, fuzzy
@@ -6129,8 +6146,16 @@ msgstr "pemutar tidak dapat memutar versi ini"
 msgid "The server denied access to this video. Try another account or contact the server administrator."
 msgstr ""
 
+#: src/lib/downloads/index.ts
+msgid "The server did not return a valid offline video"
+msgstr ""
+
 #: src/app/sign-in/page.tsx
 msgid "The server is busy"
+msgstr ""
+
+#: src/lib/downloads/index.ts
+msgid "The server is busy preparing another download. Try again."
 msgstr ""
 
 #: src/app/sign-in/page.tsx
@@ -6151,6 +6176,10 @@ msgstr ""
 
 #: src/lib/downloads/index.ts
 msgid "The source disconnected"
+msgstr ""
+
+#: src/lib/downloads/index.ts
+msgid "The source failed while preparing the offline video"
 msgstr ""
 
 #: src/lib/downloads/index.ts
@@ -6424,6 +6453,10 @@ msgstr ""
 #: src/components/media/random-pick.tsx
 msgid "This show has no episodes to pick from yet."
 msgstr "Serial ini belum memiliki episode yang dapat dipilih."
+
+#: src/lib/downloads/index.ts
+msgid "This source cannot be prepared for offline viewing"
+msgstr ""
 
 #: src/app/player/page.tsx
 msgid "This source is taking longer to start. You can keep waiting or choose another version."
@@ -6923,6 +6956,14 @@ msgstr "Video"
 #: src/app/settings/player.tsx
 msgid "Video output"
 msgstr "Keluaran video"
+
+#: src/lib/downloads/index.ts
+msgid "Video preparation timed out"
+msgstr ""
+
+#: src/lib/downloads/index.ts
+msgid "Video preparation was cancelled. Try again."
+msgstr ""
 
 #: src/app/settings/_components/licenses.tsx
 msgid "View"

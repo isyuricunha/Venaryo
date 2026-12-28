@@ -4320,6 +4320,15 @@ msgstr "כרזות, תמונות רקע, לוגואים ותמונות."
 msgid "Preferences saved"
 msgstr ""
 
+#: src/app/downloads/page.tsx
+msgid "Preparing offline video: {done} of {count} segments"
+msgstr ""
+
+#: src/app/downloads/page.tsx
+#: src/features/downloads/download-button.tsx
+msgid "Preparing video for offline viewing…"
+msgstr ""
+
 #: src/app/settings/theme.tsx
 msgid "Presets"
 msgstr "הגדרות מוכנות"
@@ -5978,6 +5987,10 @@ msgstr "קצב ההזרמה המרבי לגרסה. מעבר לו, השרת ממ�
 msgid "The movie or show whose page is open."
 msgstr "הסרט או הסדרה שהדף שלהם פתוח."
 
+#: src/lib/downloads/index.ts
+msgid "The offline video could not be authorized. Sign in again."
+msgstr ""
+
 #: src/app/settings/player.tsx
 msgid "The older way mpv draws, for Macs where the others fail. Some Dolby Vision videos show the wrong colours."
 msgstr "שיטת ההצגה הוותיקה של mpv, למחשבי Mac שבהם השיטות האחרות לא עובדות. בחלק מסרטוני Dolby Vision ייתכן שהצבעים יוצגו באופן שגוי."
@@ -6050,6 +6063,10 @@ msgstr "השאר ממתינים לתורם."
 msgid "The same for episodes marked as a recap."
 msgstr "כך גם עבור פרקים המסומנים כתקציר."
 
+#: src/lib/downloads/index.ts
+msgid "The server cannot prepare this file within its resource limits"
+msgstr ""
+
 #. Follows "Playback failed:"
 #: src/lib/playback/transcoding.ts
 msgid "the server could not convert this version"
@@ -6059,8 +6076,16 @@ msgstr "השרת לא הצליח להמיר את הגרסה הזאת"
 msgid "The server denied access to this video. Try another account or contact the server administrator."
 msgstr ""
 
+#: src/lib/downloads/index.ts
+msgid "The server did not return a valid offline video"
+msgstr ""
+
 #: src/app/sign-in/page.tsx
 msgid "The server is busy"
+msgstr ""
+
+#: src/lib/downloads/index.ts
+msgid "The server is busy preparing another download. Try again."
 msgstr ""
 
 #: src/app/sign-in/page.tsx
@@ -6081,6 +6106,10 @@ msgstr ""
 
 #: src/lib/downloads/index.ts
 msgid "The source disconnected"
+msgstr ""
+
+#: src/lib/downloads/index.ts
+msgid "The source failed while preparing the offline video"
 msgstr ""
 
 #: src/lib/downloads/index.ts
@@ -6342,6 +6371,10 @@ msgstr ""
 #: src/components/media/random-pick.tsx
 msgid "This show has no episodes to pick from yet."
 msgstr "עדיין אין בסדרה הזאת פרקים לבחירה."
+
+#: src/lib/downloads/index.ts
+msgid "This source cannot be prepared for offline viewing"
+msgstr ""
 
 #: src/app/player/page.tsx
 msgid "This source is taking longer to start. You can keep waiting or choose another version."
@@ -6831,6 +6864,14 @@ msgstr "וידאו בלבד"
 #: src/app/settings/player.tsx
 msgid "Video output"
 msgstr "פלט וידאו"
+
+#: src/lib/downloads/index.ts
+msgid "Video preparation timed out"
+msgstr ""
+
+#: src/lib/downloads/index.ts
+msgid "Video preparation was cancelled. Try again."
+msgstr ""
 
 #: src/app/settings/_components/licenses.tsx
 msgid "View"

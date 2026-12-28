@@ -36,7 +36,13 @@ import { CachedImage } from '@/components/cached-image';
 import { ProgressRing, percentOf } from '@/features/downloads/download-button';
 import { useVersionPicker } from '@/features/versions/version-picker';
 
-const RUNNING = new Set(['finding', 'queued', 'downloading', 'paused']);
+const RUNNING = new Set([
+  'finding',
+  'preparing',
+  'queued',
+  'downloading',
+  'paused',
+]);
 
 function sizeOf(downloads: Download[]): number {
   return downloads.reduce((sum, d) => sum + (d.total ?? d.bytes), 0);
@@ -52,6 +58,13 @@ function status(download: Download, speed: number | undefined): string {
       return download.failover?.tried.length
         ? t`Trying the next download source…`
         : t`Finding a version…`;
+    case 'preparing': {
+      const done = download.preparation?.progress?.segmentsDone;
+      const count = download.preparation?.progress?.segmentsTotal;
+      return done !== undefined && count !== undefined && count > 0
+        ? t`Preparing offline video: ${done} of ${count} segments`
+        : t`Preparing video for offline viewing…`;
+    }
     case 'needs-version':
       return t`No downloadable source was found. Try again.`;
     case 'queued':
@@ -102,12 +115,17 @@ function DownloadRow({
     icon: React.ReactNode;
     run: () => void;
   }[] = [];
-  if (state === 'downloading' || state === 'queued' || state === 'finding')
+  if (
+    state === 'downloading' ||
+    state === 'queued' ||
+    state === 'finding' ||
+    state === 'preparing'
+  )
     actions.push({
       name: 'pause',
       label: t`Pause`,
       icon: <BiPause />,
-      run: () => pauseDownload(download),
+      run: () => pauseDownload(download, client),
     });
   if (state === 'paused')
     actions.push({
@@ -121,7 +139,7 @@ function DownloadRow({
       name: 'retry',
       label: t`Try again`,
       icon: <BiRefresh />,
-      run: () => retryDownload(download),
+      run: () => retryDownload(download, client),
     });
   if (state === 'failed' || state === 'needs-version')
     actions.push({
@@ -213,7 +231,7 @@ function DownloadRow({
         )}
       </div>
       <div className="flex flex-none flex-col items-center gap-1 sm:flex-row">
-        {state === 'finding' && (
+        {(state === 'finding' || state === 'preparing') && (
           <span className="px-2 text-lg text-[--muted]">
             <ProgressRing percent={null} />
           </span>
@@ -265,14 +283,14 @@ function DownloadRow({
           {state === 'sent' ? null : state === 'done' ? (
             <DropdownMenuItem
               data-name="delete"
-              onClick={() => removeDownloads([download], true)}
+              onClick={() => removeDownloads([download], true, client)}
             >
               <BiTrash /> <Trans>Delete</Trans>
             </DropdownMenuItem>
           ) : (
             <DropdownMenuItem
               data-name="cancel"
-              onClick={() => removeDownloads([download], true)}
+              onClick={() => removeDownloads([download], true, client)}
             >
               <BiX /> <Trans>Cancel</Trans>
             </DropdownMenuItem>
@@ -280,7 +298,7 @@ function DownloadRow({
           {(state === 'done' || state === 'sent') && (
             <DropdownMenuItem
               data-name="forget"
-              onClick={() => removeDownloads([download], false)}
+              onClick={() => removeDownloads([download], false, client)}
             >
               <BiX /> <Trans>Remove from the list, keep the file</Trans>
             </DropdownMenuItem>
@@ -315,6 +333,7 @@ function Section({
 
 /** Finished downloads: movies, then each show with its seasons in order. */
 function Downloaded({ downloads }: { downloads: Download[] }) {
+  const { client } = useSession();
   const movies = downloads.filter((d) => d.item.Type !== 'Episode');
   const shows = new Map<string, Download[]>();
   for (const d of downloads.filter((d) => d.item.Type === 'Episode')) {
@@ -357,7 +376,7 @@ function Downloaded({ downloads }: { downloads: Download[] }) {
                 intent="gray-subtle"
                 className="rounded-full"
                 leftIcon={<BiTrash />}
-                onClick={() => removeDownloads(sorted, true)}
+                onClick={() => removeDownloads(sorted, true, client)}
               >
                 <Trans>Delete all</Trans>
               </Button>
@@ -388,7 +407,10 @@ export function DownloadsPage() {
   const done = mine.filter((d) => d.state === 'done');
   const sent = mine.filter((d) => d.state === 'sent');
   const pausable = running.filter(
-    (d) => d.state === 'downloading' || d.state === 'queued'
+    (d) =>
+      d.state === 'downloading' ||
+      d.state === 'queued' ||
+      d.state === 'preparing'
   );
   const paused = running.filter((d) => d.state === 'paused');
   const downloaded = formatBytes(sizeOf(done));
@@ -481,7 +503,9 @@ export function DownloadsPage() {
                   intent="gray-subtle"
                   className="rounded-full"
                   leftIcon={<BiPause />}
-                  onClick={() => pausable.forEach(pauseDownload)}
+                  onClick={() =>
+                    pausable.forEach((d) => pauseDownload(d, client))
+                  }
                 >
                   <Trans>Pause all</Trans>
                 </Button>

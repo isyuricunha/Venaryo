@@ -4345,6 +4345,15 @@ msgstr "Posters, backdrops, logos and photos."
 msgid "Preferences saved"
 msgstr ""
 
+#: src/app/downloads/page.tsx
+msgid "Preparing offline video: {done} of {count} segments"
+msgstr "Preparing offline video: {done} of {count} segments"
+
+#: src/app/downloads/page.tsx
+#: src/features/downloads/download-button.tsx
+msgid "Preparing video for offline viewing…"
+msgstr "Preparing video for offline viewing…"
+
 #: src/app/settings/theme.tsx
 msgid "Presets"
 msgstr "Presets"
@@ -6011,6 +6020,10 @@ msgstr "The most a version may stream at. Above it, the server converts it down,
 msgid "The movie or show whose page is open."
 msgstr "The movie or show whose page is open."
 
+#: src/lib/downloads/index.ts
+msgid "The offline video could not be authorized. Sign in again."
+msgstr "The offline video could not be authorized. Sign in again."
+
 #: src/app/settings/player.tsx
 msgid "The older way mpv draws, for Macs where the others fail. Some Dolby Vision videos show the wrong colours."
 msgstr "The older way mpv draws, for Macs where the others fail. Some Dolby Vision videos show the wrong colors."
@@ -6083,6 +6096,10 @@ msgstr "The rest wait their turn."
 msgid "The same for episodes marked as a recap."
 msgstr "The same for episodes marked as a recap."
 
+#: src/lib/downloads/index.ts
+msgid "The server cannot prepare this file within its resource limits"
+msgstr "The server cannot prepare this file within its resource limits"
+
 #. Follows "Playback failed:"
 #: src/lib/playback/transcoding.ts
 msgid "the server could not convert this version"
@@ -6092,9 +6109,17 @@ msgstr "the server could not convert this version"
 msgid "The server denied access to this video. Try another account or contact the server administrator."
 msgstr "The server denied access to this video. Try another account or contact the server administrator."
 
+#: src/lib/downloads/index.ts
+msgid "The server did not return a valid offline video"
+msgstr "The server did not return a valid offline video"
+
 #: src/app/sign-in/page.tsx
 msgid "The server is busy"
 msgstr "The server is busy"
+
+#: src/lib/downloads/index.ts
+msgid "The server is busy preparing another download. Try again."
+msgstr "The server is busy preparing another download. Try again."
 
 #: src/app/sign-in/page.tsx
 msgid "The server is busy. Try again shortly."
@@ -6115,6 +6140,10 @@ msgstr "The source did not return downloadable video"
 #: src/lib/downloads/index.ts
 msgid "The source disconnected"
 msgstr "The source disconnected"
+
+#: src/lib/downloads/index.ts
+msgid "The source failed while preparing the offline video"
+msgstr "The source failed while preparing the offline video"
 
 #: src/lib/downloads/index.ts
 msgid "The source headers could not be verified safely"
@@ -6382,6 +6411,10 @@ msgstr ""
 #: src/components/media/random-pick.tsx
 msgid "This show has no episodes to pick from yet."
 msgstr "This show has no episodes to pick from yet."
+
+#: src/lib/downloads/index.ts
+msgid "This source cannot be prepared for offline viewing"
+msgstr "This source cannot be prepared for offline viewing"
 
 #: src/app/player/page.tsx
 msgid "This source is taking longer to start. You can keep waiting or choose another version."
@@ -6876,6 +6909,14 @@ msgstr "Video only"
 #: src/app/settings/player.tsx
 msgid "Video output"
 msgstr "Video output"
+
+#: src/lib/downloads/index.ts
+msgid "Video preparation timed out"
+msgstr "Video preparation timed out"
+
+#: src/lib/downloads/index.ts
+msgid "Video preparation was cancelled. Try again."
+msgstr "Video preparation was cancelled. Try again."
 
 #: src/app/settings/_components/licenses.tsx
 msgid "View"

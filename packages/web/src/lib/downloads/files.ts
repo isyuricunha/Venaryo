@@ -7,6 +7,7 @@ import { torrentRef, usenetRef } from '@/lib/streams';
 import type { BaseItemDto, SourceInfo } from '@/lib/jellyfin/types';
 import type { HostFile, HostJob } from './types';
 import { downloadSelection } from './selection';
+import { hlsArtifactFilePath, hlsDownload } from './hls-prepare';
 
 /** What the desktop app accepts; anything else is saved as Matroska, which players sniff anyway. */
 const VIDEO_TYPES = new Set([
@@ -159,7 +160,7 @@ export function hostJob(
   item: BaseItemDto,
   series: BaseItemDto | undefined,
   source: SourceInfo,
-  opts: { subtitles: boolean; isolated?: boolean }
+  opts: { subtitles: boolean; isolated?: boolean; preparedHlsId?: string }
 ): { job: HostJob; subtitleStreams: number[] } {
   const normal = placeOf(item, series);
   // A new native attempt never opens a previous attempt's partial files.
@@ -178,12 +179,22 @@ export function hostJob(
     ...downloadSelection(source),
     ApiKey: client.token,
   };
-  const video = client.url(`/Items/${item.Id}/Download`, selection);
+  const prepared = opts.preparedHlsId;
+  if (
+    (source.VenaryoDownloadFormat === 'hls-mkv' || prepared !== undefined) &&
+    (!prepared || !hlsDownload(source))
+  )
+    throw Error('prepared HLS artifact required');
+  const video = prepared
+    ? client.url(hlsArtifactFilePath(prepared), {
+        ApiKey: client.token,
+      })
+    : client.url(`/Items/${item.Id}/Download`, selection);
   const subtitles = opts.subtitles
     ? subtitleFiles(client, source, at)
     : { files: [], streams: [] };
-  const torrent = torrentRef(source);
-  const usenet = usenetRef(source);
+  const torrent = prepared ? undefined : torrentRef(source);
+  const usenet = prepared ? undefined : usenetRef(source);
   const engine = !!torrent || !!usenet;
   const job: HostJob = {
     id,
@@ -197,14 +208,16 @@ export function hostJob(
         choose: engine
           ? client.url(`/Items/${item.Id}/ChooseFile`, selection)
           : undefined,
-        path: `${at}.${videoType(source)}`,
+        path: `${at}.${prepared ? 'mkv' : videoType(source)}`,
         kind: 'video',
         // Engine/direct files keep initial-origin headers. The normal URL is
         // the authenticated server redirect; provider headers belong only to
         // its attested upstream destination, not this first-party request.
-        ...(engine
-          ? { headers: requiredHeaders(source) }
-          : { upstreamHeaders: requiredHeaders(source) ?? {} }),
+        ...(prepared
+          ? {}
+          : engine
+            ? { headers: requiredHeaders(source) }
+            : { upstreamHeaders: requiredHeaders(source) ?? {} }),
       },
       ...subtitles.files,
       ...imageFiles(client, item, series, place),
@@ -213,7 +226,13 @@ export function hostJob(
       {
         path: `${at}.json`,
         text: JSON.stringify(
-          { item, series, version: versionDetails(source) },
+          {
+            item,
+            series,
+            version: versionDetails(
+              prepared ? { ...source, Container: 'mkv' } : source
+            ),
+          },
           null,
           2
         ),
