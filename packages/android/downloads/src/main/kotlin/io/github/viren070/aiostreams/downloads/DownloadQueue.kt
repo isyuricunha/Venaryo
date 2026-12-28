@@ -69,7 +69,11 @@ class DownloadQueue(
             val saved = runCatching { json.decodeFromString<Saved>(stateFile.readText()) }.getOrNull() ?: Saved()
             concurrent = saved.concurrent
             wifiOnly = saved.wifiOnly
-            jobs = saved.jobs.toMutableList()
+            val restored = restoreDownloads(saved.jobs) { job ->
+                runCatching { check(job.spec, File(job.folder)) }.isSuccess
+            }
+            jobs = restored.jobs.toMutableList()
+            for (id in restored.rejectedIds) reject(id)
             for (job in jobs) {
                 if (job.state == State.Downloading) job.state = State.Queued
                 job.error = job.error?.let(::safeDownloadError)
@@ -383,15 +387,15 @@ class DownloadQueue(
         (job.spec.files.map { it.path } + job.spec.texts.map { it.path })
             .mapNotNull { runCatching { place(File(job.folder), it) }.getOrNull() }
 
-    private fun check(spec: DownloadSpec) {
+    private fun check(spec: DownloadSpec, targetFolder: File = folder) {
         require(validDownloadSpec(spec)) { "invalid download spec" }
         for (file in spec.files) {
             val http = file.url.startsWith("http://") || file.url.startsWith("https://")
             require(file.held() != null || http) { "only http(s) addresses" }
             for ((name, value) in file.headers.entries + file.upstreamHeaders.orEmpty().entries) require(Fetcher.allowed(name, value)) { "header $name is not allowed" }
-            place(folder, file.path)
+            place(targetFolder, file.path)
         }
-        for (text in spec.texts) place(folder, text.path)
+        for (text in spec.texts) place(targetFolder, text.path)
     }
 
     private class Speed(var since: Long, var from: Long, var value: Long)

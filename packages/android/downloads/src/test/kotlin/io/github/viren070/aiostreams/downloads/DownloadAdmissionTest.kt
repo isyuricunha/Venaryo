@@ -35,6 +35,18 @@ class DownloadAdmissionTest {
         assertTrue(rejects.add("fixture"))
     }
 
+    @Test fun legacySavedJobsCannotStartWithZeroOrMultipleVideos() {
+        val video = SpecFile("https://fixture.invalid/movie.mp4", "movie.mp4", Kind.Video)
+        val valid = Job(DownloadSpec("good", "Fixture", "v", listOf(video)), "/fixture")
+        val empty = Job(valid.spec.copy(id = "empty", files = emptyList()), "/fixture")
+        val multi = Job(valid.spec.copy(id = "multi", files = listOf(video, video)), "/fixture", State.Done)
+        val rejectedPath = Job(valid.spec.copy(id = "path"), "/fixture")
+        val restored = restoreDownloads(listOf(empty, multi, valid, rejectedPath)) { it.spec.id != "path" }
+        assertEquals(listOf(valid), restored.jobs)
+        assertEquals(listOf("empty", "multi", "path"), restored.rejectedIds)
+        assertEquals(State.Done, multi.state)
+    }
+
     @Test fun diagnosticsNeverIncludeUnknownExceptionMessage() {
         assertEquals("http_404", downloadFailureReason(Failed("The server answered 404")))
         assertEquals("upstream_http_403", downloadFailureReason(Failed("Source denied access (HTTP 403)")))

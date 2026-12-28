@@ -16,6 +16,17 @@ internal fun validDownloadId(id: String) =
 internal fun validDownloadSpec(spec: DownloadSpec) =
     validDownloadId(spec.id) && spec.files.count { it.kind == Kind.Video } == 1
 
+internal data class RestoredDownloads(val jobs: List<Job>, val rejectedIds: List<String>)
+
+/** Legacy persisted specs are not trusted more than newly admitted specs.
+ * Rejected rows never acquire file ownership or delete anything. */
+internal fun restoreDownloads(saved: List<Job>, accepted: (Job) -> Boolean): RestoredDownloads {
+    val ids = mutableSetOf<String>()
+    val jobs = saved.filter { validDownloadSpec(it.spec) && accepted(it) && ids.add(it.spec.id) }
+    val rejected = saved.map { it.spec.id }.filter { validDownloadId(it) && it !in ids }.distinct()
+    return RestoredDownloads(jobs, rejected)
+}
+
 internal data class DecodedDownloads(val specs: List<DownloadSpec>, val rejectedIds: List<String>)
 
 /** Decode independently: a malformed row must not strand every other job. */
