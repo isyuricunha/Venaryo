@@ -131,6 +131,17 @@ export {
   type SequentialHttpReader,
 } from './playback/http-source.js';
 export {
+  packageFiniteHlsVod,
+  HlsDownloadError,
+  type HlsDownloadErrorCode,
+  type HlsDownloadLimits,
+  type HlsDownloadProgress,
+  type HlsFetchKind,
+  type VerifiedHlsFetcher,
+  type FiniteHlsDownloadOptions,
+  type FiniteHlsDownloadArtifact,
+} from './playback/finite-hls-download.js';
+export {
   HlsWorker,
   HlsWorkerError,
   isHlsVideoEncodeSource,
