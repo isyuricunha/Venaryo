@@ -539,8 +539,12 @@ Each new native attempt has its own storage path and queue ID. A failed attempt
 is retired, not appended to a different source's partial video. Resume of that
 attempt validates partial-response framing, strong ETag, length and an opaque
 fingerprint of the effective resource and request variant. A changed resource
-restarts rather than appending. Provider headers are never forwarded across an
-origin change (including a change of scheme or port). The current transfer may keep
+restarts rather than appending. First-party download requests carry only their
+own authentication. The server attests the named provider's exact origin and
+header set on its authenticated initial redirect; the native app never sends
+those headers to the first-party server or to any subsequent different origin
+(including a scheme or port change or bounce). A missing or mismatching scope
+stops safely. The current transfer may keep
 running while the native app is closed; discovery of alternate sources requires
 the current authenticated web session. Reopening the app continues that
 discovery from the persisted attempt history, without storing future source URLs.

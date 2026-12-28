@@ -531,7 +531,11 @@ fn check(spec: &DownloadJob) -> Result<(), String> {
         if file.torrent.is_none() && file.usenet.is_none() && !http {
             return Err("only http(s) addresses".into());
         }
-        for (name, value) in &file.headers {
+        for (name, value) in file
+            .headers
+            .iter()
+            .chain(file.upstream_headers.iter().flatten())
+        {
             if !is_header_name(name) || !is_header_value(value) {
                 return Err(format!("header {name} is not allowed"));
             }
@@ -688,6 +692,7 @@ fn work(
                             &agent,
                             &url,
                             &file.headers,
+                            None,
                             &path,
                             &stop,
                             file.kind == FileKind::Video,
@@ -701,6 +706,7 @@ fn work(
                     &agent,
                     &file.url,
                     &file.headers,
+                    file.upstream_headers.as_ref(),
                     &path,
                     &stop,
                     file.kind == FileKind::Video,
@@ -829,6 +835,65 @@ fn resource_fingerprint(url: &Url, headers: &BTreeMap<String, String>) -> String
     hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
+const HEADER_SCOPE: &str = "X-Venaryo-Download-Header-Scope";
+const UNSCOPED_HEADERS: &str = "Download provider headers could not be scoped";
+
+fn header_scope(address: &Url, headers: &BTreeMap<String, String>) -> Option<String> {
+    let mut normalized = BTreeMap::new();
+    for (name, value) in headers {
+        let key = name.to_ascii_lowercase();
+        if !is_header_name(name)
+            || !is_header_value(value)
+            || [
+                "host",
+                "range",
+                "if-range",
+                "accept-encoding",
+                "content-length",
+                "transfer-encoding",
+                "connection",
+                "proxy-connection",
+                "proxy-authorization",
+                "upgrade",
+                "te",
+                "trailer",
+                "expect",
+                "x-venaryo-download-header-scope",
+            ]
+            .contains(&key.as_str())
+            || normalized.insert(key, value).is_some()
+        {
+            return None;
+        }
+    }
+    if normalized.is_empty() {
+        return None;
+    }
+    let mut hash = Sha256::new();
+    let mut add = |value: &str| {
+        hash.update(value.len().to_string().as_bytes());
+        hash.update([0]);
+        hash.update(value.as_bytes());
+    };
+    add("venaryo-download-header-scope-v1");
+    add(&address.origin().ascii_serialization());
+    for (name, value) in normalized {
+        add(&name);
+        add(value);
+    }
+    Some(hash.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+fn single_header<'a>(headers: &'a ureq::http::HeaderMap, name: &str) -> Option<&'a str> {
+    let mut values = headers.get_all(name).iter();
+    let value = values.next()?.to_str().ok()?;
+    if values.next().is_some() {
+        None
+    } else {
+        Some(value)
+    }
+}
+
 struct Reached {
     response: ureq::http::Response<ureq::Body>,
     resource: String,
@@ -836,20 +901,36 @@ struct Reached {
     upstream: bool,
 }
 
-/// All redirects are manual. Provider headers are scoped to the initial exact
-/// origin and aren't restored after a cross-origin bounce. Apply If-Range only
-/// to the exact effective resource bound to the persisted opaque fingerprint.
+/// All redirects are manual. First-party download requests use only their own
+/// credentials. Provider headers acquire a distinct scope from the authenticated
+/// named first redirect and are irreversibly discarded at any further origin
+/// transition. Range validators remain bound to the exact effective resource.
 fn get(
     agent: &ureq::Agent,
     url: &str,
     headers: &BTreeMap<String, String>,
+    upstream_headers: Option<&BTreeMap<String, String>>,
     from: u64,
     identity: Option<&PartialIdentity>,
     stop: &AtomicBool,
 ) -> Result<Reached, Failure> {
     let initial = validated_url(Url::parse(url).ok())?;
     let mut address = initial.clone();
-    let mut crossed = false;
+    let empty = BTreeMap::new();
+    let entry = download_endpoint(&initial);
+    // Older queued jobs called provider headers "headers". Never leak them
+    // to the initial server. Non-download URLs keep the existing direct policy.
+    let (mut active, provider) = if entry {
+        match upstream_headers {
+            Some(upstream) => (headers, upstream),
+            None => (&empty, headers),
+        }
+    } else {
+        if upstream_headers.is_some_and(|h| !h.is_empty()) {
+            return Err(Failure::Error(UNSCOPED_HEADERS.into()));
+        }
+        (headers, &empty)
+    };
     let mut marked = false;
     let mut seen = std::collections::HashSet::new();
     for hop in 0..=MAX_REDIRECTS {
@@ -859,19 +940,15 @@ fn get(
         if !seen.insert(address.clone()) {
             return Err(Failure::Error("Invalid download redirect".into()));
         }
-        let scoped: BTreeMap<String, String> = if !crossed && address.origin() == initial.origin() {
-            headers
-                .iter()
-                .filter(|(name, _)| {
-                    !["range", "if-range", "accept-encoding", "host"]
-                        .iter()
-                        .any(|k| name.eq_ignore_ascii_case(k))
-                })
-                .map(|(k, v)| (k.clone(), v.clone()))
-                .collect()
-        } else {
-            BTreeMap::new()
-        };
+        let scoped: BTreeMap<String, String> = active
+            .iter()
+            .filter(|(name, _)| {
+                !["range", "if-range", "accept-encoding", "host", HEADER_SCOPE]
+                    .iter()
+                    .any(|k| name.eq_ignore_ascii_case(k))
+            })
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
         let resource = resource_fingerprint(&address, &scoped);
         let offset = if from > 0 && identity.is_some_and(|i| i.resource == resource) {
             from
@@ -883,6 +960,9 @@ fn get(
             .header("Accept-Encoding", "identity");
         for (name, value) in &scoped {
             request = request.header(name, value);
+        }
+        if hop == 0 && entry && !provider.is_empty() {
+            request = request.header(HEADER_SCOPE, "1");
         }
         if offset > 0 {
             request = request
@@ -910,26 +990,28 @@ fn get(
         if ![301, 302, 303, 307, 308].contains(&status.as_u16()) {
             return Err(Failure::Error("Invalid download redirect".into()));
         }
-        if hop == 0
-            && status == 302
-            && download_endpoint(&initial)
-            && response
-                .headers()
-                .get("x-venaryo-download-source")
-                .and_then(|v| v.to_str().ok())
-                == Some("1")
-        {
-            marked = true;
-        }
         let next = validated_url(
-            response
-                .headers()
-                .get("location")
-                .and_then(|v| v.to_str().ok())
-                .and_then(|l| address.join(l).ok()),
+            single_header(response.headers(), "location").and_then(|l| address.join(l).ok()),
         )?;
-        if next.origin() != initial.origin() {
-            crossed = true;
+        if hop == 0 && entry {
+            marked = status == 302
+                && single_header(response.headers(), "x-venaryo-download-source") == Some("1");
+            if !provider.is_empty() {
+                let expected = header_scope(&next, provider);
+                if !marked
+                    || next.origin() == initial.origin()
+                    || download_endpoint(&next)
+                    || expected.is_none()
+                    || single_header(response.headers(), HEADER_SCOPE) != expected.as_deref()
+                {
+                    return Err(Failure::Error(UNSCOPED_HEADERS.into()));
+                }
+                active = provider;
+            } else if next.origin() != address.origin() {
+                active = &empty;
+            }
+        } else if next.origin() != address.origin() {
+            active = &empty;
         }
         address = next;
     }
@@ -940,6 +1022,7 @@ fn fetch(
     agent: &ureq::Agent,
     url: &str,
     headers: &BTreeMap<String, String>,
+    upstream_headers: Option<&BTreeMap<String, String>>,
     path: &Path,
     stop: &AtomicBool,
     video: bool,
@@ -981,7 +1064,15 @@ fn fetch(
             identity = None;
             forget_identity(path).map_err(fail)?;
         }
-        let error = match get(agent, url, headers, have, identity.as_ref(), stop) {
+        let error = match get(
+            agent,
+            url,
+            headers,
+            upstream_headers,
+            have,
+            identity.as_ref(),
+            stop,
+        ) {
             Ok(reached) if reached.response.status() == 416 => {
                 return Err(Failure::Error("Source range was invalid".into()));
             }
@@ -1165,6 +1256,9 @@ fn fetch(
                 "Source response was incomplete".to_owned()
             }
             Err(Failure::Stopped) => return Err(Failure::Stopped),
+            Err(Failure::Error(error)) if error == UNSCOPED_HEADERS => {
+                return Err(Failure::Error(error));
+            }
             Err(Failure::Error(error)) => error,
         };
         let Some(wait) = RETRY_SECONDS.get(failures) else {
@@ -1211,7 +1305,12 @@ mod tests {
     }
 
     fn capture_server(replies: Vec<(String, String, Vec<u8>)>) -> (String, mpsc::Receiver<String>) {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        capture_server_on(TcpListener::bind("127.0.0.1:0").unwrap(), replies)
+    }
+    fn capture_server_on(
+        listener: TcpListener,
+        replies: Vec<(String, String, Vec<u8>)>,
+    ) -> (String, mpsc::Receiver<String>) {
         let addr = listener.local_addr().unwrap();
         let (tx, rx) = mpsc::channel();
         thread::spawn(move || {
@@ -1288,6 +1387,7 @@ mod tests {
                 &agent(),
                 &url,
                 &BTreeMap::new(),
+                None,
                 &p,
                 &AtomicBool::new(false),
                 true,
@@ -1316,6 +1416,7 @@ mod tests {
                 &agent(),
                 &url,
                 &BTreeMap::new(),
+                None,
                 &p,
                 &AtomicBool::new(false),
                 true,
@@ -1345,6 +1446,7 @@ mod tests {
                 &agent(),
                 &url,
                 &BTreeMap::new(),
+                None,
                 &p,
                 &AtomicBool::new(false),
                 true,
@@ -1371,6 +1473,7 @@ mod tests {
             &agent(),
             &url,
             &BTreeMap::new(),
+            None,
             &p,
             &AtomicBool::new(false),
             true,
@@ -1399,6 +1502,7 @@ mod tests {
                 &agent(),
                 &url,
                 &BTreeMap::new(),
+                None,
                 &p,
                 &AtomicBool::new(false),
                 true,
@@ -1427,6 +1531,7 @@ mod tests {
                 &agent(),
                 &url,
                 &BTreeMap::new(),
+                None,
                 &p,
                 &AtomicBool::new(false),
                 true,
@@ -1450,8 +1555,9 @@ mod tests {
         ]);
         let _ = get(
             &agent(),
-            &format!("{same}/Items/test/Download"),
+            &format!("{same}/file"),
             &provider_headers(),
+            None,
             0,
             None,
             &AtomicBool::new(false),
@@ -1471,8 +1577,9 @@ mod tests {
         assert!(
             get(
                 &agent(),
-                &format!("{entry}/Items/test/Download"),
+                &format!("{entry}/file"),
                 &provider_headers(),
+                None,
                 0,
                 None,
                 &AtomicBool::new(false)
@@ -1484,6 +1591,130 @@ mod tests {
         assert!(!forwarded.contains("authorization:"));
         assert!(!forwarded.contains("cookie:"));
         assert!(!forwarded.contains("x-fixture-key:"));
+    }
+
+    #[test]
+    fn attested_provider_header_scope_is_separate_and_never_restored_after_bounce() {
+        let p = test_path("attested-provider");
+        let headers = provider_headers();
+        assert_eq!(
+            header_scope(&Url::parse("https://example.test/media").unwrap(), &headers).as_deref(),
+            Some("db0abbcb15fe86f1f0360449a03450ce389e628f0dae3666b18d9736687fcf18")
+        );
+        let provider_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let origin = format!("http://{}", provider_listener.local_addr().unwrap());
+        let (third, third_requests) = capture_server(vec![(
+            "302 Found".into(),
+            format!(
+                "Location: {origin}/final\r\nContent-Length: 0\r\nX-Venaryo-Download-Header-Scope: 1\r\n"
+            ),
+            vec![],
+        )]);
+        let payload = synthetic();
+        let (provider, provider_requests) = capture_server_on(
+            provider_listener,
+            vec![
+                (
+                    "302 Found".into(),
+                    "Location: /step\r\nContent-Length: 0\r\n".into(),
+                    vec![],
+                ),
+                (
+                    "302 Found".into(),
+                    format!("Location: {third}/bounce\r\nContent-Length: 0\r\n"),
+                    vec![],
+                ),
+                (
+                    "200 OK".into(),
+                    "Content-Type: video/mp4\r\nContent-Length: 1024\r\n".into(),
+                    payload.clone(),
+                ),
+            ],
+        );
+        let scope = header_scope(&Url::parse(&provider).unwrap(), &headers).unwrap();
+        let (entry, initial) = capture_server(vec![(
+            "302 Found".into(),
+            format!(
+                "Location: {provider}/first\r\nX-Venaryo-Download-Source: 1\r\n{HEADER_SCOPE}: {scope}\r\nContent-Length: 0\r\n"
+            ),
+            vec![],
+        )]);
+        let first_party_auth =
+            BTreeMap::from([("Authorization".into(), "server-only-fixture".into())]);
+        assert!(
+            fetch(
+                &agent(),
+                &format!("{entry}/Items/test/Download?ApiKey=first-party-fixture"),
+                &first_party_auth,
+                Some(&headers),
+                &p,
+                &AtomicBool::new(false),
+                true,
+                |_, _| {}
+            )
+            .is_ok()
+        );
+        let first = receive(&initial);
+        assert!(first.contains("authorization: server-only-fixture"));
+        assert!(first.contains("apikey=first-party-fixture"));
+        assert!(first.contains("x-venaryo-download-header-scope: 1"));
+        assert!(
+            !first.contains("fixture auth")
+                && !first.contains("cookie:")
+                && !first.contains("x-fixture-key:")
+        );
+        for _ in 0..2 {
+            let request = receive(&provider_requests);
+            assert!(request.contains("authorization: fixture auth"));
+            assert!(request.contains("cookie: fixture=cookie"));
+            assert!(request.contains("x-fixture-key: secret-only-fixture"));
+            assert!(!request.contains("server-only-fixture") && !request.contains("apikey="));
+        }
+        for request in [receive(&third_requests), receive(&provider_requests)] {
+            assert!(
+                !request.contains("authorization:")
+                    && !request.contains("cookie:")
+                    && !request.contains("x-fixture-key:")
+            );
+        }
+        assert_eq!(fs::read(&p).unwrap(), payload);
+        fs::remove_dir_all(p.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn mismatched_or_unmarked_provider_scope_does_not_reach_destination_or_leak_legacy_headers() {
+        for marker in [
+            "",
+            "X-Venaryo-Download-Source: 1\r\nX-Venaryo-Download-Header-Scope: invalid\r\n",
+        ] {
+            let (dest, external) = capture_server(vec![(
+                "200 OK".into(),
+                "Content-Length: 0\r\n".into(),
+                vec![],
+            )]);
+            let (entry, initial) = capture_server(vec![(
+                "302 Found".into(),
+                format!("Location: {dest}/file\r\n{marker}Content-Length: 0\r\n"),
+                vec![],
+            )]);
+            let result = get(
+                &agent(),
+                &format!("{entry}/Items/test/Download?ApiKey=fixture-only"),
+                &provider_headers(),
+                None,
+                0,
+                None,
+                &AtomicBool::new(false),
+            );
+            assert!(matches!(result, Err(Failure::Error(error)) if error == UNSCOPED_HEADERS));
+            let request = receive(&initial);
+            assert!(
+                !request.contains("authorization:")
+                    && !request.contains("cookie:")
+                    && !request.contains("x-fixture-key:")
+            );
+            assert!(external.recv_timeout(Duration::from_millis(150)).is_err());
+        }
     }
 
     #[test]
@@ -1506,6 +1737,7 @@ mod tests {
                 &agent(),
                 &format!("{origin}/Items/test/Download"),
                 &BTreeMap::new(),
+                None,
                 &p,
                 &AtomicBool::new(false),
                 true,
@@ -1540,6 +1772,7 @@ mod tests {
                 &agent(),
                 &format!("{entry}/Items/test/Download"),
                 &BTreeMap::new(),
+                None,
                 &p,
                 &AtomicBool::new(false),
                 true,
@@ -1575,6 +1808,7 @@ mod tests {
                 &agent(),
                 &format!("{entry}/Items/test/Download"),
                 &BTreeMap::new(),
+                None,
                 &p,
                 &AtomicBool::new(false),
                 true,

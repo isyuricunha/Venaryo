@@ -23,8 +23,11 @@ export interface HostFile {
   choose?: string;
   path: string;
   kind: 'video' | 'subtitle' | 'image';
-  /** Sent with every request for the file, redirects included. */
+  /** Headers for the initial origin, never a different origin. */
   headers?: Record<string, string>;
+  /** For authenticated item download redirects only; scoped by the server to
+   * the actual selected provider and never sent to the initial server. */
+  upstreamHeaders?: Record<string, string>;
 }
 
 /** What the host needs to fetch a download, without the page. */

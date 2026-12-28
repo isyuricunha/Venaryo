@@ -92,8 +92,7 @@ class FetcherTest {
         Fetcher.identityOf(target).writeText("\"fixture\"\n1024\n$id")
     }
 
-    private fun capture(replies: List<Triple<String,String,ByteArray>>): Pair<String,LinkedBlockingQueue<String>> {
-        val listener=ServerSocket(0,1,java.net.InetAddress.getByName("127.0.0.1"))
+    private fun capture(replies: List<Triple<String,String,ByteArray>>, listener: ServerSocket = ServerSocket(0,1,java.net.InetAddress.getByName("127.0.0.1"))): Pair<String,LinkedBlockingQueue<String>> {
         val queue=LinkedBlockingQueue<String>()
         thread(isDaemon=true) {
             listener.use { server ->
@@ -128,12 +127,12 @@ class FetcherTest {
             val body=media()
             val good=Triple("200 OK","Content-Type: video/mp4\r\nContent-Length: 1024\r\n",body)
             val (same,sameRequests)=capture(listOf(Triple("302 Found","Location: /video\r\nContent-Length: 0\r\n",byteArrayOf()),good))
-            Fetcher("Fixture").fetch("$same/Items/test/Download",headers,File(dir,"same.mp4"),AtomicBoolean(),true){_,_->}
+            Fetcher("Fixture").fetch("$same/file",headers,File(dir,"same.mp4"),AtomicBoolean(),true){_,_->}
             assertTrue(receive(sameRequests).contains("authorization: fixture auth"))
             assertTrue(receive(sameRequests).contains("cookie: fixture=cookie"))
             val (external,externalRequests)=capture(listOf(good))
             val (entry,entryRequests)=capture(listOf(Triple("302 Found","Location: $external/file\r\nContent-Length: 0\r\n",byteArrayOf())))
-            Fetcher("Fixture").fetch("$entry/Items/test/Download",headers,File(dir,"external.mp4"),AtomicBoolean(),true){_,_->}
+            Fetcher("Fixture").fetch("$entry/file",headers,File(dir,"external.mp4"),AtomicBoolean(),true){_,_->}
             assertTrue(receive(entryRequests).contains("x-fixture-key: secret-only-fixture"))
             val received=receive(externalRequests)
             assertFalse(received.contains("authorization:"));assertFalse(received.contains("cookie:"));assertFalse(received.contains("x-fixture-key:"))
@@ -149,6 +148,60 @@ class FetcherTest {
                 assertTrue(outcome.exceptionOrNull()?.message==expected)
             }
         }finally{dir.deleteRecursively()}
+    }
+
+    @Test fun attestedHeaderScopeSeparatesAuthAndProviderAndDoesNotRestoreAfterBounce() {
+        val headers=mapOf("Authorization" to "fixture auth", "Cookie" to "fixture=cookie", "X-Fixture-Key" to "secret-only-fixture")
+        val fetcher=Fetcher("Fixture")
+        assertTrue(fetcher.headerScope("https://example.test/media".toHttpUrl(), headers)=="db0abbcb15fe86f1f0360449a03450ce389e628f0dae3666b18d9736687fcf18")
+        val dir=createTempDirectory("venaryo-provider-scope-").toFile()
+        try {
+            val listener=ServerSocket(0,1,java.net.InetAddress.getByName("127.0.0.1"))
+            val providerOrigin="http://127.0.0.1:${listener.localPort}"
+            val (third, thirdRequests)=capture(listOf(Triple("302 Found","Location: $providerOrigin/final\r\nContent-Length: 0\r\nX-Venaryo-Download-Header-Scope: 1\r\n",byteArrayOf())))
+            val payload=media()
+            val (provider, providerRequests)=capture(listOf(
+                Triple("302 Found","Location: /step\r\nContent-Length: 0\r\n",byteArrayOf()),
+                Triple("302 Found","Location: $third/bounce\r\nContent-Length: 0\r\n",byteArrayOf()),
+                Triple("200 OK","Content-Type: video/mp4\r\nContent-Length: 1024\r\n",payload)
+            ),listener)
+            val scope=fetcher.headerScope(provider.toHttpUrl(),headers)
+            val (entry, initial)=capture(listOf(Triple("302 Found","Location: $provider/first\r\nX-Venaryo-Download-Source: 1\r\nX-Venaryo-Download-Header-Scope: $scope\r\nContent-Length: 0\r\n",byteArrayOf())))
+            val target=File(dir,"video.mp4")
+            fetcher.fetch("$entry/Items/test/Download?ApiKey=first-party-fixture",mapOf("Authorization" to "server-only-fixture"),target,AtomicBoolean(),true,headers){_,_->}
+            val first=receive(initial)
+            assertTrue(first.contains("authorization: server-only-fixture"))
+            assertTrue(first.contains("apikey=first-party-fixture"))
+            assertTrue(first.contains("x-venaryo-download-header-scope: 1"))
+            assertFalse(first.contains("fixture auth") || first.contains("cookie:") || first.contains("x-fixture-key:"))
+            repeat(2) {
+                val request=receive(providerRequests)
+                assertTrue(request.contains("authorization: fixture auth"))
+                assertTrue(request.contains("cookie: fixture=cookie"))
+                assertTrue(request.contains("x-fixture-key: secret-only-fixture"))
+                assertFalse(request.contains("server-only-fixture") || request.contains("apikey="))
+            }
+            for (request in listOf(receive(thirdRequests),receive(providerRequests))) {
+                assertFalse(request.contains("authorization:") || request.contains("cookie:") || request.contains("x-fixture-key:"))
+            }
+            assertArrayEquals(payload,target.readBytes())
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun missingOrWrongScopeCannotLeakLegacyHeaders() {
+        val headers=mapOf("Authorization" to "fixture auth", "Cookie" to "fixture=cookie", "X-Fixture-Key" to "secret-only-fixture")
+        val dir=createTempDirectory("venaryo-provider-scope-rejection-").toFile()
+        try {
+            for (marker in listOf("", "X-Venaryo-Download-Source: 1\r\nX-Venaryo-Download-Header-Scope: invalid\r\n")) {
+                val (dest,external)=capture(listOf(Triple("200 OK","Content-Length: 0\r\n",byteArrayOf())))
+                val (entry,initial)=capture(listOf(Triple("302 Found","Location: $dest/file\r\n$marker"+"Content-Length: 0\r\n",byteArrayOf())))
+                val result=runCatching{Fetcher("Fixture").fetch("$entry/Items/test/Download?ApiKey=fixture-only",headers,File(dir,"test.mp4"),AtomicBoolean(),true){_,_->}}
+                assertTrue(result.exceptionOrNull()?.message=="Download provider headers could not be scoped")
+                val request=receive(initial)
+                assertFalse(request.contains("authorization:") || request.contains("cookie:") || request.contains("x-fixture-key:"))
+                assertTrue(external.poll(150,TimeUnit.MILLISECONDS)==null)
+            }
+        } finally {dir.deleteRecursively()}
     }
 
     @Test fun differentResourceWithSameTagAndLengthRestarts() {

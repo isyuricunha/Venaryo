@@ -319,6 +319,14 @@ pub struct DownloadFile {
     pub kind: FileKind,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub headers: BTreeMap<String, String>,
+    // The normal server redirect has the auth query; these belong only to
+    // its attested provider. None also allows safe migration of existing jobs.
+    #[serde(
+        default,
+        rename = "upstreamHeaders",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub upstream_headers: Option<BTreeMap<String, String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub torrent: Option<host::TorrentSource>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

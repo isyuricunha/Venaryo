@@ -259,7 +259,7 @@ class DownloadQueue(
     /** A torrent's or usenet release's file comes from the app's engine, held open while it is fetched. */
     private fun fetchVideo(id: String, file: SpecFile, target: File, stop: AtomicBoolean, report: (Long, Long?) -> Unit) {
         val held = file.held()
-        if (held == null || target.exists()) return fetcher.fetch(file.url, file.headers, target, stop, true, report)
+        if (held == null || target.exists()) return fetcher.fetch(file.url, file.headers, target, stop, true, file.upstreamHeaders, report)
         val links = engine ?: throw Failed("this app can't download torrents or usenet releases")
         val key = "$id/${file.path}"
         val url = try {
@@ -268,7 +268,7 @@ class DownloadQueue(
             throw Failed(e.message ?: "the file wasn't ready")
         }
         try {
-            fetcher.fetch(url, file.headers, target, stop, true, report)
+            fetcher.fetch(url, file.headers, target, stop, true, report = report)
         } finally {
             links.release(key)
         }
@@ -372,7 +372,7 @@ class DownloadQueue(
         for (file in spec.files) {
             val http = file.url.startsWith("http://") || file.url.startsWith("https://")
             require(file.held() != null || http) { "only http(s) addresses" }
-            for ((name, value) in file.headers) require(Fetcher.allowed(name, value)) { "header $name is not allowed" }
+            for ((name, value) in file.headers.entries + file.upstreamHeaders.orEmpty().entries) require(Fetcher.allowed(name, value)) { "header $name is not allowed" }
             place(folder, file.path)
         }
         for (text in spec.texts) place(folder, text.path)

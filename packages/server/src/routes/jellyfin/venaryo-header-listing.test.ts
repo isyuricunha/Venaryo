@@ -2,6 +2,8 @@ import express from 'express';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import { describe, expect, it, vi } from 'vitest';
+import type { MediaSourceRecord } from '@aiostreams/core';
+import { downloadHeaderScope } from './venaryo-download-header-scope.js';
 
 const fixture = vi.hoisted(() => {
   const item = 'ab'.repeat(16);
@@ -388,6 +390,94 @@ describe('mediated-only browser listing and legacy delivery boundary', () => {
 });
 
 describe('download listing and authenticated resolver handoff', () => {
+  it('attests only the selected provider origin and header set on an authenticated opt-in download', async () => {
+    const protectedSource = fixture.records[0] as unknown as MediaSourceRecord;
+    const headers = {
+      Authorization: 'fixture auth',
+      Cookie: 'fixture=cookie',
+      'X-Fixture-Key': 'secret-only-fixture',
+    };
+    const vector = {
+      ...protectedSource,
+      url: 'https://example.test/media',
+      requestHeaders: headers,
+    };
+    const scope = downloadHeaderScope(vector);
+    expect(scope).toBe(
+      'db0abbcb15fe86f1f0360449a03450ce389e628f0dae3666b18d9736687fcf18'
+    );
+    expect(
+      downloadHeaderScope({ ...vector, url: 'https://other.test/media' })
+    ).not.toBe(scope);
+    expect(
+      downloadHeaderScope({ ...vector, url: 'https://example.test:8443/media' })
+    ).not.toBe(scope);
+    expect(
+      downloadHeaderScope({ ...vector, url: 'http://example.test/media' })
+    ).not.toBe(scope);
+    expect(
+      downloadHeaderScope({
+        ...vector,
+        requestHeaders: { ...headers, authorization: 'duplicate' },
+      })
+    ).toBeUndefined();
+    expect(
+      downloadHeaderScope({ ...vector, requestHeaders: { Host: 'bad' } })
+    ).toBeUndefined();
+    expect(
+      downloadHeaderScope({
+        ...vector,
+        requestHeaders: { Authorization: 'different' },
+      })
+    ).not.toBe(scope);
+    const app = express();
+    app.use((req, _res, next) => {
+      const viewer = req.get('X-Fixture-Viewer');
+      if (viewer) req.jf = { ...fixture.ctx, userId: viewer } as typeof req.jf;
+      next();
+    });
+    app.use(router);
+    const server = app.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const root = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
+    const path = '/Items/' + fixture.item + '/Download?MediaSourceId=';
+    const auth = { 'X-Fixture-Viewer': 'viewer-one' };
+    const opt = { 'X-Venaryo-Download-Header-Scope': '1' };
+    try {
+      const go = async (
+        url: string,
+        h: Record<string, string>,
+        expected?: string
+      ) => {
+        const r = await fetch(root + url, { headers: h, redirect: 'manual' });
+        expect(r.status).toBe(302);
+        expect(r.headers.get('x-venaryo-download-header-scope')).toBe(
+          expected ?? null
+        );
+        await r.body?.cancel();
+      };
+      await go(
+        path + fixture.protectedId,
+        { ...auth, ...opt },
+        downloadHeaderScope(protectedSource)
+      );
+      await go(path + fixture.protectedId, auth);
+      await go(path + fixture.protectedId, opt);
+      await go(path + fixture.invalid, { ...auth, ...opt });
+      await go(path + fixture.plain, { ...auth, ...opt });
+      await go(
+        '/Videos/' +
+          fixture.item +
+          '/stream?MediaSourceId=' +
+          fixture.protectedId,
+        { ...auth, ...opt }
+      );
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
   it('collapses the exact 12 duplicate slots before the healthy thirteenth and marks only authenticated source redirects', async () => {
     const original = [...fixture.records];
     const base = original[1];

@@ -37,7 +37,7 @@ internal class Fetcher(private val userAgent: String) {
 
     private val manual = client.newBuilder().followRedirects(false).followSslRedirects(false).build()
 
-    fun fetch(url: String, headers: Map<String, String>, target: File, stop: AtomicBoolean, video: Boolean = false, report: (Long, Long?) -> Unit) {
+    fun fetch(url: String, headers: Map<String, String>, target: File, stop: AtomicBoolean, video: Boolean = false, upstreamHeaders: Map<String, String>? = null, report: (Long, Long?) -> Unit) {
         if (target.exists()) {
             if (video && !mediaPrefix(target.inputStream().use { prefixOf(it) })) throw Failed("Source returned an invalid media body")
             return report(target.length(), target.length())
@@ -58,7 +58,7 @@ internal class Fetcher(private val userAgent: String) {
             // needs the current effective resource. A zero request restarts it.
             if (total != null && have >= total) { have = 0; identity = null; total = null; forgetIdentity(target) }
             val error = try {
-                val reached = call(url, headers, have, identity, stop)
+                val reached = call(url, headers, upstreamHeaders, have, identity, stop)
                 reached.response.use { response ->
                     have = reached.from
                     when {
@@ -119,31 +119,37 @@ internal class Fetcher(private val userAgent: String) {
 
     private data class Reached(val response: Response, val resource: String, val from: Long, val upstream: Boolean)
 
-    /** Custom headers belong to the initial exact origin, never another host,
-     * port, scheme or a bounce back. A Range's validator belongs only to its
-     * exact effective resource. The authenticated first-party download redirect
-     * is the only trusted source of the upstream classification marker.
+    /** First-party download credentials are distinct from the provider headers,
+     * whose scope must be attested by the authenticated named first redirect.
+     * Subsequent origin changes discard the active headers permanently.
+     * Range validators remain bound to the exact effective resource.
      */
     private fun call(
-        url: String, headers: Map<String, String>, from: Long,
+        url: String, headers: Map<String, String>, upstreamHeaders: Map<String, String>?, from: Long,
         identity: Identity?, stop: AtomicBoolean,
     ): Reached {
         val initial = validated(url.toHttpUrlOrNull())
         var address = initial
-        var crossed = false
+        val entry = downloadEndpoint(initial)
+        // Legacy jobs used "headers" for providers. Do not leak those to the
+        // initial first-party server, even after reopening an old saved job.
+        var active = if (entry && upstreamHeaders == null) emptyMap() else headers
+        val provider = if (entry) upstreamHeaders ?: headers else emptyMap()
+        if (!entry && !upstreamHeaders.isNullOrEmpty()) throw Failed(UNSCOPED_HEADERS)
         var marked = false
         val seen = mutableSetOf<HttpUrl>()
         repeat(MAX_REDIRECTS + 1) { hop ->
             if (stop.get()) throw Stopped()
             if (!seen.add(address)) throw Failed("Invalid download redirect")
-            val scoped = if (!crossed && sameOrigin(initial,address)) headers.filterKeys { key ->
-                key.lowercase() !in listOf("range", "if-range", "accept-encoding", "host")
-            } else emptyMap()
+            val scoped = active.filterKeys { key ->
+                key.lowercase() !in listOf("range", "if-range", "accept-encoding", "host", HEADER_SCOPE.lowercase())
+            }
             val resource = fingerprint(address, scoped)
             val offset = if (from > 0 && identity?.resource == resource) from else 0L
             val request = Request.Builder().url(address)
                 .apply { for ((name,value) in scoped) header(name,value) }
                 .header("Accept-Encoding","identity")
+                .apply { if (hop == 0 && entry && provider.isNotEmpty()) header(HEADER_SCOPE, "1") }
                 .apply { if (offset > 0) { header("Range","bytes=$offset-"); header("If-Range",identity!!.etag) } }
                 .build()
             val response = manual.newCall(request).execute()
@@ -153,11 +159,20 @@ internal class Fetcher(private val userAgent: String) {
             }
             val next = try {
                 if (response.code !in listOf(301,302,303,307,308)) throw Failed("Invalid download redirect")
-                if (hop == 0 && downloadEndpoint(initial) &&
-                    response.code == 302 && response.header("X-Venaryo-Download-Source") == "1") marked = true
-                validated(response.header("Location")?.let { address.resolve(it) })
+                val next = validated(response.headers("Location").singleOrNull()?.let { address.resolve(it) })
+                if (hop == 0 && entry) {
+                    marked = response.code == 302 && response.headers("X-Venaryo-Download-Source").singleOrNull() == "1"
+                    if (provider.isNotEmpty()) {
+                        val expected = headerScope(next, provider)
+                        if (!marked || sameOrigin(initial, next) || downloadEndpoint(next) || expected == null ||
+                            response.headers(HEADER_SCOPE).singleOrNull() != expected) {
+                            throw Failed(UNSCOPED_HEADERS)
+                        }
+                        active = provider
+                    } else if (!sameOrigin(address, next)) active = emptyMap()
+                } else if (!sameOrigin(address, next)) active = emptyMap()
+                next
             } finally { response.close() }
-            if (!sameOrigin(initial,next)) crossed = true
             address = next
         }
         throw Failed("Too many download redirects")
@@ -176,6 +191,29 @@ internal class Fetcher(private val userAgent: String) {
 
     private fun downloadEndpoint(url: HttpUrl): Boolean =
         Regex("(?i)/Items/[^/]+/(Download|File)/?$").containsMatchIn(url.encodedPath)
+
+    internal fun headerScope(url: HttpUrl, headers: Map<String,String>): String? {
+        val normalized = sortedMapOf<String, String>()
+        val forbidden = setOf("host", "range", "if-range", "accept-encoding", "content-length",
+            "transfer-encoding", "connection", "proxy-connection", "proxy-authorization",
+            "upgrade", "te", "trailer", "expect", HEADER_SCOPE.lowercase())
+        for ((name, value) in headers) {
+            val key = name.lowercase()
+            if (!allowed(name, value) || key in forbidden || normalized.put(key, value) != null) return null
+        }
+        if (normalized.isEmpty()) return null
+        val md = MessageDigest.getInstance("SHA-256")
+        fun add(s: String) {
+            val bytes = s.toByteArray(Charsets.UTF_8)
+            md.update(bytes.size.toString().toByteArray(Charsets.US_ASCII))
+            md.update(0.toByte())
+            md.update(bytes)
+        }
+        add("venaryo-download-header-scope-v1")
+        add(url.newBuilder().encodedPath("/").query(null).fragment(null).build().toString().removeSuffix("/"))
+        normalized.forEach { (name, value) -> add(name); add(value) }
+        return md.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+    }
 
     internal fun fingerprint(url: HttpUrl, headers: Map<String,String>): String {
         val md = MessageDigest.getInstance("SHA-256")
@@ -243,6 +281,8 @@ internal class Fetcher(private val userAgent: String) {
     companion object {
         private val RETRY_SECONDS = longArrayOf(2, 5)
         private const val MAX_REDIRECTS = 10
+        private const val HEADER_SCOPE = "X-Venaryo-Download-Header-Scope"
+        private const val UNSCOPED_HEADERS = "Download provider headers could not be scoped"
 
 
         /** A header OkHttp takes without throwing. */

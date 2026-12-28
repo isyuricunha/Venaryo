@@ -55,6 +55,7 @@ import {
   distinctHttpVersions,
   distinctDownloadVersions,
 } from './venaryo-distinct-versions.js';
+import { downloadHeaderScope } from './venaryo-download-header-scope.js';
 import { discoveryResponse } from './venaryo-discovery-progress.js';
 import type { DiscoveryObserver } from '@aiostreams/core';
 import { advertisesVenaryoPlayback } from './venaryo-native.js';
@@ -582,6 +583,13 @@ async function streamHandler(req: Request, res: Response, isPlayback = false) {
       /\/Items\/[^/]+\/(?:Download|File)$/i.test(req.path)
     ) {
       res.setHeader('X-Venaryo-Download-Source', '1');
+      if (
+        req.get('X-Venaryo-Download-Header-Scope') === '1' &&
+        loc.requestedMsid === source.msid
+      ) {
+        const scope = downloadHeaderScope(source);
+        if (scope) res.setHeader('X-Venaryo-Download-Header-Scope', scope);
+      }
     }
     res.redirect(
       302,

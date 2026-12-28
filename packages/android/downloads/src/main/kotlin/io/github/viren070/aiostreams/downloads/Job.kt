@@ -23,6 +23,9 @@ data class SpecFile(
     val path: String,
     val kind: Kind,
     val headers: Map<String, String> = emptyMap(),
+    // The server redirect carries first-party auth; these headers belong to
+    // its attested provider. Null supports existing queued jobs.
+    val upstreamHeaders: Map<String, String>? = null,
     /** The page's torrent reference, which [EngineFiles] opens. */
     val torrent: JsonObject? = null,
     val usenet: JsonObject? = null,

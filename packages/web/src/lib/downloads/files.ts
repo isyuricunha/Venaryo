@@ -199,7 +199,12 @@ export function hostJob(
           : undefined,
         path: `${at}.${videoType(source)}`,
         kind: 'video',
-        headers: requiredHeaders(source),
+        // Engine/direct files keep initial-origin headers. The normal URL is
+        // the authenticated server redirect; provider headers belong only to
+        // its attested upstream destination, not this first-party request.
+        ...(engine
+          ? { headers: requiredHeaders(source) }
+          : { upstreamHeaders: requiredHeaders(source) ?? {} }),
       },
       ...subtitles.files,
       ...imageFiles(client, item, series, place),
