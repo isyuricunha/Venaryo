@@ -83,6 +83,8 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
     ranked_episode_capability = False
     ranked_status = 503
     ranked_missing = False
+    ranked_rotating = False
+    ranked_forced_requests = []
     ranked_navigation = False
     ranked_policy = ""
     ranked_refreshes = []
@@ -125,6 +127,8 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
     stall_requests = []
     alternate_requests = []
     stall_quota = {"list": [], "named": []}
+    stall_refreshes = []
+    stall_rotating = False
     stall_quota_delay = 2
     prepared_lease_fails = False
     prepared_releases = []
@@ -470,8 +474,17 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                             **({"aiostreams":{"id":SOURCES[case],"bingeGroup":"fixture-group" if case in ("next","slow") else "other"}} if ranked_navigation else {}),
                             **({"VenaryoSourceRuntimeVerified":True,
                                 "MediaStreams":[{"Type":"Audio","Index":1,"Language":"eng" if case=="slow" else "por","Codec":"aac","IsDefault":True}]} if ranked_policy else {})}
+                if not requested and body.get("Refresh") is True:
+                    ranked_forced_requests.append(len(ranked_reads))
                 if ranked_navigation:
                     cases = (["bad3","bad4"] if ranked_policy=="outside" and NEXT_EPISODE in path else ["slow","next"]) if not requested else [NAMES[requested]]
+                elif ranked_rotating:
+                    if requested:
+                        cases = [NAMES[requested]]
+                    elif body.get("Refresh") is True and "/media/invalid" in ranked_reads:
+                        cases = ["next"]
+                    else:
+                        cases = ["invalid"]
                 elif ranked_missing:
                     # A fails. B was ranked but is gone when opened; the named
                     # response contains A and C, not a substitute for B.
@@ -510,7 +523,10 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                         "Path":origin+("/media/stall/index.m3u8" if case=="stall" else "/media/alternate.mp4"),
                         # Both are generated from the same 40 s fixture, not a catalog estimate.
                         "MediaStreams":[{"Type":"Audio","Index":1,"Codec":"aac","Language":"por","IsDefault":True}],"RunTimeTicks":400_000_000,"VenaryoSourceRuntimeVerified":True}
-                cases = ["stall","next"] if requested in (None,"",ITEM) else [NAMES[requested]]
+                if not requested and body.get("Refresh") is True:
+                    stall_refreshes.append(len(stall_manifests))
+                cases = (["stall"] if stall_rotating and body.get("Refresh") is not True
+                         else ["stall","next"]) if requested in (None,"",ITEM) else [NAMES[requested]]
                 return web.json_response({"PlaySessionId":"persistent-session","MediaSources":[version(case) for case in cases]})
             if progress_watchdog and sid == SOURCES["stall"]:
                 return web.json_response({"PlaySessionId":"stall-session","MediaSources":[{
@@ -1153,6 +1169,23 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                 print("Verified: automatic A failed, B vanished, C actually played as attempt 3; a manual B stopped without any media or picker.",flush=True)
                 await page.close()
                 ranked_missing = False
+                ranked_rotating = True
+                await context.close()
+                context = await browser.new_context()
+                await context.add_init_script(init_script)
+                ranked_reads.clear()
+                ranked_forced_requests.clear()
+                reports.clear()
+                page = await launch(f"#/item/{ITEM}")
+                await page.locator('button[data-venaryo-automatic="native"]').first.click(timeout=10000)
+                await page.wait_for_function("(id)=>location.hash.includes('source='+id) && Array.from(document.querySelectorAll('video')).some(v=>v.currentTime>.3 && v.videoWidth && v.webkitAudioDecodedByteCount>0)",arg=SOURCES["next"],timeout=20000)
+                assert len(ranked_forced_requests)==1 and ranked_forced_requests[0]>0, ranked_forced_requests
+                assert "/media/invalid" in ranked_reads and "/media/next" in ranked_reads,ranked_reads
+                await poll(lambda: bool(events("next","/Attempt")))
+                assert events("next","/Attempt")[-1]["Selection"]["Ordinal"] == 2
+                print("Verified exhausted cached list A; one explicit fresh discovery found C and real video/AAC played as attempt 2.",flush=True)
+                await page.close()
+                ranked_rotating = False
                 for kind, capability, status in (("Episode", True, 403), ("Episode", True, 503), ("Movie", True, 404), ("Movie", False, 429), ("Movie", False, 0)):
                     # Separate local preferences, history and cached title metadata
                     # for each case; the synthetic item ID is deliberately reused.
@@ -1166,6 +1199,7 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                     ranked_status = status
                     ranked_reads.clear()
                     ranked_prepare.clear()
+                    ranked_forced_requests.clear()
                     reports.clear()
                     page = await launch(f"#/item/{SERIES if kind=='Episode' else ITEM}")
                     failed_requests = []
@@ -1179,6 +1213,7 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                         print("Ranked fixture diagnostic:",kind,page.url,ranked_reads,ranked_prepare,[(k,b.get("MediaSourceId"),b.get("Event")) for k,b in reports],flush=True)
                         raise
                     assert all(path in ranked_reads for path in ("/media/invalid", "/media/slow", "/media/bad3", "/media/bad4", "/media/bad5", "/media/next")), ranked_reads
+                    assert not ranked_forced_requests, "eligible cached sources must not force rediscovery"
                     if kind == "Episode" and status == 403:
                         assert len(quota_reads) >= 2 and quota_reads[1] - quota_reads[0] >= quota_retry_after, quota_reads
                         print("Discovery quota respected; same fourth source reopened after",
@@ -1534,6 +1569,7 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
 
             if persistent_stall:
                 try:
+                    stall_rotating = True
                     page = await launch(f"#/play/{ITEM}")
                     await page.wait_for_function("document.querySelector('video')?.currentTime > 0.3", timeout=20_000)
                     await poll(lambda: len(stall_manifests) == 2, 35)
@@ -1546,12 +1582,13 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                     after=await page.evaluate("document.querySelector('video').currentTime")
                     assert abs(after-before)<.1 and 7<=after<=8.2,(before,after)
                     await poll(lambda: bool(stall_quota["list"]), 30)
-                    await poll(lambda: len(stall_quota["list"]) == 2, 6)
+                    await poll(lambda: len(stall_quota["list"]) >= 2, 6)
                     await poll(lambda: bool(stall_quota["named"]), 6)
                     await poll(lambda: len(stall_quota["named"]) == 2, 6)
                     assert all(reads[1] - reads[0] >= stall_quota_delay
                         for reads in stall_quota.values()), stall_quota
                     assert stall_quota["list"][0] < stall_quota["named"][0]
+                    assert len(stall_quota["list"]) == 3 and stall_refreshes == [2], (stall_quota,stall_refreshes)
                     await poll(lambda: bool(alternate_requests),10)
                     await page.wait_for_function("document.querySelector('video')?.currentTime > 8.5 && document.querySelector('video').currentSrc.endsWith('/alternate.mp4')",timeout=20_000)
                     assert parse_qs(urlsplit(page.url).fragment.split("?",1)[1])["source"]==[SOURCES["next"]],page.url
@@ -1560,6 +1597,7 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                     resumed_at = int(parse_qs(urlsplit(page.url).fragment.split("?",1)[1])["start"][0])/1000
                     assert abs(resumed_at - after) < .25 and resumed < 16,(after,resumed_at,resumed)
                     print("Verified: two genuine stalls, one reopen, then one ordered MP4 alternate; stalled position",round(after,2),"resumed at",round(resumed_at,2),"advanced to",round(resumed,2),flush=True)
+                    print("Verified exactly one fresh discovery after a stale full recovery list contained only the stalled source.",flush=True)
                     print("Recovery cooldown:",{phase:round(reads[1] - reads[0],2)
                         for phase,reads in stall_quota.items()},flush=True)
                     await page.close()
@@ -1567,6 +1605,7 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                         stall_manifests.clear()
                         stall_requests.clear()
                         alternate_requests.clear()
+                        stall_refreshes.clear()
                         for reads in stall_quota.values():
                             reads.clear()
                         stall_release.clear()
@@ -1581,6 +1620,7 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                     await page.wait_for_function("document.querySelector('video')?.paused",timeout=3000)
                     await asyncio.sleep(stall_quota_delay + .5)
                     assert len(stall_quota["list"]) == 1 and not stall_quota["named"], stall_quota
+                    assert not stall_refreshes
                     assert not alternate_requests and len(stall_manifests) == 2
                     await page.close()
                     print("Verified: pause cancels the in-flight recovery cooldown.",flush=True)
@@ -1595,6 +1635,7 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                     await page.get_by_text("Playback failed",exact=False).first.wait_for(timeout=35_000)
                     assert not alternate_requests and len(stall_manifests)==2
                     assert not any(stall_quota.values()), stall_quota
+                    assert not stall_refreshes
                     assert parse_qs(urlsplit(page.url).fragment.split("?",1)[1])["source"]==[SOURCES["stall"]]
                     await page.close()
                     print("Verified: explicit HLS choice stayed on the selected source after persistent stall.",flush=True)

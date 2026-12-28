@@ -75,6 +75,25 @@ export function rankedRecoveryCandidates<T extends { Id?: string | null }>(
   return candidates;
 }
 
+/** Reuse an eligible cached list; only once it is exhausted ask for one
+ * explicit fresh discovery. The caller owns the action's existing budget and
+ * cancellation. Never poll or cancel another observer's shared query. */
+export async function candidateAfterDiscovery<T, R>(
+  current: () => boolean,
+  read: (refresh: boolean) => Promise<T>,
+  select: (info: T) => R | undefined,
+  mayRefresh = true
+): Promise<R | undefined> {
+  if (!current()) return;
+  const cached = await read(false);
+  if (!current()) return;
+  const candidate = select(cached);
+  if (candidate !== undefined || !mayRefresh) return candidate;
+  const fresh = await read(true);
+  if (!current()) return;
+  return select(fresh);
+}
+
 /** Keep the binge-only policy, including the pre-existing single-version
  * exception, before looking at a remembered source or its timeline proof. */
 export function eligibleContinuationVersions<
@@ -251,7 +270,7 @@ export function makeVenaryoStartupTransition<
   T extends string | { id: string; following: readonly string[] },
 >(
   stillOwnsPlayback: () => boolean,
-  nextVersion: () => Promise<T | undefined>,
+  nextVersion: (signal: AbortSignal) => Promise<T | undefined>,
   play: (candidate: T, startMs: number, report?: ReportDecision) => boolean
 ) {
   let exhausted = false;
@@ -273,7 +292,7 @@ export function makeVenaryoStartupTransition<
     exhausted = true;
     let next: T | undefined;
     try {
-      next = await nextVersion();
+      next = await nextVersion(signal);
     } catch {
       report?.('lookup-failed');
       return false;

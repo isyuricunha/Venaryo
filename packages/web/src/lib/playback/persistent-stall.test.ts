@@ -1,8 +1,11 @@
 /* eslint-disable lingui/no-unlocalized-strings -- synthetic test descriptors */
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { recoveryQueryScope } from '../jellyfin/recovery-query.js';
+import { candidateAfterDiscovery } from './venaryo-automatic.js';
 import type { SourceInfo } from '../jellyfin/types.js';
+import { captureRecovery, recoveredTrack } from './recovery-preferences.js';
 import {
   browserRecoveryDescriptor,
   exactRecoverySource,
@@ -502,4 +505,102 @@ test('a known actual selection can recover from multilingual audio to an equival
     ),
     undefined
   );
+});
+
+test('canonical source role agrees with actual recovery for equivalent language and empty title spellings', () => {
+  const audio = { Type: 'Audio' as const, Language: 'pt-BR', Index: 1 };
+  const old = source('old', { MediaStreams: [audio] });
+  const next = source('next', {
+    MediaStreams: [{ ...audio, Language: 'pt_BR', Title: '', Index: 4 }],
+  });
+  const before = {
+    type: 'audio' as const,
+    id: '1',
+    label: 'PT',
+    lang: 'pt-BR',
+  };
+  const after = { ...before, id: '4', lang: 'pt_BR', title: '' };
+  const actual = captureRecovery(1, before.id, null, [before], []);
+  assert.equal(recoveredTrack(actual.audio, 'audio', [after], [], true), '4');
+  const proof = rememberResumeEvidence(old, actual.audio?.meaning)!;
+  assert.equal(proof.roleVersion, 2);
+  assert.equal(matchesResumeEvidence(next, proof, 2000), true);
+  assert.equal(persistentStallCandidate([old, next], old, 2000, 40000), next);
+  assert.equal(
+    matchesResumeEvidence(old, rememberResumeEvidence(next)!, 2000),
+    true
+  );
+  for (const changed of [
+    { ...audio, Language: 'pt-PT' },
+    { ...audio, Language: 'und' },
+    { ...audio, Title: 'Commentary' },
+    { ...audio, IsHearingImpaired: true },
+  ]) {
+    const candidate = source('candidate', { MediaStreams: [changed] });
+    assert.equal(matchesResumeEvidence(candidate, proof, 2000), false);
+    assert.equal(
+      persistentStallCandidate([old, candidate], old, 0, 40000),
+      candidate
+    );
+    assert.equal(
+      exactRecoverySource([candidate], candidate.Id!, 2000, 40000, false),
+      candidate
+    );
+  }
+  const dual = source('dual', {
+    MediaStreams: [{ ...audio, Language: 'eng', IsDefault: true }, audio],
+  });
+  assert.equal(matchesResumeEvidence(dual, proof, 2000), false);
+});
+
+test('legacy exact-spelling evidence remains safe and an unknown schema never authorizes replacement', () => {
+  const role = createHash('sha256')
+    .update(JSON.stringify(['Audio', 'pt-br', null, false, false]))
+    .digest('hex');
+  const legacy = { durationMs: 40000, roles: [role], audioRoles: [role] };
+  const old = source('old', {
+    MediaStreams: [{ Type: 'Audio', Language: 'pt-BR', Index: 1 }],
+  });
+  const exact = source('exact', { MediaStreams: old.MediaStreams });
+  const alias = source('alias', {
+    MediaStreams: [{ Type: 'Audio', Language: 'pt_BR', Title: '', Index: 1 }],
+  });
+  assert.equal(matchesResumeEvidence(exact, legacy, 2000), true);
+  assert.equal(matchesResumeEvidence(alias, legacy, 2000), false);
+  assert.equal(
+    persistentStallCandidate([old, exact], old, 2000, 40000, undefined, legacy),
+    exact
+  );
+  const malformed = { ...legacy, roleVersion: 3 } as unknown as ReturnType<
+    typeof rememberResumeEvidence
+  >;
+  assert.equal(matchesResumeEvidence(exact, malformed!, 2000), false);
+});
+
+test('a lookup exhausted after timeout cannot start a second discovery', async () => {
+  let settle!: (v: string[]) => void;
+  const held = new Promise<string[]>((resolve) => {
+    settle = resolve;
+  });
+  const reads: boolean[] = [];
+  const result = scopedVersionLookup(
+    () => true,
+    (current) =>
+      candidateAfterDiscovery(
+        current,
+        (refresh) => {
+          reads.push(refresh);
+          return held;
+        },
+        (sources) => sources[0]
+      ),
+    () => assert.fail('late result must not navigate'),
+    undefined,
+    10
+  );
+  assert.equal(await result, false);
+  settle([]);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.deepEqual(reads, [false]);
 });

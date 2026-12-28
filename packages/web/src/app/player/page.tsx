@@ -83,6 +83,7 @@ import {
 import {
   automaticRanking,
   captureAutomaticRanking,
+  candidateAfterDiscovery,
   rankedRecoveryCandidates,
   makeVenaryoNativeRetry,
   makeVenaryoStartupTransition,
@@ -612,22 +613,38 @@ function PlayerSession({
           settings.player.quality.read() === 0
         );
       },
-      async () => {
+      async (signal) => {
         const { infoOptions, itemId, playing, venaryoAutomatic } =
           latestAutomatic.current;
-        if (!playing) return;
-        const info = await queryClient.fetchQuery(infoOptions(itemId));
-        const ordered = playableSources(info);
-        if (!venaryoAutomatic || !playing.source.Id) return;
-        const remaining = rankedRecoveryCandidates(
-          ordered,
-          playing.source.Id,
-          venaryoAutomatic.alternate?.attempted ?? [],
-          automaticRanking(venaryoAutomatic)
-        ).map((entry) => entry.Id!);
-        return remaining.length
-          ? { id: remaining[0], following: remaining.slice(1) }
-          : undefined;
+        if (!playing?.source.Id || !venaryoAutomatic) return;
+        const owner = playbackNow();
+        const failed = playing.source.Id;
+        const attempted = venaryoAutomatic.alternate?.attempted ?? [];
+        const current = () =>
+          !signal.aborted &&
+          playbackNow() === owner &&
+          latestAutomatic.current.venaryoAutomatic === venaryoAutomatic &&
+          latestAutomatic.current.playing?.source.Id === failed &&
+          settings.failover.enabled.read() &&
+          settings.player.quality.read() === 0 &&
+          attempted.length + 1 < (venaryoAutomatic.sourceLimit ?? 6) &&
+          canDispatchOpening(venaryoAutomatic.startupUntil);
+        return candidateAfterDiscovery(
+          current,
+          (refresh) =>
+            queryClient.fetchQuery(infoOptions(itemId, undefined, { refresh })),
+          (info) => {
+            const remaining = rankedRecoveryCandidates(
+              playableSources(info),
+              failed,
+              attempted,
+              automaticRanking(venaryoAutomatic)
+            ).map((entry) => entry.Id!);
+            return remaining.length
+              ? { id: remaining[0], following: remaining.slice(1) }
+              : undefined;
+          }
+        );
       },
       ({ id: next, following }, at, report) => {
         const { itemId, playing, venaryoAutomatic } = latestAutomatic.current;
@@ -1461,73 +1478,88 @@ function useNextVersion(
     if (!stalled) noteFailed(client, item.Id!, source);
     return scopedVersionLookup(
       owns,
-      async () => {
-        const query = () =>
-          queryClient.fetchQuery(
-            infoOptions(item.Id!, undefined, { full: matchTimeline })
-          );
-        // Keep an already loaded/shared list usable, but make waiting and
-        // retries exclusive to this stall. Never cancel another consumer.
-        const info =
-          stalled && lookupUntil !== undefined
-            ? await retryPlaybackInfoWithin(
-                query,
-                { until: lookupUntil, current: owns },
-                stalled.signal
-              )
-            : await query();
-        const ordered = playableSources(info);
-        const automatic = !!intent || prior?.automatic === true;
-        const ranking = intent ? automaticRanking(intent) : prior?.ranking;
-        let remaining = automatic
-          ? rankedRecoveryCandidates(ordered, source.Id!, attempted, ranking)
-          : nextVersions(client, item.Id!, ordered, source).filter(
-              (entry) => entry.Id && !attempted.includes(entry.Id)
-            );
-        // Carry the same verified proof from selection through the fresh named
-        // read. A later response must not silently alter an audio role.
-        const same = ordered.filter((entry) => entry.Id === source.Id);
-        const timeline =
-          matchTimeline && startMs > 0
-            ? (() => {
-                // Once a renderer has played, its current selected role wins
-                // over the earlier bookmark or a freshly advertised default.
-                const measured =
-                  source.VenaryoSourceRuntimeVerified === true
-                    ? source
-                    : same.length === 1
-                      ? same[0]
-                      : source;
-                const actual = rememberResumeEvidence(
-                  source,
-                  preferences.audio?.meaning,
-                  measured
+      (current) =>
+        candidateAfterDiscovery(
+          current,
+          (refresh) => {
+            const query = () =>
+              queryClient.fetchQuery(
+                infoOptions(item.Id!, undefined, {
+                  full: matchTimeline,
+                  refresh,
+                })
+              );
+            // Retain the existing quota window for the one permitted refresh.
+            // Never cancel a shared version list on behalf of one viewer.
+            return stalled && lookupUntil !== undefined
+              ? retryPlaybackInfoWithin(
+                  query,
+                  { until: lookupUntil, current },
+                  stalled.signal
+                )
+              : query();
+          },
+          (info) => {
+            const ordered = playableSources(info);
+            const automatic = !!intent || prior?.automatic === true;
+            const ranking = intent ? automaticRanking(intent) : prior?.ranking;
+            let remaining = automatic
+              ? rankedRecoveryCandidates(
+                  ordered,
+                  source.Id!,
+                  attempted,
+                  ranking
+                )
+              : nextVersions(client, item.Id!, ordered, source).filter(
+                  (entry) => entry.Id && !attempted.includes(entry.Id)
                 );
-                return played.current
-                  ? actual
-                  : (prior?.timeline ?? intent?.resume?.timeline ?? actual);
-              })()
-            : undefined;
-        if (matchTimeline && startMs > 0) {
-          if (!timeline) return;
-          remaining = remaining.filter((entry) =>
-            matchesResumeEvidence(entry, timeline, startMs)
-          );
-        }
-        const next = matchTimeline
-          ? persistentStallCandidate(
-              ordered.filter(
-                (entry) => entry.Id === source.Id || remaining.includes(entry)
-              ),
-              source,
-              startMs,
-              runtime,
-              automatic ? remaining : undefined,
-              timeline
-            )
-          : remaining[0];
-        return next ? { next, timeline } : undefined;
-      },
+            // Carry the same verified proof from selection through the fresh named
+            // read. A later response must not silently alter an audio role.
+            const same = ordered.filter((entry) => entry.Id === source.Id);
+            const timeline =
+              matchTimeline && startMs > 0
+                ? (() => {
+                    // Once a renderer has played, its current selected role wins
+                    // over the earlier bookmark or a freshly advertised default.
+                    const measured =
+                      source.VenaryoSourceRuntimeVerified === true
+                        ? source
+                        : same.length === 1
+                          ? same[0]
+                          : source;
+                    const actual = rememberResumeEvidence(
+                      source,
+                      preferences.audio?.meaning,
+                      measured
+                    );
+                    return played.current
+                      ? actual
+                      : (prior?.timeline ?? intent?.resume?.timeline ?? actual);
+                  })()
+                : undefined;
+            if (matchTimeline && startMs > 0) {
+              if (!timeline) return;
+              remaining = remaining.filter((entry) =>
+                matchesResumeEvidence(entry, timeline, startMs)
+              );
+            }
+            const next = matchTimeline
+              ? persistentStallCandidate(
+                  ordered.filter(
+                    (entry) =>
+                      entry.Id === source.Id || remaining.includes(entry)
+                  ),
+                  source,
+                  startMs,
+                  runtime,
+                  automatic ? remaining : undefined,
+                  timeline
+                )
+              : remaining[0];
+            return next ? { next, timeline } : undefined;
+          },
+          !!stalled || !!intent || prior?.automatic === true
+        ),
       ({ next, timeline }) => {
         if (!next.Id || next.Id === source.Id) return false;
         onDispatch?.();

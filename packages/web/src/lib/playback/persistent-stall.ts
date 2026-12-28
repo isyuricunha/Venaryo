@@ -1,6 +1,10 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import type { SourceInfo } from '../jellyfin/types.js';
+import {
+  normalizedTrackRole,
+  recoveryTrackMeaning,
+} from './recovery-preferences.js';
 
 /** Classify a descriptor already returned for this authenticated item. A
  * candidate's ID is all we hand off: the normal player still fetches the
@@ -50,6 +54,8 @@ export function browserRecoveryDescriptor(source: SourceInfo): boolean {
 /** Store only a measured duration and fixed-size track role hashes. No media
  * locators, credentials, filenames or provider text enter remembered evidence. */
 export interface ResumeEvidence {
+  /** Absent in older, exact-spelling role hashes. */
+  readonly roleVersion?: 2;
   readonly durationMs: number;
   readonly roles: readonly string[];
   readonly audioRoles: readonly string[];
@@ -58,30 +64,48 @@ export interface ResumeEvidence {
 }
 
 type SourceTrack = NonNullable<SourceInfo['MediaStreams']>[number];
-function roleHash(track: SourceTrack): string {
-  return bytesToHex(
-    sha256(
-      utf8ToBytes(
-        JSON.stringify([
-          track.Type,
+type RoleVersion = 1 | 2;
+
+function roleVersion(evidence: ResumeEvidence): RoleVersion | undefined {
+  return evidence.roleVersion === undefined
+    ? 1
+    : evidence.roleVersion === 2
+      ? 2
+      : undefined;
+}
+
+function sourceRole(track: SourceTrack) {
+  // Jellyfin's stream descriptor has no visual-impaired flag. Do not mistake
+  // a positive engine-only accessibility flag for equivalence.
+  return normalizedTrackRole(
+    track.Language,
+    track.Title,
+    track.IsForced,
+    track.IsHearingImpaired
+  );
+}
+
+function roleHash(track: SourceTrack, version: RoleVersion): string {
+  const role =
+    version === 1
+      ? [
           track.Language?.trim().toLowerCase(),
           track.Title?.trim().toLowerCase(),
           !!track.IsForced,
           !!track.IsHearingImpaired,
-        ])
-      )
-    )
-  );
+        ]
+      : sourceRole(track);
+  return bytesToHex(sha256(utf8ToBytes(JSON.stringify([track.Type, ...role]))));
 }
 
 function audioTracks(source: SourceInfo) {
   return (source.MediaStreams ?? []).filter((track) => track.Type === 'Audio');
 }
 
-function knownAudioRoles(source: SourceInfo) {
+function knownAudioRoles(source: SourceInfo, version: RoleVersion) {
   const audio = audioTracks(source);
   const known = audio.filter((track) => {
-    const lang = track.Language?.trim().toLowerCase();
+    const [lang] = sourceRole(track);
     // Undefined/multiple/unspecified language codes are not a positive match.
     return (
       !!lang &&
@@ -90,7 +114,7 @@ function knownAudioRoles(source: SourceInfo) {
     );
   });
   if (!known.length || known.length !== audio.length) return;
-  return known.map(roleHash);
+  return known.map((track) => roleHash(track, version));
 }
 
 function invariantAudioRole(roles: readonly string[] | undefined) {
@@ -101,21 +125,22 @@ function invariantAudioRole(roles: readonly string[] | undefined) {
 
 /** Match the actual engine selection's semantic identity, not its ordinal or
  * the advertised default. An engine may omit this information entirely. */
-function selectedAudioRole(source: SourceInfo, meaning: string | undefined) {
+function selectedAudioRole(
+  source: SourceInfo,
+  meaning: string | undefined,
+  version: RoleVersion
+) {
   if (!meaning) return;
   const matching = audioTracks(source).filter(
     (track) =>
-      JSON.stringify([
-        track.Language?.trim().toLowerCase().replaceAll('_', '-'),
-        track.Title?.trim().toLowerCase() || '',
-        !!track.IsForced,
-        !!track.IsHearingImpaired,
-        // Jellyfin's stream descriptor has no visual-impaired flag. Do not
-        // mistake a positive engine-only accessibility flag for equivalence.
-        false,
-      ]) === meaning
+      recoveryTrackMeaning(
+        track.Language,
+        track.Title,
+        track.IsForced,
+        track.IsHearingImpaired
+      ) === meaning
   );
-  return invariantAudioRole(matching.map(roleHash));
+  return invariantAudioRole(matching.map((track) => roleHash(track, version)));
 }
 
 /** Prefer evidence from the actual opened source. A refreshed descriptor for
@@ -125,11 +150,20 @@ export function rememberResumeEvidence(
   selectedMeaning?: string,
   measured: SourceInfo = source
 ): ResumeEvidence | undefined {
+  return measuredResumeEvidence(source, selectedMeaning, measured, 2);
+}
+
+function measuredResumeEvidence(
+  source: SourceInfo,
+  selectedMeaning: string | undefined,
+  measured: SourceInfo,
+  version: RoleVersion
+): ResumeEvidence | undefined {
   const durationMs = (measured.RunTimeTicks ?? NaN) / 10_000;
-  const audioRoles = knownAudioRoles(source);
-  const measuredAudio = knownAudioRoles(measured);
+  const audioRoles = knownAudioRoles(source, version);
+  const measuredAudio = knownAudioRoles(measured, version);
   const selected = selectedMeaning
-    ? selectedAudioRole(source, selectedMeaning)
+    ? selectedAudioRole(source, selectedMeaning, version)
     : invariantAudioRole(audioRoles);
   if (
     !audioRoles ||
@@ -151,15 +185,16 @@ export function rememberResumeEvidence(
   );
   if (tracks.length > 128) return;
   return {
+    ...(version === 2 && { roleVersion: 2 as const }),
     durationMs,
-    roles: tracks.map(roleHash),
+    roles: tracks.map((track) => roleHash(track, version)),
     audioRoles,
     ...(selectedMeaning && { selectedAudioRole: selected }),
   };
 }
 
 function evidenceAudioRole(evidence: ResumeEvidence) {
-  if (!validRoleHashes(evidence.audioRoles)) return;
+  if (!roleVersion(evidence) || !validRoleHashes(evidence.audioRoles)) return;
   return evidence.selectedAudioRole === undefined
     ? invariantAudioRole(evidence.audioRoles)
     : evidence.audioRoles.includes(evidence.selectedAudioRole)
@@ -175,8 +210,10 @@ export function matchesResumeEvidence(
   // Earlier scoped entries can establish audio equivalence only when every
   // possible prior selection has the same role. Mixed-language legacy entries
   // cannot tell which track really played.
+  const version = roleVersion(evidence);
   const selected = evidenceAudioRole(evidence);
   if (
+    !version ||
     !selected ||
     !Number.isFinite(evidence.durationMs) ||
     !Number.isFinite(positionMs) ||
@@ -186,7 +223,9 @@ export function matchesResumeEvidence(
     !includesRoles(evidence.roles, evidence.audioRoles)
   )
     return false;
-  const current = rememberResumeEvidence(source);
+  // Old entries can still match their exact original spelling. They cannot
+  // claim normalized equivalence that their pre-version hash did not encode.
+  const current = measuredResumeEvidence(source, undefined, source, version);
   if (
     !current ||
     invariantAudioRole(current.audioRoles) !== selected ||
@@ -264,14 +303,16 @@ export function persistentStallCandidate(
   // A positively measured changed cut overrides evidence from the previous lookup.
   const measured = from.VenaryoSourceRuntimeVerified === true ? from : prior;
   const proof = evidence ?? rememberResumeEvidence(prior, undefined, measured);
+  const version = proof && roleVersion(proof);
   const selected = proof && evidenceAudioRole(proof);
   if (
     resume &&
     (!proof ||
+      !version ||
       !selected ||
       !provenRuntime(measured) ||
-      !knownAudioRoles(prior)?.includes(selected) ||
-      !knownAudioRoles(from)?.includes(selected))
+      !knownAudioRoles(prior, version)?.includes(selected) ||
+      !knownAudioRoles(from, version)?.includes(selected))
   )
     return;
   return (ranked ?? ordered.slice(at + 1)).find((source) => {
@@ -353,27 +394,31 @@ export function nextLiveCandidate(
  * the same query or apply its late result to another playback action. */
 export async function scopedVersionLookup<T>(
   stillOwns: () => boolean,
-  lookup: () => Promise<T | undefined>,
+  lookup: (current: () => boolean) => Promise<T | undefined>,
   accept: (result: T) => boolean,
   signal?: AbortSignal,
   timeoutMs = 12_000
 ): Promise<boolean> {
   if (signal?.aborted || !stillOwns()) return false;
+  let active = true;
+  const current = () => active && !signal?.aborted && stillOwns();
   let stop!: () => void;
   const stopped = new Promise<undefined>((resolve) => {
-    stop = () => resolve(undefined);
+    stop = () => {
+      active = false;
+      resolve(undefined);
+    };
   });
   const timer = setTimeout(stop, timeoutMs);
   signal?.addEventListener('abort', stop, { once: true });
   try {
     const result = await Promise.race([
       stopped,
-      lookup().catch(() => undefined),
+      lookup(current).catch(() => undefined),
     ]);
-    return result !== undefined && !signal?.aborted && stillOwns()
-      ? accept(result)
-      : false;
+    return result !== undefined && current() ? accept(result) : false;
   } finally {
+    active = false;
     clearTimeout(timer);
     signal?.removeEventListener('abort', stop);
   }

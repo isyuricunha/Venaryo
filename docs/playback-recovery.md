@@ -21,7 +21,9 @@ audio, subtitle-only metadata, ambiguous multilingual bookmarks, or duration
 estimates cannot authorize a remembered source replacement.
 Same-source retries and zero-position playback retain their ordinary behavior.
 Remembered evidence is stored locally by viewer, server and title (finite duration and fixed-size
-track-role hashes, no media URLs or credentials). The replacement must match
+track-role hashes, no media URLs or credentials). Version 2 role hashes use
+the renderer's canonical spelling for equivalent language tags and missing
+titles; older hashes retain exact-spelling compatibility only. The replacement must match
 those facts in both the new ranked list and its own fresh named response. Equal
 catalog duration alone is not evidence. When evidence is absent, incompatible,
 or expires with the action, **Other versions** preserves the bookmark and
@@ -42,8 +44,11 @@ eligible before considering remembered history or matching timeline evidence.
 Binge-only mode retains the single-version exception; it never allows a saved
 outside-group ID to override the policy when several versions exist. Captured
 ordered IDs are
-reconciled against each freshly authenticated version list; duplicate IDs and
-already attempted versions never start again in that action. A disappearing
+reconciled against each authenticated version list; duplicate IDs and
+already attempted versions never start again in that action. An eligible cached
+list is reused without new discovery. Only when it has no compatible candidate
+does automatic recovery make one explicit discovery refresh, within the same
+attempt and time budgets. A canceled or expired lookup cannot initiate it. A disappearing
 failed source does not discard every remaining eligible source. A replacement
 that goes missing before its renderer opens consumes an attempt and keeps the
 same recovery deadlines and timeline restrictions rather than beginning a new

@@ -279,6 +279,8 @@ export function usePlaybackInfoOptions() {
       opts: {
         purpose?: Purpose;
         full?: boolean;
+        /** One explicit discovery refresh after eligible cached sources fail. */
+        refresh?: boolean;
         addonSubtitles?: boolean;
         observeDiscovery?: (progress: DiscoveryProgress) => void;
       } = {}
@@ -316,7 +318,7 @@ export function usePlaybackInfoOptions() {
               observeDiscovery && { signal: context.signal, observeDiscovery }),
           });
         },
-        staleTime: 10 * 60_000,
+        staleTime: opts.refresh ? 0 : 10 * 60_000,
       }),
     [
       key,

@@ -9,29 +9,41 @@ export interface RecoveryPreferences {
   subtitle?: Identity | null;
 }
 
+/** Canonical language and accessibility role shared by renderer recovery and
+ * source evidence. Keep title and flags; only normalize equivalent spelling. */
+export function normalizedTrackRole(
+  language?: string | null,
+  title?: string | null,
+  forced?: boolean | null,
+  hearing?: boolean | null,
+  visual?: boolean | null
+): readonly [string, string, boolean, boolean, boolean] {
+  return [
+    language?.trim().toLowerCase().replaceAll('_', '-') || '',
+    title?.trim().toLowerCase() || '',
+    !!forced,
+    !!hearing,
+    !!visual,
+  ];
+}
+
 // A track ordinal belongs to a single file. A different file needs a
 // unique language and role match, including accessibility and commentary.
-function meaning(
+export function recoveryTrackMeaning(
   language?: string | null,
   title?: string | null,
   forced?: boolean | null,
   hearing?: boolean | null,
   visual?: boolean | null
 ) {
-  const lang = language?.trim().toLowerCase().replaceAll('_', '-');
-  if (!lang || lang === 'und') return;
-  return JSON.stringify([
-    lang,
-    title?.trim().toLowerCase() || '',
-    !!forced,
-    !!hearing,
-    !!visual,
-  ]);
+  const role = normalizedTrackRole(language, title, forced, hearing, visual);
+  if (!role[0] || role[0] === 'und') return;
+  return JSON.stringify(role);
 }
 function identity(track: EngineTrack): Identity {
   return {
     id: track.id,
-    meaning: meaning(
+    meaning: recoveryTrackMeaning(
       track.lang,
       track.title,
       track.forced,
@@ -57,7 +69,12 @@ function identity(track: EngineTrack): Identity {
 function serverIdentity(track: ServerSubtitle): Identity {
   const s = track.stream;
   return {
-    meaning: meaning(s.Language, s.Title, s.IsForced, s.IsHearingImpaired),
+    meaning: recoveryTrackMeaning(
+      s.Language,
+      s.Title,
+      s.IsForced,
+      s.IsHearingImpaired
+    ),
     id: track.id,
     facts: JSON.stringify([
       s.Type,

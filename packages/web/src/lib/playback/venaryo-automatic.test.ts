@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  candidateAfterDiscovery,
   automaticRanking,
   eligibleContinuationVersions,
   captureAutomaticRanking,
@@ -619,4 +620,37 @@ test('partially watched next or previous episodes cannot override the binge-only
     eligibleContinuationVersions([one, wrong, matching], current, true),
     [wrong, matching, one]
   );
+});
+
+test('rotating recovery refreshes exactly once only after cached eligible candidates are exhausted', async () => {
+  for (const mode of [
+    'cached',
+    'rotated',
+    'empty',
+    'cancel',
+    'legacy',
+  ] as const) {
+    let current = true;
+    const reads: boolean[] = [];
+    const candidate = await candidateAfterDiscovery(
+      () => current,
+      async (refresh) => {
+        reads.push(refresh);
+        if (mode === 'cancel') current = false;
+        if (mode === 'cached') return [{ Id: 'failed' }, { Id: 'cached' }];
+        if (mode === 'rotated' && refresh) return [{ Id: 'new' }];
+        return [{ Id: 'failed' }];
+      },
+      (offered) =>
+        rankedRecoveryCandidates(offered, 'failed', ['failed'])[0]?.Id,
+      mode !== 'legacy'
+    );
+    const expected =
+      mode === 'cached' ? 'cached' : mode === 'rotated' ? 'new' : undefined;
+    assert.equal(candidate, expected);
+    assert.deepEqual(
+      reads,
+      mode === 'rotated' || mode === 'empty' ? [false, true] : [false]
+    );
+  }
 });
