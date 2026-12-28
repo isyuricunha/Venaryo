@@ -154,21 +154,33 @@ it('baselines, retries a failed delivery, then persists only delivered updates',
     expect(notificationStatus()).toContain('last delivery: 20');
     await checkCatalogs();
     expect(send).toHaveBeenCalledTimes(2);
-    const body = String(send.mock.calls[1][1].body);
-    expect(body).toContain('Movie 2');
-    expect(body).toContain('Mixed film 2');
-    expect(body).toContain('Series 2');
-    expect(body).toContain('Episódios de anime');
-    expect(body).not.toContain('Anime 2');
-    expect(body).not.toContain('S0E136');
-    expect(body).not.toContain('Show · EP 2');
-    expect(body).not.toContain('S1E129');
-    expect(body).not.toContain('S1E132');
-    expect(body).toContain('/jellyfin/web/#/item/');
-    expect(body).toContain('embeds');
-    expect(body).not.toContain('Movie 1');
-    expect(body).toContain('Show · S1E2');
-    expect(body).not.toContain('S1E3');
+    const { embeds } = JSON.parse(String(send.mock.calls[1][1].body)) as {
+      embeds: { title: string; description: string; url?: string }[];
+    };
+    // One card per title: no baseline replay, stale episode, special, future
+    // episode, unknown air date, or second copy via the anime alias shelf.
+    expect(embeds.map((e) => e.title).sort()).toEqual([
+      'Mixed film 2',
+      'Movie 2',
+      'Series 2',
+      'Show',
+    ]);
+    const byTitle = (title: string) => embeds.find((e) => e.title === title)!;
+    expect(byTitle('Movie 2').description).toMatch(/filme/i);
+    expect(byTitle('Mixed film 2').description).toMatch(/filme/i);
+    expect(byTitle('Series 2').description).toMatch(/série/i);
+    const episode = byTitle('Show');
+    expect(episode.description).toMatch(/anime/i);
+    expect(episode.description).toMatch(/Temporada 1\b/);
+    expect(episode.description).toMatch(/Episódio 2\b/);
+    expect(episode.description).not.toMatch(
+      /(?:Temporada 0|Episódio (?:3|129|132|136))\b/
+    );
+    for (const e of embeds) {
+      expect([e.url, e.description].join(' ')).toContain(
+        '/jellyfin/web/#/item/'
+      );
+    }
     state.enabled = false;
     state.round = 3;
     await checkCatalogs();
