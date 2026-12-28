@@ -999,7 +999,6 @@ msgid "Cache size"
 msgstr "缓存大小"
 
 #: src/app/calendar/page.tsx
-#: src/app/home/page.tsx
 #: src/app/settings/apps.tsx
 #: src/app/settings/interface.tsx
 #: src/components/shell/layout.tsx
@@ -6756,6 +6755,10 @@ msgstr "视频输出"
 
 #: src/app/settings/_components/licenses.tsx
 msgid "View"
+msgstr ""
+
+#: src/app/home/page.tsx
+msgid "View calendar"
 msgstr ""
 
 #: src/app/settings/_components/licenses.tsx

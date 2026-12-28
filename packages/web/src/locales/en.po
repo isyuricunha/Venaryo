@@ -992,7 +992,6 @@ msgid "Cache size"
 msgstr "Cache size"
 
 #: src/app/calendar/page.tsx
-#: src/app/home/page.tsx
 #: src/app/settings/apps.tsx
 #: src/app/settings/interface.tsx
 #: src/components/shell/layout.tsx
@@ -6676,6 +6675,10 @@ msgstr "Video output"
 msgid "View"
 msgstr "View"
 
+#: src/app/home/page.tsx
+msgid "View calendar"
+msgstr "View calendar"
+
 #: src/app/settings/_components/licenses.tsx
 #: src/app/settings/about.tsx
 msgid "Visit"
@@ -7120,7 +7123,3 @@ msgstr "Your watch history and totals."
 #: src/lib/playback/links.ts
 msgid "YouTube video"
 msgstr ""
-
-#: src/app/home/page.tsx
-msgid "View calendar"
-msgstr "View calendar"

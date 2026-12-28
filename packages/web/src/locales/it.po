@@ -990,7 +990,6 @@ msgid "Cache size"
 msgstr "Dimensione cache"
 
 #: src/app/calendar/page.tsx
-#: src/app/home/page.tsx
 #: src/app/settings/apps.tsx
 #: src/app/settings/interface.tsx
 #: src/components/shell/layout.tsx
@@ -6630,6 +6629,10 @@ msgstr "Uscita video"
 #: src/app/settings/_components/licenses.tsx
 msgid "View"
 msgstr "Visualizza"
+
+#: src/app/home/page.tsx
+msgid "View calendar"
+msgstr ""
 
 #: src/app/settings/_components/licenses.tsx
 #: src/app/settings/about.tsx
