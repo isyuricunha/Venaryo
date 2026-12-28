@@ -16,6 +16,9 @@ import {
   restartDownloadAttempt,
   nextDownloadSource,
   sourceDownloadFailed,
+  sourceDownloadFailure,
+  legacyDownloadAttempt,
+  type SourceDownloadFailure,
   sourceKey,
   retireFailedAttempt,
   sourceAlias,
@@ -88,6 +91,43 @@ function newId(): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) =>
     b.toString(16).padStart(2, '0')
   ).join('');
+}
+
+/** Localize only fixed native failure classifications; never provider bodies. */
+function localizedSourceFailure(reason: SourceDownloadFailure): string {
+  switch (reason.kind) {
+    case 'http': {
+      const status = reason.status;
+      return t`The source returned HTTP ${status}`;
+    }
+    case 'denied':
+      return t`The source denied access (HTTP 403)`;
+    case 'non-media':
+      return t`The source did not return downloadable video`;
+    case 'incomplete':
+      return t`The source response was incomplete`;
+    case 'range':
+      return t`The source returned an invalid byte range`;
+    case 'timeout':
+      return t`The source timed out`;
+    case 'disconnect':
+      return t`The source disconnected`;
+    case 'invalid-media':
+      return t`The source returned invalid video data`;
+    case 'redirect':
+      return t`The source returned an invalid redirect`;
+    case 'redirect-limit':
+      return t`The source redirected too many times`;
+    case 'header-scope':
+      return t`The source headers could not be verified safely`;
+  }
+}
+
+function nativeFailureText(
+  error: string | null | undefined
+): string | undefined {
+  const known = sourceDownloadFailure(error);
+  return known ? localizedSourceFailure(known) : (error ?? undefined);
 }
 
 function versionOf(source: SourceInfo): Download['version'] {
@@ -171,6 +211,7 @@ async function place(
           ...failover,
           lookupErrors: 0,
           refreshOnRetry: undefined,
+          terminalSourceError: undefined,
           tried: [...failover.tried, sourceKey(source)],
           triedAliases: [...(failover.triedAliases ?? []), sourceAlias(source)],
         },
@@ -291,7 +332,12 @@ export function resumeDownload(download: Download): void {
 /** Starts a fresh bounded search after exhaustion, or retries a native job. */
 export function retryDownload(download: Download): void {
   const latest = allDownloads().find((d) => d.id === download.id);
-  if (!latest || latest.state !== 'failed' || retiring.has(latest.id)) return;
+  if (
+    !latest ||
+    !['failed', 'needs-version'].includes(latest.state) ||
+    retiring.has(latest.id)
+  )
+    return;
   const host = downloadsHost();
   const restart = restartDownloadAttempt(latest);
   if (restart) {
@@ -525,11 +571,19 @@ function onHostEvent(
       const local = job.video
         ? { video: job.video, subtitles: job.subtitles ?? [] }
         : undefined;
+      const terminalSourceError =
+        job.state === 'failed' && sourceDownloadFailed(job.error)
+          ? (job.error ?? undefined)
+          : undefined;
+      const observed =
+        failover ??
+        (terminalSourceError
+          ? (legacyDownloadAttempt(d) ?? downloadAttempt())
+          : undefined);
       const exhausted =
-        failover &&
-        job.state === 'failed' &&
-        sourceDownloadFailed(job.error) &&
-        failover.tried.length >= DOWNLOAD_ATTEMPT_LIMIT;
+        observed &&
+        terminalSourceError &&
+        observed.tried.length >= DOWNLOAD_ATTEMPT_LIMIT;
       const patch: Partial<Download> = {
         state: job.state,
         bytes: job.bytes,
@@ -538,21 +592,24 @@ function onHostEvent(
           ? downloadFailureDetail(
               t`No download source succeeded after 12 attempts`,
               job.error,
-              failover.firstSourceError ?? failover.lastSourceError
+              observed.firstSourceError ?? observed.lastSourceError,
+              localizedSourceFailure
             )
-          : (job.error ?? undefined),
+          : nativeFailureText(job.error),
         local,
-        ...(exhausted
+        ...(observed
           ? {
               failover: {
-                ...failover,
-                exhausted: true,
-                firstSourceError:
-                  failover.firstSourceError ??
-                  failover.lastSourceError ??
-                  job.error ??
-                  undefined,
-                lastSourceError: job.error ?? undefined,
+                ...observed,
+                terminalSourceError,
+                ...(exhausted && { exhausted: true }),
+                ...(terminalSourceError && {
+                  firstSourceError:
+                    observed.firstSourceError ??
+                    observed.lastSourceError ??
+                    terminalSourceError,
+                  lastSourceError: terminalSourceError,
+                }),
               },
             }
           : {}),
@@ -560,6 +617,8 @@ function onHostEvent(
       if (
         patch.state !== d.state ||
         patch.error !== d.error ||
+        patch.failover?.terminalSourceError !==
+          d.failover?.terminalSourceError ||
         local?.video !== d.local?.video ||
         (patch.state !== 'downloading' && patch.bytes !== d.bytes)
       )
@@ -707,7 +766,8 @@ export function useDownloadRunner(paused: boolean): void {
                   ? downloadFailureDetail(
                       t`No more download sources`,
                       state.lastSourceError,
-                      state.firstSourceError
+                      state.firstSourceError,
+                      localizedSourceFailure
                     )
                   : undefined,
                 ...(state.tried.length
@@ -762,7 +822,8 @@ export function useDownloadRunner(paused: boolean): void {
                   ? t`Finding download sources timed out`
                   : t`Could not find download sources`,
                 download.failover?.lastSourceError,
-                download.failover?.firstSourceError
+                download.failover?.firstSourceError,
+                localizedSourceFailure
               ),
             },
           },

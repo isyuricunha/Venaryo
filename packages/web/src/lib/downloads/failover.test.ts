@@ -12,6 +12,8 @@ import {
   downloadAttempt,
   nextDownloadSource,
   sourceDownloadFailed,
+  sourceDownloadFailure,
+  legacyDownloadAttempt,
   sourceKey,
   promoteDownloadBatches,
 } from './failover.js';
@@ -208,13 +210,13 @@ test('only eligible sources; never retry on storage/auth/rate-limit or an exhaus
     'Source returned an invalid media body',
     'Invalid download redirect',
     'Too many download redirects',
+    'Download provider headers could not be scoped',
   ])
     assert.equal(sourceDownloadFailed(e), true, e);
   for (const e of [
     'The server answered 401',
     'The server answered 403',
     'The server answered 429',
-    'Download provider headers could not be scoped',
     'Could not write download file',
     'No space left on device',
     'permission denied',
@@ -376,4 +378,162 @@ test('cancellation promotes an unresolved existing batch sibling, never resurrec
     [{ id: 'waiting', patch: { leader: true, group: null } }]
   );
   assert.deepEqual(promoteDownloadBatches(list, new Set(['cancel'])), []);
+});
+
+test('exact selected key outranks an earlier descriptor sharing its alias', () => {
+  const wrong = { ...source('alias'), VenaryoDownloadKey: 'hmac-other' };
+  const chosen = { ...source('alias'), VenaryoDownloadKey: 'hmac-picked' };
+  const a = {
+    ...downloadAttempt(),
+    requested: sourceKey(chosen),
+    requestedAlias: sourceAlias(chosen),
+  };
+  assert.equal(
+    nextDownloadSource([wrong, chosen], a, null, () => true),
+    chosen
+  );
+  assert.equal(
+    nextDownloadSource([wrong], a, null, () => true),
+    wrong
+  );
+});
+
+test('known failures preserve status and use only bounded localized classifications', () => {
+  assert.deepEqual(sourceDownloadFailure('The server answered 503'), {
+    kind: 'http',
+    status: 503,
+  });
+  assert.deepEqual(sourceDownloadFailure('Source denied access (HTTP 403)'), {
+    kind: 'denied',
+  });
+  assert.deepEqual(
+    sourceDownloadFailure('Download provider headers could not be scoped'),
+    { kind: 'header-scope' }
+  );
+  const label = (r: NonNullable<ReturnType<typeof sourceDownloadFailure>>) =>
+    r.kind === 'http' ? 'HTTP ' + r.status : r.kind;
+  assert.equal(
+    downloadFailureDetail(
+      'Summary',
+      'The server answered 503',
+      'Source timed out',
+      label
+    ),
+    'Summary · timeout · HTTP 503'
+  );
+  assert.equal(
+    downloadFailureDetail(
+      'Summary',
+      'arbitrary private text',
+      undefined,
+      label
+    ),
+    'Summary'
+  );
+});
+
+test('empty initial lookup can explicitly retry fresh discovery', () => {
+  const next = restartDownloadAttempt({
+    ...base,
+    state: 'needs-version',
+    failover: downloadAttempt(),
+  });
+  assert.equal(next?.state, 'finding');
+  assert.equal(next?.failover?.refreshOnRetry, true);
+  assert.deepEqual(next?.failover?.tried, []);
+});
+
+test('legacy queue with exact source or old slot avoids repeating the failed source', () => {
+  const exact = { ...source('actual'), VenaryoDownloadKey: 'exact' };
+  const failed = { id: job.id, state: 'failed', error: 'Source disconnected' };
+  const patch = retireFailedAttempt(
+    { ...base, job, source: exact },
+    failed,
+    true
+  );
+  assert.ok(patch?.failover);
+  assert.deepEqual(patch.failover.tried, ['exact']);
+  const duplicate = { ...exact, Id: 'reissued' };
+  const alternative = { Id: 'alternative' };
+  assert.equal(
+    nextDownloadSource(
+      [duplicate, alternative],
+      patch.failover,
+      null,
+      () => true
+    ),
+    alternative
+  );
+  const old = { ...base, job, source: source('legacy') };
+  const legacy = legacyDownloadAttempt(old);
+  assert.ok(legacy);
+  assert.deepEqual(legacy.legacyTriedAliases, ['legacy']);
+  assert.equal(
+    nextDownloadSource(
+      [{ ...source('legacy'), VenaryoDownloadKey: 'new-key' }, alternative],
+      legacy,
+      null,
+      () => true
+    ),
+    alternative
+  );
+  assert.equal(
+    retireFailedAttempt(
+      { ...base, job, source: { Id: base.item.Id } },
+      failed,
+      true
+    ),
+    undefined
+  );
+  assert.equal(
+    retireFailedAttempt(
+      {
+        ...base,
+        job,
+        failover: { ...downloadAttempt(), terminalSourceError: failed.error },
+      },
+      failed,
+      true
+    ),
+    undefined
+  );
+});
+
+test('explicit retry renews known source and admission failures, not auth/storage errors', () => {
+  const old = { ...base, job, error: 'Source disconnected' };
+  assert.equal(restartDownloadAttempt(old)?.job, undefined);
+  assert.deepEqual(restartDownloadAttempt(old)?.failover?.retired, [job.id]);
+  const blocked = {
+    ...base,
+    job,
+    error: 'Fonte desconectada',
+    failover: {
+      ...downloadAttempt(),
+      tried: ['one'],
+      terminalSourceError: 'Source disconnected',
+    },
+  };
+  assert.equal(restartDownloadAttempt(blocked)?.failover?.refreshOnRetry, true);
+  assert.equal(
+    restartDownloadAttempt({ ...base, job, error: 'Download request rejected' })
+      ?.job,
+    undefined
+  );
+  assert.equal(
+    restartDownloadAttempt({ ...base, job, error: 'The server answered 401' }),
+    undefined
+  );
+  assert.equal(
+    restartDownloadAttempt({
+      ...base,
+      job,
+      error: 'No space left on device',
+      failover: {
+        ...downloadAttempt(),
+        tried: ['one'],
+        lastSourceError: 'Source timed out',
+      },
+    }),
+    undefined
+  );
 });

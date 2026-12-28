@@ -6088,6 +6088,50 @@ msgstr "The server is busy. Try again shortly."
 msgid "The sign-in link has expired. Try again."
 msgstr ""
 
+#: src/lib/downloads/index.ts
+msgid "The source denied access (HTTP 403)"
+msgstr "The source denied access (HTTP 403)"
+
+#: src/lib/downloads/index.ts
+msgid "The source did not return downloadable video"
+msgstr "The source did not return downloadable video"
+
+#: src/lib/downloads/index.ts
+msgid "The source disconnected"
+msgstr "The source disconnected"
+
+#: src/lib/downloads/index.ts
+msgid "The source headers could not be verified safely"
+msgstr "The source headers could not be verified safely"
+
+#: src/lib/downloads/index.ts
+msgid "The source redirected too many times"
+msgstr "The source redirected too many times"
+
+#: src/lib/downloads/index.ts
+msgid "The source response was incomplete"
+msgstr "The source response was incomplete"
+
+#: src/lib/downloads/index.ts
+msgid "The source returned an invalid byte range"
+msgstr "The source returned an invalid byte range"
+
+#: src/lib/downloads/index.ts
+msgid "The source returned an invalid redirect"
+msgstr "The source returned an invalid redirect"
+
+#: src/lib/downloads/index.ts
+msgid "The source returned HTTP {status}"
+msgstr "The source returned HTTP {status}"
+
+#: src/lib/downloads/index.ts
+msgid "The source returned invalid video data"
+msgstr "The source returned invalid video data"
+
+#: src/lib/downloads/index.ts
+msgid "The source timed out"
+msgstr "The source timed out"
+
 #. Follows "Playback failed:"
 #: src/lib/playback/use-player.ts
 msgid "the stream ended early"

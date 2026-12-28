@@ -7,9 +7,13 @@ export const DOWNLOAD_LOOKUP_MS = 35_000;
 export type DownloadAttempt = {
   tried: string[];
   triedAliases?: string[];
+  /** A legacy job may identify only an old slot, not a delivery digest. */
+  legacyTriedAliases?: string[];
   /** Recognized, provider-specific failures (no locators or credentials). */
   firstSourceError?: string;
   lastSourceError?: string;
+  /** Source failure of the terminal job still attached to the download. */
+  terminalSourceError?: string;
   requested?: string;
   requestedAlias?: string;
   retired: string[];
@@ -46,20 +50,22 @@ export function nextDownloadSource(
     return;
   const tried = new Set(attempt.tried);
   const aliases = new Set(attempt.triedAliases ?? []);
+  const legacyAliases = new Set(attempt.legacyTriedAliases ?? []);
   const eligible = sources.filter(
     (s) =>
       !!s.Id &&
       !!sourceKey(s) &&
       !tried.has(sourceKey(s)) &&
+      !legacyAliases.has(sourceAlias(s)) &&
       (s.VenaryoDownloadKey || !aliases.has(sourceAlias(s))) &&
       allowed(s)
   );
   if (!attempt.tried.length && attempt.requested) {
-    const requested = eligible.find(
-      (s) =>
-        sourceKey(s) === attempt.requested ||
-        (attempt.requestedAlias && sourceAlias(s) === attempt.requestedAlias)
-    );
+    const requested =
+      eligible.find((s) => sourceKey(s) === attempt.requested) ??
+      (attempt.requestedAlias
+        ? eligible.find((s) => sourceAlias(s) === attempt.requestedAlias)
+        : undefined);
     if (requested) return requested;
   }
   // A fresh offline file starts from byte zero. Metadata about audio,
@@ -72,22 +78,81 @@ export function nextDownloadSource(
   return eligible[0];
 }
 
-/** Only failures of the selected source justify another source. Auth, rate limit,
- * storage, app/bridge rejection and deliberate pauses need their own remedy. */
+export type SourceDownloadFailure =
+  | { kind: 'http'; status: number }
+  | {
+      kind:
+        | 'denied'
+        | 'non-media'
+        | 'incomplete'
+        | 'range'
+        | 'timeout'
+        | 'disconnect'
+        | 'invalid-media'
+        | 'redirect'
+        | 'redirect-limit'
+        | 'header-scope';
+    };
+
+/** Fixed native failures only. Rejected redirects and unverified provider
+ * header scopes make a candidate unusable; never relax the guards. */
+export function sourceDownloadFailure(
+  error: string | null | undefined
+): SourceDownloadFailure | undefined {
+  if (!error) return;
+  const http = /^The server answered (404|408|410|416|5[0-9]{2})$/.exec(error);
+  if (http) return { kind: 'http', status: Number(http[1]) };
+  switch (error) {
+    case 'Source denied access (HTTP 403)':
+      return { kind: 'denied' };
+    case 'Source returned no downloadable media':
+      return { kind: 'non-media' };
+    case 'Source response was incomplete':
+      return { kind: 'incomplete' };
+    case 'Source range was invalid':
+      return { kind: 'range' };
+    case 'Source timed out':
+      return { kind: 'timeout' };
+    case 'Source disconnected':
+      return { kind: 'disconnect' };
+    case 'Source returned an invalid media body':
+      return { kind: 'invalid-media' };
+    case 'Invalid download redirect':
+      return { kind: 'redirect' };
+    case 'Too many download redirects':
+      return { kind: 'redirect-limit' };
+    case 'Download provider headers could not be scoped':
+      return { kind: 'header-scope' };
+  }
+  if (/^(?:timed out|timeout)$/i.test(error)) return { kind: 'timeout' };
+  if (/^(?:the answer ended early|unexpected EOF)$/i.test(error))
+    return { kind: 'incomplete' };
+}
+
 export function sourceDownloadFailed(
   error: string | null | undefined
 ): boolean {
-  return (
-    !!error &&
-    (/^The server answered (404|408|410|416|5[0-9]{2})$/.test(error) ||
-      error === 'Source denied access (HTTP 403)' ||
-      /^(?:Source returned no downloadable media|Source response was incomplete|Source range was invalid|Source timed out|Source disconnected|Source returned an invalid media body|Invalid download redirect|Too many download redirects)$/.test(
-        error
-      ) ||
-      /^(?:the answer ended early|timed out|timeout|unexpected EOF)$/i.test(
-        error
-      ))
-  );
+  return sourceDownloadFailure(error) !== undefined;
+}
+
+/** Existing queues predate delivery fingerprints. Only a recorded exact
+ * source key or non-item slot can establish an initial automatic attempt. */
+export function legacyDownloadAttempt(
+  download: Download
+): DownloadAttempt | undefined {
+  if (!download.job || !download.source) return;
+  const source = download.source;
+  const alias =
+    source.aiostreams?.id ||
+    (source.Id !== download.item.Id ? source.Id : undefined);
+  const key = source.VenaryoDownloadKey || alias;
+  if (!key) return;
+  return {
+    ...downloadAttempt(),
+    tried: [key],
+    ...(alias && { triedAliases: [alias] }),
+    ...(!source.VenaryoDownloadKey && alias && { legacyTriedAliases: [alias] }),
+  };
 }
 
 /** Retire only a terminal failed native attempt of the authenticated viewer.
@@ -98,13 +163,14 @@ export function retireFailedAttempt(
   job: { id: string; state: string; error?: string | null },
   enabled: boolean
 ): Partial<Download> | undefined {
-  const attempt = download.failover;
+  const attempt = download.failover ?? legacyDownloadAttempt(download);
   if (
     !enabled ||
     download.state === 'paused' ||
     download.job?.id !== job.id ||
     job.state !== 'failed' ||
     !attempt ||
+    !attempt.tried.length ||
     attempt.exhausted ||
     attempt.tried.length >= DOWNLOAD_ATTEMPT_LIMIT ||
     !sourceDownloadFailed(job.error)
@@ -128,6 +194,7 @@ export function retireFailedAttempt(
         job.error ??
         undefined,
       lastSourceError: job.error ?? undefined,
+      terminalSourceError: undefined,
       retired: [...attempt.retired, job.id],
     },
   };
@@ -137,12 +204,16 @@ export function retireFailedAttempt(
 export function downloadFailureDetail(
   summary: string,
   error: string | null | undefined,
-  firstError?: string | null
+  firstError?: string | null,
+  format: (reason: SourceDownloadFailure, error: string) => string = (_, raw) =>
+    raw
 ): string {
-  const reasons = [
-    ...new Set([firstError, error].filter(sourceDownloadFailed)),
-  ];
-  return [summary, ...reasons].join(' · ');
+  const details = [firstError, error].flatMap((value) => {
+    if (!value) return [];
+    const reason = sourceDownloadFailure(value);
+    return reason ? [format(reason, value)] : [];
+  });
+  return [summary, ...new Set(details)].join(' · ');
 }
 
 /** A deliberate retry starts a new bounded search after exhaustion (or an
@@ -152,9 +223,12 @@ export function restartDownloadAttempt(
   download: Download
 ): Partial<Download> | undefined {
   const attempt = download.failover;
-  if (download.state !== 'failed') return;
+  if (download.state !== 'failed' && download.state !== 'needs-version') return;
   if (
     download.job &&
+    !sourceDownloadFailed(attempt?.terminalSourceError) &&
+    !sourceDownloadFailed(download.error) &&
+    download.error !== 'Download request rejected' &&
     !(attempt?.exhausted && attempt.tried.length >= DOWNLOAD_ATTEMPT_LIMIT)
   )
     return;

@@ -6069,6 +6069,50 @@ msgstr "O servidor está ocupado. Tente de novo em instantes."
 msgid "The sign-in link has expired. Try again."
 msgstr ""
 
+#: src/lib/downloads/index.ts
+msgid "The source denied access (HTTP 403)"
+msgstr "A fonte negou o acesso (HTTP 403)"
+
+#: src/lib/downloads/index.ts
+msgid "The source did not return downloadable video"
+msgstr "A fonte não retornou um vídeo para baixar"
+
+#: src/lib/downloads/index.ts
+msgid "The source disconnected"
+msgstr "A fonte desconectou"
+
+#: src/lib/downloads/index.ts
+msgid "The source headers could not be verified safely"
+msgstr "Não foi possível verificar os cabeçalhos da fonte com segurança"
+
+#: src/lib/downloads/index.ts
+msgid "The source redirected too many times"
+msgstr "A fonte redirecionou vezes demais"
+
+#: src/lib/downloads/index.ts
+msgid "The source response was incomplete"
+msgstr "A resposta da fonte estava incompleta"
+
+#: src/lib/downloads/index.ts
+msgid "The source returned an invalid byte range"
+msgstr "A fonte retornou um intervalo de bytes inválido"
+
+#: src/lib/downloads/index.ts
+msgid "The source returned an invalid redirect"
+msgstr "A fonte retornou um redirecionamento inválido"
+
+#: src/lib/downloads/index.ts
+msgid "The source returned HTTP {status}"
+msgstr "A fonte retornou HTTP {status}"
+
+#: src/lib/downloads/index.ts
+msgid "The source returned invalid video data"
+msgstr "A fonte retornou dados de vídeo inválidos"
+
+#: src/lib/downloads/index.ts
+msgid "The source timed out"
+msgstr "A fonte demorou demais para responder"
+
 #. Follows "Playback failed:"
 #: src/lib/playback/use-player.ts
 msgid "the stream ended early"

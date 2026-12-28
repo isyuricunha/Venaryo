@@ -116,7 +116,7 @@ function DownloadRow({
       icon: <BiPlay />,
       run: () => resumeDownload(download),
     });
-  if (state === 'failed')
+  if (state === 'failed' || state === 'needs-version')
     actions.push({
       name: 'retry',
       label: t`Try again`,
