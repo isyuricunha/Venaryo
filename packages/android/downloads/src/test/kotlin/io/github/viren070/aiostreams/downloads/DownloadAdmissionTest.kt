@@ -12,11 +12,13 @@ class DownloadAdmissionTest {
     @Test fun malformedJobDoesNotAbortBatch() {
         val batch = decodeDownloadBatch(Json.parseToJsonElement("""[
             {"id":"bad","title":"Malformed","files":[]},
-            {"id":"good","title":"Fixture","versionId":"v","files":[]},
+            {"id":"good","title":"Fixture","versionId":"v","files":[{"url":"https://fixture.invalid/movie.mp4","path":"movie.mp4","kind":"video"}]},
+            {"id":"empty","title":"Empty","versionId":"v","files":[]},
+            {"id":"multi","title":"Multiple","versionId":"v","files":[{"path":"a.mp4","kind":"video"},{"path":"b.mp4","kind":"video"}]},
             {"id":"bad/unsafe","title":"Invalid"}
         ]"""))
         assertEquals(listOf("good"), batch.specs.map { it.id })
-        assertEquals(listOf("bad"), batch.rejectedIds)
+        assertEquals(listOf("bad", "empty", "multi"), batch.rejectedIds)
     }
 
     @Test fun rejectionIsTerminalByIdAndCanBeClearedForRetry() {
@@ -38,5 +40,10 @@ class DownloadAdmissionTest {
         assertEquals("upstream_http_403", downloadFailureReason(Failed("Source denied access (HTTP 403)")))
         assertEquals("local_storage", downloadFailureReason(Failed("Could not save private-title.mp4")))
         assertEquals("local_or_unknown", downloadFailureReason(Exception("secret fixture text")))
+        assertEquals("Source disconnected", safeDownloadError(Failed("Source disconnected")))
+        assertEquals("The server answered 401", safeDownloadError(Failed("The server answered 401")))
+        assertEquals("Could not save download file", safeDownloadError(Failed("Could not save private-title.mp4")))
+        assertEquals("Could not access download file", safeDownloadError(java.io.IOException("private URL")))
+        assertEquals("Download failed on device", safeDownloadError(Exception("secret fixture text")))
     }
 }

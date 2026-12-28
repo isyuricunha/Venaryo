@@ -70,7 +70,10 @@ class DownloadQueue(
             concurrent = saved.concurrent
             wifiOnly = saved.wifiOnly
             jobs = saved.jobs.toMutableList()
-            for (job in jobs) if (job.state == State.Downloading) job.state = State.Queued
+            for (job in jobs) {
+                if (job.state == State.Downloading) job.state = State.Queued
+                job.error = job.error?.let(::safeDownloadError)
+            }
             changed()
         }
         thread.scheduleWithFixedDelay(::reportProgress, PROGRESS_MS, PROGRESS_MS, TimeUnit.MILLISECONDS)
@@ -187,7 +190,7 @@ class DownloadQueue(
             else -> {
                 AppLog.w(TAG, "download failed id=$id reason=${downloadFailureReason(error)}")
                 job.state = State.Failed
-                job.error = error.message
+                job.error = safeDownloadError(error)
             }
         }
         changed()
@@ -381,7 +384,7 @@ class DownloadQueue(
             .mapNotNull { runCatching { place(File(job.folder), it) }.getOrNull() }
 
     private fun check(spec: DownloadSpec) {
-        require(validDownloadId(spec.id)) { "bad id" }
+        require(validDownloadSpec(spec)) { "invalid download spec" }
         for (file in spec.files) {
             val http = file.url.startsWith("http://") || file.url.startsWith("https://")
             require(file.held() != null || http) { "only http(s) addresses" }

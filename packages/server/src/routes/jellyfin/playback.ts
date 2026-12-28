@@ -651,20 +651,7 @@ async function chooseFile(req: Request, res: Response) {
   res.json({ Index: index ?? null });
 }
 
-router.post(
-  '/Items/:itemId/ChooseFile',
-  jfOptional(async (req, res) => {
-    try {
-      await chooseFile(req, res);
-    } catch (error) {
-      if (qs(req, 'VenaryoDownloadKey') === undefined) throw error;
-      // Never send a credential-bearing request URL or exception to jfOptional.
-      if (!res.headersSent)
-        res.status(500).json({ Message: 'Download file selection failed' });
-      else res.end();
-    }
-  })
-);
+router.post('/Items/:itemId/ChooseFile', jfOptional(chooseFile));
 
 async function streamHandler(req: Request, res: Response, isPlayback = false) {
   const log = isPlayback && req.method === 'GET';
@@ -734,13 +721,7 @@ async function streamHandler(req: Request, res: Response, isPlayback = false) {
       );
     }
   } catch (error) {
-    if (!log && !download) throw error;
-    if (download) {
-      if (!res.headersSent)
-        res.status(500).json({ Message: 'Download handoff failed' });
-      else res.end();
-      return;
-    }
+    if (!log) throw error;
     if (authenticated)
       playbackLogs.attempt('direct', 'direct-delivery-error')('failed');
     // This path may have obtained a signed URL. Do not send this error to the

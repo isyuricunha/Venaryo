@@ -13,6 +13,9 @@ internal const val DOWNLOAD_REJECTED = "Download request rejected"
 internal fun validDownloadId(id: String) =
     id.isNotEmpty() && id.length <= 64 && id.all { it.isLetterOrDigit() || it in "-_" }
 
+internal fun validDownloadSpec(spec: DownloadSpec) =
+    validDownloadId(spec.id) && spec.files.count { it.kind == Kind.Video } == 1
+
 internal data class DecodedDownloads(val specs: List<DownloadSpec>, val rejectedIds: List<String>)
 
 /** Decode independently: a malformed row must not strand every other job. */
@@ -24,7 +27,7 @@ internal fun decodeDownloadBatch(value: JsonElement?): DecodedDownloads {
         val id = ((row as? JsonObject)?.get("id") as? JsonPrimitive)
             ?.takeIf { it.isString }?.content?.takeIf(::validDownloadId)
         val spec = runCatching { json.decodeFromJsonElement(DownloadSpec.serializer(), row) }.getOrNull()
-        if (spec != null) specs += spec else if (id != null) rejected += id
+        if (spec != null && validDownloadSpec(spec)) specs += spec else if (id != null) rejected += id
     }
     return DecodedDownloads(specs, rejected)
 }
@@ -70,4 +73,34 @@ internal fun downloadFailureReason(error: Exception): String {
         message.startsWith("Could not ") -> "local_storage"
         else -> "local_or_unknown"
     }
+}
+
+/** Preserve the exact allowlisted client failure protocol; never relay raw
+ * exception messages that may contain local paths or provider URLs. */
+internal fun safeDownloadError(message: String?): String {
+    val reason = message.orEmpty()
+    return when {
+        Regex("^The server answered [1-5][0-9]{2}$").matches(reason) -> reason
+        reason in setOf(
+            "Source denied access (HTTP 403)", "Source returned no downloadable media",
+            "Source returned an invalid media body", "Source range was invalid",
+            "Source response was incomplete", "Source timed out", "Source disconnected",
+            "Download provider headers could not be scoped", "Invalid download redirect",
+            "Too many download redirects", "Could not create download folder",
+            "Could not read download file", "Could not open download file",
+            "Could not save download identity", "Could not write download file",
+            "Could not remove download identity", "Could not save download file",
+            "Could not access download file", DOWNLOAD_REJECTED,
+            "this app can't download torrents or usenet releases",
+        ) -> reason
+        reason.lowercase() in setOf("the answer ended early", "timed out", "timeout", "unexpected eof") -> reason
+        reason.startsWith("Could not save ") -> "Could not save download file"
+        else -> "Download failed on device"
+    }
+}
+
+internal fun safeDownloadError(error: Exception): String {
+    val safe = safeDownloadError(error.message)
+    return if (safe == "Download failed on device" && error is java.io.IOException)
+        "Could not access download file" else safe
 }

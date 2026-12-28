@@ -778,6 +778,25 @@ export async function venaryoFreshContext(
     : undefined;
 }
 
+/** Native downloads carry session credentials in their query. Report only a
+ * fixed operation and generic error; exception messages can contain source
+ * URLs. The typed denial and configuration-busy responses remain unchanged. */
+function privateDownloadFailure(req: Request, res: Response): boolean {
+  const resolve = /\/Items\/[^/]+\/(?:Download|File)\/?$/i.test(req.path);
+  const choose =
+    /\/Items\/[^/]+\/ChooseFile\/?$/i.test(req.path) &&
+    qs(req, 'VenaryoDownloadKey') !== undefined;
+  if (!resolve && !choose) return false;
+  logger.error(
+    { operation: resolve ? 'resolve' : 'choose-file' },
+    'native download request failed'
+  );
+  if (!res.headersSent)
+    res.status(500).json({ Message: 'Download request failed' });
+  else res.end();
+  return true;
+}
+
 export const jellyfinContext: RequestHandler = async (req, res, next) => {
   try {
     const params = req.params as Record<string, string | undefined>;
@@ -943,6 +962,11 @@ export const jellyfinContext: RequestHandler = async (req, res, next) => {
       sendConfigBusy(res, error);
       return;
     }
+    if (error instanceof ViewerDenied && !res.headersSent) {
+      res.status(403).json({ Message: error.message, Reason: error.reason });
+      return;
+    }
+    if (privateDownloadFailure(req, res)) return;
     logger.error(
       {
         path: req.originalUrl,
@@ -987,6 +1011,7 @@ export function jf(
         sendConfigBusy(res, error);
         return;
       }
+      if (privateDownloadFailure(req, res)) return;
       const msg = error instanceof Error ? error.message : String(error);
       logger.error(
         { path: req.originalUrl, err: msg },
@@ -1018,6 +1043,7 @@ export function jfOptional(
         sendConfigBusy(res, error);
         return;
       }
+      if (privateDownloadFailure(req, res)) return;
       const msg = error instanceof Error ? error.message : String(error);
       logger.error(
         { path: req.originalUrl, err: msg },
