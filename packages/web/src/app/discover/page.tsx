@@ -3,7 +3,7 @@ import { Trans } from '@lingui/react/macro';
 import { RecommendationsLink } from './recommendations';
 import { FollowingLink } from './following';
 import React from 'react';
-import { titleCards } from '@/lib/jellyfin/title-cards';
+import { titleCards, titleGrouping } from '@/lib/jellyfin/title-cards';
 import { Button } from '@aiostreams/ui/button';
 import { Combobox } from '@aiostreams/ui/combobox';
 import { Skeleton } from '@aiostreams/ui/skeleton';
@@ -232,7 +232,7 @@ export function DiscoverPage({
   const genres = useGenres(viewId);
   const all = views.data?.Items ?? [];
   const view = all.find((v) => v.Id === viewId);
-  const { stock } = useServerInfo();
+  const { stock, features } = useServerInfo();
   const filters = stock
     ? FILTERS
     : FILTERS.filter((f) => !f.value || !STOCK_FILTERS.includes(f.value));
@@ -292,7 +292,8 @@ export function DiscoverPage({
     ? pages.data?.pages.at(-1)?.TotalRecordCount
     : pages.hasNextPage || !pages.data
       ? undefined
-      : titleCards(items).length;
+      : titleCards(items, titleGrouping(!!features.canonicalTitles, true))
+          .length;
   const label = view ? libraryLabel(view) : undefined;
 
   React.useEffect(() => {

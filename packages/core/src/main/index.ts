@@ -27,6 +27,7 @@ import {
   StreamContext,
 } from '../streams/index.js';
 import type { AIOStreamsContext, AIOStreamsOptions } from './types.js';
+import type { CatalogWorkRequest } from './catalog-stream-routes.js';
 import {
   applyPresets,
   assignPublicIps,
@@ -114,6 +115,8 @@ export class AIOStreams {
       observeDiscovery?: DiscoveryObserver;
       refreshAddonInstanceId?: string;
       discoveryRecoveryScope?: string;
+      /** Server-only provenance for one authenticated catalog work. */
+      catalogWork?: CatalogWorkRequest;
     }
   ) {
     return _getStreams(this.ctx, id, type, preCaching, options);

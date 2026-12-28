@@ -49,7 +49,7 @@ export function ItemPage({
   const item = useItem(itemId, { page: true });
   const data = item.data;
   useMediaTitle(data);
-  useShowAhead(itemId, data?.Type === 'Series', seasonId);
+  useShowAhead(data?.Id ?? itemId, data?.Type === 'Series', seasonId);
   useArtBackground(data);
   const [season, setSeason] = React.useState<BaseItemDto>();
   useExternalReturn();

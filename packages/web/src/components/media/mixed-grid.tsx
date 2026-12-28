@@ -1,5 +1,6 @@
 import React from 'react';
-import { titleCards } from '@/lib/jellyfin/title-cards';
+import { titleCards, titleGrouping } from '@/lib/jellyfin/title-cards';
+import { useFeature } from '@/lib/jellyfin/server-info';
 import { Skeleton } from '@aiostreams/ui/skeleton';
 import type { JellyfinClient } from '@/lib/jellyfin/client';
 import { cardImages, cardShape, animatedPosterOf } from '@/lib/artwork/urls';
@@ -26,10 +27,11 @@ export function MixedGrid({
   loading?: boolean;
   groupTitles?: boolean;
 }) {
+  const grouping = titleGrouping(useFeature('canonicalTitles'), groupTitles);
   const height = React.useRef(0);
   const cards = React.useMemo(
-    () => titleCards(items, groupTitles),
-    [items, groupTitles]
+    () => titleCards(items, grouping),
+    [items, grouping]
   );
   const landscape =
     items.length > 0 &&

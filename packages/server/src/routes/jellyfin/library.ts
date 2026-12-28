@@ -4,6 +4,8 @@ import {
   publishCatalogTitle,
 } from '../public-title/catalog.js';
 import { Router, type Request, type Response } from 'express';
+import { personalGroups, personalGroup } from './personal-catalog-groups.js';
+import { catalogProjectionFor, workScope } from './catalog-work-projection.js';
 import {
   releaseTime,
   buildContentItem,
@@ -35,6 +37,7 @@ import {
   isLeafEntry,
   knownCatalogKinds,
   latestSpellings,
+  itemIdForWatchRow,
   listResult,
   listChannels,
   searchChannels,
@@ -89,7 +92,7 @@ import {
   viewItems,
 } from './items.js';
 import { metahubPoster } from './images.js';
-import { getMeta } from './resolve.js';
+import { getMeta, primeCatalogWork } from './resolve.js';
 import { animeSchedule } from './anime-schedule.js';
 import {
   combineScheduledSeries,
@@ -99,6 +102,38 @@ import {
 
 const searchLogger = createLogger('jellyfin-search');
 const router: Router = Router({ mergeParams: true });
+function searchScopedCatalogs(
+  ctx: JellyfinRequestContext,
+  ...args: Parameters<typeof searchCatalogs>
+) {
+  const [engine, term, limit, kinds, userData, options] = args;
+  return searchCatalogs(engine, term, limit, kinds, userData, {
+    ...options,
+    project: catalogProjectionFor(ctx),
+  });
+}
+function getScopedCatalogPage(
+  ctx: JellyfinRequestContext,
+  ...args: Parameters<typeof getCatalogPage>
+) {
+  const [engine, catalog, opts] = args;
+  return getCatalogPage(engine, catalog, {
+    ...opts,
+    project: catalogProjectionFor(ctx),
+    cursorKey: opts.cursorKey && workScope(ctx) + '|' + opts.cursorKey,
+  });
+}
+function getScopedCollectionMembers(
+  ctx: JellyfinRequestContext,
+  ...args: Parameters<typeof collectionMembers>
+) {
+  const [engine, meta, opts] = args;
+  return collectionMembers(engine, meta, {
+    ...opts,
+    project: catalogProjectionFor(ctx),
+    cursorKey: opts.cursorKey && workScope(ctx) + '|' + opts.cursorKey,
+  });
+}
 
 const withoutRequiredGenre = (views: ViewEntry[]) =>
   views.filter((v) => !requiresGenre(v.catalog));
@@ -275,7 +310,10 @@ function pageFilter(
     // UserData is only known once the item is built, so this page costs a
     // watch-state lookup; the type filter above never does.
     if (!byType.length || !userFiltered) return byType;
-    const built = await itemsFromPreviews(ctx, byType, opts);
+    const built = await itemsFromPreviews(ctx, byType, {
+      ...opts,
+      group: false,
+    });
     const kept = new Set(applyUserFilters(req, built).map((i) => i.Id));
     return byType.filter((_, i) => kept.has(built[i].Id));
   };
@@ -528,7 +566,11 @@ async function handleItems(
     // Resolving runs the stream pipeline, so a lookup of several ids never does.
     const resolve = ids.length === 1 && (wantsVersions(req) ?? false);
     const built = await mapLimited(ids.slice(0, 200), ROW_CONCURRENCY, (id) =>
-      itemForId(req, ctx, id, { resolve, listed: true }).catch(() => null)
+      itemForId(req, ctx, id, {
+        resolve,
+        listed: true,
+        prime: ids.length === 1,
+      }).catch(() => null)
     );
     const items = applySort(
       req,
@@ -579,6 +621,7 @@ async function handleItems(
       ? !!(await getMeta(ctx, pd.t, pd.i).catch(() => null))?.collection
       : false;
   if (pd?.k === 'series' && !collectionParent) {
+    await primeCatalogWork(ctx, pd);
     if (types?.has('episode') || recursive) {
       const r = await episodesForSeries(ctx, pd);
       const eps = applyUserFilters(req, r?.episodes ?? []);
@@ -635,7 +678,8 @@ async function handleItems(
           )
         : meta?.collection;
     if (collection) {
-      const page = await collectionMembers(
+      const page = await getScopedCollectionMembers(
+        ctx,
         engine,
         { collection },
         {
@@ -699,7 +743,9 @@ async function handleItems(
     }
     // Without TMDB, a search for the name finds what it can.
     const name = person?.n;
-    const previews = name ? await searchCatalogs(engine, name, limit) : [];
+    const previews = name
+      ? await searchScopedCatalogs(ctx, engine, name, limit)
+      : [];
     const items = filterByType(await itemsFromPreviews(ctx, previews), types);
     send(req, res, items, items.length, 0);
     return;
@@ -735,7 +781,7 @@ async function handleItems(
     refreshWatchState(ctx);
     const provider = getWatchStateProvider();
     const kinds = kindsFor(types);
-    const rows = wantsFavorites
+    const rawRows = wantsFavorites
       ? await provider.listFavorites(ctx.watch, kinds)
       : wantsResumable
         ? await latestSpellings(
@@ -747,6 +793,17 @@ async function handleItems(
             )
           )
         : await provider.listPlayed(ctx.watch, kinds);
+    // Group before sorting and slicing so a second saved edition cannot
+    // inflate counts or push a distinct favorite onto the following page.
+    const ids = rawRows.map(itemIdForWatchRow);
+    const aliases = await personalGroups(ctx, ids);
+    const seen = new Set<string>();
+    const rows = rawRows.filter((_, i) => {
+      const id = aliases.get(ids[i])?.primary ?? ids[i];
+      if (seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
     const sorted = await sortRows(req, ctx, rows, types);
     if ('items' in sorted) {
       send(
@@ -810,7 +867,8 @@ async function handleItems(
         searchKindsFor(types),
         await knownCatalogKinds(ctx.userData, catalog)
       );
-      const previews = await searchCatalogs(
+      const previews = await searchScopedCatalogs(
+        ctx,
         engine,
         searchTerm,
         startIndex + limit,
@@ -827,7 +885,7 @@ async function handleItems(
       );
       return;
     }
-    const page = await getCatalogPage(engine, catalog, {
+    const page = await getScopedCatalogPage(ctx, engine, catalog, {
       startIndex,
       limit,
       genre: genreFromId,
@@ -897,7 +955,8 @@ async function handleItems(
     }
     if (signal.aborted) return;
     const [previews, people, channels] = await Promise.all([
-      searchCatalogs(
+      searchScopedCatalogs(
+        ctx,
         engine,
         searchTerm,
         startIndex + limit,
@@ -970,10 +1029,11 @@ async function handleItems(
   );
   const want = startIndex + limit;
   const items: JellyfinItem[] = [];
+  const crawled = new Set<string>();
   let offset = 0;
   let more = false;
   const pageAt = readAhead(views.length, (i) =>
-    getCatalogPage(engine, views[i].catalog, {
+    getScopedCatalogPage(ctx, engine, views[i].catalog, {
       startIndex: 0,
       limit: Math.min(want - offset, 50),
     }).catch(() => null)
@@ -994,6 +1054,8 @@ async function handleItems(
       types
     );
     for (const item of built) {
+      if (crawled.has(item.Id)) continue;
+      crawled.add(item.Id);
       if (offset >= startIndex && items.length < limit) items.push(item);
       offset++;
     }
@@ -1048,7 +1110,7 @@ router.get(
       if (d?.kind === 'descriptor' && d.descriptor.k === 'view') {
         const catalog = findCatalog(engine, d.descriptor.t, d.descriptor.c);
         if (catalog && !requiresGenre(catalog)) {
-          const page = await getCatalogPage(engine, catalog, {
+          const page = await getScopedCatalogPage(ctx, engine, catalog, {
             startIndex: 0,
             limit,
           });
@@ -1064,7 +1126,7 @@ router.get(
       );
       const per = Math.max(4, Math.ceil(limit / Math.max(1, views.length)));
       const pageAt = readAhead(views.length, (i) =>
-        getCatalogPage(engine, views[i].catalog, {
+        getScopedCatalogPage(ctx, engine, views[i].catalog, {
           startIndex: 0,
           limit: per,
         }).catch(() => null)
@@ -1083,10 +1145,13 @@ router.get(
               types
             )
           );
-        if (items.length >= limit) break;
+        if (new Set(items.map((item) => item.Id)).size >= limit) break;
       }
     }
-    const latest = filterByType(items, types).slice(0, limit);
+    const latest = filterByType(
+      [...new Map(items.map((item) => [item.Id, item])).values()],
+      types
+    ).slice(0, limit);
     rememberListMarkers(ctx, latest);
     res.json(latest.map(stripInternal));
   })
@@ -1277,7 +1342,7 @@ async function datedForSeries(
     t: row.mediaType,
     i: seriesIdOf(row.baseId, row.videoId, row.mediaType),
   };
-  const key = `${ctx.scope()}|${d.t}|${d.i}`;
+  const key = `${workScope(ctx)}|${d.t}|${d.i}`;
   const cached = await datedEpisodes.get(key).catch(() => undefined);
   if (cached) return cached;
   const res = await episodesForSeries(ctx, d);
@@ -1307,7 +1372,7 @@ async function datedFilm(
   now: number
 ): Promise<JellyfinItem[]> {
   const d = { k: 'movie' as const, t: row.mediaType, i: row.baseId };
-  const key = `${ctx.scope()}|${d.t}|${d.i}`;
+  const key = `${workScope(ctx)}|${d.t}|${d.i}`;
   const cached = await datedFilms.get(key).catch(() => undefined);
   if (cached) return cached;
   const item = await itemFromDescriptor(ctx, d);
@@ -1466,6 +1531,7 @@ router.get(
       res.status(404).json({ Message: 'Series not found' });
       return;
     }
+    await primeCatalogWork(ctx, d.descriptor);
     const seasons = (await seasonsForSeries(ctx, d.descriptor))?.seasons ?? [];
     send(req, res, seasons, seasons.length, 0);
   })
@@ -1494,22 +1560,23 @@ router.get(
       res.status(404).json({ Message: 'Series not found' });
       return;
     }
+    await primeCatalogWork(ctx, show);
     let season = fromSeason?.s;
     const seasonNum = qs(req, 'Season');
     if (season == null && seasonNum) season = Number(seasonNum);
     let eps = (await episodesForSeries(ctx, show, season))?.episodes ?? [];
     const startItemId = qs(req, 'StartItemId');
     if (startItemId) {
-      const idx = eps.findIndex(
-        (e) => e.Id === startItemId.replace(/-/g, '').toLowerCase()
-      );
+      const requested = startItemId.replace(/-/g, '').toLowerCase();
+      const primary = (await personalGroup(ctx, requested)).primary;
+      const idx = eps.findIndex((e) => e.Id === primary || e.Id === requested);
       if (idx >= 0) eps = eps.slice(idx);
     }
     const adjacentTo = qs(req, 'AdjacentTo');
     if (adjacentTo) {
-      const idx = eps.findIndex(
-        (e) => e.Id === adjacentTo.replace(/-/g, '').toLowerCase()
-      );
+      const requested = adjacentTo.replace(/-/g, '').toLowerCase();
+      const primary = (await personalGroup(ctx, requested)).primary;
+      const idx = eps.findIndex((e) => e.Id === primary || e.Id === requested);
       if (idx >= 0) eps = eps.slice(Math.max(0, idx - 1), idx + 2);
     }
     const startIndex = Math.max(0, qi(req, 'StartIndex', 0));
@@ -1621,7 +1688,7 @@ router.get(
           !genreOptions(view.catalog).includes(genre)
         )
           continue;
-        const page = await getCatalogPage(engine, view.catalog, {
+        const page = await getScopedCatalogPage(ctx, engine, view.catalog, {
           startIndex: 0,
           limit: limit + 1,
           genre,
@@ -1651,7 +1718,7 @@ router.get(
       .slice(0, 3);
     const out = [];
     for (const view of views) {
-      const page = await getCatalogPage(engine, view.catalog, {
+      const page = await getScopedCatalogPage(ctx, engine, view.catalog, {
         startIndex: 0,
         limit,
       });
@@ -1812,7 +1879,8 @@ async function hintItems(
   );
   if (!suggested) {
     const engine = await ctx.engine();
-    const previews = await searchCatalogs(
+    const previews = await searchScopedCatalogs(
+      ctx,
       engine,
       term,
       limit,

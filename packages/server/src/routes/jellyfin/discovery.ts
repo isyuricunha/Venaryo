@@ -1,3 +1,4 @@
+import { personalGroup, personalGroups } from './personal-catalog-groups.js';
 import { recordNotification } from '../../utils/notification-history.js';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -9,6 +10,7 @@ import {
   flushPendingIds,
   FULL_SUPPORT,
   getDb,
+  join,
   isPlayable,
   releaseTime,
   seriesIdOf,
@@ -58,12 +60,41 @@ async function preferences(ctx: Context): Promise<Preferences> {
   );
 }
 
+const inGroup = (ids: readonly string[]) => join(ids.map((id) => sql`${id}`));
+
 export async function interests(ctx: Context) {
   const { language, resolution, webhook } = await preferences(ctx);
-  const items = await getDb().query(
-    sql`SELECT item,reaction,followed FROM viewer_interests WHERE ${scope(ctx)} ORDER BY changed DESC`
+  const rows = await getDb().query<{
+    item: string;
+    reaction: string | null;
+    followed: number | null;
+  }>(
+    sql`SELECT item,reaction,followed FROM viewer_interests WHERE ${scope(ctx)} ORDER BY changed DESC,item`
   );
-  return { items, language, resolution, discord: !!webhook };
+  const aliases = await personalGroups(
+    ctx,
+    rows.map((r) => r.item)
+  );
+  const merged = new Map<string, (typeof rows)[number]>();
+  for (const row of rows) {
+    const item = aliases.get(row.item)?.primary ?? row.item;
+    const previous = merged.get(item);
+    if (!previous) merged.set(item, { ...row, item });
+    else {
+      previous.reaction ??= row.reaction;
+      if (row.followed != null)
+        previous.followed =
+          previous.followed == null
+            ? row.followed
+            : Math.min(previous.followed, row.followed);
+    }
+  }
+  return {
+    items: [...merged.values()],
+    language,
+    resolution,
+    discord: !!webhook,
+  };
 }
 
 export async function updateInterest(ctx: Context, input: unknown) {
@@ -72,8 +103,16 @@ export async function updateInterest(ctx: Context, input: unknown) {
   const profile = ctx.profile.id;
   const now = Date.now();
   if (data.action === 'read') {
+    const row = await db.maybeOne<{ item: string; episode: string }>(
+      sql`SELECT item,episode FROM episode_alerts WHERE ${scope(ctx)} AND id=${data.alert}`
+    );
+    if (!row) return true;
+    const [show, ep] = await Promise.all([
+      personalGroup(ctx, row.item),
+      personalGroup(ctx, row.episode),
+    ]);
     const changed = await db.exec(
-      sql`UPDATE episode_alerts SET seen=1 WHERE ${scope(ctx)} AND id=${data.alert} AND seen=0`
+      sql`UPDATE episode_alerts SET seen=1 WHERE ${scope(ctx)} AND item IN (${inGroup(show.ids)}) AND episode IN (${inGroup(ep.ids)}) AND seen=0`
     );
     if (changed.rowCount)
       recordNotification({
@@ -95,17 +134,18 @@ export async function updateInterest(ctx: Context, input: unknown) {
     // Removing an existing subscription must work even when the old item ID
     // can no longer be decoded. Never create a row, and keep all writes inside
     // the authenticated viewer's scope. Repeated requests are harmless.
+    const group = inGroup((await personalGroup(ctx, data.item)).ids);
     await db.tx(async (tx) => {
       const removed = await tx.exec(
         sql`UPDATE viewer_interests SET followed=NULL,checked=0
-        WHERE ${scope(ctx)} AND item=${data.item} AND followed IS NOT NULL`
+        WHERE ${scope(ctx)} AND item IN (${group}) AND followed IS NOT NULL`
       );
       if (!removed.rowCount) return;
       await tx.exec(
-        sql`DELETE FROM episode_alerts WHERE ${scope(ctx)} AND item=${data.item}`
+        sql`DELETE FROM episode_alerts WHERE ${scope(ctx)} AND item IN (${group})`
       );
       await tx.exec(
-        sql`DELETE FROM viewer_interests WHERE ${scope(ctx)} AND item=${data.item}
+        sql`DELETE FROM viewer_interests WHERE ${scope(ctx)} AND item IN (${group})
         AND followed IS NULL AND reaction IS NULL`
       );
     });
@@ -117,18 +157,29 @@ export async function updateInterest(ctx: Context, input: unknown) {
         !(data.action === 'react' && decoded.descriptor.k === 'movie'))
     )
       return false;
+    const work = await personalGroup(ctx, data.item);
+    const group = inGroup(work.ids);
     await db.tx(async (tx) => {
       if (data.action === 'follow') {
+        // Preserve the oldest existing subscription and its receipts.
+        if (
+          await tx.maybeOne(
+            sql`SELECT item FROM viewer_interests WHERE ${scope(ctx)} AND item IN (${group}) AND followed IS NOT NULL LIMIT 1`
+          )
+        )
+          return;
         await tx.exec(sql`INSERT INTO viewer_interests(uuid,profile,item,followed,changed)
-      VALUES(${ctx.uuid},${profile},${data.item},${now},${now})
+      VALUES(${ctx.uuid},${profile},${work.primary},${now},${now})
       ON CONFLICT(uuid,profile,item) DO UPDATE SET followed=COALESCE(viewer_interests.followed,excluded.followed),changed=excluded.changed`);
       } else {
+        await tx.exec(sql`UPDATE viewer_interests SET reaction=NULL,changed=${now}
+          WHERE ${scope(ctx)} AND item IN (${group}) AND item<>${work.primary} AND reaction IS NOT NULL`);
         await tx.exec(sql`INSERT INTO viewer_interests(uuid,profile,item,reaction,changed)
-     VALUES(${ctx.uuid},${profile},${data.item},${data.value},${now})
+     VALUES(${ctx.uuid},${profile},${work.primary},${data.value},${now})
      ON CONFLICT(uuid,profile,item) DO UPDATE SET reaction=excluded.reaction,changed=excluded.changed`);
       }
       await tx.exec(
-        sql`DELETE FROM viewer_interests WHERE ${scope(ctx)} AND item=${data.item} AND followed IS NULL AND reaction IS NULL`
+        sql`DELETE FROM viewer_interests WHERE ${scope(ctx)} AND item IN (${group}) AND followed IS NULL AND reaction IS NULL`
       );
     });
   }
@@ -193,11 +244,21 @@ export async function episodeAlerts(ctx: Context) {
   }>(sql`
  SELECT id,title,body,episode,item,created FROM episode_alerts WHERE ${scope(ctx)} AND seen=0 AND created>${Date.now() - 30 * day}
  ORDER BY created DESC LIMIT 50`);
-  return items.map((a) => ({
-    ...a,
-    revision: 1,
-    expiresAt: Number(a.created) + 30 * day,
-  }));
+  const groups = await personalGroups(
+    ctx,
+    items.flatMap((a) => [a.item, a.episode])
+  );
+  const seen = new Set<string>();
+  return items.flatMap((a) => {
+    const key = JSON.stringify([
+      groups.get(a.item)?.primary ?? a.item,
+      groups.get(a.episode)?.primary ?? a.episode,
+    ]);
+    if (seen.has(key)) return [];
+    seen.add(key);
+    // Preserve the original episode ID/link and opaque read receipt.
+    return [{ ...a, revision: 1, expiresAt: Number(a.created) + 30 * day }];
+  });
 }
 
 // Share only source results within one cycle and one effective configuration.
@@ -306,18 +367,26 @@ async function checkSeries(
   const desc = await decodeItemId(item);
   if (stopped()) return;
   if (desc?.kind !== 'descriptor' || desc.descriptor.k !== 'series') return;
+  const siblings = inGroup((await personalGroup(ctx, item)).ids);
+  const db = getDb();
+  // Do not scan a second alias, even when its earlier subscription is not
+  // currently due. The FK/owner of all existing receipts stays unchanged.
+  const active = await db.maybeOne<{
+    item: string;
+  }>(sql`SELECT item FROM viewer_interests
+    WHERE ${scope(ctx)} AND item IN (${siblings}) AND followed IS NOT NULL ORDER BY followed,item LIMIT 1`);
+  if (active?.item !== item || stopped()) return;
   const show = await episodesForSeries(ctx, desc.descriptor);
   if (stopped()) return;
   if (!show) throw new SeriesFailure('Series metadata unavailable');
-  const db = getDb();
   const sent = new Set(
     (
       await db.query<{ episode: string }>(
-        sql`SELECT episode FROM episode_alerts WHERE ${scope(ctx)} AND item=${item}`
+        sql`SELECT episode FROM episode_alerts WHERE ${scope(ctx)} AND item IN (${siblings})`
       )
     ).map((r) => r.episode)
   );
-  const candidates = show.episodes.filter((e) => {
+  const recent = show.episodes.filter((e) => {
     const at = releaseTime(String(e.PremiereDate ?? ''));
     return (
       at > Math.max(followed, now - 30 * day) &&
@@ -327,6 +396,18 @@ async function checkSeries(
     );
   });
   await flushPendingIds();
+  const groups = await personalGroups(
+    ctx,
+    recent.map((e) => e.Id)
+  );
+  const seen = new Set<string>();
+  const candidates = recent.filter((e) => {
+    const group = groups.get(e.Id)!;
+    if (seen.has(group.primary) || group.ids.some((id) => sent.has(id)))
+      return false;
+    seen.add(group.primary);
+    return true;
+  });
   // Rotate retries so a missing early episode cannot block a season drop.
   for (let i = 0; i < Math.min(3, candidates.length); i++) {
     if (stopped()) return;
@@ -393,6 +474,7 @@ async function checkSeries(
       await db.exec(sql`INSERT INTO episode_alerts(uuid,profile,item,episode,id,title,body,created,discord_target,discord_due)
    SELECT uuid,profile,item,${e.Id},${alert},${title},${body},${alertCreated},${targetHash},${targetHash ? alertCreated : null} FROM viewer_interests
    WHERE ${scope(ctx)} AND item=${item} AND followed=${followed}
+     AND NOT EXISTS(SELECT 1 FROM episode_alerts WHERE ${scope(ctx)} AND item IN (${siblings}) AND episode IN (${inGroup(groups.get(e.Id)!.ids)}))
    ON CONFLICT(uuid,profile,item,episode) DO NOTHING`);
     if (result.rowCount) {
       cycle.alerts++;

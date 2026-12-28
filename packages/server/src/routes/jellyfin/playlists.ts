@@ -1,3 +1,8 @@
+import {
+  groupedPersonalIds,
+  personalGroups,
+  type PersonalItemGroup,
+} from './personal-catalog-groups.js';
 import { Router, type Request, type Response } from 'express';
 import {
   decodeItemId,
@@ -114,9 +119,18 @@ async function titlesOf(
   return [];
 }
 
-function withoutRepeats(ids: string[], taken: Iterable<string> = []) {
-  const seen = new Set(taken);
-  return ids.filter((id) => !seen.has(id) && !!seen.add(id));
+const firstOf = (groups: string[][]) => groups.map(([id]) => id);
+async function uniqueEntries(ctx: JellyfinRequestContext, ids: string[]) {
+  return firstOf(groupedPersonalIds(ids, await personalGroups(ctx, ids)));
+}
+// Database transactions operate on the current playlist, not the snapshot used
+// for resolving IDs. An entry added concurrently remains an exact, distinct row
+// unless it is a concrete member of an observed group.
+function aliasMap(groups: Map<string, PersonalItemGroup>) {
+  const map = new Map(groups);
+  for (const g of groups.values())
+    for (const id of g.ids) if (!map.has(id)) map.set(id, g);
+  return map;
 }
 
 const FULL = `A playlist holds up to ${PLAYLIST_LIMITS.items} titles`;
@@ -147,7 +161,8 @@ async function entries(
   const limit = qs(req, 'Limit')
     ? Math.max(0, qi(req, 'Limit', 0))
     : playlist.items.length;
-  const ids = playlist.items.slice(startIndex, startIndex + limit);
+  const unique = await uniqueEntries(ctx, playlist.items);
+  const ids = unique.slice(startIndex, startIndex + limit);
   const built = await mapLimited(ids, ROW_CONCURRENCY, async (id) => {
     const decoded = await decodeForRequest(ctx, id);
     return decoded?.kind === 'descriptor'
@@ -163,7 +178,7 @@ async function entries(
   const items = built.flatMap((item, i) =>
     item ? [{ ...stripInternal(item), PlaylistItemId: ids[i] }] : []
   );
-  return { items, total: playlist.items.length, startIndex };
+  return { items, total: unique.length, startIndex };
 }
 
 router.post(
@@ -174,7 +189,10 @@ router.post(
       res.status(400).json({ Message: 'A playlist needs a name' });
       return;
     }
-    const items = withoutRepeats(await playableIds(ctx, idsOf(req, 'Ids')));
+    const items = await uniqueEntries(
+      ctx,
+      await playableIds(ctx, idsOf(req, 'Ids'))
+    );
     const playlist = await JellyfinPlaylistRepository.create(
       playlistOwner(ctx),
       { id: newPlaylistId(), name, items }
@@ -194,7 +212,11 @@ router.get(
   jf(async (req, res, ctx) => {
     const playlist = await playlistFor(req, res, ctx);
     if (!playlist) return;
-    res.json({ OpenAccess: false, Shares: [], ItemIds: playlist.items });
+    res.json({
+      OpenAccess: false,
+      Shares: [],
+      ItemIds: await uniqueEntries(ctx, playlist.items),
+    });
   })
 );
 
@@ -204,7 +226,7 @@ router.post(
     const name = nameOf(bodyField(req, 'Name'));
     const replacing = bodyField(req, 'Ids') != null;
     const items = replacing
-      ? withoutRepeats(await playableIds(ctx, idsOf(req, 'Ids')))
+      ? await uniqueEntries(ctx, await playableIds(ctx, idsOf(req, 'Ids')))
       : null;
     const updated = await JellyfinPlaylistRepository.update(
       playlistOwner(ctx),
@@ -234,24 +256,34 @@ router.post(
   jf(async (req, res, ctx) => {
     const added = await playableIds(ctx, idsOf(req, 'Ids'));
     const position = qs(req, 'Position') ? qi(req, 'Position', 0) : null;
+    const existing = await playlistFor(req, res, ctx);
+    if (!existing) return;
+    const groups = aliasMap(
+      await personalGroups(ctx, [...added, ...existing.items])
+    );
     let full = false;
     const updated = await JellyfinPlaylistRepository.update(
       playlistOwner(ctx),
       hyphenless(param(req, 'playlistId')),
       (playlist) => {
-        const fresh = withoutRepeats(added, playlist.items);
+        const present = new Set(
+          playlist.items.map((id) => groups.get(id)?.primary ?? id)
+        );
+        const fresh = firstOf(groupedPersonalIds(added, groups)).filter(
+          (id) => !present.has(groups.get(id)?.primary ?? id)
+        );
         if (!fresh.length) return null;
         if (playlist.items.length + fresh.length > PLAYLIST_LIMITS.items) {
           full = true;
           return null;
         }
+        const entries = groupedPersonalIds(playlist.items, groups);
         const at =
           position === null
-            ? playlist.items.length
-            : Math.min(Math.max(0, position), playlist.items.length);
-        const items = [...playlist.items];
-        items.splice(at, 0, ...fresh);
-        return { items };
+            ? entries.length
+            : Math.min(Math.max(0, position), entries.length);
+        entries.splice(at, 0, ...fresh.map((id) => [id]));
+        return { items: entries.flat() };
       }
     );
     if (!updated) res.status(404).json({ Message: 'Playlist not found' });
@@ -263,7 +295,12 @@ router.post(
 router.delete(
   '/Playlists/:playlistId/Items',
   jf(async (req, res, ctx) => {
-    const removed = new Set(idsOf(req, 'EntryIds').map(hyphenless));
+    const ids = idsOf(req, 'EntryIds')
+      .slice(0, PLAYLIST_LIMITS.items)
+      .map(hyphenless);
+    const removed = new Set(
+      [...(await personalGroups(ctx, ids)).values()].flatMap((g) => g.ids)
+    );
     const updated = await JellyfinPlaylistRepository.update(
       playlistOwner(ctx),
       hyphenless(param(req, 'playlistId')),
@@ -282,15 +319,24 @@ router.post(
   jf(async (req, res, ctx) => {
     const entry = hyphenless(param(req, 'entryId'));
     const to = Number(param(req, 'newIndex'));
+    const existing = await playlistFor(req, res, ctx);
+    if (!existing) return;
+    const groups = aliasMap(
+      await personalGroups(ctx, [entry, ...existing.items])
+    );
     const updated = await JellyfinPlaylistRepository.update(
       playlistOwner(ctx),
       hyphenless(param(req, 'playlistId')),
       (playlist) => {
-        const from = playlist.items.indexOf(entry);
+        const entries = groupedPersonalIds(playlist.items, groups);
+        const key = groups.get(entry)?.primary ?? entry;
+        const from = entries.findIndex(
+          ([id]) => (groups.get(id)?.primary ?? id) === key
+        );
         if (from < 0 || !Number.isInteger(to)) return null;
-        const items = playlist.items.filter((id) => id !== entry);
-        items.splice(Math.min(Math.max(0, to), items.length), 0, entry);
-        return { items };
+        const [moved] = entries.splice(from, 1);
+        entries.splice(Math.min(Math.max(0, to), entries.length), 0, moved);
+        return { items: entries.flat() };
       }
     );
     if (!updated) res.status(404).json({ Message: 'Playlist not found' });

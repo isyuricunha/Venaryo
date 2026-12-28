@@ -1,0 +1,146 @@
+import { expect, it, vi } from 'vitest';
+import type { CatalogMember, CatalogWork, ParsedMeta } from '@aiostreams/core';
+import {
+  catalogDescriptorAliases,
+  catalogPlayTargets,
+  composeCatalogMeta,
+  mergedEpisode,
+  mergedSeason,
+} from './catalog-work-meta.js';
+vi.mock('@aiostreams/core', () => ({ hasProgrammeVideos: () => false }));
+const root: CatalogMember = {
+  type: 'series',
+  id: 'tmdb:207347',
+  numbering: 'show',
+};
+const a: CatalogMember = {
+  type: 'series',
+  id: 'local-a',
+  numbering: 'entry',
+  season: 2,
+  firstEpisode: 1,
+};
+const b: CatalogMember = { ...a, id: 'local-b' };
+const work: CatalogWork = {
+  key: 'series:tmdb:207347',
+  primary: root,
+  members: [root, a, b],
+};
+const v = (id: string, season: number, episode: number) => ({
+  id,
+  title: id,
+  season,
+  episode,
+});
+const raw = (
+  member: CatalogMember,
+  videos: NonNullable<ParsedMeta['videos']>
+) => ({
+  member,
+  meta: { type: member.type, id: member.id, name: 'same title', videos },
+});
+const ep = (i: string, v: string, s: number, e: number) => ({
+  k: 'episode' as const,
+  t: 'series',
+  i,
+  v,
+  s,
+  e,
+});
+it('preserves S01E12 while combining S02E12, local S01E12 and explicitly numbered S02E12', () => {
+  const input = [
+    raw(root, [v('old', 1, 12), v('premiere', 2, 1), v('new', 2, 12)]),
+    raw(a, [v('dub', 1, 12)]),
+    raw(b, [v('sub', 2, 12)]),
+  ];
+  const meta = composeCatalogMeta(work, input)!;
+  expect(meta.videos?.map((x) => [x.id, x.season, x.episode])).toEqual([
+    ['old', 1, 12],
+    ['premiere', 2, 1],
+    ['new', 2, 12],
+  ]);
+  expect(mergedEpisode(meta, ep(a.id, 'dub', 1, 12))?.id).toBe('new');
+  expect(
+    catalogPlayTargets(meta, ep(root.id, 'new', 2, 12))?.map((r) => r.videoId)
+  ).toEqual(['new', 'dub', 'sub']);
+  expect(
+    catalogPlayTargets(meta, ep(root.id, 'old', 1, 12))?.map((r) => r.videoId)
+  ).toEqual(['old']);
+  expect(catalogPlayTargets(meta, ep(root.id, 'dub', 1, 12))).toBeUndefined();
+  expect(
+    catalogPlayTargets(meta, ep('unrelated', 'new', 2, 12))
+  ).toBeUndefined();
+  expect(mergedSeason(meta, a.type, a.id, 1)).toBe(2);
+  expect(input[1].meta.videos?.[0].season).toBe(1);
+});
+it('accepts an earlier emitted canonical episode ID after enriching metadata or reordering siblings', () => {
+  const initial = composeCatalogMeta(work, [
+    raw(root, []),
+    raw(a, [v('dub', 1, 12)]),
+    raw(b, [v('sub', 2, 12)]),
+  ])!;
+  const id = ep(root.id, initial.videos![0].id, 2, 12);
+  const enriched = composeCatalogMeta(work, [
+    raw(b, [v('sub', 2, 12)]),
+    raw(root, [v('display-now', 2, 12)]),
+    raw(a, [v('dub', 1, 12)]),
+  ])!;
+  expect(catalogDescriptorAliases(enriched, id)?.representative).toEqual(
+    ep(root.id, 'display-now', 2, 12)
+  );
+  expect(catalogPlayTargets(enriched, id)?.map((r) => r.videoId)).toEqual([
+    'display-now',
+    'sub',
+    'dub',
+  ]);
+  expect(
+    catalogDescriptorAliases(enriched, ep(root.id, 'wrong', 2, 12))
+  ).toBeUndefined();
+});
+it('unions a partial season even when the primary has different coverage; never infers equality from list positions', () => {
+  const p = { ...root, id: 'tmdb:297903' },
+    m = { ...a, season: 1 },
+    n = { ...b, season: 1 };
+  const group = { key: 'series:tmdb:297903', primary: p, members: [p, m, n] };
+  const out = composeCatalogMeta(group, [
+    raw(p, [v('1', 1, 1)]),
+    raw(m, [v('7', 1, 7), { id: 'opaque-a', title: 'Not numbered' }]),
+    raw(n, [v('10', 1, 10), { id: 'opaque-b', title: 'Not numbered' }]),
+  ])!;
+  expect(out.videos?.map((x) => x.id)).toEqual([
+    '1',
+    '7',
+    '10',
+    'opaque-a',
+    'opaque-b',
+  ]);
+  expect(
+    catalogPlayTargets(out, ep(p.id, '7', 1, 7))?.map((x) => x.videoId)
+  ).toEqual(['7']);
+});
+it('ignores a mismatched descriptor type, foreign work or collection and keeps movie edition targets scoped', () => {
+  const wrong = raw(a, [v('bad', 1, 12)]);
+  wrong.meta.type = 'movie';
+  expect(
+    composeCatalogMeta(work, [wrong, raw({ ...b, id: 'unrelated' }, [])])
+  ).toBeNull();
+  const first = { type: 'movie', id: 'tt11111', numbering: 'show' as const };
+  const other = { ...first, id: 'tmdb:22' };
+  const film = composeCatalogMeta(
+    { key: 'movie:imdb:tt11111', primary: first, members: [first, other] },
+    [raw(first, []), raw(other, [])]
+  )!;
+  expect(
+    catalogPlayTargets(film, { k: 'movie', t: first.type, i: first.id })?.map(
+      (t) => t.videoId
+    )
+  ).toEqual(['tt11111', 'tmdb:22']);
+  expect(
+    catalogPlayTargets(film, {
+      k: 'movie',
+      t: first.type,
+      i: first.id,
+      p: 'boxset',
+    })
+  ).toBeUndefined();
+});

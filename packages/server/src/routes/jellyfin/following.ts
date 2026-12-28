@@ -6,6 +6,10 @@ import {
   sql,
   type WatchStateRow,
 } from '@aiostreams/core';
+import {
+  groupedPersonalIds,
+  personalGroups,
+} from './personal-catalog-groups.js';
 import type { JellyfinRequestContext } from './context.js';
 
 export type ScheduledSeries = Pick<
@@ -46,7 +50,7 @@ export function combineScheduledSeries(
 /** An explicit follow belongs to the viewer scope, not to the inherited
  * configuration. A series can be followed before it has a watch-state row. */
 export async function listFollowedSeries(
-  ctx: Pick<JellyfinRequestContext, 'uuid' | 'profile'>,
+  ctx: JellyfinRequestContext,
   limit: number
 ): Promise<ScheduledSeries[]> {
   const rows = await getDb().query<{ item: string }>(sql`
@@ -55,10 +59,15 @@ export async function listFollowedSeries(
     ORDER BY followed DESC,item LIMIT ${limit}
   `);
   const items: ScheduledSeries[] = [];
-  for (const row of rows) {
+  const ids = rows.map((r) => r.item);
+  const mapped = await personalGroups(ctx, ids);
+  for (const [original] of groupedPersonalIds(ids, mapped)) {
     // The follow endpoint only accepts series descriptors. Invalid or obsolete
     // IDs must not stop the rest of this profile's calendar.
-    const decoded = await decodeItemId(row.item);
+    const primary = mapped.get(original)?.primary ?? original;
+    const decoded =
+      (await decodeItemId(primary)) ??
+      (primary !== original ? await decodeItemId(original) : null);
     if (decoded?.kind !== 'descriptor' || decoded.descriptor.k !== 'series')
       continue;
     const d = decoded.descriptor;

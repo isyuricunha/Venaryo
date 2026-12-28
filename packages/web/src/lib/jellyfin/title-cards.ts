@@ -5,6 +5,33 @@ export interface TitleCard {
   alternatives: BaseItemDto[];
 }
 
+export type TitleGrouping = boolean | 'canonical';
+
+/** A negotiated server has already decided which works match. Never use a
+ * name, year, artwork, or unrelated provider's ID as a second identity pass. */
+export function titleGrouping(
+  canonical: boolean,
+  legacyGrouping: boolean
+): TitleGrouping {
+  return canonical ? 'canonical' : legacyGrouping;
+}
+
+function canonicalCards(items: readonly BaseItemDto[]): TitleCard[] {
+  const cards: TitleCard[] = [];
+  const seen = new Set<string>();
+  for (const item of items) {
+    // Preserve unknown records and distinct media types (e.g. an episode
+    // versus a show). Collapse a repeat of one server-projected item only.
+    if (item.Id && item.Type) {
+      const key = item.Type + ':' + item.Id;
+      if (seen.has(key)) continue;
+      seen.add(key);
+    }
+    cards.push({ item, alternatives: [] });
+  }
+  return cards;
+}
+
 function normalize(value: string): string {
   return value
     .normalize('NFKD')
@@ -85,14 +112,15 @@ function priority(item: BaseItemDto) {
 }
 
 /**
- * Project only the visible cards. Every alternate still opens its original
- * item and keeps its own sources, watch state and artwork. Leave API pages,
- * offsets and cached objects untouched.
+ * Server-canonical results share one route to all of their versions. Older
+ * AIO servers group visible cards only, retaining the individual variants.
+ * Never rewrite the API page, paging offsets, or cached objects.
  */
 export function titleCards(
   items: readonly BaseItemDto[],
-  group = true
+  group: TitleGrouping = true
 ): TitleCard[] {
+  if (group === 'canonical') return canonicalCards(items);
   const cards: TitleCard[] = [];
   if (!group) return items.map((item) => ({ item, alternatives: [] }));
   const seen = new Set<string>();

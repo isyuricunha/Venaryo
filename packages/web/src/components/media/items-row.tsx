@@ -1,5 +1,6 @@
 import React from 'react';
-import { titleCards } from '@/lib/jellyfin/title-cards';
+import { titleCards, titleGrouping } from '@/lib/jellyfin/title-cards';
+import { useFeature } from '@/lib/jellyfin/server-info';
 import { BiChevronRight } from 'react-icons/bi';
 import { useSession } from '@/lib/jellyfin/session';
 import { useItemPages, type ItemPagesOptions } from '@/lib/jellyfin/queries';
@@ -38,6 +39,7 @@ export function ItemsRow({
   first: boolean;
   groupTitles?: boolean;
 }) {
+  const grouping = titleGrouping(useFeature('canonicalTitles'), groupTitles);
   const { client } = useSession();
   const [ref, near] = useNear<HTMLElement>('400px', first);
   const pages = useItemPages(parentId, {
@@ -56,7 +58,7 @@ export function ItemsRow({
   const cards = React.useMemo(
     () =>
       near &&
-      titleCards(items, groupTitles).map(({ item, alternatives }) => (
+      titleCards(items, grouping).map(({ item, alternatives }) => (
         <ItemMenu key={item.Id} item={item} alternatives={alternatives}>
           <PosterCard
             href={href(itemPath(item))}
@@ -80,7 +82,7 @@ export function ItemsRow({
           />
         </ItemMenu>
       )),
-    [near, items, landscape, client, groupTitles]
+    [near, items, landscape, client, grouping]
   );
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = pages;
   const more = React.useCallback(() => {

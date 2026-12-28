@@ -1,0 +1,333 @@
+import type {
+  CatalogMember,
+  CatalogWork,
+  ContentDescriptor,
+  ParsedMeta,
+  ParsedStream,
+} from '@aiostreams/core';
+import { hasProgrammeVideos } from '@aiostreams/core';
+
+type Video = NonNullable<ParsedMeta['videos']>[number];
+type Episode = Extract<ContentDescriptor, { k: 'episode' }>;
+export interface RawWorkMeta {
+  member: CatalogMember;
+  meta: ParsedMeta;
+}
+export interface WorkPlayTarget {
+  type: string;
+  videoId: string;
+  streams?: ParsedStream[];
+}
+interface EpisodeRoute {
+  member: CatalogMember;
+  video: Video;
+  season: number;
+  episode: number;
+}
+interface Slot {
+  video: Video;
+  season: number;
+  episode: number;
+  routes: EpisodeRoute[];
+}
+interface Projection {
+  work: CatalogWork;
+  inputs: RawWorkMeta[];
+  slots: Slot[];
+}
+// Routing data is not a public DTO field. Providers cannot manufacture it by
+// returning a JSON property of the same name.
+const projections = new WeakMap<ParsedMeta, Projection>();
+
+function same(
+  a: { type: string; id: string },
+  b: { type: string; id: string }
+) {
+  return a.type === b.type && a.id === b.id;
+}
+function numbered(value: unknown, minimum: number): value is number {
+  return (
+    typeof value === 'number' && Number.isSafeInteger(value) && value >= minimum
+  );
+}
+function memberSeason(member: CatalogMember, season: number): number {
+  // A season-scoped provider commonly calls every entry S01. Never translate
+  // specials, an already absolute season, or a provider's other seasons.
+  return member.numbering === 'entry' &&
+    season === 1 &&
+    numbered(member.season, 1)
+    ? member.season
+    : season;
+}
+function coordinates(member: CatalogMember, video: Video) {
+  if (
+    !numbered(video.episode, 1) ||
+    (video.season != null && !numbered(video.season, 0))
+  )
+    return;
+  const local = video.season ?? 1;
+  const season = memberSeason(member, local);
+  const offset =
+    member.numbering === 'entry' &&
+    local === 1 &&
+    numbered(member.firstEpisode, 1)
+      ? member.firstEpisode - 1
+      : 0;
+  const episode = video.episode + offset;
+  if (!Number.isSafeInteger(episode)) return;
+  return { season, episode, local, localEpisode: video.episode };
+}
+export function composeCatalogMeta(
+  work: CatalogWork,
+  rows: readonly RawWorkMeta[]
+): ParsedMeta | null {
+  // Only inputs fetched under the current viewer's real descriptors. A provider
+  // can emit another ID; accept it only if that descriptor is another member
+  // of the same proven group, not because its name resembles this title.
+  const inputs = rows.filter(
+    ({ member, meta }) =>
+      work.members.some((m) => same(m, member)) &&
+      !meta.collection &&
+      !hasProgrammeVideos(meta) &&
+      ((meta.type === member.type && meta.id === member.id) ||
+        work.members.some(
+          (m) =>
+            same(m, meta) &&
+            m.numbering === member.numbering &&
+            m.season === member.season &&
+            m.firstEpisode === member.firstEpisode
+        ))
+  );
+  if (!inputs.length) return null;
+  const sorted = [...inputs].sort(
+    (a, b) =>
+      Number(same(b.member, work.primary)) -
+      Number(same(a.member, work.primary))
+  );
+  const first = sorted[0].meta;
+  const projected: ParsedMeta = {
+    ...first,
+    type: work.primary.type,
+    id: work.primary.id,
+  };
+  const slots: Slot[] = [];
+  if (work.primary.type !== 'movie') {
+    const bySlot = new Map<string, Slot>();
+    const unnumbered = new Map<string, Slot>();
+    for (const { member, meta } of sorted) {
+      const rawVideos = meta.videos ?? [];
+      for (const [index, v] of rawVideos.entries()) {
+        if (!v.id) continue;
+        const coord = coordinates(member, v);
+        if (!coord) {
+          // Don't infer that video #2 in two different lists is the same cut.
+          // Retain the original id; it may have no episode number at all.
+          const key = JSON.stringify([member.type, member.id, v.id]);
+          const local = numbered(v.season, 0) ? v.season : 1;
+          const localEpisode = numbered(v.episode, 0) ? v.episode : index + 1;
+          const season = memberSeason(member, local);
+          // Preserve this raw route, but never use an inferred position as
+          // proof that two opaque listings describe the same episode.
+          if (!unnumbered.has(key))
+            unnumbered.set(key, {
+              video: { ...v, season, episode: localEpisode },
+              season,
+              episode: localEpisode,
+              routes: [
+                { member, video: v, season: local, episode: localEpisode },
+              ],
+            });
+          continue;
+        }
+        const { season, episode, local, localEpisode } = coord;
+        const key = `${season}:${episode}`;
+        let slot = bySlot.get(key);
+        if (!slot) {
+          const video = { ...v, season, episode };
+          slot = { video, season, episode, routes: [] };
+          slots.push(slot);
+          bySlot.set(key, slot);
+        }
+        if (
+          !slot.routes.some(
+            (r) => same(r.member, member) && r.video.id === v.id
+          )
+        ) {
+          slot.routes.push({
+            member,
+            video: v,
+            season: local,
+            episode: localEpisode,
+          });
+        }
+      }
+    }
+    slots.push(...unnumbered.values());
+    projected.videos = slots.map((s) => s.video);
+  }
+  projections.set(projected, { work, inputs: sorted, slots });
+  return projected;
+}
+
+function findSlot(p: Projection, d: Episode): Slot | undefined {
+  // A legacy descriptor names the original provider's video and local
+  // coordinates; the canonical one names the representative's coordinates.
+  const canonical = d.t === p.work.primary.type && d.i === p.work.primary.id;
+  for (const s of p.slots) {
+    if (
+      canonical &&
+      d.s === s.season &&
+      d.e === s.episode &&
+      (s.video.id === d.v || s.routes.some((r) => r.video.id === d.v))
+    )
+      return s;
+    if (
+      s.routes.some(
+        (r) =>
+          r.member.type === d.t &&
+          r.member.id === d.i &&
+          r.video.id === d.v &&
+          r.season === d.s &&
+          r.episode === d.e
+      )
+    )
+      return s;
+  }
+}
+export const metaIsProjected = (meta: ParsedMeta) => projections.has(meta);
+export function mergedEpisode(meta: ParsedMeta, d: Episode) {
+  const p = projections.get(meta);
+  return p ? findSlot(p, d)?.video : undefined;
+}
+export function mergedSeason(
+  meta: ParsedMeta,
+  type: string,
+  id: string,
+  local: number
+) {
+  const member = projections
+    .get(meta)
+    ?.work.members.find((m) => m.type === type && m.id === id);
+  if (!member) return local;
+  if (
+    meta.id === id &&
+    meta.type === type &&
+    projections.get(meta)?.slots.some((s) => s.season === local)
+  )
+    return local;
+  return memberSeason(member, local);
+}
+export function catalogPlayTargets(
+  meta: ParsedMeta,
+  d: ContentDescriptor
+): WorkPlayTarget[] | undefined {
+  const p = projections.get(meta);
+  if (!p || !p.work.members.some((m) => m.type === d.t && m.id === d.i)) return;
+  if (d.k === 'movie' && !d.p && p.work.primary.type === 'movie') {
+    return p.inputs.map(({ member, meta: orig }) => {
+      const videoId = orig.behaviorHints?.defaultVideoId || member.id;
+      const streams = orig.videos?.find((v) => v.id === videoId)?.streams;
+      return { type: member.type, videoId, ...(streams && { streams }) };
+    });
+  }
+  if (d.k === 'episode')
+    return findSlot(p, d)?.routes.map((r) => ({
+      type: r.member.type,
+      videoId: r.video.id,
+      ...(r.video.streams && { streams: r.video.streams }),
+    }));
+}
+
+export function catalogDescriptorAliases(
+  meta: ParsedMeta,
+  d: ContentDescriptor
+):
+  | { representative: ContentDescriptor; aliases: ContentDescriptor[] }
+  | undefined {
+  const p = projections.get(meta);
+  if (!p || !p.work.members.some((m) => m.type === d.t && m.id === d.i)) return;
+  const { primary, members } = p.work;
+  if (d.k === 'movie' || d.k === 'series') {
+    if (d.k === 'movie' && d.p) return;
+    return {
+      representative: { ...d, t: primary.type, i: primary.id },
+      aliases: members.map((m) => ({ ...d, t: m.type, i: m.id })),
+    };
+  }
+  if (d.k === 'episode') {
+    const s = findSlot(p, d);
+    if (!s) return;
+    const representative: Episode = {
+      k: 'episode',
+      t: primary.type,
+      i: primary.id,
+      s: s.season,
+      e: s.episode,
+      v: s.video.id,
+    };
+    const aliases: Episode[] = s.routes.map((r) => ({
+      k: 'episode',
+      t: r.member.type,
+      i: r.member.id,
+      s: r.season,
+      e: r.episode,
+      v: r.video.id,
+    }));
+    // An earlier partial grid could use another route as its displayed
+    // video under the same primary. Keep those bookmarks and watch rows.
+    for (const r of s.routes) {
+      if (
+        !aliases.some(
+          (a) =>
+            a.i === primary.id &&
+            a.t === primary.type &&
+            a.v === r.video.id &&
+            a.s === s.season &&
+            a.e === s.episode
+        )
+      )
+        aliases.push({ ...representative, v: r.video.id });
+    }
+    return { representative, aliases };
+  }
+  if (d.k === 'season') {
+    const season = mergedSeason(meta, d.t, d.i, d.s);
+    const aliases: ContentDescriptor[] = [];
+    for (const { member, meta: raw } of p.inputs) {
+      const locals = new Set(
+        (raw.videos ?? [])
+          .map((v) => v.season ?? 1)
+          .filter((s) => numbered(s, 0))
+      );
+      for (const local of locals)
+        if (memberSeason(member, local) === season)
+          aliases.push({ k: 'season', t: member.type, i: member.id, s: local });
+    }
+    if (
+      p.slots.some((s) => s.season === season) &&
+      !aliases.some(
+        (a) =>
+          a.t === primary.type &&
+          a.i === primary.id &&
+          a.k === 'season' &&
+          a.s === season
+      )
+    )
+      aliases.push({ k: 'season', t: primary.type, i: primary.id, s: season });
+    if (
+      !aliases.some(
+        (a) => a.t === d.t && a.i === d.i && a.k === 'season' && a.s === d.s
+      )
+    )
+      return;
+    return {
+      representative: {
+        k: 'season',
+        t: primary.type,
+        i: primary.id,
+        s: season,
+      },
+      aliases,
+    };
+  }
+}

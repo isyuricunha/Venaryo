@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { BaseItemDto } from './types';
-import { titleCards } from './title-cards';
+import { requestedCatalogItems, canonicalChildId } from './catalog-lookup';
+import { titleCards, titleGrouping } from './title-cards';
 
 function row(
   Id: string,
@@ -151,4 +152,77 @@ test('shared show IDs do not absorb split releases, conflicting providers or oth
   ])
     assert.equal(titleCards([a, other]).length, 2, other.Name);
   assert.equal(titleCards([a, b]).length, 1);
+});
+
+test('canonical cards keep one real navigation target across pages; never guess from labels', () => {
+  const group = { Type: 'Series' as const, ProductionYear: 2026 };
+  const a = row('canonical', 'PSYREN', group);
+  const b = row('canonical', 'PSYREN (Dublado)', group);
+  const noYear = row('canonical', 'PSYREN [L]', {
+    ...group,
+    ProductionYear: null,
+  });
+  const unrelated = row('conflicting', 'PSYREN', group);
+  const remake = row('remake', 'PSYREN', { ...group, ProductionYear: 1990 });
+  const raw = [a, b, unrelated, noYear, remake];
+  const before = structuredClone(raw);
+  assert.deepEqual(titleCards(raw, titleGrouping(true, true)), [
+    { item: a, alternatives: [] },
+    { item: unrelated, alternatives: [] },
+    { item: remake, alternatives: [] },
+  ]);
+  assert.deepEqual(raw, before);
+  assert.equal(titleGrouping(true, false), 'canonical');
+  assert.equal(titleGrouping(false, true), true);
+  assert.equal(titleGrouping(false, false), false);
+});
+
+test('canonical cards retain both seasons, unknown records and episodes with different IDs', () => {
+  const s1 = row('s1', 'Ao no Hako', { Type: 'Series' });
+  const s2 = row('s2', 'Ao no Hako 2nd Season', { Type: 'Series' });
+  const seven = row('e7', 'Episode', { Type: 'Episode', IndexNumber: 7 });
+  const ten = row('e10', 'Episode', { Type: 'Episode', IndexNumber: 10 });
+  const una = { Type: 'Series' as const, Name: 'Unresolved' };
+  assert.deepEqual(
+    titleCards([s1, s2, seven, ten, seven, una, una], 'canonical').map(
+      (c) => c.item
+    ),
+    [s1, s2, seven, ten, una, una]
+  );
+});
+
+test('explicit archived lookup resolves only its requested IDs in this response', () => {
+  const a = {
+    Id: 'series-canonical',
+    Type: 'Series' as const,
+    VenaryoRequestedItemId: 'legacy',
+  };
+  const b = {
+    Id: 'season-new',
+    Type: 'Season' as const,
+    VenaryoRequestedItemId: 'old-season',
+  };
+  const c = {
+    Id: 'episode-new',
+    Type: 'Episode' as const,
+    VenaryoRequestedItemId: 'old-episode',
+  };
+  const wanted = ['legacy', 'old-season', 'old-episode'];
+  const found = requestedCatalogItems([a, b, c], wanted, true);
+  assert.deepEqual([...found.keys()], wanted);
+  assert.equal(requestedCatalogItems([a], wanted, false).size, 0);
+  assert.equal(canonicalChildId('old-season', [b], found, 'Season'), b.Id);
+  assert.equal(canonicalChildId('old-episode', [c], found, 'Episode'), c.Id);
+  assert.equal(canonicalChildId(c.Id, [c], undefined, 'Episode'), c.Id);
+  assert.equal(canonicalChildId('old-season', [c], found, 'Season'), undefined);
+  assert.equal(
+    canonicalChildId('old-episode', [], found, 'Episode'),
+    undefined
+  );
+  const conflicting = requestedCatalogItems(
+    [a, { ...a, Id: 'another-work' }, a],
+    wanted,
+    true
+  );
+  assert.equal(conflicting.has('legacy'), false);
 });

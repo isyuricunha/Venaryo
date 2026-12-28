@@ -38,7 +38,10 @@ vi.mock('@aiostreams/core', async () => {
   };
 });
 vi.mock('./items.js', () => ({ episodesForSeries: vi.fn() }));
-vi.mock('./resolve.js', () => ({ playTargetFor: vi.fn() }));
+vi.mock('./resolve.js', () => ({
+  playTargetFor: vi.fn(),
+  catalogStateAliases: vi.fn().mockResolvedValue(undefined),
+}));
 
 it('uses explicit follows with no watch history while keeping viewer scopes and unfollow behavior', async () => {
   vi.stubEnv('SECRET_KEY', '0'.repeat(64));
@@ -210,3 +213,125 @@ it('uses explicit follows with no watch history while keeping viewer scopes and 
     await rm(dir, { recursive: true, force: true });
   }
 }, 30000);
+
+it('unifies proven catalogue aliases without copying follows, receipts, or positions between profiles and episodes', async () => {
+  vi.stubEnv('SECRET_KEY', '0'.repeat(64));
+  vi.stubEnv('BASE_URL', 'http://localhost:3000');
+  const dir = await mkdtemp(join(tmpdir(), 'catalog-state-'));
+  const core = await import('@aiostreams/core');
+  const resolve = await import('./resolve.js');
+  try {
+    const db = await core.initDb('sqlite://' + join(dir, 'fixture.db'));
+    await core.initialiseConfig();
+    const { interests, updateInterest, episodeAlerts } =
+      await import('./discovery.js');
+    const { groupedPersonalIds, personalGroups } =
+      await import('./personal-catalog-groups.js');
+    const series = (i: string) => ({ k: 'series' as const, t: 'anime', i });
+    const episode = (i: string, s: number, e: number) => ({
+      k: 'episode' as const,
+      t: 'anime',
+      i,
+      s,
+      e,
+      v: i + ':' + s + ':' + e,
+    });
+    const primary = series('original'),
+      alternate = series('audio-variant'),
+      sequel = series('different-cour');
+    const mainEp = episode('original', 2, 12),
+      dubEp = episode('audio-variant', 1, 12);
+    const differentEp = episode('original', 1, 12);
+    const show = core.encodeItemId(primary),
+      dub = core.encodeItemId(alternate),
+      other = core.encodeItemId(sequel);
+    const ep = core.encodeItemId(mainEp),
+      epDub = core.encodeItemId(dubEp),
+      firstSeason = core.encodeItemId(differentEp);
+    vi.mocked(resolve.catalogStateAliases).mockImplementation(
+      async (ctx, d) => {
+        if (ctx.profile.id !== 'one') return;
+        if (d.k === 'series' && ['original', 'audio-variant'].includes(d.i))
+          return { representative: primary, aliases: [primary, alternate] };
+        if (d.k === 'episode' && [mainEp.v, dubEp.v].includes(d.v))
+          return { representative: mainEp, aliases: [mainEp, dubEp] };
+      }
+    );
+    const a = {
+      uuid: 'account',
+      profile: { id: 'one' },
+      scope: () => 'revision',
+    } as JellyfinRequestContext;
+    const b = { ...a, profile: { id: 'two' } } as JellyfinRequestContext;
+    await db.exec(
+      "INSERT INTO users(uuid,password_hash,config,config_salt) VALUES ('account','x','{}','x')"
+    );
+    const now = Date.now();
+    for (const profile of ['one', 'two']) {
+      for (const [item, time, reaction] of [
+        [show, 10, 'like'],
+        [dub, 20, 'dislike'],
+      ] as const)
+        await db.exec(
+          'INSERT INTO viewer_interests(uuid,profile,item,followed,checked,changed,reaction) VALUES (?,?,?,?,?,?,?)',
+          ['account', profile, item, time, 0, time, reaction]
+        );
+      for (const [item, id, episode] of [
+        [show, '00000000-0000-4000-9000-000000000001', ep],
+        [dub, '00000000-0000-4000-9000-000000000002', epDub],
+      ]) {
+        const receipt =
+          profile === 'one'
+            ? id
+            : id.slice(0, -1) + (id.endsWith('1') ? '3' : '4');
+        await db.exec(
+          'INSERT INTO episode_alerts(uuid,profile,item,episode,id,title,body,created) VALUES (?,?,?,?,?,?,?,?)',
+          [
+            'account',
+            profile,
+            item,
+            episode,
+            receipt,
+            'Synthetic',
+            'Episode',
+            now,
+          ]
+        );
+      }
+    }
+    const before = (await interests(a)).items;
+    expect(before).toEqual([{ item: show, reaction: 'dislike', followed: 10 }]);
+    expect((await interests(b)).items).toHaveLength(2);
+    expect(
+      await updateInterest(a, { action: 'follow', item: dub, value: true })
+    ).toBe(true);
+    expect((await interests(a)).items[0].followed).toBe(10);
+    await updateInterest(a, { action: 'react', item: dub, value: 'hide' });
+    expect((await interests(a)).items[0].reaction).toBe('hide');
+    const alerts = await episodeAlerts(a);
+    expect(alerts).toHaveLength(1);
+    expect(await episodeAlerts(b)).toHaveLength(2);
+    await updateInterest(a, { action: 'read', alert: alerts[0].id });
+    expect(await episodeAlerts(a)).toHaveLength(0);
+    expect(await episodeAlerts(b)).toHaveLength(2);
+    const ids = [epDub, firstSeason, other, ep];
+    expect(groupedPersonalIds(ids, await personalGroups(a, ids))).toEqual([
+      [epDub, ep],
+      [firstSeason],
+      [other],
+    ]);
+    await updateInterest(a, { action: 'follow', item: show, value: false });
+    expect((await interests(a)).items).toEqual([
+      { item: show, reaction: 'hide', followed: null },
+    ]);
+    expect(
+      await db.query("SELECT id FROM episode_alerts WHERE profile='one'")
+    ).toEqual([]);
+    expect((await interests(b)).items).toHaveLength(2);
+  } finally {
+    await core.closeDb();
+    await rm(dir, { recursive: true, force: true });
+    vi.unstubAllEnvs();
+    vi.mocked(resolve.catalogStateAliases).mockReset();
+  }
+});

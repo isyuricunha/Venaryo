@@ -1,6 +1,11 @@
 import { plural, t } from '@lingui/core/macro';
 import { Trans } from '@lingui/react/macro';
 import React from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { requestedCatalogItems } from '@/lib/jellyfin/catalog-lookup';
+import { useFeature } from '@/lib/jellyfin/server-info';
+import { useKey } from '@/lib/jellyfin/queries';
+import type { BaseItemDtoQueryResult } from '@/lib/jellyfin/types';
 import {
   BiDotsVerticalRounded,
   BiFolderOpen,
@@ -333,12 +338,48 @@ function Section({
 
 /** Finished downloads: movies, then each show with its seasons in order. */
 function Downloaded({ downloads }: { downloads: Download[] }) {
-  const { client } = useSession();
+  const { client, user } = useSession();
+  const canonical = useFeature('canonicalTitles');
+  const key = useKey();
+  const ids = [
+    ...new Set(
+      downloads.flatMap(({ item }) =>
+        item.Type === 'Episode' && item.SeriesId ? [item.SeriesId] : []
+      )
+    ),
+  ].sort();
+  // Resolve display groups only. Each offline file keeps its original
+  // playback ID, local path, and download controls even when offline.
+  const titles = useQuery({
+    queryKey: [...key, 'download-series', ids],
+    enabled: canonical && ids.length > 1,
+    queryFn: async ({ signal }) => {
+      const rows = [];
+      for (let i = 0; i < ids.length; i += 80) {
+        const result = await client.get<BaseItemDtoQueryResult>(
+          '/Items',
+          {
+            userId: user.Id,
+            Ids: ids.slice(i, i + 80).join(','),
+            IncludeItemTypes: 'Series',
+          },
+          signal
+        );
+        rows.push(...(result.Items ?? []));
+      }
+      return requestedCatalogItems(rows, ids, true);
+    },
+    retry: false,
+    staleTime: 300000,
+  });
   const movies = downloads.filter((d) => d.item.Type !== 'Episode');
   const shows = new Map<string, Download[]>();
   for (const d of downloads.filter((d) => d.item.Type === 'Episode')) {
-    const key = d.item.SeriesId ?? itemTitle(d.item);
-    shows.set(key, [...(shows.get(key) ?? []), d]);
+    const series = d.item.SeriesId;
+    const title = canonical && series ? titles.data?.get(series) : undefined;
+    const group =
+      (title?.Type === 'Series' && title.Id) || series || d.item.Id || d.id;
+    shows.set(group, [...(shows.get(group) ?? []), d]);
   }
   const order = (a: Download, b: Download) =>
     (a.item.ParentIndexNumber ?? 0) - (b.item.ParentIndexNumber ?? 0) ||
@@ -348,16 +389,12 @@ function Downloaded({ downloads }: { downloads: Download[] }) {
       {movies.map((d) => (
         <DownloadRow key={d.id} download={d} />
       ))}
-      {[...shows.values()].map((episodes) => {
+      {[...shows].map(([group, episodes]) => {
         const sorted = [...episodes].sort(order);
         const first = sorted[0].item;
         const episodeCount = sorted.length;
         return (
-          <div
-            key={first.SeriesId ?? first.Id}
-            data-ui="downloads-show"
-            className="space-y-2"
-          >
+          <div key={group} data-ui="downloads-show" className="space-y-2">
             <div className="flex items-center gap-2">
               <div className="me-auto min-w-0">
                 <p className="truncate font-semibold">{itemTitle(first)}</p>

@@ -69,6 +69,7 @@ const FEATURES = {
   discoveryStatus: 1,
   discoveryProgress: 1,
   searchProgress: 1,
+  canonicalTitles: 1,
   renewSource: 1,
   /** Every version carries the `aiostreams` object with its own `id`. */
   versions: 1,

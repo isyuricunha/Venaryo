@@ -17,6 +17,7 @@ const fixture = vi.hoisted(() => {
     extra,
     legacyPointers,
     knownMode,
+    work: vi.fn().mockResolvedValue(null),
     rememberMode: vi.fn(
       async (memo: ModeMemo, scope: string, live: boolean) => {
         knownMode.set(modeKey(memo, scope), live);
@@ -36,6 +37,8 @@ const fixture = vi.hoisted(() => {
 });
 
 vi.mock('@aiostreams/core', () => ({
+  catalogWorkScope: () => 'fixture',
+  catalogWorkFor: fixture.work,
   config: {
     jellyfin: { maxVersions: 1, maxAppVersions: 10 },
     bootstrap: { baseUrl: 'https://player.example.test' },
@@ -135,6 +138,8 @@ vi.mock('@aiostreams/core', () => ({
 
 import { headerMediatedId } from './venaryo-native-policy.js';
 import {
+  getMeta,
+  playTargetFor,
   readPlaybackMemo,
   renewVenaryoSource,
   resolvePlayback,
@@ -1006,4 +1011,54 @@ describe('private Venaryo selected-source resolution', () => {
     expect(fixture.writeMore).toHaveBeenCalledOnce();
     expect(fixture.legacyPointers.get(fixture.chosen)).toBe('new legacy memo');
   });
+});
+
+it('keeps an old dubbed S01 link playable as S02 and routes both editions without touching the original S01', async () => {
+  const ctx = context();
+  const primary = { type: 'series', id: 'tt12345', numbering: 'show' };
+  const dub = {
+    type: 'anime',
+    id: 'mal:22',
+    numbering: 'entry',
+    season: 2,
+    firstEpisode: 1,
+  };
+  fixture.work.mockResolvedValueOnce({
+    key: 'series:tt12345',
+    primary,
+    members: [primary, dub],
+  });
+  const engine = await ctx.engine();
+  const read = vi.fn(async (type: string, id: string) => ({
+    data: {
+      type,
+      id,
+      name: 'Ao no Hako',
+      videos:
+        id === primary.id
+          ? [
+              { id: 'old', season: 1, episode: 12 },
+              { id: 'sub', season: 2, episode: 12 },
+            ]
+          : [{ id: 'dub', season: 1, episode: 12 }],
+    },
+  }));
+  ctx.engine = async () => Object.assign(engine, { getMeta: read });
+  const meta = await getMeta(ctx, dub.type, dub.id);
+  expect(meta?.id).toBe(primary.id);
+  expect(meta?.videos?.map((v) => [v.season, v.episode])).toEqual([
+    [1, 12],
+    [2, 12],
+  ]);
+  const target = await playTargetFor(ctx, {
+    k: 'episode',
+    t: dub.type,
+    i: dub.id,
+    s: 1,
+    e: 12,
+    v: 'dub',
+  });
+  expect(target?.videoId).toBe('dub');
+  expect(target?.catalogTargets?.map((t) => t.videoId)).toEqual(['sub', 'dub']);
+  expect(read).toHaveBeenCalledTimes(2);
 });

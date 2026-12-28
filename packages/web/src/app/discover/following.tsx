@@ -14,6 +14,7 @@ import {
 import { cardImages } from '@/lib/artwork/urls';
 import { itemSubtitle, lacksDetails, shortDate } from '@/lib/format';
 import { useSession } from '@/lib/jellyfin/session';
+import { requestedCatalogItems } from '@/lib/jellyfin/catalog-lookup';
 import { useKey } from '@/lib/jellyfin/queries';
 import { useFeature } from '@/lib/jellyfin/server-info';
 import { usePageShown } from '@/lib/page-shown';
@@ -58,7 +59,7 @@ function FollowedCard({
       className="min-w-0 space-y-2"
     >
       <PosterCard
-        href={href(to.item(id))}
+        href={href(to.item(ready ? (item.Id ?? id) : id))}
         shape="poster"
         image={(width) =>
           ready ? cardImages(client, item, 'poster', { maxWidth: width }) : []
@@ -108,6 +109,7 @@ export function FollowingPage() {
   const { client, user } = useSession();
   const key = useKey();
   const supported = useFeature('discovery');
+  const canonical = useFeature('canonicalTitles');
   const shown = usePageShown();
   const interests = useInterests(supported);
   const follows = React.useMemo(
@@ -144,9 +146,7 @@ export function FollowingPage() {
     staleTime: 60000,
     retry: false,
   });
-  const byId = new Map(
-    (titles.data?.Items ?? []).map((item) => [item.Id, item])
-  );
+  const byId = requestedCatalogItems(titles.data?.Items ?? [], ids, canonical);
   const missing = ids.some((id) => {
     const item = byId.get(id);
     return !item || item.Type !== 'Series' || !item.Name || lacksDetails(item);

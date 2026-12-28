@@ -22,6 +22,7 @@ export type Feature =
   | 'distinctHttpVersions'
   | 'discoveryStatus'
   | 'searchProgress'
+  | 'canonicalTitles'
   | 'discoveryProgress'
   | 'renewSource'
   | 'publicTitlePages'

@@ -1,4 +1,8 @@
 import { episodeAlias } from '../jellyfin/anime-alias.js';
+import {
+  catalogProviderRoutes,
+  type CatalogWorkRequest,
+} from './catalog-stream-routes.js';
 import type { DiscoveryObserver } from './discovery-progress.js';
 import pLimit from 'p-limit';
 import {
@@ -732,16 +736,34 @@ export async function getStreams(
     observeDiscovery?: DiscoveryObserver;
     refreshAddonInstanceId?: string;
     discoveryRecoveryScope?: string;
+    catalogWork?: CatalogWorkRequest;
   }
 ): Promise<StreamsResponse> {
   logger.debug({ type, id }, 'handling stream request');
   const statistics: { title: string; description: string; forced?: boolean }[] =
     [];
 
-  const supportedAddons = getAddonsForResource(ctx, 'stream', type, id);
+  if (options?.catalogWork && ctx.options?.path !== 'jellyfin') {
+    throw new Error(
+      'Catalog aliases require the authenticated Jellyfin resolver'
+    );
+  }
+  const primaryAddons = getAddonsForResource(ctx, 'stream', type, id);
+  const work = options?.catalogWork
+    ? catalogProviderRoutes(
+        ctx,
+        { type, videoId: id },
+        primaryAddons,
+        options.catalogWork
+      )
+    : undefined;
+  const supportedAddons = work?.addons ?? primaryAddons;
+  if (work && !supportedAddons.length) {
+    return { success: true, data: { streams: [], statistics: [] }, errors: [] };
+  }
   const aliases = new Map<string, { video: string; primary: boolean }>();
   const alternate =
-    type === 'series' && ctx.options?.path === 'jellyfin'
+    !work && type === 'series' && ctx.options?.path === 'jellyfin'
       ? await episodeAlias(ctx.userData, id)
       : undefined;
   if (alternate) {
@@ -760,9 +782,17 @@ export async function getStreams(
       if (!supportedAddons.includes(addon)) supportedAddons.push(addon);
     }
   }
-  const aliasKey = aliases.size
-    ? getSimpleTextHash(JSON.stringify([...aliases]))
-    : '';
+  const aliasKey = work
+    ? 'work-v1:' +
+      getSimpleTextHash(
+        JSON.stringify([
+          options?.catalogWork?.skipPrimary === true,
+          [...work.routes],
+        ])
+      )
+    : aliases.size
+      ? getSimpleTextHash(JSON.stringify([...aliases]))
+      : '';
   const incompleteManifest = hasRetryableManifestFailure(
     ctx.addonInitialisationErrors
   );
@@ -846,7 +876,8 @@ export async function getStreams(
           retry: options.bypassPipelineCache === true,
         }
       : undefined,
-    aliases
+    aliases,
+    work?.routes
   );
   const fetchMs = Date.now() - fetchStart;
   // Snapshot the observed outcomes before further asynchronous processing.
@@ -949,7 +980,8 @@ export async function getStreams(
     }
   }
 
-  if (ctx.userData.precacheNextEpisode && !preCaching) {
+  // Only a normal lookup can derive the next episode's provider permissions.
+  if (ctx.userData.precacheNextEpisode && !preCaching && !work) {
     let precache = false;
     const cacheKey = `precache-${type}-${id}-${userScopeKey(ctx.userData)}`;
     const cachedNextEpisode = await precacheCache.get(cacheKey, false);

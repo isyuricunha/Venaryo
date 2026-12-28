@@ -1,4 +1,15 @@
 import type { Request } from 'express';
+import {
+  personalWatchRows,
+  personalGroups,
+  groupedPersonalIds,
+} from './personal-catalog-groups.js';
+import { visiblePreviews, workScope } from './catalog-work-projection.js';
+import {
+  mergedEpisode,
+  mergedSeason,
+  metaIsProjected,
+} from './catalog-work-meta.js';
 import { animeSchedule, nearestPremiere } from './anime-schedule.js';
 import {
   buildBoxSetChild,
@@ -66,7 +77,6 @@ import {
   userDataFromRow,
   watchRowEpisode,
   watchRowsAndAirTimesFor,
-  watchRowsFor,
   withTrackerAirTime,
   airTimeOf,
   writeMemoPointer,
@@ -97,6 +107,7 @@ import {
 import {
   readPlaybackMemo,
   getMeta,
+  primeCatalogWork,
   maxVersionsFor,
   resolveMarkerId,
   resolvePlayback,
@@ -145,7 +156,7 @@ async function airedEpisodesOf(
   const meta = pending ? await pending : null;
   const show = meta
     ? showEpisodesOf(meta)
-    : await rememberedShowEpisodes(ctx.scope(), d.t, d.i);
+    : await rememberedShowEpisodes(workScope(ctx), d.t, d.i);
   return show ? airedEpisodeRefs(show, now) : undefined;
 }
 
@@ -156,7 +167,7 @@ export async function caughtUpOn(
 ): Promise<boolean> {
   const aired = await airedEpisodesOf(ctx, d, Date.now());
   if (!aired?.length) return false;
-  const rows = await watchRowsFor(ctx.watch, aired);
+  const rows = await personalWatchRows(ctx, aired);
   return aired.every((ref) => rows.get(itemKeyFor(ref))?.played);
 }
 
@@ -271,7 +282,7 @@ export async function attachUserData(
   }
   if (!keyed.length) return items;
   const episodes = await Promise.all(shows);
-  const rows = await watchRowsFor(ctx.watch, [
+  const rows = await personalWatchRows(ctx, [
     ...keyed.map((k) => k.ref),
     ...episodes.flatMap((refs) => refs ?? []),
   ]);
@@ -370,12 +381,15 @@ export async function itemsFromPreviews(
   ctx: JellyfinRequestContext,
   previews: MetaPreview[],
   opts: {
+    group?: boolean;
     parentId?: string;
     catalog?: { type: string; id: string; name: string };
   } = {}
 ): Promise<JellyfinItem[]> {
   const evidence = await ctx.leafEvidence();
-  const items = previews.map((p) =>
+  const visible =
+    opts.group === false ? previews : await visiblePreviews(ctx, previews);
+  const items = visible.map((p) =>
     buildContentItem(ctx.build, p, {
       parentId: opts.parentId,
       boxset: isBoxsetEntry(p, opts.catalog),
@@ -435,7 +449,13 @@ export async function playlistItem(
   const images = pictured ? ((await recallImages(pictured)) ?? {}) : {};
   return buildPlaylist(
     ctx.build,
-    { ...playlist, count: playlist.items.length },
+    {
+      ...playlist,
+      count: groupedPersonalIds(
+        playlist.items,
+        await personalGroups(ctx, playlist.items)
+      ).length,
+    },
     images
   );
 }
@@ -473,7 +493,7 @@ export async function seasonsForSeries(
 } | null> {
   const meta = await getMeta(ctx, d.t, d.i);
   if (!meta) return null;
-  const seriesItem = buildContentItem(ctx.build, { ...meta, type: d.t });
+  const seriesItem = buildContentItem(ctx.build, meta);
   const groups = groupSeasons(meta, true);
   const seasonRef = (season: number): ContentRef => ({
     kind: 'season',
@@ -482,7 +502,7 @@ export async function seasonsForSeries(
     season,
   });
   const [states, animeIds] = await Promise.all([
-    watchRowsFor(ctx.watch, [
+    personalWatchRows(ctx, [
       ...groups.flatMap((g) => g.videos.map((v) => episodeRef(meta, g, v))),
       ...groups.map((g) => seasonRef(g.season)),
     ]),
@@ -520,13 +540,15 @@ export async function episodesForSeries(
 } | null> {
   const meta = await getMeta(ctx, d.t, d.i);
   if (!meta) return null;
-  const seriesItem = buildContentItem(ctx.build, { ...meta, type: d.t });
+  const seriesItem = buildContentItem(ctx.build, meta);
+  const requested =
+    season == null ? undefined : mergedSeason(meta, d.t, d.i, season);
   const groups = groupSeasons(meta, true).filter(
-    (g) => season == null || g.season === season
+    (g) => requested == null || g.season === requested
   );
   const pairs = groups.flatMap((g) => g.videos.map((v) => ({ g, v })));
   const refs = pairs.map(({ g, v }) => episodeRef(meta, g, v));
-  const states = await watchRowsFor(ctx.watch, refs);
+  const states = await personalWatchRows(ctx, refs);
   const episodes = pairs.map(({ g, v }, i) =>
     buildEpisode(
       ctx.build,
@@ -581,7 +603,7 @@ export async function boxSetChildren(
     baseId: v.id,
     videoId: v.id,
   }));
-  const states = await watchRowsFor(ctx.watch, refs);
+  const states = await personalWatchRows(ctx, refs);
   const children = meta.videos.map((v, i) =>
     buildBoxSetChild(
       ctx.build,
@@ -680,7 +702,9 @@ export async function itemFromDescriptor(
         if (child) return child;
       }
       const base = meta
-        ? { ...meta, id: d.i, type: d.t }
+        ? metaIsProjected(meta)
+          ? meta
+          : { ...meta, id: d.i, type: d.t }
         : ({
             id: d.i,
             type: d.t,
@@ -726,15 +750,30 @@ export async function itemFromDescriptor(
     }
     case 'season': {
       const r = await seasonsForSeries(ctx, d);
-      return r?.seasons.find((s) => s.IndexNumber === d.s) ?? null;
+      return (
+        r?.seasons.find(
+          (s) => s.IndexNumber === mergedSeason(r.meta, d.t, d.i, d.s)
+        ) ?? null
+      );
     }
     case 'episode': {
       const meta = await getMeta(ctx, d.t, d.i);
       if (!meta) return null;
-      const seriesItem = buildContentItem(ctx.build, { ...meta, type: d.t });
+      const seriesItem = buildContentItem(ctx.build, meta);
       const groups = groupSeasons(meta, true);
       // Every season by id first: a bare number can match an earlier one.
+      const proven = mergedEpisode(meta, d);
+      if (metaIsProjected(meta) && !proven) return null;
       const found =
+        (proven
+          ? findVideo(
+              groups,
+              (g, x) =>
+                x.id === proven.id &&
+                g.season === proven.season &&
+                x.episode === proven.episode
+            )
+          : undefined) ??
         findVideo(groups, (_, x) => x.id === d.v) ??
         findVideo(groups, (g, x) => g.season === d.s && x.episode === d.e);
       const group = found?.group ?? {
@@ -752,7 +791,7 @@ export async function itemFromDescriptor(
         opts.playstate ??
         (opts.bare
           ? undefined
-          : (await watchRowsFor(ctx.watch, [contentRefOf(d)])).get(
+          : (await personalWatchRows(ctx, [contentRefOf(d)])).get(
               itemKeyOf(d)
             ));
       return buildEpisode(ctx.build, meta, seriesItem, group, video, row);
@@ -851,7 +890,11 @@ async function watchingPosition(
     .filter((g) => includeZero || g.season !== 0)
     .flatMap((g) => g.videos.map((v) => ({ g, v })));
   const refs = pairs.map(({ g, v }) => episodeRef(meta, g, v));
-  const { rows, airTimes } = await watchRowsAndAirTimesFor(ctx.watch, refs);
+  const tracked = await watchRowsAndAirTimesFor(ctx.watch, refs);
+  const { airTimes } = tracked;
+  const rows = metaIsProjected(meta)
+    ? await personalWatchRows(ctx, refs)
+    : tracked.rows;
   const eps: EpisodeSlot[] = pairs.map(({ g, v }, i) => {
     const key = itemKeyFor(refs[i]);
     const airsAt = airTimes.get(key);
@@ -866,19 +909,31 @@ async function watchingPosition(
     buildEpisode(
       ctx.build,
       meta,
-      (seriesItem ??= buildContentItem(ctx.build, { ...meta, type: d.t })),
+      (seriesItem ??= buildContentItem(ctx.build, meta)),
       slot.group,
       slot.video,
       slot.row
     );
   let from = eps.findLastIndex(slotPlayed);
   if (!last) return { eps, from, build };
-  let idx = last.videoId
-    ? eps.findIndex((e) => e.video.id === last.videoId)
-    : -1;
+  const anchorDescriptor = metaIsProjected(meta)
+    ? descriptorForWatchRow(last)
+    : undefined;
+  const mapped =
+    anchorDescriptor?.k === 'episode' && mergedEpisode(meta, anchorDescriptor);
+  let idx = mapped
+    ? eps.findIndex(
+        (e) =>
+          e.video.id === mapped.id &&
+          e.group.season === mapped.season &&
+          e.video.episode === mapped.episode
+      )
+    : !metaIsProjected(meta) && last.videoId
+      ? eps.findIndex((e) => e.video.id === last.videoId)
+      : -1;
   // A row from another id space can only name its episode by number.
   const at = watchRowEpisode(last);
-  if (idx < 0 && at)
+  if (idx < 0 && at && !metaIsProjected(meta))
     idx = eps.findIndex(
       (e) => e.group.season === at.season && e.video.episode === at.episode
     );
@@ -1150,7 +1205,7 @@ export async function itemForId(
   req: Request,
   ctx: JellyfinRequestContext,
   raw: string,
-  opts: { resolve?: boolean; listed?: boolean } = {}
+  opts: { resolve?: boolean; listed?: boolean; prime?: boolean } = {}
 ): Promise<JellyfinItem | null> {
   const decoded = await decodeForRequest(ctx, raw);
   if (!decoded) return null;
@@ -1193,7 +1248,19 @@ export async function itemForId(
     d.k === 'season' ||
     d.k === 'episode'
   ) {
-    return detailItem(req, ctx, d, { resolve: opts.resolve });
+    if ((!opts.listed || opts.prime) && !(d.k === 'movie' && d.p))
+      await primeCatalogWork(ctx, d);
+    const item = await detailItem(req, ctx, d, { resolve: opts.resolve });
+    if (
+      item &&
+      item.Id !== raw &&
+      (d.k === 'movie' ||
+        d.k === 'series' ||
+        d.k === 'season' ||
+        d.k === 'episode')
+    )
+      item.VenaryoRequestedItemId = raw;
+    return item;
   }
   return itemFromDescriptor(ctx, d);
 }

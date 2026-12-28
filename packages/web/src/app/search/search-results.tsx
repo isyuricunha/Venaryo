@@ -16,7 +16,11 @@ import { IconButton } from '@aiostreams/ui/button';
 import { cn } from '@aiostreams/ui/core/styling';
 import { focusOn, useAction, usingKeys } from '@/lib/input';
 import { formatLocale } from '@/lib/i18n';
-import { titleCards, type TitleCard } from '@/lib/jellyfin/title-cards';
+import {
+  titleCards,
+  titleGrouping,
+  type TitleCard,
+} from '@/lib/jellyfin/title-cards';
 import { useSession } from '@/lib/jellyfin/session';
 import { useServerInfo } from '@/lib/jellyfin/server-info';
 import { settings, useSetting } from '@/lib/settings';
@@ -78,7 +82,8 @@ export function SearchResults({
   onPick,
   empty,
 }: ResultsProps) {
-  const { stock } = useServerInfo();
+  const { stock, features } = useServerInfo();
+  const grouping = titleGrouping(!!features.canonicalTitles, !stock);
   const [filter, setFilter] = React.useState<Kind>('all');
   const [order, setOrder] = React.useState<Order>('relevance');
   const [list, setList] = React.useState(false);
@@ -100,8 +105,8 @@ export function SearchResults({
   const columns = Math.max(2, Math.min(12, Math.round((width + 16) / target)));
   const perPage = list ? (width < 640 ? 4 : 6) : columns * 2;
   const cards = React.useMemo(
-    () => titleCards(titles, !stock),
-    [titles, stock]
+    () => titleCards(titles, grouping),
+    [titles, grouping]
   );
   // People also match aliases and near spellings. Only include names the query can describe.
   const words = nameWords(query);

@@ -7,6 +7,10 @@ import {
   getSimpleTextHash,
 } from '../utils/index.js';
 import { Wrapper } from '../main/wrapper.js';
+import {
+  readCatalogProviderVariants,
+  type CatalogProviderRoute,
+} from '../main/catalog-stream-routes.js';
 import { createDiscoveryRecovery } from '../main/discovery-recovery.js';
 import { hasRetryableDiscoveryFailure } from '../main/discovery-retry.js';
 import {
@@ -87,7 +91,8 @@ class StreamFetcher {
     observe?: DiscoveryObserver,
     refreshAddonInstanceId?: string,
     recoveryScope?: { key: string; retry: boolean },
-    alternateIds?: ReadonlyMap<string, { video: string; primary: boolean }>
+    alternateIds?: ReadonlyMap<string, { video: string; primary: boolean }>,
+    catalogRoutes?: ReadonlyMap<string, CatalogProviderRoute>
   ): Promise<{
     streams: ParsedStream[];
     errors: {
@@ -212,20 +217,27 @@ class StreamFetcher {
           (refreshAddonInstanceId !== undefined &&
             refreshAddonInstanceId === addon.instanceId);
         // Some season providers also accept IMDb and offer more versions there.
-        const primary = route?.primary
-          ? await wrapper
-              .getStreamsWithDiscovery(type, id, fresh)
-              .catch(() => undefined)
-          : undefined;
-        const { streams, incomplete } = primary?.streams.some(
-          (s) => s.type !== constants.ERROR_STREAM_TYPE
-        )
-          ? primary
-          : await wrapper.getStreamsWithDiscovery(
-              type,
-              route?.video ?? id,
-              fresh
-            );
+        const workRoute = catalogRoutes?.get(addon.instanceId ?? '');
+        const primary =
+          !workRoute && route?.primary
+            ? await wrapper
+                .getStreamsWithDiscovery(type, id, fresh)
+                .catch(() => undefined)
+            : undefined;
+        const { streams, incomplete } = workRoute
+          ? await readCatalogProviderVariants<ParsedStream>(
+              { type, videoId: id },
+              workRoute,
+              ({ type: targetType, videoId }) =>
+                wrapper.getStreamsWithDiscovery(targetType, videoId, fresh)
+            )
+          : primary?.streams.some((s) => s.type !== constants.ERROR_STREAM_TYPE)
+            ? primary
+            : await wrapper.getStreamsWithDiscovery(
+                type,
+                route?.video ?? id,
+                fresh
+              );
         const errorStreams = streams.filter(
           (s) => s.type === constants.ERROR_STREAM_TYPE
         );

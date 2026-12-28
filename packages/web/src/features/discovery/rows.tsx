@@ -15,6 +15,7 @@ import { ItemMenu } from '@/components/media/item-menu';
 import { cardImages } from '@/lib/artwork/urls';
 import { href, itemPath } from '@/lib/paths';
 import { itemSubtitle, lacksDetails } from '@/lib/format';
+import { requestedCatalogItems } from '@/lib/jellyfin/catalog-lookup';
 import { useInterests } from './interests';
 import { rank, seedTitles, trendingIds, type Suggestions } from './rank';
 
@@ -33,6 +34,7 @@ function Rows({ views, minutes, viewsFailed }: RowProps) {
   const { client, user } = useSession();
   const key = useKey();
   const interests = useInterests();
+  const canonical = useFeature('canonicalTitles');
   const query = useQuery({
     queryKey: [...key, 'suggestions'],
     queryFn: () => client.get<Suggestions>('/Venaryo/Notices/Suggestions'),
@@ -70,7 +72,21 @@ function Rows({ views, minutes, viewsFailed }: RowProps) {
   const known = details.flatMap((d, i): [BaseItemDto, number][] =>
     d.data ? [[d.data, seeds[i][1]]] : []
   );
-  const recent = suggestions.history.find(
+  const lookedUp = requestedCatalogItems(
+    [...(trending.data?.Items ?? []), ...known.map(([item]) => item)],
+    [...ids, ...seeds.map(([id]) => id)],
+    canonical
+  );
+  const resolveId = (id: string) => lookedUp.get(id)?.Id ?? id;
+  const resolvedSuggestions: Suggestions = {
+    history: suggestions.history.map((entry) => ({
+      ...entry,
+      id: resolveId(entry.id),
+    })),
+    trending: [...new Set(suggestions.trending.map(resolveId))],
+  };
+  const resolvedIds = [...new Set(ids.map(resolveId))];
+  const recent = resolvedSuggestions.history.find(
     (r) => r.played && known.some(([item, w]) => w > 0 && item.Id === r.id)
   );
   const source = known.find(([item]) => item.Id === recent?.id)?.[0];
@@ -79,14 +95,14 @@ function Rows({ views, minutes, viewsFailed }: RowProps) {
   const heads = useLibraryHeads(known.length ? views.slice(0, 4) : [], 36);
   const candidates = [
     ...similar,
-    ...(trending.data?.Items ?? []).filter((i) => !!i.Id && ids.includes(i.Id)),
+    ...ids.flatMap((id) => lookedUp.get(id) ?? []),
     ...heads.flatMap((h) => h.data?.Items ?? []),
   ].filter((i) => !lacksDetails(i));
   const similarIds = new Set(similar.map((i) => i.Id!));
   const all = rank(
     candidates,
-    signals,
-    suggestions,
+    signals.map((entry) => ({ ...entry, item: resolveId(entry.item) })),
+    resolvedSuggestions,
     known,
     similarIds,
     minutes ?? 0,
@@ -109,7 +125,7 @@ function Rows({ views, minutes, viewsFailed }: RowProps) {
     );
   }
   const because = all.filter((i) => similarIds.has(i.Id!)).slice(0, 10);
-  const hot = ids
+  const hot = resolvedIds
     .map((id) => all.find((i) => i.Id === id && !because.includes(i)))
     .filter((item): item is BaseItemDto => !!item);
   const picks = all

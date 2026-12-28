@@ -428,6 +428,14 @@ export function resolveMarkerId(uuid: string, itemId: string): string {
   return mediaSourceId(uuid, `resolve|${itemId}`);
 }
 
+/** Existing Jellyfin item ID for a title, without remembering a descriptor.
+ * Read-only registry lookups must not write arbitrary incoming route IDs. */
+export function lookupCatalogTitleId(
+  d: Extract<ContentDescriptor, { k: 'movie' | 'series' }>
+): string {
+  return tryPack(d) ?? marked(MARK_HASHED, canonicalDescriptor(d));
+}
+
 export function encodeItemId(d: JellyfinDescriptor): string {
   switch (d.k) {
     case 'view':

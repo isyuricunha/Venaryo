@@ -21,6 +21,7 @@ import type { LeafEvidence } from './dto.js';
 import type { Catalog, CollectionType } from './dto.js';
 
 const logger = createLogger('jellyfin');
+const catalogVisibleKey = new WeakMap<MetaPreview, string>();
 
 export function catalogKey(c: Pick<Catalog, 'type' | 'id'>): string {
   return `${c.type}|${c.id}`;
@@ -74,7 +75,16 @@ export function exposedCatalogs(engine: AIOStreams): Catalog[] {
   return ((engine.getCatalogs() ?? []) as Catalog[]).filter(isBrowsable);
 }
 
+export interface CatalogProjectionRow {
+  item: MetaPreview;
+  key?: string;
+}
+export type CatalogPageProjection = (
+  items: readonly MetaPreview[]
+) => Promise<CatalogProjectionRow[]>;
 export interface CatalogPageOptions {
+  /** When present the user's logical works, not raw addons, define page boundaries. */
+  project?: CatalogPageProjection;
   startIndex: number;
   limit: number;
   genre?: string;
@@ -99,6 +109,7 @@ export interface CatalogPageOptions {
 
 /** A page boundary the walk passed through. */
 interface WalkMark {
+  shown?: number;
   index: number;
   skip: number;
   read: number;
@@ -109,6 +120,7 @@ interface WalkMark {
  * boundary at or below its StartIndex rather than counting the catalog again.
  */
 interface WalkTrail {
+  shown?: string[];
   /** Deduped entry keys in order; `keys.slice(0, mark.read)` is that mark's dedupe set. */
   keys: string[];
   marks: WalkMark[];
@@ -135,6 +147,7 @@ function recordLatency(key: string, ms: number) {
 }
 
 interface SearchOptions {
+  project?: CatalogPageProjection;
   signal?: AbortSignal;
   preview?: (items: MetaPreview[]) => Promise<void>;
 }
@@ -230,6 +243,10 @@ async function saveTrail(key: string, trail: WalkTrail): Promise<void> {
     ? {
         keys:
           existing.keys.length > trail.keys.length ? existing.keys : trail.keys,
+        shown:
+          existing.keys.length > trail.keys.length
+            ? existing.shown
+            : trail.shown,
         marks: [...existing.marks, ...trail.marks],
         done: existing.done || trail.done,
       }
@@ -311,15 +328,21 @@ export async function getCatalogPage(
 
   const cursorKey =
     opts.cursorKey && canSkip
-      ? `${opts.cursorKey}|${catalogKey(catalog)}|${opts.genre ?? ''}|${opts.search ?? ''}`
+      ? `${opts.cursorKey}|${catalogKey(catalog)}|${opts.genre ?? ''}|${opts.search ?? ''}${opts.project ? '|works-v1' : ''}`
       : undefined;
   /* Ordered mirror of `seen`, so a boundary can name its own dedupe prefix. */
   const seenKeys: string[] = [];
+  // Keep raw keys for walking the provider's skip pages, and work keys for
+  // counting titles. They represent different things when two aliases landed
+  // on opposite pages (or were excluded by an earlier collection lane).
+  const shown = new Set<string>();
   const marks: WalkMark[] = [];
   if (cursorKey && opts.startIndex > 0) {
     const trail = await walkTrailCache.get(cursorKey).catch(() => undefined);
     const mark = trail && markFor(trail, opts.startIndex);
     if (trail && mark) {
+      for (const key of trail.shown?.slice(0, mark.shown ?? 0) ?? [])
+        shown.add(key);
       offset = mark.index;
       skip = mark.skip;
       read = mark.read;
@@ -387,7 +410,13 @@ export async function getCatalogPage(
       if (!pageSize) pageSize = data.length;
       // Taken before the page is consumed: a mark is only usable by a request
       // whose StartIndex it does not overshoot, so it has to sit on a boundary.
-      if (cursorKey) marks.push({ index: offset, skip: skips[i], read });
+      if (cursorKey)
+        marks.push({
+          index: offset,
+          skip: skips[i],
+          read,
+          ...(opts.project && { shown: shown.size }),
+        });
       const fresh: MetaPreview[] = [];
       let novel = 0;
       for (const item of data) {
@@ -396,12 +425,22 @@ export async function getCatalogPage(
         if (seen.has(key)) continue;
         seen.add(key);
         novel++;
-        if (opts.exclude?.has(key)) continue;
+        if (!opts.project && opts.exclude?.has(key)) continue;
         seenKeys.push(key);
         fresh.push(item);
       }
       read += fresh.length;
-      for (const item of opts.select ? await opts.select(fresh) : fresh) {
+      const selected = opts.select ? await opts.select(fresh) : fresh;
+      const visible: CatalogProjectionRow[] = opts.project
+        ? await opts.project(selected)
+        : selected.map((item) => ({ item }));
+      for (const { item, key } of visible) {
+        if (opts.project) {
+          const workKey = key ?? JSON.stringify([item.type, item.id]);
+          if (shown.has(workKey) || opts.exclude?.has(workKey)) continue;
+          shown.add(workKey);
+          catalogVisibleKey.set(item, workKey);
+        }
         if (offset >= opts.startIndex && offset < wantEnd && offset < cap)
           out.push(item);
         offset++;
@@ -433,13 +472,29 @@ export async function getCatalogPage(
   const done = exhausted || capped;
   const total = done ? Math.min(offset, cap) : offset + opts.limit;
   if (cursorKey && marks.length)
-    await saveTrail(cursorKey, { keys: seenKeys, marks, done });
-  return { items: out, total, hasMore: !done, keys: seenKeys };
+    await saveTrail(cursorKey, {
+      keys: seenKeys,
+      marks,
+      done,
+      ...(opts.project && { shown: [...shown] }),
+    });
+  return {
+    items: out,
+    total,
+    hasMore: !done,
+    keys: opts.project ? [...shown] : seenKeys,
+  };
 }
 
 type MemberOptions = Pick<
   CatalogPageOptions,
-  'startIndex' | 'limit' | 'exactTotal' | 'select' | 'cursorKey' | 'signal'
+  | 'startIndex'
+  | 'limit'
+  | 'exactTotal'
+  | 'select'
+  | 'cursorKey'
+  | 'signal'
+  | 'project'
 > & {
   /** A source known to hold none of these is passed over unread. */
   kinds?: ContentKind[];
@@ -524,7 +579,17 @@ export async function collectionMembers(
       return true;
     }
   );
-  const kept = opts.select ? await opts.select(listed) : listed;
+  const selected = opts.select ? await opts.select(listed) : listed;
+  let kept = selected;
+  if (opts.project) {
+    seen.clear();
+    kept = (await opts.project(selected)).flatMap(({ item, key }) => {
+      const groupKey = key ?? JSON.stringify([item.type, item.id]);
+      if (seen.has(groupKey)) return [];
+      seen.add(groupKey);
+      return [item];
+    });
+  }
   const sources = meta.collection?.sources ?? [];
   const merge = meta.collection?.merge;
   const page =
@@ -607,6 +672,7 @@ async function membersInTurn(
       genre: source.genre ?? undefined,
       exactTotal: opts.exactTotal,
       select: opts.select,
+      project: opts.project,
       cursorKey: opts.cursorKey,
       exclude: seen,
       signal: opts.signal,
@@ -670,6 +736,7 @@ async function mixedMembers(
       genre: lane.genre,
       exactTotal: opts.exactTotal,
       select: opts.select,
+      project: opts.project,
       cursorKey: opts.cursorKey && `${opts.cursorKey}|mixed`,
       signal: opts.signal,
     }).catch(() => null);
@@ -698,7 +765,9 @@ async function mixedMembers(
     }
     const item = lane.items[lane.at++];
     if (++taken === run) pass();
-    const key = `${item.type}|${item.id}`;
+    const key = opts.project
+      ? (catalogVisibleKey.get(item) ?? JSON.stringify([item.type, item.id]))
+      : `${item.type}|${item.id}`;
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(item);
@@ -1154,7 +1223,8 @@ async function searchEach(
         engine,
         snapshot,
         limit,
-        groupTitles
+        groupTitles,
+        options.project
       );
       if (!options.signal?.aborted && items.length && completed < jobs.length) {
         frames++;
@@ -1218,8 +1288,15 @@ async function searchEach(
   clearTimeout(timer);
   await publishing;
   if (options.signal?.aborted) return [];
-  const results = await combineSearchResults(engine, lists, limit, groupTitles);
-  if (!groupTitles || options.signal?.aborted) return results;
+  const results = await combineSearchResults(
+    engine,
+    lists,
+    limit,
+    groupTitles,
+    options.project
+  );
+  if (!groupTitles || options.project || options.signal?.aborted)
+    return results;
   return mergeAnimeSeasons(engine, results).catch(() => results);
 }
 
@@ -1227,7 +1304,8 @@ async function combineSearchResults(
   engine: AIOStreams,
   lists: MetaPreview[][],
   limit: number,
-  groupTitles: boolean
+  groupTitles: boolean,
+  project?: CatalogPageProjection
 ): Promise<MetaPreview[]> {
   const seen = new Set<string>();
   const out: MetaPreview[] = [];
@@ -1246,6 +1324,10 @@ async function combineSearchResults(
     }
     if (drained) break;
   }
+  // Keep every underlying descriptor until the shared registry retained it.
+  // A title's combined declared provider coverage is not episode coverage.
+  if (groupTitles && project)
+    return (await project(out)).slice(0, limit).map((row) => row.item);
   return groupTitles
     ? deduplicateSearchPreviews(
         out,

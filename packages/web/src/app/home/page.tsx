@@ -2,7 +2,7 @@ import { DiscoverRows } from '@/features/discovery/rows';
 import { t } from '@lingui/core/macro';
 import { Trans } from '@lingui/react/macro';
 import React from 'react';
-import { titleCards } from '@/lib/jellyfin/title-cards';
+import { titleCards, titleGrouping } from '@/lib/jellyfin/title-cards';
 import { BiCalendar, BiHistory, BiTv } from 'react-icons/bi';
 import { Button } from '@aiostreams/ui/button';
 import { Badge } from '@aiostreams/ui/badge';
@@ -123,7 +123,7 @@ export function HomePage() {
   const heroViews = viewIds.flatMap((id) => all.find((v) => v.Id === id) ?? []);
   const heads = useLibraryHeads(heroViews, HERO_ITEMS);
   const headOf = new Map(heroViews.map((view, i) => [view.Id, heads[i]]));
-  const { stock } = useServerInfo();
+  const { stock, features } = useServerInfo();
   const heroItems = titleCards(
     interleave(
       sources.map((s) =>
@@ -135,7 +135,7 @@ export function HomePage() {
       ),
       HERO_MAX
     ),
-    !stock
+    titleGrouping(!!features.canonicalTitles, !stock)
   ).map(({ item }) => item);
   const heroLoading =
     views.isLoading ||

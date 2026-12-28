@@ -7,6 +7,13 @@ import { Modal } from '@aiostreams/ui/modal';
 import { cn } from '@aiostreams/ui/core/styling';
 import { useMediaQuery } from '@aiostreams/ui/hooks/media-query';
 import { currentHost } from '@/lib/hosts';
+import { useQuery } from '@tanstack/react-query';
+import {
+  requestedCatalogItems,
+  canonicalChildId,
+} from '@/lib/jellyfin/catalog-lookup';
+import { useKey } from '@/lib/jellyfin/queries';
+import { useFeature } from '@/lib/jellyfin/server-info';
 import { useSession } from '@/lib/jellyfin/session';
 import { useEpisodes, useSeasons, openingSeason } from '@/lib/jellyfin/queries';
 import { posterUrl } from '@/lib/artwork/urls';
@@ -23,10 +30,40 @@ import {
 import { ItemMenu } from '@/components/media/item-menu';
 import { SeasonPills } from '@/components/media/season-pills';
 import { RatingButton } from './rating';
-import type { BaseItemDto } from '@/lib/jellyfin/types';
+import type { BaseItemDto, BaseItemDtoQueryResult } from '@/lib/jellyfin/types';
 import { navWait, tab, tabList } from '@/lib/input';
 import { CachedImage } from '@/components/cached-image';
 import { Section } from './section';
+
+/** Only old links need a lookup; ordinary title navigation does not make an
+ * extra request. Limit the batch to the two selectors from the active route. */
+function useLegacyAnchors(
+  seriesId: string,
+  seasonId: string | undefined,
+  episodeId: string | undefined
+) {
+  const { client, user } = useSession();
+  const ids = [seasonId, episodeId].filter(
+    (id): id is string =>
+      !!id &&
+      /^(?:[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.test(id)
+  );
+  const key = useKey();
+  return useQuery({
+    queryKey: [...key, 'canonical-title-anchors', seriesId, ids],
+    enabled: ids.length > 0,
+    queryFn: async ({ signal }) => {
+      const result = await client.get<BaseItemDtoQueryResult>(
+        '/Items',
+        { userId: user.Id, Ids: ids.join(',') },
+        signal
+      );
+      return requestedCatalogItems(result.Items ?? [], ids, true);
+    },
+    retry: false,
+    staleTime: 300000,
+  });
+}
 
 export function Seasons({
   series,
@@ -51,7 +88,24 @@ export function Seasons({
   React.useEffect(() => {
     if (!chosen && settled && fallback) setChosen(fallback);
   }, [chosen, settled, fallback]);
-  const seasonId = chosen ?? fallback;
+  const canonical = useFeature('canonicalTitles');
+  const requestedSeason = chosen ?? fallback;
+  const legacySeason =
+    canonical &&
+    requestedSeason &&
+    seasons.isSuccess &&
+    !list.some((s) => s.Id === requestedSeason)
+      ? requestedSeason
+      : undefined;
+  // Resolve the episode in the same batch when the supplied season is an alias.
+  const routeAliases = useLegacyAnchors(
+    series.Id!,
+    legacySeason,
+    legacySeason ? focusEpisodeId : undefined
+  );
+  const seasonId =
+    canonicalChildId(requestedSeason, list, routeAliases.data, 'Season') ??
+    (legacySeason && routeAliases.isFetching ? undefined : requestedSeason);
   const pick = React.useCallback(
     (id: string) => {
       setChosen(id);
@@ -90,16 +144,30 @@ export function Seasons({
       )}
     </p>
   );
-  const focusIndex = focusEpisodeId
-    ? items.findIndex((e) => e.Id === focusEpisodeId)
-    : -1;
+  const legacyEpisode =
+    canonical &&
+    focusEpisodeId &&
+    episodes.isSuccess &&
+    !items.some((episode) => episode.Id === focusEpisodeId) &&
+    !legacySeason
+      ? focusEpisodeId
+      : undefined;
+  const episodeAlias = useLegacyAnchors(series.Id!, undefined, legacyEpisode);
+  const focusId =
+    canonicalChildId(
+      focusEpisodeId,
+      items,
+      routeAliases.data ?? episodeAlias.data,
+      'Episode'
+    ) ?? focusEpisodeId;
+  const focusIndex = focusId ? items.findIndex((e) => e.Id === focusId) : -1;
 
   const focused = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
     if (episodes.data && focusEpisodeId) {
       focused.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
-  }, [episodes.data, focusEpisodeId]);
+  }, [episodes.data, focusEpisodeId, focusId]);
 
   return (
     <Section name="episodes" title={ownPosters ? undefined : t`Episodes`}>
@@ -151,7 +219,7 @@ export function Seasons({
                 <EpisodeCard
                   key={episode.Id}
                   episode={episode}
-                  highlighted={episode.Id === focusEpisodeId}
+                  highlighted={episode.Id === focusId}
                 />
               ))}
             </MediaRow>
@@ -164,8 +232,8 @@ export function Seasons({
       ) : (
         <EpisodeList
           episodes={items}
-          highlightId={focusEpisodeId}
-          anchorId={focusEpisodeId}
+          highlightId={focusId}
+          anchorId={focusId}
           anchorRef={focused}
           columns
         />

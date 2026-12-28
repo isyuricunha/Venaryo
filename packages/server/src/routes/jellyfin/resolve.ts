@@ -1,4 +1,26 @@
 import type { DiscoveryObserver } from '@aiostreams/core';
+import { catalogWorkStreams } from './catalog-work-streams.js';
+import {
+  catalogWorkDiscoveryEligible,
+  catalogWorkFor,
+  projectCatalogWorks,
+  searchCatalogs,
+  type CatalogWork,
+} from '@aiostreams/core';
+import {
+  metaIsProjected,
+  mergedEpisode,
+  composeCatalogMeta,
+  catalogPlayTargets,
+  catalogDescriptorAliases,
+  type WorkPlayTarget,
+} from './catalog-work-meta.js';
+import {
+  catalogProjectionFor,
+  workScope,
+  stateWork,
+  resetStateWorks,
+} from './catalog-work-projection.js';
 import { matchesHeaderMediatedId } from './venaryo-native-policy.js';
 import {
   createRenewalBudget,
@@ -66,30 +88,170 @@ export function getMeta(
   return pending;
 }
 
+const rawMetas = new WeakMap<
+  JellyfinRequestContext,
+  Map<string, Promise<ParsedMeta | null>>
+>();
+function readRawMeta(
+  ctx: JellyfinRequestContext,
+  type: string,
+  id: string
+): Promise<ParsedMeta | null> {
+  let map = rawMetas.get(ctx);
+  if (!map) rawMetas.set(ctx, (map = new Map()));
+  const key = JSON.stringify([type, id]);
+  let value = map.get(key);
+  if (!value) {
+    value = ctx
+      .engine()
+      .then((engine) => engine.getMeta(type, id))
+      .then((res) => res.data ?? null)
+      .catch(() => null);
+    map.set(key, value);
+  }
+  return value;
+}
+function needsComposition(work: CatalogWork) {
+  return (
+    work.members.length > 1 ||
+    (work.primary.numbering === 'entry' &&
+      ((work.primary.season ?? 1) > 1 || (work.primary.firstEpisode ?? 1) > 1))
+  );
+}
 async function fetchMeta(
   ctx: JellyfinRequestContext,
   type: string,
   id: string
 ): Promise<ParsedMeta | null> {
-  const engine = await ctx.engine();
-  try {
-    const res = await engine.getMeta(type, id);
-    if (!res.data) return null;
-    if (
-      type !== 'movie' &&
-      res.data.videos?.length &&
-      !hasProgrammeVideos(res.data)
-    ) {
-      rememberShowEpisodes(ctx.scope(), type, id, res.data);
+  const raw = () => readRawMeta(ctx, type, id);
+  // Never expand an unknown input just because an addon repeats its title.
+  const work = await catalogWorkFor(workScope(ctx), type, id).catch(() => null);
+  let meta: ParsedMeta | null = null;
+  if (work && needsComposition(work)) {
+    const rows = [];
+    // Fixed batches bound metadata concurrency on a canonical detail.
+    // Load only descriptors proved by this viewer's configured catalogs.
+    for (let i = 0; i < work.members.length; i += 4) {
+      const result = await Promise.all(
+        work.members.slice(i, i + 4).map(async (member) => {
+          const meta = await readRawMeta(ctx, member.type, member.id);
+          return meta ? { member, meta } : null;
+        })
+      );
+      rows.push(...result.filter((x) => x !== null));
     }
-    return res.data;
-  } catch (error) {
-    logger.debug(
-      { type, id, err: error instanceof Error ? error.message : String(error) },
-      'meta failed'
-    );
-    return null;
+    meta = composeCatalogMeta(work, rows);
   }
+  meta ??= await raw();
+  if (
+    meta &&
+    type !== 'movie' &&
+    meta.videos?.length &&
+    !hasProgrammeVideos(meta)
+  ) {
+    rememberShowEpisodes(workScope(ctx), type, id, meta);
+    if (metaIsProjected(meta) && (meta.type !== type || meta.id !== id))
+      rememberShowEpisodes(workScope(ctx), meta.type, meta.id, meta);
+  }
+  return meta;
+}
+// Cold/fresh links may arrive before any shelf was visited in this scope.
+// One bounded authenticated catalog lookup can find real siblings; the query
+// text is only used for discovery, never as evidence that two entries match.
+const primeRuns = new Map<string, { until: number; promise: Promise<void> }>();
+export async function primeCatalogWork(
+  ctx: JellyfinRequestContext,
+  d: { t: string; i: string }
+): Promise<void> {
+  if (!['series', 'anime', 'movie'].includes(d.t)) return;
+  const scope = workScope(ctx);
+  const engine = await ctx.engine();
+  let work: CatalogWork | null = await catalogWorkFor(scope, d.t, d.i).catch(
+    () => null
+  );
+  if (work && work.members.length > 1) {
+    const known = ctx.metas.get(d.t + '|' + d.i);
+    if (known) {
+      const prior = await known;
+      if (!prior || !metaIsProjected(prior)) ctx.metas.delete(d.t + '|' + d.i);
+    }
+    return;
+  }
+  const raw = await readRawMeta(ctx, d.t, d.i);
+  if (
+    !raw ||
+    raw.id !== d.i ||
+    raw.type !== d.t ||
+    raw.collection ||
+    hasProgrammeVideos(raw)
+  )
+    return;
+  const term = raw.name?.trim();
+  if (!term || term.length > 180) return;
+  if (!work) {
+    const projected = await projectCatalogWorks(
+      scope,
+      [{ ...raw, type: d.t, id: d.i }],
+      engine
+    ).catch(() => []);
+    work = projected[0]?.work ?? null;
+  }
+  if (!work && !catalogWorkDiscoveryEligible(raw)) return;
+  if (work && work.members.length > 1) {
+    ctx.metas.delete(d.t + '|' + d.i);
+    resetStateWorks(ctx);
+    return;
+  }
+  const key = getSimpleTextHash(JSON.stringify([scope, work?.key ?? d.i]));
+  const now = Date.now();
+  let entry = primeRuns.get(key);
+  if (!entry || entry.until <= now) {
+    if (primeRuns.size >= 2048) {
+      for (const [k, e] of primeRuns) if (e.until <= now) primeRuns.delete(k);
+      if (primeRuns.size >= 2048) return;
+    }
+    // Give the same partial work an opportunity to learn new aliases later,
+    // without searching again on every open or fetching a single byte of video.
+    const signal = AbortSignal.timeout(3500);
+    const lookup = searchCatalogs(engine, term, 48, undefined, ctx.userData, {
+      signal,
+      preview: async () => {},
+      project: catalogProjectionFor(ctx),
+    }).then(() => {});
+    const promise = Promise.race([
+      lookup,
+      new Promise<void>((resolve) =>
+        signal.addEventListener('abort', () => resolve(), { once: true })
+      ),
+    ]).catch(() => {});
+    entry = { until: now + 300000, promise };
+    primeRuns.set(key, entry);
+  }
+  await entry.promise;
+  // A yearless release may not be returned by search. Re-check the original
+  // packet after searchable siblings have supplied their candidate evidence.
+  if (!work) await projectCatalogWorks(scope, [raw], engine).catch(() => []);
+
+  resetStateWorks(ctx);
+  ctx.metas.delete(d.t + '|' + d.i);
+}
+export async function catalogStateAliases(
+  ctx: JellyfinRequestContext,
+  d: ContentDescriptor
+): Promise<
+  | { representative: ContentDescriptor; aliases: ContentDescriptor[] }
+  | undefined
+> {
+  if (d.k === 'boxset' || (d.k === 'movie' && d.p)) return;
+  const work = await stateWork(ctx, d.t, d.i);
+  if (!work || !needsComposition(work)) return;
+  if (d.k === 'movie' || d.k === 'series')
+    return {
+      representative: { ...d, t: work.primary.type, i: work.primary.id },
+      aliases: work.members.map((m) => ({ ...d, t: m.type, i: m.id })),
+    };
+  const meta = await getMeta(ctx, d.t, d.i);
+  return meta ? catalogDescriptorAliases(meta, d) : undefined;
 }
 
 /** Episodes, catch-up and collection children do not inherit a parent channel. */
@@ -139,6 +301,7 @@ export interface PlayTarget {
   videoId: string;
   runtimeMs?: number;
   streams?: ParsedStream[];
+  catalogTargets?: WorkPlayTarget[];
 }
 
 type MetaVideo = NonNullable<ParsedMeta['videos']>[number] &
@@ -154,18 +317,33 @@ export async function playTargetFor(
 ): Promise<PlayTarget | null> {
   if (d.k === 'episode') {
     const meta = await getMeta(ctx, d.t, d.i).catch(() => null);
-    const video = meta?.videos?.find((v) => v.id === d.v) as
-      MetaVideo | undefined;
+    const video = (
+      meta && metaIsProjected(meta)
+        ? mergedEpisode(meta, d)
+        : meta?.videos?.find((v) => v.id === d.v)
+    ) as MetaVideo | undefined;
     // A channel's programme runs from its start to its end.
     const aired =
       Date.parse(String(video?.endTime)) - Date.parse(String(video?.startTime));
+    const proven = meta ? catalogPlayTargets(meta, d) : undefined;
+    if (meta && metaIsProjected(meta) && !proven?.length) {
+      // A coordinate alone does not authorize resolving another descriptor.
+      // If upstream metadata changed, a legacy opaque ID still works when
+      // the exact original metadata continues to declare it.
+      const original = await readRawMeta(ctx, d.t, d.i);
+      if (!original?.videos?.some((v) => v.id === d.v)) return null;
+    }
+    const own =
+      proven?.find((t) => t.videoId === d.v && t.type === d.t) ??
+      proven?.find((t) => t.videoId === d.v);
     return {
-      type: d.t,
+      type: own?.type ?? d.t,
       videoId: d.v,
+      catalogTargets: proven,
       runtimeMs:
         parseRuntimeMs(video?.runtime) ??
         (aired > 0 ? aired : parseRuntimeMs(meta?.runtime)),
-      streams: video?.streams ?? undefined,
+      streams: proven ? own?.streams : (video?.streams ?? undefined),
     };
   }
   if (d.k === 'movie') {
@@ -185,6 +363,7 @@ export async function playTargetFor(
     return {
       type: d.t,
       videoId,
+      catalogTargets: meta ? catalogPlayTargets(meta, d) : undefined,
       runtimeMs,
       streams: video?.streams ?? undefined,
     };
@@ -524,31 +703,26 @@ async function resolveUncached(
     liveContent && stream.type !== 'live'
       ? { ...stream, type: constants.LIVE_STREAM_TYPE }
       : stream;
-  const inline = (target.streams ?? []) as ParsedStream[];
-  const ownPlayable = inline.filter((s) => isPlayable(s, FULL_SUPPORT));
-  const streamsRes = ownPlayable.length
-    ? undefined
-    : refresh || observeDiscovery || refreshAddonInstanceId
-      ? await engine.getStreams(target.videoId, target.type, false, {
-          ...(refresh && { bypassPipelineCache: true }),
-          ...(observeDiscovery && { observeDiscovery }),
-          ...(scope !== undefined &&
-            observeDiscovery &&
-            !refreshAddonInstanceId && {
-              discoveryRecoveryScope: getSimpleTextHash(
-                JSON.stringify([scope, ctx.profile.id ?? '', ctx.token])
-              ),
-            }),
-          ...(refreshAddonInstanceId && { refreshAddonInstanceId }),
-        })
-      : await engine.getStreams(target.videoId, target.type);
-  const all = (
-    ownPlayable.length ? inline : (streamsRes?.data?.streams ?? [])
-  ) as ParsedStream[];
+  const { all, streamsRes, streamContext } = await catalogWorkStreams(
+    engine,
+    target,
+    target.catalogTargets ?? [],
+    {
+      ...(refresh && { bypassPipelineCache: true }),
+      ...(observeDiscovery && { observeDiscovery }),
+      ...(scope !== undefined &&
+        observeDiscovery &&
+        !refreshAddonInstanceId && {
+          discoveryRecoveryScope: getSimpleTextHash(
+            JSON.stringify([scope, ctx.profile.id ?? '', ctx.token])
+          ),
+        }),
+      ...(refreshAddonInstanceId && { refreshAddonInstanceId }),
+    }
+  );
   const playable = all.filter((s) => isPlayable(s, FULL_SUPPORT));
   const addonSubtitles: SubtitleTrack[] = [];
 
-  const streamContext = engine.getStreamContext();
   const formatter = streamContext
     ? createFormatter(streamContext.toFormatterContext(playable))
     : null;

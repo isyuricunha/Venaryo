@@ -6,6 +6,7 @@ import {
   closeWatchSession,
   encodeItemId,
   getWatchStateProvider,
+  itemKeyFor,
   watchIdentityFor,
   openWatchSession,
   playedThrough,
@@ -44,7 +45,7 @@ import {
   reportRating,
 } from './handoff.js';
 import { pickSource } from './playback.js';
-import { readPlaybackMemo } from './resolve.js';
+import { catalogStateAliases, readPlaybackMemo } from './resolve.js';
 import { playbackLogs } from './venaryo-playback-log-runtime.js';
 
 const router: Router = Router({ mergeParams: true });
@@ -715,7 +716,29 @@ async function setFavorite(
 ) {
   const item = await itemFromDescriptor(ctx, d).catch(() => null);
   const ref = contentRefOf(d);
-  await getWatchStateProvider().record(ctx.watch, {
+  const provider = getWatchStateProvider();
+  // A legacy alias may have been saved before the catalog learned that it
+  // is this work. Clear only existing favorites owned by this viewer.
+  if (!favorite && typeof ctx.scope === 'function') {
+    const family = await catalogStateAliases(ctx, d).catch(() => undefined);
+    if (family && family.aliases.length <= 64) {
+      const keys = [family.representative, ...family.aliases]
+        .filter((member) => member.k === d.k)
+        .map((member) => itemKeyFor(contentRefOf(member)));
+      const primary = itemKeyFor(ref);
+      const held = await provider.getMany(
+        ctx.watch,
+        [...new Set(keys)].filter((k) => k !== primary)
+      );
+      for (const row of held.values())
+        if (row.favorite)
+          await provider.record(ctx.watch, {
+            type: 'unfavorite',
+            identity: row,
+          });
+    }
+  }
+  await provider.record(ctx.watch, {
     type: favorite ? 'favorite' : 'unfavorite',
     identity: await watchIdentityFor(ref),
     snapshot: snapshotOf(item),
