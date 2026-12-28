@@ -57,6 +57,8 @@ class DownloadAdmissionTest {
 
     @Test fun diagnosticsNeverIncludeUnknownExceptionMessage() {
         assertEquals("http_404", downloadFailureReason(Failed("The server answered 404")))
+        assertEquals("service_busy", downloadFailureReason(Failed(DOWNLOAD_BUSY)))
+        assertEquals(DOWNLOAD_BUSY, safeDownloadError(Failed(DOWNLOAD_BUSY)))
         assertEquals("upstream_http_403", downloadFailureReason(Failed("Source denied access (HTTP 403)")))
         assertEquals("local_storage", downloadFailureReason(Failed("Could not save private-title.mp4")))
         assertEquals("local_or_unknown", downloadFailureReason(Exception("secret fixture text")))

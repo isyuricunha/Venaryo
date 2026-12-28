@@ -154,6 +154,14 @@ internal class Fetcher(private val userAgent: String) {
                 .build()
             val response = manual.newCall(request).execute()
             if (!response.isRedirect) {
+                // The native host uses a session API key on these exact
+                // first-party routes. A provider or any redirect cannot
+                // turn its own backoff into a global download failure.
+                if (hop == 0 && firstPartyDownload(initial) && response.code == 503 &&
+                    !response.headers("Retry-After").singleOrNull().isNullOrBlank()) {
+                    response.close()
+                    throw Failed(DOWNLOAD_BUSY)
+                }
                 return Reached(response, resource, offset,
                     marked && !sameOrigin(initial,address) && !downloadEndpoint(address))
             }
@@ -191,6 +199,14 @@ internal class Fetcher(private val userAgent: String) {
 
     private fun downloadEndpoint(url: HttpUrl): Boolean =
         Regex("(?i)/Items/[^/]+/(Download|File)/?$").containsMatchIn(url.encodedPath)
+
+    private fun firstPartyDownload(url: HttpUrl): Boolean =
+        (downloadEndpoint(url) ||
+            Regex("(?i)/Venaryo/Downloads/[^/]+/File/?$").containsMatchIn(url.encodedPath)) &&
+            url.queryParameterNames.any { name ->
+                name.lowercase() in setOf("apikey", "api_key") &&
+                    !url.queryParameterValues(name).singleOrNull().isNullOrBlank()
+            }
 
     internal fun headerScope(url: HttpUrl, headers: Map<String,String>): String? {
         val normalized = sortedMapOf<String, String>()

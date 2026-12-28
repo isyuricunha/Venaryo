@@ -150,6 +150,36 @@ class FetcherTest {
         }finally{dir.deleteRecursively()}
     }
 
+    @Test fun firstPartyBusyNeverConfusesRedirectedProviderBackoff() {
+        val dir = createTempDirectory("venaryo-busy-fixture-").toFile()
+        try {
+            val busy = Triple("503 Service Unavailable", "Retry-After: 1\r\nContent-Length: 0\r\n", byteArrayOf())
+            val fetcher = Fetcher("Fixture")
+            for (path in listOf("/Items/test/Download", "/Items/test/File", "/Venaryo/Downloads/job/File")) {
+                val (origin, requests) = capture(listOf(busy))
+                val outcome = runCatching {
+                    fetcher.fetch("$origin$path?ApiKey=first-party-fixture", emptyMap(), File(dir,"busy.mp4"), AtomicBoolean(), true) { _, _ -> }
+                }
+                assertEquals(DOWNLOAD_BUSY, outcome.exceptionOrNull()?.message)
+                assertTrue(receive(requests).contains("apikey=first-party-fixture"))
+                assertEquals(DOWNLOAD_BUSY, safeDownloadError(outcome.exceptionOrNull() as Exception))
+                assertFalse(File(dir,"busy.mp4").exists())
+            }
+            val (upstream, upstreamRequests) = capture(List(3) { busy })
+            val redirect = Triple("302 Found", "Location: $upstream/file\r\nX-Venaryo-Download-Source: 1\r\nContent-Length: 0\r\n", byteArrayOf())
+            val (origin, requests) = capture(List(3) { redirect })
+            val outcome = runCatching {
+                fetcher.fetch("$origin/Items/test/Download?ApiKey=first-party-fixture", emptyMap(), File(dir,"upstream.mp4"), AtomicBoolean(), true) { _, _ -> }
+            }
+            assertEquals("The server answered 503", outcome.exceptionOrNull()?.message)
+            repeat(3) {
+                assertTrue(receive(requests).contains("apikey=first-party-fixture"))
+                assertFalse(receive(upstreamRequests).contains("apikey="))
+            }
+            assertFalse(File(dir,"upstream.mp4").exists())
+        } finally { dir.deleteRecursively() }
+    }
+
     @Test fun attestedHeaderScopeSeparatesAuthAndProviderAndDoesNotRestoreAfterBounce() {
         val headers=mapOf("Authorization" to "fixture auth", "Cookie" to "fixture=cookie", "X-Fixture-Key" to "secret-only-fixture")
         val fetcher=Fetcher("Fixture")

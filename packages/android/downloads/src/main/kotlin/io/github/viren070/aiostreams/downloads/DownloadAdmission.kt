@@ -9,6 +9,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 internal const val DOWNLOAD_REJECTED = "Download request rejected"
+internal const val DOWNLOAD_BUSY = "Download service temporarily busy"
 
 internal fun validDownloadId(id: String) =
     id.isNotEmpty() && id.length <= 64 && id.all { it.isLetterOrDigit() || it in "-_" }
@@ -76,6 +77,7 @@ internal fun downloadFailureReason(error: Exception): String {
     val message = error.message.orEmpty()
     return when {
         Regex("^The server answered [1-5][0-9]{2}$").matches(message) -> "http_" + message.takeLast(3)
+        message == DOWNLOAD_BUSY -> "service_busy"
         message == "Source denied access (HTTP 403)" -> "upstream_http_403"
         message == "Source returned no downloadable media" || message == "Source returned an invalid media body" -> "invalid_media"
         message == "Source range was invalid" -> "invalid_range"
@@ -104,7 +106,7 @@ internal fun safeDownloadError(message: String?): String {
             "Could not read download file", "Could not open download file",
             "Could not save download identity", "Could not write download file",
             "Could not remove download identity", "Could not save download file",
-            "Could not access download file", DOWNLOAD_REJECTED,
+            "Could not access download file", DOWNLOAD_REJECTED, DOWNLOAD_BUSY,
             "this app can't download torrents or usenet releases",
         ) -> reason
         reason.lowercase() in setOf("the answer ended early", "timed out", "timeout", "unexpected eof") -> reason
