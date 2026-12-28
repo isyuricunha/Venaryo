@@ -34,6 +34,7 @@ export const to = {
   search: (term?: string) =>
     term ? `/search?q=${encodeURIComponent(term)}` : '/search',
   recommendations: '/discover?section=for-you',
+  following: '/discover?section=following',
   discover: (
     viewId?: string,
     opts: { genre?: string; kind?: string; filter?: string; sort?: string } = {}

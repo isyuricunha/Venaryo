@@ -8,6 +8,7 @@ import { needsGenre, useViews } from '@/lib/jellyfin/queries';
 import { useFeature } from '@/lib/jellyfin/server-info';
 import { navigate, to } from '@/lib/paths';
 import { recommendationMinuteLimits } from '@/lib/route-search';
+import { FollowingLink } from './following';
 
 const LIMITS = [0, ...recommendationMinuteLimits] as const;
 
@@ -40,14 +41,17 @@ export function RecommendationsPage({ minutes }: { minutes: number }) {
       <PageHeader
         title={t`Picked for you`}
         actions={
-          <Button
-            size="sm"
-            intent="gray-subtle"
-            className="rounded-full"
-            onClick={() => navigate(to.discover())}
-          >
-            {t`Catalog`}
-          </Button>
+          <>
+            <FollowingLink />
+            <Button
+              size="sm"
+              intent="gray-subtle"
+              className="rounded-full"
+              onClick={() => navigate(to.discover())}
+            >
+              {t`Catalog`}
+            </Button>
+          </>
         }
       />
       {!supported ? (

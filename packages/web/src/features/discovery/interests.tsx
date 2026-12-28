@@ -67,11 +67,11 @@ function useChange(item?: string) {
     onError: () => {
       toast.error(t`Could not save preferences. Try again.`);
     },
-    onSuccess: async () => {
+    onSuccess: async (_result, action) => {
+      const queries = ['interests', 'notices'];
+      if (action.action === 'follow') queries.push('upcoming', 'calendar');
       await Promise.all(
-        ['interests', 'notices'].map((k) =>
-          cache.invalidateQueries({ queryKey: [...key, k] })
-        )
+        queries.map((k) => cache.invalidateQueries({ queryKey: [...key, k] }))
       );
     },
   });

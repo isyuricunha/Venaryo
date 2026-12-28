@@ -999,6 +999,7 @@ msgid "Cache size"
 msgstr "缓存大小"
 
 #: src/app/calendar/page.tsx
+#: src/app/discover/following.tsx
 #: src/app/settings/apps.tsx
 #: src/app/settings/interface.tsx
 #: src/components/shell/layout.tsx
@@ -1041,6 +1042,7 @@ msgstr "投放"
 msgid "Casual"
 msgstr "休闲"
 
+#: src/app/discover/following.tsx
 #: src/app/discover/page.tsx
 #: src/app/discover/recommendations.tsx
 msgid "Catalog"
@@ -1489,6 +1491,7 @@ msgstr "无法加载你的目录"
 msgid "Could not load your favourites"
 msgstr "无法加载你的收藏"
 
+#: src/app/discover/following.tsx
 #: src/features/discovery/interests.tsx
 msgid "Could not load your preferences."
 msgstr ""
@@ -2012,6 +2015,7 @@ msgstr "请输入密码。"
 msgid "Episode {number}"
 msgstr "第 {number} 集"
 
+#: src/app/discover/following.tsx
 #: src/features/discovery/interests.tsx
 msgid "Episode alerts"
 msgstr ""
@@ -2205,6 +2209,10 @@ msgstr "浮动胶囊标签"
 msgid "Folder"
 msgstr "文件夹"
 
+#: src/app/discover/following.tsx
+msgid "Follow a series or anime to see it here."
+msgstr ""
+
 #: src/features/discovery/interests.tsx
 msgid "Follow a series to receive alerts here when a new episode matches both filters. Enable device notifications above for background alerts."
 msgstr ""
@@ -2213,6 +2221,7 @@ msgstr ""
 msgid "Follow series"
 msgstr ""
 
+#: src/app/discover/following.tsx
 #: src/features/discovery/interests.tsx
 msgid "Following"
 msgstr ""
@@ -2874,6 +2883,7 @@ msgstr "正在加载"
 msgid "Loading notices…"
 msgstr ""
 
+#: src/app/discover/following.tsx
 #: src/app/discover/recommendations.tsx
 #: src/app/settings/_components/version-settings.tsx
 #: src/app/settings/streaming.tsx
@@ -3193,6 +3203,7 @@ msgstr "新建播放列表"
 msgid "Newest first"
 msgstr ""
 
+#: src/app/discover/following.tsx
 #: src/app/search/search-results.tsx
 #: src/features/notices/inbox.tsx
 #: src/features/player/controls.tsx
@@ -3414,6 +3425,7 @@ msgstr "正常速度"
 msgid "Not aired yet"
 msgstr "尚未检查。"
 
+#: src/app/discover/following.tsx
 #: src/app/discover/recommendations.tsx
 #: src/lib/playback/video.ts
 msgid "Not available"
@@ -3707,6 +3719,10 @@ msgstr "不透明度：{backgroundOpacity}%"
 msgid "Open"
 msgstr "打开"
 
+#: src/app/discover/following.tsx
+msgid "Open a title and choose Follow series in More."
+msgstr ""
+
 #: src/app/downloads/page.tsx
 #: src/app/settings/apps.tsx
 #: src/app/settings/player.tsx
@@ -3993,6 +4009,7 @@ msgstr "选择你在 {heardAt} 听到的台词。"
 msgid "Pick the version to download."
 msgstr "选择要下载的版本。"
 
+#: src/app/discover/following.tsx
 #: src/app/discover/recommendations.tsx
 #: src/features/discovery/rows.tsx
 msgid "Picked for you"
@@ -4354,6 +4371,7 @@ msgctxt "Episode segments showing the next episode"
 msgid "Previews"
 msgstr "预览片段"
 
+#: src/app/discover/following.tsx
 #: src/app/search/search-results.tsx
 #: src/features/notices/inbox.tsx
 #: src/features/player/controls.tsx
@@ -5413,6 +5431,10 @@ msgstr "更小的字幕"
 msgid "Solid"
 msgstr "纯色"
 
+#: src/app/discover/following.tsx
+msgid "Some followed titles could not be loaded."
+msgstr ""
+
 #: src/lib/party/actions.ts
 #: src/lib/party/party.ts
 msgid "Someone"
@@ -6358,6 +6380,10 @@ msgstr ""
 msgid "Title pages"
 msgstr "内容详情页"
 
+#: src/app/discover/following.tsx
+msgid "Title unavailable"
+msgstr ""
+
 #: src/app/settings/interface.tsx
 #, fuzzy
 msgid "Titles, synopses and version names stay in the language the server sends."
@@ -6431,6 +6457,7 @@ msgstr "按下方设置的顺序尝试选择字幕。"
 msgid "Troubleshooting"
 msgstr "故障排查"
 
+#: src/app/discover/following.tsx
 #: src/app/downloads/page.tsx
 #: src/app/item/_components/title-notices.tsx
 #: src/app/sign-in/page.tsx
@@ -6522,6 +6549,14 @@ msgstr "恢复剧集"
 #: src/app/settings/_components/version-settings.tsx
 msgid "Unfinished"
 msgstr "未完成"
+
+#: src/app/discover/following.tsx
+msgid "Unfollow series"
+msgstr ""
+
+#: src/app/discover/following.tsx
+msgid "Unfollow series: {name}"
+msgstr ""
 
 #: src/lib/playback/controller.ts
 #, fuzzy

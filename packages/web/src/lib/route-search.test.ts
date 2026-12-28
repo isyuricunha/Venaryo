@@ -57,6 +57,17 @@ test('validates only supported ceilings on the personalized Discover section', (
     );
   }
   assert.equal(validateDiscoverSearch({ minutes: 30 }).minutes, undefined);
+  assert.deepEqual(
+    validateDiscoverSearch({ section: 'following', minutes: 30 }),
+    {
+      section: 'following',
+      minutes: undefined,
+    }
+  );
+  assert.equal(
+    validateDiscoverSearch({ section: ['following'] }).section,
+    undefined
+  );
 });
 
 test('matches a reopened Discover link with a supported, invalid or cleared ceiling', async () => {

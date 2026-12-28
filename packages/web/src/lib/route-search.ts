@@ -24,9 +24,13 @@ function recommendationMinutes(raw: unknown) {
 }
 
 export function validateDiscoverSearch(search: Record<string, unknown>) {
-  const section = search.section === 'for-you' ? 'for-you' : undefined;
+  const section =
+    search.section === 'for-you' || search.section === 'following'
+      ? search.section
+      : undefined;
   return {
     section,
-    minutes: section ? recommendationMinutes(search.minutes) : undefined,
+    minutes:
+      section === 'for-you' ? recommendationMinutes(search.minutes) : undefined,
   };
 }

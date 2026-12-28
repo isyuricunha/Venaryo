@@ -91,6 +91,11 @@ import {
 import { metahubPoster } from './images.js';
 import { getMeta } from './resolve.js';
 import { animeSchedule } from './anime-schedule.js';
+import {
+  combineScheduledSeries,
+  listFollowedSeries,
+  type ScheduledSeries,
+} from './following.js';
 
 const searchLogger = createLogger('jellyfin-search');
 const router: Router = Router({ mergeParams: true });
@@ -1265,7 +1270,7 @@ function premiereOf(item: JellyfinItem): number {
 
 async function datedForSeries(
   ctx: JellyfinRequestContext,
-  row: WatchStateRow,
+  row: ScheduledSeries,
   now: number
 ): Promise<JellyfinItem[]> {
   const d = {
@@ -1320,25 +1325,15 @@ async function datedFilm(
 /** The shows and films Upcoming and the calendar follow. */
 async function followed(
   ctx: JellyfinRequestContext
-): Promise<{ shows: WatchStateRow[]; films: WatchStateRow[] }> {
+): Promise<{ shows: ScheduledSeries[]; films: WatchStateRow[] }> {
   const provider = getWatchStateProvider();
-  const [recent, listed] = await Promise.all([
+  const [recent, listed, explicit] = await Promise.all([
     provider.listRecentSeries(ctx.watch, UPCOMING_SERIES),
     provider.listFavorites(ctx.watch),
+    listFollowedSeries(ctx, UPCOMING_WATCHLIST),
   ]);
-  const showKey = (row: WatchStateRow) =>
-    `${row.mediaType}|${seriesIdOf(row.baseId, row.videoId, row.mediaType)}`;
-  const watching = new Set(recent.map(showKey));
   return {
-    shows: [
-      ...recent,
-      ...listed
-        .filter(
-          (row) =>
-            row.kind === 'series' && !row.dropped && !watching.has(showKey(row))
-        )
-        .slice(0, UPCOMING_WATCHLIST),
-    ],
+    shows: combineScheduledSeries(explicit, recent, listed, UPCOMING_WATCHLIST),
     films: listed
       .filter((row) => row.kind === 'movie' && !row.played)
       .slice(0, UPCOMING_WATCHLIST),
@@ -1398,7 +1393,7 @@ async function upcomingItems(
     const at = premiereOf(e);
     return at > now && at <= to;
   };
-  const trackerTimed = (row: WatchStateRow) =>
+  const trackerTimed = (row: ScheduledSeries) =>
     [
       row.seriesKey,
       row.matchKey && seriesKeyOfMatch(row.matchKey, row.mediaType),

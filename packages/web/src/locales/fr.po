@@ -999,6 +999,7 @@ msgid "Cache size"
 msgstr "Taille du cache"
 
 #: src/app/calendar/page.tsx
+#: src/app/discover/following.tsx
 #: src/app/settings/apps.tsx
 #: src/app/settings/interface.tsx
 #: src/components/shell/layout.tsx
@@ -1041,6 +1042,7 @@ msgstr "Distribution"
 msgid "Casual"
 msgstr "Décontracté"
 
+#: src/app/discover/following.tsx
 #: src/app/discover/page.tsx
 #: src/app/discover/recommendations.tsx
 msgid "Catalog"
@@ -1490,6 +1492,7 @@ msgstr "Impossible de charger vos catalogues"
 msgid "Could not load your favourites"
 msgstr "Impossible de charger vos favoris"
 
+#: src/app/discover/following.tsx
 #: src/features/discovery/interests.tsx
 msgid "Could not load your preferences."
 msgstr ""
@@ -2012,6 +2015,7 @@ msgstr "Entrez votre mot de passe."
 msgid "Episode {number}"
 msgstr "Épisode {number}"
 
+#: src/app/discover/following.tsx
 #: src/features/discovery/interests.tsx
 msgid "Episode alerts"
 msgstr ""
@@ -2205,6 +2209,10 @@ msgstr "Pastilles flottantes"
 msgid "Folder"
 msgstr "Dossier"
 
+#: src/app/discover/following.tsx
+msgid "Follow a series or anime to see it here."
+msgstr ""
+
 #: src/features/discovery/interests.tsx
 msgid "Follow a series to receive alerts here when a new episode matches both filters. Enable device notifications above for background alerts."
 msgstr ""
@@ -2213,6 +2221,7 @@ msgstr ""
 msgid "Follow series"
 msgstr ""
 
+#: src/app/discover/following.tsx
 #: src/features/discovery/interests.tsx
 msgid "Following"
 msgstr ""
@@ -2877,6 +2886,7 @@ msgstr "Chargement"
 msgid "Loading notices…"
 msgstr ""
 
+#: src/app/discover/following.tsx
 #: src/app/discover/recommendations.tsx
 #: src/app/settings/_components/version-settings.tsx
 #: src/app/settings/streaming.tsx
@@ -3196,6 +3206,7 @@ msgstr "Nouvelle playlist"
 msgid "Newest first"
 msgstr ""
 
+#: src/app/discover/following.tsx
 #: src/app/search/search-results.tsx
 #: src/features/notices/inbox.tsx
 #: src/features/player/controls.tsx
@@ -3417,6 +3428,7 @@ msgstr "Vitesse normale"
 msgid "Not aired yet"
 msgstr "Pas encore vérifié."
 
+#: src/app/discover/following.tsx
 #: src/app/discover/recommendations.tsx
 #: src/lib/playback/video.ts
 msgid "Not available"
@@ -3710,6 +3722,10 @@ msgstr "Opacité : {backgroundOpacity} %"
 msgid "Open"
 msgstr "Ouvrir"
 
+#: src/app/discover/following.tsx
+msgid "Open a title and choose Follow series in More."
+msgstr ""
+
 #: src/app/downloads/page.tsx
 #: src/app/settings/apps.tsx
 #: src/app/settings/player.tsx
@@ -3996,6 +4012,7 @@ msgstr "Sélectionnez la réplique que vous avez entendue à {heardAt}."
 msgid "Pick the version to download."
 msgstr "Choisissez la version à télécharger."
 
+#: src/app/discover/following.tsx
 #: src/app/discover/recommendations.tsx
 #: src/features/discovery/rows.tsx
 msgid "Picked for you"
@@ -4356,6 +4373,7 @@ msgctxt "Episode segments showing the next episode"
 msgid "Previews"
 msgstr "Aperçus"
 
+#: src/app/discover/following.tsx
 #: src/app/search/search-results.tsx
 #: src/features/notices/inbox.tsx
 #: src/features/player/controls.tsx
@@ -5412,6 +5430,10 @@ msgstr "Sous-titres plus petits"
 msgid "Solid"
 msgstr "Opaque"
 
+#: src/app/discover/following.tsx
+msgid "Some followed titles could not be loaded."
+msgstr ""
+
 #: src/lib/party/actions.ts
 #: src/lib/party/party.ts
 msgid "Someone"
@@ -6355,6 +6377,10 @@ msgstr ""
 msgid "Title pages"
 msgstr "Pages des titres"
 
+#: src/app/discover/following.tsx
+msgid "Title unavailable"
+msgstr ""
+
 #: src/app/settings/interface.tsx
 #, fuzzy
 msgid "Titles, synopses and version names stay in the language the server sends."
@@ -6428,6 +6454,7 @@ msgstr "Essayés dans l'ordre pour les sous-titres affichés par le paramètre c
 msgid "Troubleshooting"
 msgstr "Dépannage"
 
+#: src/app/discover/following.tsx
 #: src/app/downloads/page.tsx
 #: src/app/item/_components/title-notices.tsx
 #: src/app/sign-in/page.tsx
@@ -6519,6 +6546,14 @@ msgstr "Reprendre la série"
 #: src/app/settings/_components/version-settings.tsx
 msgid "Unfinished"
 msgstr "Non terminé"
+
+#: src/app/discover/following.tsx
+msgid "Unfollow series"
+msgstr ""
+
+#: src/app/discover/following.tsx
+msgid "Unfollow series: {name}"
+msgstr ""
 
 #: src/lib/playback/controller.ts
 #, fuzzy

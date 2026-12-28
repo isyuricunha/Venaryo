@@ -993,6 +993,7 @@ msgid "Cache size"
 msgstr "Dimensiunea cache-ului"
 
 #: src/app/calendar/page.tsx
+#: src/app/discover/following.tsx
 #: src/app/settings/apps.tsx
 #: src/app/settings/interface.tsx
 #: src/components/shell/layout.tsx
@@ -1035,6 +1036,7 @@ msgstr "Distribuție"
 msgid "Casual"
 msgstr "Lejer"
 
+#: src/app/discover/following.tsx
 #: src/app/discover/page.tsx
 #: src/app/discover/recommendations.tsx
 msgid "Catalog"
@@ -1480,6 +1482,7 @@ msgstr "Nu s-au putut încărca cataloagele tale"
 msgid "Could not load your favourites"
 msgstr "Nu s-au putut încărca favoritele tale"
 
+#: src/app/discover/following.tsx
 #: src/features/discovery/interests.tsx
 msgid "Could not load your preferences."
 msgstr ""
@@ -1998,6 +2001,7 @@ msgstr "Introdu parola."
 msgid "Episode {number}"
 msgstr "Episodul {number}"
 
+#: src/app/discover/following.tsx
 #: src/features/discovery/interests.tsx
 msgid "Episode alerts"
 msgstr ""
@@ -2188,6 +2192,10 @@ msgstr "Pastile plutitoare"
 msgid "Folder"
 msgstr "Folder"
 
+#: src/app/discover/following.tsx
+msgid "Follow a series or anime to see it here."
+msgstr ""
+
 #: src/features/discovery/interests.tsx
 msgid "Follow a series to receive alerts here when a new episode matches both filters. Enable device notifications above for background alerts."
 msgstr ""
@@ -2196,6 +2204,7 @@ msgstr ""
 msgid "Follow series"
 msgstr ""
 
+#: src/app/discover/following.tsx
 #: src/features/discovery/interests.tsx
 msgid "Following"
 msgstr ""
@@ -2854,6 +2863,7 @@ msgstr "Se încarcă"
 msgid "Loading notices…"
 msgstr ""
 
+#: src/app/discover/following.tsx
 #: src/app/discover/recommendations.tsx
 #: src/app/settings/_components/version-settings.tsx
 #: src/app/settings/streaming.tsx
@@ -3171,6 +3181,7 @@ msgstr "Listă de redare nouă"
 msgid "Newest first"
 msgstr ""
 
+#: src/app/discover/following.tsx
 #: src/app/search/search-results.tsx
 #: src/features/notices/inbox.tsx
 #: src/features/player/controls.tsx
@@ -3388,6 +3399,7 @@ msgstr "Viteză normală"
 msgid "Not aired yet"
 msgstr "Încă nedifuzat"
 
+#: src/app/discover/following.tsx
 #: src/app/discover/recommendations.tsx
 #: src/lib/playback/video.ts
 msgid "Not available"
@@ -3681,6 +3693,10 @@ msgstr "Opacitate: {backgroundOpacity}%"
 msgid "Open"
 msgstr "Deschide"
 
+#: src/app/discover/following.tsx
+msgid "Open a title and choose Follow series in More."
+msgstr ""
+
 #: src/app/downloads/page.tsx
 #: src/app/settings/apps.tsx
 #: src/app/settings/player.tsx
@@ -3965,6 +3981,7 @@ msgstr "Alege replica pe care ai auzit-o la {heardAt}."
 msgid "Pick the version to download."
 msgstr "Alege versiunea de descărcat."
 
+#: src/app/discover/following.tsx
 #: src/app/discover/recommendations.tsx
 #: src/features/discovery/rows.tsx
 msgid "Picked for you"
@@ -4319,6 +4336,7 @@ msgctxt "Episode segments showing the next episode"
 msgid "Previews"
 msgstr "Previzualizări"
 
+#: src/app/discover/following.tsx
 #: src/app/search/search-results.tsx
 #: src/features/notices/inbox.tsx
 #: src/features/player/controls.tsx
@@ -5367,6 +5385,10 @@ msgstr "Subtitrări mai mici"
 msgid "Solid"
 msgstr "Solid"
 
+#: src/app/discover/following.tsx
+msgid "Some followed titles could not be loaded."
+msgstr ""
+
 #: src/lib/party/actions.ts
 #: src/lib/party/party.ts
 msgid "Someone"
@@ -6305,6 +6327,10 @@ msgstr ""
 msgid "Title pages"
 msgstr "Pagini de titluri"
 
+#: src/app/discover/following.tsx
+msgid "Title unavailable"
+msgstr ""
+
 #: src/app/settings/interface.tsx
 msgid "Titles, synopses and version names stay in the language the server sends."
 msgstr "Titlurile, sinopsele și numele versiunilor rămân în limba trimisă de server."
@@ -6377,6 +6403,7 @@ msgstr "Încercate în ordine pentru subtitrările pe care le afișează setarea
 msgid "Troubleshooting"
 msgstr "Depanare"
 
+#: src/app/discover/following.tsx
 #: src/app/downloads/page.tsx
 #: src/app/item/_components/title-notices.tsx
 #: src/app/sign-in/page.tsx
@@ -6469,6 +6496,14 @@ msgstr "Reia serialul"
 #: src/app/settings/_components/version-settings.tsx
 msgid "Unfinished"
 msgstr "Neterminat"
+
+#: src/app/discover/following.tsx
+msgid "Unfollow series"
+msgstr ""
+
+#: src/app/discover/following.tsx
+msgid "Unfollow series: {name}"
+msgstr ""
 
 #: src/lib/playback/controller.ts
 msgid "Unknown language"

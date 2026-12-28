@@ -110,6 +110,20 @@ Mixed season lists still treat season zero as specials. No release date
 is inferred from a weekly cadence. An episode needs a date from the
 provider or a linked tracker.
 
+### Following
+
+In **Discover → Following**, each viewer can manage the series and anime they
+follow, independently of favorites or viewing history. Select a show to open its
+details, unfollow directly from its card, or open Episode alerts to manage the
+profile's audio, resolution and optional Discord settings. Missing catalog
+metadata does not delete follows; retry to refresh the card.
+
+The calendar and Upcoming prioritize the 100 most recently followed series
+alongside the existing recent-history and watchlist windows. Unfollowing
+removes the explicit subscription and its alerts but does not erase watch
+history or favorites. A series still present in either of those lists may
+therefore remain in the calendar.
+
 ### Release dates and time zones
 
 Calendar dates retain their day in the web app, including TMDB midnight

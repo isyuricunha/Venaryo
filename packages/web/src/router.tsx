@@ -18,6 +18,7 @@ import { HomePage } from './app/home/page';
 import { NoticesPage } from './features/notices/inbox';
 import { DiscoverIndex, DiscoverPage } from './app/discover/page';
 import { RecommendationsPage } from './app/discover/recommendations';
+import { FollowingPage } from './app/discover/following';
 import { FavouritesPage } from './app/favourites/page';
 import { CalendarPage } from './app/calendar/page';
 import { LiveTvPage } from './app/live-tv/page';
@@ -142,6 +143,8 @@ const discoverIndexRoute = createRoute({
     page: ({ search }) =>
       search.section === 'for-you' ? (
         <RecommendationsPage minutes={Number(search.minutes ?? 0)} />
+      ) : search.section === 'following' ? (
+        <FollowingPage />
       ) : (
         <DiscoverIndex lastViewId={lastCatalog()} />
       ),

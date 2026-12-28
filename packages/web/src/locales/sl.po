@@ -989,6 +989,7 @@ msgid "Cache size"
 msgstr ""
 
 #: src/app/calendar/page.tsx
+#: src/app/discover/following.tsx
 #: src/app/settings/apps.tsx
 #: src/app/settings/interface.tsx
 #: src/components/shell/layout.tsx
@@ -1031,6 +1032,7 @@ msgstr ""
 msgid "Casual"
 msgstr ""
 
+#: src/app/discover/following.tsx
 #: src/app/discover/page.tsx
 #: src/app/discover/recommendations.tsx
 msgid "Catalog"
@@ -1469,6 +1471,7 @@ msgstr ""
 msgid "Could not load your favourites"
 msgstr ""
 
+#: src/app/discover/following.tsx
 #: src/features/discovery/interests.tsx
 msgid "Could not load your preferences."
 msgstr ""
@@ -1985,6 +1988,7 @@ msgstr ""
 msgid "Episode {number}"
 msgstr ""
 
+#: src/app/discover/following.tsx
 #: src/features/discovery/interests.tsx
 msgid "Episode alerts"
 msgstr ""
@@ -2174,6 +2178,10 @@ msgstr ""
 msgid "Folder"
 msgstr ""
 
+#: src/app/discover/following.tsx
+msgid "Follow a series or anime to see it here."
+msgstr ""
+
 #: src/features/discovery/interests.tsx
 msgid "Follow a series to receive alerts here when a new episode matches both filters. Enable device notifications above for background alerts."
 msgstr ""
@@ -2182,6 +2190,7 @@ msgstr ""
 msgid "Follow series"
 msgstr ""
 
+#: src/app/discover/following.tsx
 #: src/features/discovery/interests.tsx
 msgid "Following"
 msgstr ""
@@ -2835,6 +2844,7 @@ msgstr ""
 msgid "Loading notices…"
 msgstr ""
 
+#: src/app/discover/following.tsx
 #: src/app/discover/recommendations.tsx
 #: src/app/settings/_components/version-settings.tsx
 #: src/app/settings/streaming.tsx
@@ -3146,6 +3156,7 @@ msgstr ""
 msgid "Newest first"
 msgstr ""
 
+#: src/app/discover/following.tsx
 #: src/app/search/search-results.tsx
 #: src/features/notices/inbox.tsx
 #: src/features/player/controls.tsx
@@ -3359,6 +3370,7 @@ msgstr ""
 msgid "Not aired yet"
 msgstr ""
 
+#: src/app/discover/following.tsx
 #: src/app/discover/recommendations.tsx
 #: src/lib/playback/video.ts
 msgid "Not available"
@@ -3650,6 +3662,10 @@ msgstr ""
 msgid "Open"
 msgstr ""
 
+#: src/app/discover/following.tsx
+msgid "Open a title and choose Follow series in More."
+msgstr ""
+
 #: src/app/downloads/page.tsx
 #: src/app/settings/apps.tsx
 #: src/app/settings/player.tsx
@@ -3932,6 +3948,7 @@ msgstr ""
 msgid "Pick the version to download."
 msgstr ""
 
+#: src/app/discover/following.tsx
 #: src/app/discover/recommendations.tsx
 #: src/features/discovery/rows.tsx
 msgid "Picked for you"
@@ -4277,6 +4294,7 @@ msgctxt "Episode segments showing the next episode"
 msgid "Previews"
 msgstr ""
 
+#: src/app/discover/following.tsx
 #: src/app/search/search-results.tsx
 #: src/features/notices/inbox.tsx
 #: src/features/player/controls.tsx
@@ -5321,6 +5339,10 @@ msgstr ""
 msgid "Solid"
 msgstr ""
 
+#: src/app/discover/following.tsx
+msgid "Some followed titles could not be loaded."
+msgstr ""
+
 #: src/lib/party/actions.ts
 #: src/lib/party/party.ts
 msgid "Someone"
@@ -6240,6 +6262,10 @@ msgstr ""
 msgid "Title pages"
 msgstr ""
 
+#: src/app/discover/following.tsx
+msgid "Title unavailable"
+msgstr ""
+
 #: src/app/settings/interface.tsx
 msgid "Titles, synopses and version names stay in the language the server sends."
 msgstr ""
@@ -6312,6 +6338,7 @@ msgstr ""
 msgid "Troubleshooting"
 msgstr ""
 
+#: src/app/discover/following.tsx
 #: src/app/downloads/page.tsx
 #: src/app/item/_components/title-notices.tsx
 #: src/app/sign-in/page.tsx
@@ -6401,6 +6428,14 @@ msgstr ""
 
 #: src/app/settings/_components/version-settings.tsx
 msgid "Unfinished"
+msgstr ""
+
+#: src/app/discover/following.tsx
+msgid "Unfollow series"
+msgstr ""
+
+#: src/app/discover/following.tsx
+msgid "Unfollow series: {name}"
 msgstr ""
 
 #: src/lib/playback/controller.ts

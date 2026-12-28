@@ -990,6 +990,7 @@ msgid "Cache size"
 msgstr "Tamanho do cache"
 
 #: src/app/calendar/page.tsx
+#: src/app/discover/following.tsx
 #: src/app/settings/apps.tsx
 #: src/app/settings/interface.tsx
 #: src/components/shell/layout.tsx
@@ -1032,6 +1033,7 @@ msgstr "Elenco"
 msgid "Casual"
 msgstr "Informal"
 
+#: src/app/discover/following.tsx
 #: src/app/discover/page.tsx
 #: src/app/discover/recommendations.tsx
 msgid "Catalog"
@@ -1470,6 +1472,7 @@ msgstr "Não foi possível carregar seus catálogos"
 msgid "Could not load your favourites"
 msgstr "Não foi possível carregar seus favoritos"
 
+#: src/app/discover/following.tsx
 #: src/features/discovery/interests.tsx
 msgid "Could not load your preferences."
 msgstr "Não foi possível carregar suas preferências."
@@ -1986,6 +1989,7 @@ msgstr "Digite sua senha."
 msgid "Episode {number}"
 msgstr "Episódio {number}"
 
+#: src/app/discover/following.tsx
 #: src/features/discovery/interests.tsx
 msgid "Episode alerts"
 msgstr "Alertas de episódios"
@@ -2175,6 +2179,10 @@ msgstr "Botões flutuantes"
 msgid "Folder"
 msgstr "Pasta de downloads"
 
+#: src/app/discover/following.tsx
+msgid "Follow a series or anime to see it here."
+msgstr "Siga uma série ou anime para encontrar aqui."
+
 #: src/features/discovery/interests.tsx
 msgid "Follow a series to receive alerts here when a new episode matches both filters. Enable device notifications above for background alerts."
 msgstr "Siga uma série para receber alertas aqui quando um novo episódio atender aos dois filtros. Ative as notificações do dispositivo para receber alertas em segundo plano."
@@ -2183,6 +2191,7 @@ msgstr "Siga uma série para receber alertas aqui quando um novo episódio atend
 msgid "Follow series"
 msgstr "Seguir série"
 
+#: src/app/discover/following.tsx
 #: src/features/discovery/interests.tsx
 msgid "Following"
 msgstr "Seguindo"
@@ -2836,6 +2845,7 @@ msgstr "Carregando"
 msgid "Loading notices…"
 msgstr "Carregando avisos…"
 
+#: src/app/discover/following.tsx
 #: src/app/discover/recommendations.tsx
 #: src/app/settings/_components/version-settings.tsx
 #: src/app/settings/streaming.tsx
@@ -3147,6 +3157,7 @@ msgstr "Nova playlist"
 msgid "Newest first"
 msgstr "Mais recentes"
 
+#: src/app/discover/following.tsx
 #: src/app/search/search-results.tsx
 #: src/features/notices/inbox.tsx
 #: src/features/player/controls.tsx
@@ -3360,6 +3371,7 @@ msgstr "Velocidade normal"
 msgid "Not aired yet"
 msgstr "Ainda não estreou"
 
+#: src/app/discover/following.tsx
 #: src/app/discover/recommendations.tsx
 #: src/lib/playback/video.ts
 msgid "Not available"
@@ -3651,6 +3663,10 @@ msgstr "Opacidade: {backgroundOpacity}%"
 msgid "Open"
 msgstr "Abrir"
 
+#: src/app/discover/following.tsx
+msgid "Open a title and choose Follow series in More."
+msgstr "Abra um título e escolha Seguir série em Mais."
+
 #: src/app/downloads/page.tsx
 #: src/app/settings/apps.tsx
 #: src/app/settings/player.tsx
@@ -3933,6 +3949,7 @@ msgstr "Selecione a linha da legenda correspondente à fala que você ouviu em {
 msgid "Pick the version to download."
 msgstr "Escolha a versão para baixar."
 
+#: src/app/discover/following.tsx
 #: src/app/discover/recommendations.tsx
 #: src/features/discovery/rows.tsx
 msgid "Picked for you"
@@ -4284,6 +4301,7 @@ msgctxt "Episode segments showing the next episode"
 msgid "Previews"
 msgstr "Prévias"
 
+#: src/app/discover/following.tsx
 #: src/app/search/search-results.tsx
 #: src/features/notices/inbox.tsx
 #: src/features/player/controls.tsx
@@ -5329,6 +5347,10 @@ msgstr "Legendas menores"
 msgid "Solid"
 msgstr "Sólido"
 
+#: src/app/discover/following.tsx
+msgid "Some followed titles could not be loaded."
+msgstr "Não foi possível carregar alguns títulos seguidos."
+
 #: src/lib/party/actions.ts
 #: src/lib/party/party.ts
 msgid "Someone"
@@ -6263,6 +6285,10 @@ msgstr "Título A–Z"
 msgid "Title pages"
 msgstr "Páginas de títulos"
 
+#: src/app/discover/following.tsx
+msgid "Title unavailable"
+msgstr "Título indisponível"
+
 #: src/app/settings/interface.tsx
 msgid "Titles, synopses and version names stay in the language the server sends."
 msgstr "Títulos, sinopses e nomes das versões ficam no idioma em que o servidor os envia."
@@ -6335,6 +6361,7 @@ msgstr "Tentados em ordem para as legendas que a configuração abaixo exibe."
 msgid "Troubleshooting"
 msgstr "Solução de problemas"
 
+#: src/app/discover/following.tsx
 #: src/app/downloads/page.tsx
 #: src/app/item/_components/title-notices.tsx
 #: src/app/sign-in/page.tsx
@@ -6427,6 +6454,14 @@ msgstr "Desfazer abandono"
 #: src/app/settings/_components/version-settings.tsx
 msgid "Unfinished"
 msgstr "Incompleto"
+
+#: src/app/discover/following.tsx
+msgid "Unfollow series"
+msgstr "Deixar de seguir"
+
+#: src/app/discover/following.tsx
+msgid "Unfollow series: {name}"
+msgstr "Deixar de seguir a série: {name}"
 
 #: src/lib/playback/controller.ts
 msgid "Unknown language"
