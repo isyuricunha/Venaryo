@@ -293,20 +293,22 @@ function UpcomingRow() {
   return (
     <MediaRow
       id="upcoming"
-      title={t`Upcoming`}
+      header={
+        <div className="flex items-center gap-3">
+          <h2 className="text-lg font-semibold sm:text-xl">{t`Upcoming`}</h2>
+          <Button
+            size="sm"
+            intent="gray-subtle"
+            className="rounded-full"
+            leftIcon={<BiCalendar />}
+            onClick={() => navigate(to.calendar())}
+          >
+            <Trans>View calendar</Trans>
+          </Button>
+        </div>
+      }
       shape="wide"
       loading={upcoming.isLoading}
-      action={
-        <Button
-          size="sm"
-          intent="gray-subtle"
-          className="rounded-full"
-          leftIcon={<BiCalendar />}
-          onClick={() => navigate(to.calendar())}
-        >
-          <Trans>Calendar</Trans>
-        </Button>
-      }
     >
       {upcoming.data?.Items?.map((item) => (
         <ItemMenu key={item.Id} item={item}>

@@ -7120,3 +7120,7 @@ msgstr "Your watch history and totals."
 #: src/lib/playback/links.ts
 msgid "YouTube video"
 msgstr ""
+
+#: src/app/home/page.tsx
+msgid "View calendar"
+msgstr "View calendar"

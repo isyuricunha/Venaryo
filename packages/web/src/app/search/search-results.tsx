@@ -22,7 +22,7 @@ import { useServerInfo } from '@/lib/jellyfin/server-info';
 import { settings, useSetting } from '@/lib/settings';
 import { cardImages, cardShape, animatedPosterOf } from '@/lib/artwork/urls';
 import { itemSubtitle, itemTitle, progressOf } from '@/lib/format';
-import { href, itemPath } from '@/lib/paths';
+import { href, itemPath, navigate } from '@/lib/paths';
 import type { BaseItemDto } from '@/lib/jellyfin/types';
 import { CardPreviewHost } from '@/components/media/card-preview';
 import { ChannelCard } from '@/features/live-tv/channel-card';
@@ -179,9 +179,8 @@ export function SearchResults({
     }
   }, [showingList, page]);
   const pick = (item: BaseItemDto) => {
-    setSelected(item.Id);
-    if (list) onPick();
-    else changeLayout(true);
+    onPick();
+    navigate(itemPath(item));
   };
   const peopleRow = show('Person') && named.length > 0 && (
     <PeopleRow

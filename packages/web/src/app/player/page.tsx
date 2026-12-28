@@ -1,3 +1,4 @@
+import { useMediaTitle } from '@/lib/media-title';
 import { useVersionFlag } from '@/lib/jellyfin/version-settings';
 import { t } from '@lingui/core/macro';
 import { Trans } from '@lingui/react/macro';
@@ -309,6 +310,7 @@ function PlayerSession({
   const { client, user } = useSession();
   const fetched = useItem(itemId);
   const item = { ...fetched, data: fetched.data ?? local?.item };
+  useMediaTitle(mini ? undefined : item.data);
   // Pinned once found: a refreshed version list must not restart playback.
   const [playing, setPlaying] = React.useState<Omit<
     PlayerProps,

@@ -1,3 +1,4 @@
+import { useMediaTitle } from '@/lib/media-title';
 import React from 'react';
 import { t } from '@lingui/core/macro';
 import { LuffyError } from '@aiostreams/ui/shared/luffy-error';
@@ -47,6 +48,7 @@ export function ItemPage({
   const { client } = useSession();
   const item = useItem(itemId, { page: true });
   const data = item.data;
+  useMediaTitle(data);
   useShowAhead(itemId, data?.Type === 'Series', seasonId);
   useArtBackground(data);
   const [season, setSeason] = React.useState<BaseItemDto>();

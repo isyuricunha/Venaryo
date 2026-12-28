@@ -7189,3 +7189,7 @@ msgstr "O seu histórico e totais."
 #: src/lib/playback/links.ts
 msgid "YouTube video"
 msgstr ""
+
+#: src/app/home/page.tsx
+msgid "View calendar"
+msgstr "Ver calendário"

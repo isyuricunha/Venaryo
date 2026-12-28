@@ -1,3 +1,4 @@
+import { MediaTitleContext, type MediaTitle } from './lib/media-title';
 import { readCredentials as accessCredentials } from './lib/jellyfin/credentials';
 import React from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
@@ -447,7 +448,10 @@ function Session({
     [sessionInfoQuery.data, baseInfoQuery.data, branding]
   );
   const defaultTitle = useVenaryoTitle();
-  const title = info.name || defaultTitle;
+  const [mediaTitle, setMediaTitle] = React.useState<MediaTitle>();
+  const title = [mediaTitle?.text, info.name || defaultTitle]
+    .filter(Boolean)
+    .join(' — ');
   React.useEffect(() => {
     document.title = title;
   }, [title]);
@@ -522,7 +526,9 @@ function Session({
           signOut={signOut}
           changeServer={changeServer}
         >
-          <RouterProvider router={webRouter} />
+          <MediaTitleContext.Provider value={setMediaTitle}>
+            <RouterProvider router={webRouter} />
+          </MediaTitleContext.Provider>
           {/* Inside a session, which its report is sent through. */}
           {shellHost() && <CrashReportDialog />}
         </SessionProvider>

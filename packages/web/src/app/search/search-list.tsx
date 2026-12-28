@@ -51,15 +51,7 @@ export function SearchList({
                 type="button"
                 data-ui="search-list-item"
                 aria-pressed={card === current}
-                onClick={() => {
-                  onPick(item);
-                  if (
-                    preview.current &&
-                    preview.current.getBoundingClientRect().top < 0
-                  ) {
-                    preview.current.scrollIntoView({ block: 'center' });
-                  }
-                }}
+                onClick={() => onPick(item)}
                 className="flex w-full items-center gap-3.5 rounded-xl p-2 pe-4 text-start transition-colors hover:bg-white/5"
               >
                 <span className="relative aspect-[2/3] w-12 flex-none overflow-hidden rounded-md bg-gray-900">
