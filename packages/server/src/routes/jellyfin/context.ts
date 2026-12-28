@@ -813,7 +813,11 @@ function privateDownloadFailure(req: Request, res: Response): boolean {
   const resolve = /\/Items\/[^/]+\/(?:Download|File)\/?$/i.test(req.path);
   const choose =
     /\/Items\/[^/]+\/ChooseFile\/?$/i.test(req.path) &&
-    qs(req, 'VenaryoDownloadKey') !== undefined;
+    // Redact even malformed or empty selection fields: middleware can fail
+    // before the exact-download route rejects the request.
+    Object.keys(req.query).some((name) =>
+      /^venaryodownload(?:key|scope)(?:\[|$)/i.test(name)
+    );
   if (!resolve && !choose) return false;
   logger.error(
     { operation: resolve ? 'resolve' : 'choose-file' },

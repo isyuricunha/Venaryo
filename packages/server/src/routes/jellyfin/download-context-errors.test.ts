@@ -78,10 +78,29 @@ it('preserves typed denial/busy and redacts first-party native errors', async ()
     expect(await contextError.json()).toEqual({
       Message: 'Download request failed',
     });
+    const scopeOnly = [
+      'VenaryoDownloadScope=fixture-private',
+      'vEnArYoDoWnLoAdScOpE=',
+      'VenaryoDownloadScope%5Bnested%5D=fixture-private',
+    ];
+    for (const selection of scopeOnly) {
+      fixture.auth.mockImplementationOnce(() => failure('error'));
+      const response = await fetch(
+        root + '/context/Items/fixture/CHOOSEFILE?ApiKey=secret-fixture&' +
+          selection
+      );
+      expect(response.status).toBe(500);
+      expect(await response.json()).toEqual({
+        Message: 'Download request failed',
+      });
+    }
     expect(fixture.log.mock.calls).toEqual([
       [{ operation: 'resolve' }, 'native download request failed'],
       [{ operation: 'choose-file' }, 'native download request failed'],
       [{ operation: 'resolve' }, 'native download request failed'],
+      [{ operation: 'choose-file' }, 'native download request failed'],
+      [{ operation: 'choose-file' }, 'native download request failed'],
+      [{ operation: 'choose-file' }, 'native download request failed'],
     ]);
   } finally {
     server.closeAllConnections();
