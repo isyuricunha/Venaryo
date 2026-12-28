@@ -61,6 +61,10 @@ import {
   issueDownloadScope,
   verifyDownloadScope,
 } from './venaryo-download-scope.js';
+import {
+  canPrepareFiniteHls,
+  finiteDownloadRoutes,
+} from './venaryo-finite-downloads.js';
 import { discoveryResponse } from './venaryo-discovery-progress.js';
 import type { DiscoveryObserver } from '@aiostreams/core';
 import { advertisesVenaryoPlayback } from './venaryo-native.js';
@@ -521,6 +525,10 @@ async function playbackInfo(req: Request, res: Response) {
       Object.assign(source, {
         VenaryoDownloadKey: key,
         ...(scope && { VenaryoDownloadScope: scope }),
+        ...(scope &&
+          canPrepareFiniteHls(record, loc.ctx) && {
+            VenaryoDownloadFormat: 'hls-mkv',
+          }),
       });
     }
     const id = mediated.get(records[i]);
@@ -815,6 +823,21 @@ router.get(
       Message: 'Transcoding is not available; this server only direct plays.',
     });
   }
+);
+
+// Finite clear HLS preparation is an additive, asynchronous download-only
+// route. No change to the ordinary stream or native direct-file handler.
+router.use(
+  finiteDownloadRoutes(async (req) => {
+    const key = qs(req, 'VenaryoDownloadKey');
+    if (!key || !qs(req, 'MediaSourceId')) return undefined;
+    const loc = await locate(req, param(req, 'itemId'));
+    if (!loc) return undefined;
+    const source = await exactDownloadSource(req, loc, key);
+    return source
+      ? { source, key, itemId: loc.itemId, sourceId: source.msid }
+      : undefined;
+  })
 );
 
 export { locate, ensureMemo, pickSource };

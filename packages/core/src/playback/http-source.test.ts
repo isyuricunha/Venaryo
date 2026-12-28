@@ -65,6 +65,99 @@ function partial(
   );
 }
 
+test('finite HLS objects use the same public DNS lane, exact origin and bounded full GETs', async () => {
+  const base: HealthSource = { ...source, credentialScope: 'public-direct' };
+  const options = {
+    resolvedPublic: { excludedOrigin: 'https://player.example' },
+    rejectRedirects: true,
+  };
+  const data = Buffer.from('#EXTM3U\n#EXT-X-ENDLIST\n');
+  let calls = 0;
+  const reader = createHttpSourceOperations(
+    [],
+    options,
+    async (_grant, url, headers) => {
+      calls++;
+      assert.equal(url.origin, origin);
+      assert.equal(headers.authorization, 'Bearer synthetic');
+      assert.equal(headers['accept-encoding'], 'identity');
+      assert.equal(headers.range, undefined);
+      return response(
+        200,
+        {
+          'content-type': 'application/vnd.apple.mpegurl',
+          'content-length': String(data.length),
+        },
+        Readable.from([data])
+      );
+    }
+  );
+  const bound = { origin, maxBytes: 128, signal: signal() };
+  assert.deepEqual(await reader.readFiniteResource(base, bound), {
+    body: data,
+    finalUrl: base.url,
+    contentType: 'application/vnd.apple.mpegurl',
+  });
+  await assert.rejects(
+    reader.readFiniteResource(
+      { ...base, url: 'https://other.example/list.m3u8' },
+      bound
+    ),
+    reason('not-authorized')
+  );
+  await assert.rejects(
+    reader.readFiniteResource(
+      { ...base, url: 'https://127.0.0.1/list.m3u8' },
+      { ...bound, origin: 'https://127.0.0.1' }
+    ),
+    reason('not-authorized')
+  );
+  await assert.rejects(
+    reader.readFiniteResource(base, { ...bound, maxBytes: 16 * 1024 ** 2 + 1 }),
+    reason('not-authorized')
+  );
+  assert.equal(calls, 1);
+  const redirect = createHttpSourceOperations([], options, async () =>
+    response(302, { location: origin + '/next' })
+  );
+  await assert.rejects(
+    redirect.readFiniteResource(base, bound),
+    reason('not-authorized')
+  );
+  const oversized = createHttpSourceOperations([], options, async () =>
+    response(200, {}, Readable.from([Buffer.alloc(129)]))
+  );
+  await assert.rejects(
+    oversized.readFiniteResource(base, bound),
+    reason('sequential-limit')
+  );
+  const truncated = createHttpSourceOperations([], options, async () =>
+    response(200, { 'content-length': '32' }, Readable.from([Buffer.alloc(16)]))
+  );
+  await assert.rejects(
+    truncated.readFiniteResource(base, bound),
+    reason('invalid-range')
+  );
+  const encoded = createHttpSourceOperations([], options, async () =>
+    response(200, { 'content-encoding': 'gzip' }, Readable.from([data]))
+  );
+  await assert.rejects(
+    encoded.readFiniteResource(base, bound),
+    reason('unsupported-media')
+  );
+  const openRedirects = createHttpSourceOperations(
+    [],
+    { ...options, rejectRedirects: false },
+    async () => {
+      throw new Error('network must not run');
+    }
+  );
+  await assert.rejects(
+    openRedirects.readFiniteResource(base, bound),
+    reason('not-authorized')
+  );
+});
+
 test('works with the health engine and caps a range-ignoring upstream prefix', async () => {
   let reads = 0;
   const body = Readable.from(

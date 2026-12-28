@@ -818,9 +818,21 @@ function privateDownloadFailure(req: Request, res: Response): boolean {
     Object.keys(req.query).some((name) =>
       /^venaryodownload(?:key|scope)(?:\[|$)/i.test(name)
     );
-  if (!resolve && !choose) return false;
+  const prepare = /\/Items\/[^/]+\/VenaryoDownload\/Prepare\/?$/i.test(
+    req.path
+  );
+  const artifact = /\/Venaryo\/Downloads\/[^/]+(?:\/File)?\/?$/i.test(req.path);
+  if (!resolve && !choose && !prepare && !artifact) return false;
   logger.error(
-    { operation: resolve ? 'resolve' : 'choose-file' },
+    {
+      operation: resolve
+        ? 'resolve'
+        : choose
+          ? 'choose-file'
+          : prepare
+            ? 'prepare'
+            : 'artifact',
+    },
     'native download request failed'
   );
   if (!res.headersSent)

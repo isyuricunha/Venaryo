@@ -82,6 +82,15 @@ export type HttpProgressiveOpening =
       readonly reason: HttpSourceError['reason'];
     };
 
+/** Internal finite-object lane for an already resolved, exact-origin clear
+ * manifest/segment download. This is not a general-purpose URL fetcher. */
+export interface FiniteHttpResourceReader {
+  readFiniteResource(
+    source: HealthSource,
+    options: { origin: string; maxBytes: number; signal: AbortSignal }
+  ): Promise<{ body: Uint8Array; finalUrl: string; contentType?: string }>;
+}
+
 export interface HttpSourceReader {
   probeTransport: AuthorizedProbeTransport;
   openProgressiveReader(
@@ -633,9 +642,10 @@ export function createHttpSourceOperations(
   grants: readonly HttpSourceGrant[],
   options: HttpSourceOptions,
   send: Send
-): Omit<HttpSourceReader, 'close'> & {
-  closeSequentialReader(): Promise<void>;
-} {
+): Omit<HttpSourceReader, 'close'> &
+  FiniteHttpResourceReader & {
+    closeSequentialReader(): Promise<void>;
+  } {
   if (grants.length > MAX_GRANTS)
     throw new RangeError('Too many HTTP media grants');
   const approved = grants.map(approvedGrant);
@@ -908,6 +918,83 @@ export function createHttpSourceOperations(
             : undefined,
         finalUrl,
         finalSource,
+      };
+    } catch (error) {
+      throw safeError(error, lifetime.signal, lifetime.deadline);
+    } finally {
+      if (body) discard(body);
+      lifetime.release();
+    }
+  }
+
+  async function readFiniteResource(
+    source: HealthSource,
+    {
+      origin,
+      maxBytes,
+      signal,
+    }: { origin: string; maxBytes: number; signal: AbortSignal }
+  ) {
+    // This lane intentionally does not inherit the broader playback redirect
+    // or TLS-compatibility options. The caller's exact pre-admitted origin is
+    // checked before opening a socket; every DNS answer is checked as usual.
+    if (
+      !options.resolvedPublic ||
+      options.rejectRedirects !== true ||
+      options.resolvedPublic.tlsCompatibility === true ||
+      !Number.isSafeInteger(maxBytes) ||
+      maxBytes < 1 ||
+      maxBytes > 16 * 1024 ** 2
+    )
+      throw new HttpSourceError('not-authorized');
+    const authorized = authorize(source);
+    if (!authorized.grant.resolvedPublic || authorized.url.origin !== origin)
+      throw new HttpSourceError('not-authorized', 'redirect-origin-disallowed');
+    const lifetime = scope(signal);
+    let body: WireBody | undefined;
+    try {
+      const { response, finalUrl } = await connect(
+        authorized,
+        undefined,
+        undefined,
+        lifetime.signal
+      );
+      body = response.body;
+      if (response.statusCode !== 200)
+        throw publicStatusError(response.statusCode);
+      const encoding = singleHeader(response, 'content-encoding');
+      if (encoding !== undefined && encoding.toLowerCase() !== 'identity')
+        throw new HttpSourceError('unsupported-media');
+      const declaredLength = singleHeader(response, 'content-length');
+      const length =
+        declaredLength === undefined ? undefined : Number(declaredLength);
+      if (
+        declaredLength !== undefined &&
+        (!/^[0-9]+$/.test(declaredLength) ||
+          !Number.isSafeInteger(length) ||
+          length! <= 0 ||
+          length! > maxBytes)
+      )
+        throw new HttpSourceError('sequential-limit');
+      const contentType = mime(response);
+      // No unbounded Buffer.concat or prefix-only success: every byte must
+      // fit and the complete response must match its framing.
+      const bytes = Buffer.alloc(length ?? maxBytes);
+      let written = 0;
+      for await (const chunk of body) {
+        lifetime.signal.throwIfAborted();
+        if (chunk.length > bytes.length - written)
+          throw new HttpSourceError('sequential-limit');
+        bytes.set(chunk, written);
+        written += chunk.length;
+      }
+      lifetime.signal.throwIfAborted();
+      if (!written || (length !== undefined && written !== length))
+        throw new HttpSourceError('invalid-range');
+      return {
+        body: bytes.subarray(0, written),
+        finalUrl,
+        ...(contentType && { contentType }),
       };
     } catch (error) {
       throw safeError(error, lifetime.signal, lifetime.deadline);
@@ -1387,6 +1474,7 @@ export function createHttpSourceOperations(
       return { reader: sequential, sequential };
     },
     openSequentialReader: (source, opening) => openSequential(source, opening),
+    readFiniteResource,
     closeSequentialReader: async () => {
       await closeSequential?.();
     },
@@ -1493,7 +1581,7 @@ export async function requestWithMediaTlsCompatibility<T>(
 export function createHttpSourceReader(
   grants: readonly HttpSourceGrant[],
   options: HttpSourceOptions = {}
-): HttpSourceReader {
+): HttpSourceReader & FiniteHttpResourceReader {
   const pools = new Map<Grant, Pool>();
   const publicPools = new Map<string, { pool: Pool; active: number }>();
   const retiring = new Set<Promise<void>>();

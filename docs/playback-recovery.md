@@ -561,3 +561,28 @@ recognized source failure when available.
 This applies to the app-owned native download queue and does not turn browsers,
 external download apps or TVs into offline download clients. No server-side
 copy of the movie or episode is saved.
+
+
+### Optional finite HLS downloads
+
+An operator may set `VENARYO_FINITE_HLS_DOWNLOAD_ENABLED=true` after FFmpeg
+and FFprobe are available. This is an explicit, separate download capability,
+off by default. Only an authenticated, tracked viewer's exact signed movie or
+episode source can prepare a finite clear HLS VOD. The current bounded transport
+supports the admitted source's exact public origin, without redirects, private
+addresses or certificate exceptions. Live, encrypted/DRM, separate audio groups,
+DASH manifests, disallowed origins and unsupported playlist structures are not
+advertised as complete downloaded files.
+
+Preparation is asynchronous. The server downloads and validates a bounded
+representation using its authorized transport, remuxes local-only files into
+an independently verified MKV, and exposes that completed file through an
+authenticated, range-capable endpoint. The native client saves and plays the
+normal file, rather than a manifest that still needs a network connection.
+There is one server preparation/artifact slot per process, with at most
+2 GiB source bytes and 2 GiB output, a 4 GiB free-space reserve and a 15-minute
+preparation deadline. Losing the preparation heartbeat, canceling, revoking
+the login, or expiring the artifact releases the temporary data. A ready idle
+artifact expires after 20 minutes; no job is retained longer than two hours.
+If cleanup fails, the slot remains reserved until safe disposal/restart cleanup,
+instead of admitting more temporary media. Direct-file downloads are unchanged.
