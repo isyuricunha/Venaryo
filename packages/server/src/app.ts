@@ -397,9 +397,11 @@ app.get('*splat', staticRateLimiter, (req, res, next) => {
   const indexPath = path.join(frontendRoot, 'index.html');
   if (fs.existsSync(indexPath)) {
     const status = isValidSpaRoute(req.path) ? 200 : 404;
+    const privateEntry = /^\/(invite|reset)\/[^/]+$/.test(req.path);
+    if (privateEntry) res.setHeader('Referrer-Policy', 'no-referrer');
     res
       .status(status)
-      .setHeader('Cache-Control', 'no-cache')
+      .setHeader('Cache-Control', privateEntry ? 'no-store' : 'no-cache')
       .sendFile(indexPath);
     return;
   }

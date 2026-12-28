@@ -67,6 +67,7 @@ import { discovery } from './0071_discovery.js';
 import { episodeDelivery } from './0072_episode_delivery.js';
 import { episodeDiscordCooldowns } from './0073_episode_discord_cooldowns.js';
 import { notices } from './0068_notices.js';
+import { inviteDelivery } from './0076_invite_delivery.js';
 import type { Migration } from './types.js';
 
 export const MIGRATIONS: readonly Migration[] = [
@@ -139,6 +140,7 @@ export const MIGRATIONS: readonly Migration[] = [
   discovery,
   episodeDelivery,
   episodeDiscordCooldowns,
+  inviteDelivery,
 ];
 
 export type { Migration } from './types.js';

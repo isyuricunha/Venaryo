@@ -2,9 +2,9 @@ import { Router } from 'express';
 import {
   createLogger,
   constants,
-  settingsStore,
   AuthTokensRepository,
   UserRepository,
+  ConfigProfileRepository,
 } from '@aiostreams/core';
 import { z } from 'zod';
 import { requireAdmin } from '../../../middlewares/auth.js';
@@ -23,6 +23,10 @@ const APIError = constants.APIError;
 
 const router: Router = Router();
 router.use(requireAdmin);
+router.use((_req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
 
 const emailSchema = z
   .string()
@@ -47,7 +51,8 @@ router.get('/', async (_req, res) => {
       data: {
         invites: rows.map((row) => ({
           id: row.id,
-          email: row.email,
+          email: row.delivery === 'link' ? null : row.email,
+          delivery: row.delivery,
           createdBy: row.created_by ?? '',
           createdAt: row.created_at,
           expiresAt: row.expires_at,
@@ -62,9 +67,17 @@ router.get('/', async (_req, res) => {
   );
 });
 
-// POST /dashboard/invites — create a single-use invite and email it.
+// POST /dashboard/invites — email an invite, or return a link once for manual sharing.
 router.post('/', async (req, res, next) => {
-  const body = z.object({ email: emailSchema }).safeParse(req.body ?? {});
+  const body = z
+    .union([
+      z.object({ delivery: z.literal('email').optional(), email: emailSchema }),
+      z.strictObject({
+        delivery: z.literal('link'),
+        ttlHours: z.number().int().min(1).max(168).optional(),
+      }),
+    ])
+    .safeParse(req.body ?? {});
   if (!body.success) {
     next(new APIError(constants.ErrorCode.MISSING_REQUIRED_FIELDS));
     return;
@@ -75,6 +88,64 @@ router.post('/', async (req, res, next) => {
 
   try {
     const settings = getMailSettings();
+    if (body.data.delivery === 'link') {
+      // Do not trust the incoming Host header (or forwarded headers) when
+      // generating an administrative capability URL.
+      const source = settings.inheritFromUuid;
+      if (!source || !(await ConfigProfileRepository.secretForUuid(source))) {
+        next(
+          new APIError(
+            constants.ErrorCode.MISSING_REQUIRED_FIELDS,
+            undefined,
+            'Set the source profile before creating an invite'
+          )
+        );
+        return;
+      }
+      const url = new URL(absoluteUrl('invite/link'));
+      if (
+        !['http:', 'https:'].includes(url.protocol) ||
+        url.username ||
+        url.password ||
+        url.search ||
+        url.hash
+      ) {
+        next(
+          new APIError(
+            constants.ErrorCode.BAD_REQUEST,
+            undefined,
+            'Set a valid instance base URL'
+          )
+        );
+        return;
+      }
+      const created = await AuthTokensRepository.create('invite', {
+        email: '',
+        delivery: 'link',
+        createdBy,
+        ttlMs: (body.data.ttlHours ?? settings.inviteTtlHours) * 3_600_000,
+      });
+      // Fragments are never sent in HTTP requests or Referer headers; the
+      // accept page submits the token only in the request body.
+      url.hash = 'token=' + created.token;
+      logger.info({ inviteId: created.id }, 'manual profile invite created');
+      res
+        .set('Cache-Control', 'no-store')
+        .status(201)
+        .json(
+          createResponse({
+            success: true,
+            detail: 'Invite link created',
+            data: {
+              id: created.id,
+              delivery: 'link',
+              expiresAt: created.expiresAt,
+              link: url.href,
+            },
+          })
+        );
+      return;
+    }
     assertMailReady(settings);
     const created = await AuthTokensRepository.create('invite', {
       email: body.data.email,

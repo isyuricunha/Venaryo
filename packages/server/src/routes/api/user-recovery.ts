@@ -113,7 +113,10 @@ router.post('/reset-password', loginRateLimiter, async (req, res, next) => {
     // partially-applied reset (new hash written, config re-encryption
     // pending) must never be retried with the same link. The user simply
     // requests a fresh link.
-    await AuthTokensRepository.markUsed(row.id);
+    if (!(await AuthTokensRepository.markUsed(row.id))) {
+      next(new APIError(constants.ErrorCode.INVALID_TOKEN));
+      return;
+    }
 
     try {
       await UserRepository.resetPasswordViaRecovery(

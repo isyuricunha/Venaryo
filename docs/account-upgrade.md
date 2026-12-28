@@ -11,7 +11,7 @@ A single legacy SMTP relay can be imported when its authenticated owner is the s
 ## Administration
 
 - In **Mail**, verify the relay and set the source UUID of a saved configuration. Discord and invited accounts inherit that configuration live. Authenticated SMTP requires TLS. Enter the password again when changing the destination or login.
-- Use **Invites** to send and track profile invitations. Test with a local inbox before any external delivery.
+- Use **Invites** to create a shareable link without SMTP, or to email a profile invitation. Both methods use the configured source profile. Select the link expiry (1–168 hours), copy it while it is displayed, and share it privately. The server does not retain the raw token. Pending invitations can be revoked. Test email delivery with a local inbox before any external delivery.
 - In **Discord**, copy the callback URL shown on the intended public origin into the Discord application. Set the client ID, secret, server ID and allowed role IDs. An empty role list permits all verified members who have completed server screening. Zero means no account limit. A blank secret keeps the previous value for the same application.
 - Only enable sign-in after the source profile and callback are ready. Never point the Discord API override at an untrusted service. Test instances must use disposable OAuth credentials and a local provider.
 
@@ -69,13 +69,21 @@ Invited email accounts can request a reset link under Settings → Account.
 Settings → About links to Venaryo Desktop and Android packages. Any webOS or Tizen package identified as upstream is maintained by AIOStreams, not Venaryo. The default of 50 additional profiles per configuration
 does not override explicit limits or the independent Discord signup quota.
 
-### Email invitation and password reset
+### Profile invitations and password reset
 
 Open the latest invitation in a browser. The username accepts 2–64 ASCII
 letters, digits, dots, underscores and dashes, with a letter or digit at
 each end. It is stored in lowercase. A rejected username can be corrected
 without leaving the page. A link that has already been used, revoked or
 expired requires a new invitation.
+
+A shareable invitation does not require or verify a mailbox. The recipient
+creates a username and password and signs in through the usual player.
+Email password recovery is not available for that account. Shareable links
+carry the capability in a URL fragment; the browser sends it in the body of
+the invite validation and acceptance requests, not in the request path.
+Migration 76 adds an invitation delivery marker and keeps existing email
+invites and reset tokens intact.
 
 If the mailbox received a message but the browser reports a DOM error,
 check the invitation page separately from SMTP delivery. The form keeps

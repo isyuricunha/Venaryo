@@ -1,8 +1,10 @@
 import { chromium } from '../../../demo/node_modules/playwright-core/index.mjs';
 import assert from 'node:assert/strict';
-const browser = await chromium.launch();
+const browser = await chromium.launch({
+  executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE,
+});
 try {
-  const page = await browser.newPage({ locale: 'pt-BR' });
+  const page = await browser.newPage({ locale: 'en-US' });
   page.setDefaultTimeout(6000);
   const errors = [];
   let requests = 0;
@@ -76,7 +78,10 @@ try {
   await page.locator('button[type=submit]').click();
   await page.locator('button[aria-busy=true]').waitFor();
   await translate();
-  await page.getByRole('alert').filter({ hasText: 'Taken' }).waitFor();
+  await page
+    .getByRole('alert')
+    .filter({ hasText: 'That username is already taken.' })
+    .waitFor();
   assert.equal(requests, 1);
   await page.locator('button[type=submit]').click();
   await page.waitForURL('**/jellyfin/web/index.html');
