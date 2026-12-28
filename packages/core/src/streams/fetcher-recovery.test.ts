@@ -66,6 +66,7 @@ test('actual fetcher selectively retries partial results, isolates scope and fre
     await closeDb();
     await rm(temp, { recursive: true, force: true });
   });
+  const requests = new Map<string, string>();
   const calls: [string, boolean][] = [];
   let partial = true;
   t.mock.method(
@@ -73,6 +74,7 @@ test('actual fetcher selectively retries partial results, isolates scope and fre
     'getStreamsWithDiscovery',
     async function (this: Wrapper, _type: string, _id: string, fresh = false) {
       const a = (this as unknown as { addon: Addon }).addon;
+      requests.set(a.name, _id);
       calls.push([a.name, fresh]);
       return {
         streams: [stream(a)],
@@ -85,6 +87,20 @@ test('actual fetcher selectively retries partial results, isolates scope and fre
       key,
       retry,
     });
+  await fetcher({}).fetch(
+    [good, late],
+    ctx(),
+    undefined,
+    undefined,
+    undefined,
+    new Map([
+      ['late', { video: 'alternate:episode', primary: false }],
+      ['healthy', { video: 'unused', primary: true }],
+    ])
+  );
+  assert.equal(requests.get('healthy'), 'tt0000001');
+  assert.equal(requests.get('late'), 'alternate:episode');
+  calls.length = 0;
   const initial = await run('scope-a');
   assert.equal(
     hasRetryableDiscoveryFailure(initial.dispositions.values()),

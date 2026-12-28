@@ -1,3 +1,4 @@
+import { mergeAnimeSeasons } from './anime-alias.js';
 import pLimit, { type LimitFunction } from 'p-limit';
 import { relevantCatalogHits } from './catalog-search.js';
 import { config as appConfig } from '../config/index.js';
@@ -1217,7 +1218,9 @@ async function searchEach(
   clearTimeout(timer);
   await publishing;
   if (options.signal?.aborted) return [];
-  return combineSearchResults(engine, lists, limit, groupTitles);
+  const results = await combineSearchResults(engine, lists, limit, groupTitles);
+  if (!groupTitles || options.signal?.aborted) return results;
+  return mergeAnimeSeasons(engine, results).catch(() => results);
 }
 
 async function combineSearchResults(

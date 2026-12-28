@@ -1,3 +1,4 @@
+import { episodeAlias } from '../jellyfin/anime-alias.js';
 import type { DiscoveryObserver } from './discovery-progress.js';
 import pLimit from 'p-limit';
 import {
@@ -738,6 +739,30 @@ export async function getStreams(
     [];
 
   const supportedAddons = getAddonsForResource(ctx, 'stream', type, id);
+  const aliases = new Map<string, { video: string; primary: boolean }>();
+  const alternate =
+    type === 'series' && ctx.options?.path === 'jellyfin'
+      ? await episodeAlias(ctx.userData, id)
+      : undefined;
+  if (alternate) {
+    for (const addon of getAddonsForResource(
+      ctx,
+      'stream',
+      type,
+      alternate.video
+    )) {
+      if (!addon.instanceId || !alternate.providers.includes(addon.instanceId))
+        continue;
+      aliases.set(addon.instanceId, {
+        video: alternate.video,
+        primary: supportedAddons.includes(addon),
+      });
+      if (!supportedAddons.includes(addon)) supportedAddons.push(addon);
+    }
+  }
+  const aliasKey = aliases.size
+    ? getSimpleTextHash(JSON.stringify([...aliases]))
+    : '';
   const incompleteManifest = hasRetryableManifestFailure(
     ctx.addonInitialisationErrors
   );
@@ -760,13 +785,14 @@ export async function getStreams(
   // pipeline response generated while that addon was unavailable.
   let pipelineCacheKey = '';
   if (usePipelineCache) {
-    pipelineCacheKey = `${getSimpleTextHash(
-      pipelineDiscoveryIdentity(
-        ctx.userData,
-        supportedAddons.map((addon) => addon.instanceId ?? addon.manifestUrl),
-        incompleteManifest
-      )
-    )}:${type}:${id}`;
+    pipelineCacheKey =
+      `${getSimpleTextHash(
+        pipelineDiscoveryIdentity(
+          ctx.userData,
+          supportedAddons.map((addon) => addon.instanceId ?? addon.manifestUrl),
+          incompleteManifest
+        )
+      )}:${type}:${id}` + (aliasKey ? `:${aliasKey}` : '');
     // Explicit version refresh retries missing addons, while successful
     // per-addon cache entries keep their normal TTL and distributed locks.
     const cached =
@@ -811,6 +837,7 @@ export async function getStreams(
           key: getSimpleTextHash(
             JSON.stringify([
               options.discoveryRecoveryScope,
+              aliasKey,
               ctx.userData,
               type,
               id,
@@ -818,7 +845,8 @@ export async function getStreams(
           ),
           retry: options.bypassPipelineCache === true,
         }
-      : undefined
+      : undefined,
+    aliases
   );
   const fetchMs = Date.now() - fetchStart;
   // Snapshot the observed outcomes before further asynchronous processing.

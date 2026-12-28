@@ -217,6 +217,27 @@ export class AIOStreams {
     return coverage;
   }
 
+  /** Send alternate IDs only to configured addons that declare their namespace. */
+  public alternateStreamProviders(canonical: string, video: string): string[] {
+    const primary = new Set(
+      getAddonsForResource(this.ctx, 'stream', 'series', canonical)
+    );
+    return getAddonsForResource(this.ctx, 'stream', 'series', video).flatMap(
+      (addon) => {
+        const instance = addon.instanceId;
+        if (!instance) return [];
+        const manifest = this.ctx.manifests[instance];
+        const nika =
+          video.startsWith('nikaanimev2:') &&
+          /\bnika(?:anime)?\b/i.test(
+            [addon.name, manifest?.name, manifest?.id].join(' ')
+          );
+        if (!nika && primary.has(addon)) return [];
+        return [instance];
+      }
+    );
+  }
+
   public getCatalogs(): Manifest['catalogs'] {
     this.checkInitialised();
     return this.ctx.finalCatalogs;

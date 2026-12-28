@@ -86,7 +86,8 @@ class StreamFetcher {
     context: StreamContext,
     observe?: DiscoveryObserver,
     refreshAddonInstanceId?: string,
-    recoveryScope?: { key: string; retry: boolean }
+    recoveryScope?: { key: string; retry: boolean },
+    alternateIds?: ReadonlyMap<string, { video: string; primary: boolean }>
   ): Promise<{
     streams: ParsedStream[];
     errors: {
@@ -204,15 +205,27 @@ class StreamFetcher {
             timeTaken: 0,
             outcome: { ...cached.outcome, addon, latencyMs: 0 },
           };
-        const { streams, incomplete } = await new Wrapper(
-          addon
-        ).getStreamsWithDiscovery(
-          type,
-          id,
+        const route = alternateIds?.get(addon.instanceId ?? '');
+        const wrapper = new Wrapper(addon);
+        const fresh =
           reuse.size > 0 ||
-            (refreshAddonInstanceId !== undefined &&
-              refreshAddonInstanceId === addon.instanceId)
-        );
+          (refreshAddonInstanceId !== undefined &&
+            refreshAddonInstanceId === addon.instanceId);
+        // Some season providers also accept IMDb and offer more versions there.
+        const primary = route?.primary
+          ? await wrapper
+              .getStreamsWithDiscovery(type, id, fresh)
+              .catch(() => undefined)
+          : undefined;
+        const { streams, incomplete } = primary?.streams.some(
+          (s) => s.type !== constants.ERROR_STREAM_TYPE
+        )
+          ? primary
+          : await wrapper.getStreamsWithDiscovery(
+              type,
+              route?.video ?? id,
+              fresh
+            );
         const errorStreams = streams.filter(
           (s) => s.type === constants.ERROR_STREAM_TYPE
         );
