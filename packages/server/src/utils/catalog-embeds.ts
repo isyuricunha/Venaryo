@@ -75,6 +75,7 @@ function clip(text: string, max: number) {
 const safe = (text: string, max: number) =>
   clip(
     text
+      .normalize('NFC')
       .replace(/(?:https?:\/\/|www\.)\S+/gi, '')
       .replace(/[^\p{L}\p{N} 🌸📺🎬▶️·.,:!?()’'–-]/gu, ' ')
       .replace(/\s+/g, ' ')

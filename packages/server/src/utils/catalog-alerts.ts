@@ -195,7 +195,8 @@ export async function checkCatalogs(recap = false) {
               : animeIds.has(item.id)
                 ? ('Animes' as const)
                 : ('Séries' as const),
-          title: clean(item.name!),
+          // Keep legacy identity cleaning separate from display normalization.
+          title: item.name!,
           released,
           poster: item.poster,
           backdrop: item.background,
@@ -322,7 +323,7 @@ export async function checkCatalogs(recap = false) {
           line: '▶️ ' + clean(show.name!) + ' · ' + display,
           released,
           card: () => ({
-            title: clean(show.name!) + ' · ' + display,
+            title: show.name! + ' · ' + display,
             category: animeIds.has(show.id)
               ? 'Episódios de anime'
               : 'Episódios',
