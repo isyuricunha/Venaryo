@@ -259,7 +259,7 @@ class DownloadQueue(
     /** A torrent's or usenet release's file comes from the app's engine, held open while it is fetched. */
     private fun fetchVideo(id: String, file: SpecFile, target: File, stop: AtomicBoolean, report: (Long, Long?) -> Unit) {
         val held = file.held()
-        if (held == null || target.exists()) return fetcher.fetch(file.url, file.headers, target, stop, report)
+        if (held == null || target.exists()) return fetcher.fetch(file.url, file.headers, target, stop, true, report)
         val links = engine ?: throw Failed("this app can't download torrents or usenet releases")
         val key = "$id/${file.path}"
         val url = try {
@@ -268,7 +268,7 @@ class DownloadQueue(
             throw Failed(e.message ?: "the file wasn't ready")
         }
         try {
-            fetcher.fetch(url, file.headers, target, stop, report)
+            fetcher.fetch(url, file.headers, target, stop, true, report)
         } finally {
             links.release(key)
         }
@@ -356,6 +356,7 @@ class DownloadQueue(
             if (file in others) continue
             file.delete()
             partOf(file).delete()
+            Fetcher.identityOf(file).delete()
             // Empty folders up to the downloads folder go too.
             var dir = file.parentFile
             while (dir != null && dir.path != job.folder && dir.delete()) dir = dir.parentFile

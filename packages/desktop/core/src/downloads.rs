@@ -18,10 +18,9 @@ use crate::bridge::{DownloadJob, DownloadStatus, FileKind, Outbound};
 use crate::playback::{is_header_name, is_header_value};
 
 const PROGRESS_EVERY: Duration = Duration::from_millis(500);
-/// No timeout bounds a stalled read on its own, so each request ends after
-/// this and the next one carries on from what was written.
-const REQUEST_LIMIT: Duration = Duration::from_secs(90);
-const RETRY_SECONDS: &[u64] = &[2, 5, 15, 30, 60];
+/// Do not expire a healthy large transfer. Bound only a silent read or opening.
+const READ_LIMIT: Duration = Duration::from_secs(20);
+const RETRY_SECONDS: &[u64] = &[2, 5];
 const MAX_REDIRECTS: usize = 10;
 const MAX_CONCURRENT: u32 = 4;
 /// How long a torrent may take to find its details and verify its first piece, or a usenet
@@ -203,8 +202,10 @@ impl Downloads {
 
 fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
-        .timeout_global(Some(REQUEST_LIMIT))
-        .timeout_connect(Some(Duration::from_secs(20)))
+        .timeout_connect(Some(Duration::from_secs(15)))
+        .timeout_recv_response(Some(Duration::from_secs(25)))
+        .timeout_per_read(Some(READ_LIMIT))
+        .timeout_per_write(Some(READ_LIMIT))
         .user_agent(concat!("Venaryo Desktop/", env!("CARGO_PKG_VERSION")))
         .build()
         .into()
@@ -500,6 +501,7 @@ impl Queue {
             }
             let _ = fs::remove_file(&path);
             let _ = fs::remove_file(part_of(&path));
+            let _ = fs::remove_file(identity_of(&path));
             // Empty folders up to the downloads folder go too.
             let mut dir = path.parent();
             while let Some(d) = dir {
@@ -582,6 +584,48 @@ fn part_of(path: &Path) -> PathBuf {
     path.with_file_name(name)
 }
 
+/// Persist only a strong byte validator and complete length, never a source URL.
+fn identity_of(path: &Path) -> PathBuf {
+    let mut name = part_of(path).file_name().unwrap_or_default().to_os_string();
+    name.push(".etag");
+    path.with_file_name(name)
+}
+
+fn strong_etag(value: &str) -> bool {
+    value.len() >= 2
+        && value.len() <= 256
+        && value.starts_with('"')
+        && value.ends_with('"')
+        && value[1..value.len() - 1]
+            .bytes()
+            .all(|b| b == 0x21 || (0x23..=0x7e).contains(&b))
+}
+
+fn saved_identity(path: &Path) -> Option<(String, u64)> {
+    let file = identity_of(path);
+    if fs::metadata(&file).ok()?.len() > 300 {
+        return None;
+    }
+    let contents = fs::read_to_string(file).ok()?;
+    let (etag, total) = contents.split_once('\n')?;
+    let total = total.parse::<u64>().ok()?;
+    (strong_etag(etag) && total > 0).then(|| (etag.to_string(), total))
+}
+
+fn forget_identity(path: &Path) -> std::io::Result<()> {
+    match fs::remove_file(identity_of(path)) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        other => other,
+    }
+}
+
+fn commit_download(part: &Path, path: &Path) -> std::io::Result<()> {
+    // The file becomes visible only after the checked complete transfer.
+    fs::rename(part, path)?;
+    let _ = forget_identity(path);
+    Ok(())
+}
+
 fn work(
     spec: DownloadJob,
     folder: PathBuf,
@@ -619,13 +663,29 @@ fn work(
                 Some(source) if !path.exists() => {
                     let key = format!("{}/{}", spec.id, file.path);
                     let held = crate::engine::hold(&key, source, HOLD_WAIT);
-                    let fetched = held
-                        .map_err(Failure::Error)
-                        .and_then(|url| fetch(&agent, &url, &file.headers, &path, &stop, report));
+                    let fetched = held.map_err(Failure::Error).and_then(|url| {
+                        fetch(
+                            &agent,
+                            &url,
+                            &file.headers,
+                            &path,
+                            &stop,
+                            file.kind == FileKind::Video,
+                            report,
+                        )
+                    });
                     crate::engine::release(&key);
                     fetched
                 }
-                _ => fetch(&agent, &file.url, &file.headers, &path, &stop, report),
+                _ => fetch(
+                    &agent,
+                    &file.url,
+                    &file.headers,
+                    &path,
+                    &stop,
+                    file.kind == FileKind::Video,
+                    report,
+                ),
             };
             match fetched {
                 // Art or a subtitle missing never costs the video.
@@ -650,16 +710,63 @@ fn write_text(path: &Path, text: &str) -> Result<(), String> {
     fs::write(path, text).map_err(|e| e.to_string())
 }
 
-/// `bytes a-b/total`, or the length of a whole answer.
+/// Accept partial responses only if their framing names the exact requested offset.
 fn total_of(response: &ureq::http::Response<ureq::Body>, offset: u64) -> Option<u64> {
     let header = |name| response.headers().get(name)?.to_str().ok();
-    if let Some(range) = header("content-range") {
-        return range.rsplit('/').next()?.parse().ok();
+    if response.status() == 206 {
+        let (range, total) = header("content-range")?
+            .strip_prefix("bytes ")?
+            .split_once('/')?;
+        let (start, end) = range.split_once('-')?;
+        let start = start.parse::<u64>().ok()?;
+        let end = end.parse::<u64>().ok()?;
+        let total = total.parse::<u64>().ok()?;
+        if start != offset || end < start || end >= total {
+            return None;
+        }
+        if let Some(length) = header("content-length") {
+            if length.parse::<u64>().ok()? != end - start + 1 {
+                return None;
+            }
+        }
+        return Some(total);
     }
-    header("content-length")?
-        .parse::<u64>()
-        .ok()
-        .map(|n| n + offset)
+    header("content-length")?.parse::<u64>().ok()
+}
+
+fn rejected_type(value: Option<&str>) -> bool {
+    let kind = value
+        .unwrap_or("")
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    kind.starts_with("text/")
+        || ["json", "mpegurl", "dash+xml", "html", "xml"]
+            .iter()
+            .any(|k| kind.contains(k))
+}
+
+fn media_prefix(bytes: &[u8]) -> bool {
+    bytes.len() >= 12
+        && ([b"ftyp", b"moov", b"mdat", b"wide", b"free", b"skip"]
+            .iter()
+            .any(|k| &bytes[4..8] == *k)
+            || bytes.starts_with(&[0x1a, 0x45, 0xdf, 0xa3])
+            || bytes.starts_with(b"RIFF") && &bytes[8..12] == b"AVI "
+            || bytes.starts_with(b"OggS")
+            || bytes.starts_with(b"FLV")
+            || bytes.starts_with(&[0, 0, 1, 0xba])
+            || bytes.starts_with(&[0x30, 0x26, 0xb2, 0x75])
+            || [0, 188, 376].iter().all(|&i| bytes.get(i) == Some(&0x47))
+            || [4, 196, 388].iter().all(|&i| bytes.get(i) == Some(&0x47)))
+}
+
+fn has_media_prefix(path: &Path) -> std::io::Result<bool> {
+    let mut prefix = Vec::new();
+    fs::File::open(path)?.take(512).read_to_end(&mut prefix)?;
+    Ok(media_prefix(&prefix))
 }
 
 /// With headers, follows redirects itself, as ureq drops `Authorization` and `Cookie` on the way.
@@ -668,18 +775,28 @@ fn get(
     url: &str,
     headers: &BTreeMap<String, String>,
     from: u64,
+    validator: Option<&str>,
 ) -> Result<ureq::http::Response<ureq::Body>, ureq::Error> {
     let mut address = url.to_string();
     for _ in 0..=MAX_REDIRECTS {
         let mut request = agent.get(&address);
         if from > 0 {
             request = request.header("Range", format!("bytes={from}-"));
+            if let Some(tag) = validator {
+                request = request.header("If-Range", tag);
+            }
         }
+        request = request.header("Accept-Encoding", "identity");
         if headers.is_empty() {
             return request.call();
         }
         for (name, value) in headers {
-            request = request.header(name, value);
+            if !["range", "if-range", "accept-encoding"]
+                .iter()
+                .any(|k| name.eq_ignore_ascii_case(k))
+            {
+                request = request.header(name, value);
+            }
         }
         let response = request.config().max_redirects(0).build().call()?;
         let location = response.headers().get("location");
@@ -702,13 +819,19 @@ fn fetch(
     headers: &BTreeMap<String, String>,
     path: &Path,
     stop: &AtomicBool,
+    video: bool,
     report: impl Fn(u64, Option<u64>),
 ) -> Result<(), Failure> {
+    let fail = |e: std::io::Error| Failure::Error(e.to_string());
     if let Ok(meta) = fs::metadata(path) {
+        if video && !has_media_prefix(path).map_err(fail)? {
+            return Err(Failure::Error(
+                "Source returned an invalid media body".into(),
+            ));
+        }
         report(meta.len(), Some(meta.len()));
         return Ok(());
     }
-    let fail = |e: std::io::Error| Failure::Error(e.to_string());
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).map_err(fail)?;
     }
@@ -717,22 +840,133 @@ fn fetch(
     // that has since expired is asked for again through `url`.
     let mut address = url.to_string();
     let mut failures = 0;
-    let mut total = None;
+    let mut identity = saved_identity(path);
+    let mut total = identity.as_ref().map(|(_, n)| *n);
+    let mut highest = 0;
+    let mut renewed = false;
     loop {
         if stop.load(Ordering::Relaxed) {
             return Err(Failure::Stopped);
         }
-        let mut have = fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
-        if total.is_some_and(|t| have >= t) {
-            return fs::rename(&part, path).map_err(fail);
+        let mut have = if identity.is_some() {
+            fs::metadata(&part).map(|m| m.len()).unwrap_or(0)
+        } else {
+            0
+        };
+        if total.is_some_and(|t| have == t && have > 0) {
+            if video && !has_media_prefix(&part).map_err(fail)? {
+                return Err(Failure::Error(
+                    "Source returned an invalid media body".into(),
+                ));
+            }
+            return commit_download(&part, path).map_err(fail);
         }
-        let error = match get(agent, &address, headers, have) {
+        if total.is_some_and(|t| have > t) {
+            return Err(Failure::Error("Source range was invalid".into()));
+        }
+        let error = match get(
+            agent,
+            &address,
+            headers,
+            have,
+            identity.as_ref().map(|(v, _)| v.as_str()),
+        ) {
             Ok(response) => {
-                if response.status() == 200 && have > 0 {
+                if response.status() == 200 {
                     have = 0;
+                    total = None;
+                    identity = None;
+                    // A 200 disregarded the Range: the old partial must not be resumed.
+                    forget_identity(path).map_err(fail)?;
                 }
-                total = total_of(&response, have).or(total);
+                if video && ![200, 206].contains(&response.status().as_u16()) {
+                    return Err(Failure::Error("Source range was invalid".into()));
+                }
+                if video
+                    && rejected_type(
+                        response
+                            .headers()
+                            .get("content-type")
+                            .and_then(|v| v.to_str().ok()),
+                    )
+                {
+                    return Err(Failure::Error(
+                        "Source returned no downloadable media".into(),
+                    ));
+                }
+                let chunk = if response.status() == 206 {
+                    response
+                        .headers()
+                        .get("content-range")
+                        .and_then(|v| v.to_str().ok())
+                        .and_then(|v| v.strip_prefix("bytes "))
+                        .and_then(|v| v.split_once('/'))
+                        .and_then(|(v, _)| v.split_once('-'))
+                        .and_then(|(start, end)| {
+                            end.parse::<u64>()
+                                .ok()?
+                                .checked_sub(start.parse::<u64>().ok()?)?
+                                .checked_add(1)
+                        })
+                } else {
+                    None
+                };
+                let next_total = total_of(&response, have);
+                if video
+                    && response.status() == 206
+                    && (next_total.is_none() || total.is_some() && total != next_total)
+                {
+                    return Err(Failure::Error("Source range was invalid".into()));
+                }
+                let etag = response.headers().get("etag").and_then(|v| v.to_str().ok());
+                if response.status() == 206 && have > 0 {
+                    if identity.as_ref().is_none_or(|(saved, n)| {
+                        next_total != Some(*n) || etag != Some(saved.as_str())
+                    }) {
+                        return Err(Failure::Error("Source range was invalid".into()));
+                    }
+                }
+                total = next_total.or(total);
+                let next_identity = etag
+                    .filter(|tag| strong_etag(tag))
+                    .zip(total)
+                    .map(|(tag, n)| (tag.to_string(), n));
+                if have == 0 {
+                    identity = next_identity;
+                    forget_identity(path).map_err(fail)?;
+                }
                 address = response.get_uri().to_string();
+                let mut reader = response.into_body().into_reader();
+                let mut prefix = Vec::new();
+                if video && have == 0 {
+                    let until = Instant::now() + Duration::from_secs(35);
+                    while prefix.len() < 512 {
+                        if stop.load(Ordering::Relaxed) {
+                            return Err(Failure::Stopped);
+                        }
+                        if Instant::now() >= until {
+                            return Err(Failure::Error("Source timed out".into()));
+                        }
+                        let mut buf = [0u8; 512];
+                        let remaining = 512 - prefix.len();
+                        let n = reader
+                            .read(&mut buf[..remaining])
+                            .map_err(|_| Failure::Error("Source disconnected".into()))?;
+                        if n == 0 {
+                            break;
+                        }
+                        prefix.extend_from_slice(&buf[..n]);
+                    }
+                    if !media_prefix(&prefix) {
+                        return Err(Failure::Error(
+                            "Source returned an invalid media body".into(),
+                        ));
+                    }
+                } else if video && !has_media_prefix(&part).map_err(fail)? {
+                    return Err(Failure::Error(
+                        "Source returned an invalid media body".into(),
+                    ));
+                }
                 let mut file = OpenOptions::new()
                     .create(true)
                     .write(true)
@@ -740,12 +974,24 @@ fn fetch(
                     .truncate(have == 0)
                     .open(&part)
                     .map_err(fail)?;
-                let mut reader = response.into_body().into_reader();
+                if have == 0 {
+                    if let Some((tag, n)) = &identity {
+                        fs::write(identity_of(path), format!("{tag}\n{n}")).map_err(fail)?;
+                    }
+                }
+                file.write_all(&prefix).map_err(fail)?;
                 let mut buffer = vec![0u8; 256 * 1024];
-                let mut written = 0u64;
+                let mut written = prefix.len() as u64;
+                let mut sample = (Instant::now(), written);
                 let ended = loop {
                     if stop.load(Ordering::Relaxed) {
                         return Err(Failure::Stopped);
+                    }
+                    if sample.0.elapsed() >= Duration::from_secs(60) {
+                        if written.saturating_sub(sample.1) < 16 * 1024 {
+                            return Err(Failure::Error("Source timed out".into()));
+                        }
+                        sample = (Instant::now(), written);
                     }
                     match reader.read(&mut buffer) {
                         Ok(0) => break None,
@@ -758,31 +1004,46 @@ fn fetch(
                     }
                 };
                 file.flush().map_err(fail)?;
-                let complete = match total {
-                    Some(t) => have + written >= t,
-                    None => ended.is_none(),
-                };
-                if complete {
-                    return fs::rename(&part, path).map_err(fail);
+                let size = have + written;
+                if chunk.is_some_and(|n| written > n || (ended.is_none() && written != n)) {
+                    forget_identity(path).map_err(fail)?;
+                    return Err(Failure::Error("Source range was invalid".into()));
                 }
-                if written > 0 {
+                if total.is_some_and(|t| size > t) {
+                    forget_identity(path).map_err(fail)?;
+                    return Err(Failure::Error("Source range was invalid".into()));
+                }
+                let complete = size > 0
+                    && match total {
+                        Some(t) => size == t,
+                        None => ended.is_none(),
+                    };
+                if complete {
+                    return commit_download(&part, path).map_err(fail);
+                }
+                if size > highest {
+                    highest = size;
                     failures = 0;
                     continue;
                 }
-                ended.unwrap_or_else(|| "the answer ended early".into())
+                "Source response was incomplete".to_owned()
             }
-            Err(ureq::Error::StatusCode(416)) if have > 0 => {
-                return fs::rename(&part, path).map_err(fail);
+            Err(ureq::Error::StatusCode(416)) => {
+                return Err(Failure::Error("Source range was invalid".into()));
             }
-            Err(ureq::Error::StatusCode(code @ (401 | 403 | 404 | 410))) if address != url => {
+            Err(ureq::Error::StatusCode(code @ (401 | 403 | 404 | 410)))
+                if address != url && !renewed =>
+            {
+                renewed = true;
                 log::info!("download address expired ({code}), asking again");
                 address = url.to_string();
                 continue;
             }
-            Err(ureq::Error::StatusCode(code)) if code < 500 && code != 429 => {
+            Err(ureq::Error::StatusCode(code)) if code < 500 => {
                 return Err(Failure::Error(format!("The server answered {code}")));
             }
-            Err(e) => e.to_string(),
+            Err(ureq::Error::StatusCode(code)) => format!("The server answered {code}"),
+            Err(_) => "Source disconnected".to_owned(),
         };
         let Some(wait) = RETRY_SECONDS.get(failures) else {
             return Err(Failure::Error(error));
@@ -796,5 +1057,215 @@ fn fetch(
             }
             thread::sleep(Duration::from_millis(200));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::TcpListener;
+
+    fn fixture(body: &[u8], status: &str, headers: &str) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let mut bytes =
+            format!("HTTP/1.1 {status}\r\nConnection: close\r\n{headers}\r\n").into_bytes();
+        bytes.extend_from_slice(body);
+        thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut request = [0; 4096];
+            let _ = stream.read(&mut request);
+            let _ = stream.write_all(&bytes);
+        });
+        format!("http://{address}/file")
+    }
+
+    fn test_path(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "venaryo-download-test-{}-{name}",
+            std::process::id()
+        ));
+        fs::create_dir(&dir).unwrap();
+        dir.join("synthetic.mp4")
+    }
+
+    fn synthetic() -> Vec<u8> {
+        let mut bytes = vec![0; 1024];
+        bytes[3] = 24;
+        bytes[4..8].copy_from_slice(b"ftyp");
+        bytes
+    }
+
+    #[test]
+    fn rejects_documents_and_invalid_media() {
+        assert!(!media_prefix(b"{\"error\":\"source unavailable\"}"));
+        assert!(!media_prefix(b"#EXTM3U\n#EXT-X-VERSION:7"));
+        assert!(rejected_type(Some("application/vnd.apple.mpegurl")));
+        assert!(rejected_type(Some("application/json; charset=utf-8")));
+        assert!(media_prefix(&synthetic()));
+        assert!(!rejected_type(Some("video/mp4")));
+    }
+
+    #[test]
+    fn http_200_error_never_becomes_a_video_file() {
+        let p = test_path("error");
+        let url = fixture(
+            b"<html><p>Not found</p></html>",
+            "200 OK",
+            "Content-Type: text/html\r\nContent-Length: 29\r\n",
+        );
+        assert!(matches!(
+            fetch(
+                &agent(),
+                &url,
+                &BTreeMap::new(),
+                &p,
+                &AtomicBool::new(false),
+                true,
+                |_, _| {}
+            ),
+            Err(Failure::Error(_))
+        ));
+        assert!(!p.exists());
+        assert!(!part_of(&p).exists());
+        fs::remove_dir_all(p.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn range_unsatisfied_never_promotes_partial_file() {
+        let p = test_path("range416");
+        fs::write(part_of(&p), &synthetic()[..512]).unwrap();
+        fs::write(identity_of(&p), "\"fixture\"\n1024").unwrap();
+        let url = fixture(
+            b"",
+            "416 Range Not Satisfiable",
+            "Content-Range: bytes */1024\r\nContent-Length: 0\r\n",
+        );
+        assert!(matches!(
+            fetch(
+                &agent(),
+                &url,
+                &BTreeMap::new(),
+                &p,
+                &AtomicBool::new(false),
+                true,
+                |_, _| {}
+            ),
+            Err(Failure::Error(_))
+        ));
+        assert!(!p.exists());
+        assert_eq!(fs::metadata(part_of(&p)).unwrap().len(), 512);
+        fs::remove_dir_all(p.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn wrong_offset_never_appends_partial_file() {
+        let p = test_path("range-wrong-offset");
+        let original = synthetic();
+        fs::write(part_of(&p), &original[..512]).unwrap();
+        fs::write(identity_of(&p), "\"fixture\"\n1024").unwrap();
+        let url = fixture(
+            &original[0..512],
+            "206 Partial Content",
+            "Content-Type: video/mp4\r\nContent-Range: bytes 0-511/1024\r\nContent-Length: 512\r\n",
+        );
+        assert!(matches!(
+            fetch(
+                &agent(),
+                &url,
+                &BTreeMap::new(),
+                &p,
+                &AtomicBool::new(false),
+                true,
+                |_, _| {}
+            ),
+            Err(Failure::Error(_))
+        ));
+        assert!(!p.exists());
+        assert_eq!(fs::read(part_of(&p)).unwrap(), original[..512]);
+        fs::remove_dir_all(p.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn valid_body_is_committed_once_and_ignored_range_restarts_safely() {
+        let p = test_path("restart");
+        fs::write(part_of(&p), vec![0xaa; 512]).unwrap();
+        let payload = synthetic();
+        let url = fixture(
+            &payload,
+            "200 OK",
+            "Content-Type: video/mp4\r\nContent-Length: 1024\r\n",
+        );
+        let result = fetch(
+            &agent(),
+            &url,
+            &BTreeMap::new(),
+            &p,
+            &AtomicBool::new(false),
+            true,
+            |_, _| {},
+        );
+        assert!(result.is_ok());
+        assert_eq!(fs::read(&p).unwrap(), payload);
+        assert!(!part_of(&p).exists());
+        fs::remove_dir_all(p.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn exact_range_resumes_only_the_same_attempt() {
+        let p = test_path("range-ok");
+        let payload = synthetic();
+        fs::write(part_of(&p), &payload[..512]).unwrap();
+        fs::write(identity_of(&p), "\"fixture\"\n1024").unwrap();
+        let url = fixture(
+            &payload[512..],
+            "206 Partial Content",
+            "Content-Type: video/mp4\r\nContent-Range: bytes 512-1023/1024\r\nContent-Length: 512\r\nETag: \"fixture\"\r\n",
+        );
+        assert!(
+            fetch(
+                &agent(),
+                &url,
+                &BTreeMap::new(),
+                &p,
+                &AtomicBool::new(false),
+                true,
+                |_, _| {}
+            )
+            .is_ok()
+        );
+        assert_eq!(fs::read(&p).unwrap(), payload);
+        assert!(!part_of(&p).exists());
+        fs::remove_dir_all(p.parent().unwrap()).unwrap();
+    }
+    #[test]
+    fn a_changed_etag_never_appends_even_with_matching_offsets() {
+        let p = test_path("different-etag");
+        let payload = synthetic();
+        fs::write(part_of(&p), &payload[..512]).unwrap();
+        fs::write(identity_of(&p), "\"fixture\"\n1024").unwrap();
+        let url = fixture(
+            &payload[512..],
+            "206 Partial Content",
+            "Content-Type: video/mp4\r\nContent-Range: bytes 512-1023/1024\r\nContent-Length: 512\r\nETag: \"different\"\r\n",
+        );
+        assert!(
+            fetch(
+                &agent(),
+                &url,
+                &BTreeMap::new(),
+                &p,
+                &AtomicBool::new(false),
+                true,
+                |_, _| {}
+            )
+            .is_err()
+        );
+        assert!(!p.exists());
+        assert_eq!(fs::read(part_of(&p)).unwrap(), payload[..512]);
+        fs::remove_dir_all(p.parent().unwrap()).unwrap();
     }
 }

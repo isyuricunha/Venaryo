@@ -1,5 +1,6 @@
 import type { BaseItemDto, SourceInfo } from '@/lib/jellyfin/types';
 import type { TorrentRef, UsenetRef } from '@/lib/streams';
+import type { DownloadAttempt } from './failover';
 
 export type DownloadState =
   | 'finding'
@@ -52,6 +53,8 @@ export interface Download {
   bytes: number;
   total?: number;
   error?: string;
+  /** Persisted automatic attempts, independent of native job IDs. */
+  failover?: DownloadAttempt;
   /** Set once a version is chosen. */
   job?: HostJob;
   /** The version without its addresses, to play the file from. */

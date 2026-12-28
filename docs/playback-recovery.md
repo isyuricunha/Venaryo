@@ -161,6 +161,7 @@ pnpm -F @aiostreams/web build
 python -B .github/scripts/test-venaryo-browser-startup.py --ranked-startup
 python -B .github/scripts/test-venaryo-browser-startup.py --opening-progress
 ```
+
 The opening-progress case delivers real MP4 bytes over HTTPS in both runs.
 When the tail metadata finally arrives, the original source must play.
 When valid bytes keep arriving but the metadata never arrives before the
@@ -321,7 +322,6 @@ is treated as a changed representation; an expired destination is not silently
 renewed. Normal authenticated source renewal must open a new reader. No final
 URL is shared across readers or sent to the client.
 
-
 The internal transport defaults to the stricter policy unless its public-media
 caller opts in. Explicit and private media grants are unchanged; private
 credentialed readers can reject all redirects. No browser TLS or mixed-content
@@ -396,7 +396,6 @@ position, pause, and deliberate version selection:
 ```sh
 python -B .github/scripts/test-venaryo-browser-startup.py --persistent-stall
 ```
-
 
 The named startup retry performs one fresh, scoped PlaybackInfo request and,
 when the provider can confirm the same representation, accepts a renewed
@@ -502,3 +501,26 @@ third play. The opening case starts at seven seconds with two unavailable
 versions. Both check the first playing position, advancing frames, increasing
 decoded audio bytes and a seek to 18 seconds. The other cases check user
 intent, including a pause while the full descriptor response is pending.
+
+## Native downloads
+
+Desktop and Android downloads select versions with the same download-capability
+query used for manual picks. A confirmed source failure can trigger another
+authorized, compatible version in server order, with at most 12 distinct source
+attempts per job. Language, subtitle and edition metadata must match; explicit
+duration conflicts are excluded. If that metadata is absent and a release
+cannot be identified, the app asks the viewer to pick a version rather than
+guessing. HTTP authentication failures (401), rate limits (429), storage errors
+and a manual pause do not count as reasons to move to another source.
+
+Each new native attempt has its own storage path and queue ID. A failed attempt
+is retired, not appended to a different source's partial video. Resume of that
+attempt validates partial-response framing. The current transfer may keep
+running while the native app is closed; discovery of alternate sources requires
+the current authenticated web session. Reopening the app continues that
+discovery from the persisted attempt history, without storing future source URLs.
+A failed lookup or exhausted source list is recoverable by selecting a version.
+
+This applies to the app-owned native download queue and does not turn browsers,
+external download apps or TVs into offline download clients. No server-side
+copy of the movie or episode is saved.

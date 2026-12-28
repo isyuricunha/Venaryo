@@ -8,7 +8,16 @@ import { closePlayback, playbackNow, titleOf } from '@/lib/playback/session';
 import { requiredHeaders } from '@/lib/playback/stream';
 import { requestItem } from '@/lib/jellyfin/queries';
 import { requestPlaybackInfo } from '@/lib/jellyfin/playback-info';
-import { textSubtitles } from '@/lib/subtitles/tracks';
+import {
+  DOWNLOAD_ATTEMPT_LIMIT,
+  DOWNLOAD_LOOKUP_MS,
+  downloadAttempt,
+  downloadPreference,
+  nextDownloadSource,
+  sourceDownloadFailed,
+  sourceKey,
+  retireFailedAttempt,
+} from './failover';
 import { useSession } from '@/lib/jellyfin/session';
 import { onSettingsChange, settings } from '@/lib/settings';
 import { pickable } from '@/lib/format';
@@ -59,7 +68,11 @@ export function downloadable(source: SourceInfo): boolean {
   const support = downloadSupport();
   return (
     !!downloadsHost() &&
+    !!source.Id &&
     !source.VenaryoRequiresMediation &&
+    !source.IsInfiniteStream &&
+    !source.aiostreams?.externalUrl &&
+    !/^(hls|m3u8|dash|mpd)$/i.test(source.Container ?? '') &&
     !source.aiostreams?.ytId &&
     (support.torrent || !source.aiostreams?.torrent) &&
     (support.usenet || !source.aiostreams?.usenet) &&
@@ -82,18 +95,21 @@ function versionOf(source: SourceInfo): Download['version'] {
 }
 
 const seriesCache = new Map<string, Promise<BaseItemDto>>();
+const staging = new Set<string>();
+const retiring = new Set<string>();
 
 function seriesOf(
   client: JellyfinClient,
   userId: string,
-  item: BaseItemDto
+  item: BaseItemDto,
+  signal?: AbortSignal
 ): Promise<BaseItemDto | undefined> {
   if (item.Type !== 'Episode' || !item.SeriesId)
     return Promise.resolve(undefined);
-  const key = `${client.base}|${item.SeriesId}`;
+  const key = JSON.stringify([client.base, userId, item.SeriesId]);
   let pending = seriesCache.get(key);
   if (!pending) {
-    pending = requestItem(client, userId, item.SeriesId);
+    pending = requestItem(client, userId, item.SeriesId, signal);
     pending.catch(() => seriesCache.delete(key));
     seriesCache.set(key, pending);
   }
@@ -109,62 +125,79 @@ const DOWNLOAD_PROFILE = {
   ],
 };
 
-/** A version from the list has the player's WebVTT subtitles; asks for it again as a download. */
-async function forDownload(
-  client: JellyfinClient,
-  download: Download,
-  source: SourceInfo
-): Promise<SourceInfo> {
-  const converted = textSubtitles(source).some((s) =>
-    /Stream\.vtt(\?|$)/.test(s.DeliveryUrl ?? '')
-  );
-  if (!converted || !settings.downloads.subtitles.read()) return source;
-  const info = await requestPlaybackInfo(
-    client,
-    download.userId,
-    download.item.Id!,
-    {
-      profile: DOWNLOAD_PROFILE,
-      support: downloadSupport(),
-      purpose: 'download',
-    }
-  ).catch(() => null);
-  return (
-    playableSources(info ?? undefined).find((s) => s.Id === source.Id) ?? source
-  );
-}
-
-/** Hands a download its files once its version is known. */
+/** Hands over a fresh authorized version as a distinct native attempt. */
 async function place(
   client: JellyfinClient,
   download: Download,
-  picked: SourceInfo
+  source: SourceInfo,
+  current: () => boolean,
+  signal: AbortSignal
 ): Promise<void> {
-  const source = await forDownload(client, download, picked);
-  const series = await seriesOf(client, download.userId, download.item);
+  if (!current() || !downloadable(source)) return;
+  const host = downloadsHost();
+  if (!host) return;
+  const failover = download.failover ?? downloadAttempt();
+  const id = host.handsOff ? download.id : newId();
+  const series = await seriesOf(client, download.userId, download.item, signal);
+  if (signal.aborted) throw Error('lookup interrupted');
+  if (!current()) return;
   const { job, subtitleStreams } = hostJob(
     client,
-    download.id,
+    id,
     download.item,
     series,
     source,
-    { subtitles: settings.downloads.subtitles.read() }
+    { subtitles: settings.downloads.subtitles.read(), isolated: !host.handsOff }
   );
-  const host = downloadsHost();
-  updateDownloads([
+  staging.add(job.id);
+  const saved = await updateDownloads([
     {
       id: download.id,
       patch: {
-        state: host?.handsOff ? 'sent' : 'queued',
+        state: host.handsOff ? 'sent' : 'queued',
         version: versionOf(source),
         job,
         source: versionDetails(source),
         subtitleStreams,
+        bytes: 0,
+        total: undefined,
+        local: undefined,
         error: undefined,
+        failover: {
+          ...failover,
+          preference: failover.tried.length
+            ? failover.preference
+            : downloadPreference(source),
+          lookupErrors: 0,
+          tried: [...failover.tried, sourceKey(source)],
+        },
       },
     },
   ]);
-  host?.add([job]);
+  // The native command is sent only after the attempt identity is durable.
+  // This avoids retrying a previously retired source when the WebView restarts.
+  staging.delete(job.id);
+  if (!saved) {
+    void updateDownloads([
+      {
+        id: download.id,
+        patch: {
+          state: 'failed',
+          job: undefined,
+          error: t`Could not save the download queue`,
+        },
+      },
+    ]);
+    return;
+  }
+  const latest = allDownloads().find((d) => d.id === download.id);
+  if (
+    !current() ||
+    latest?.job?.id !== job.id ||
+    !['queued', 'sent'].includes(latest.state)
+  )
+    return;
+  host.add([job]);
 }
 
 /** The rest of a batch follows its leader's binge group, or none if it has none. */
@@ -186,6 +219,8 @@ export function useAddDownloads() {
   const { client, user } = useSession();
   return React.useCallback(
     async (items: BaseItemDto[], version?: SourceInfo) => {
+      if (user.Policy?.EnableContentDownloading === false || !downloadsHost())
+        return;
       const taken = new Set(
         allDownloads()
           .filter((d) => d.base === client.base && d.userId === user.Id)
@@ -209,6 +244,14 @@ export function useAddDownloads() {
         leader: i === 0 || undefined,
         group: i === 0 ? null : group,
         version: i === 0 && version ? versionOf(version) : undefined,
+        failover:
+          i === 0 && version
+            ? {
+                ...downloadAttempt(),
+                requested: sourceKey(version),
+                preference: downloadPreference(version),
+              }
+            : downloadAttempt(),
         state: 'finding',
         bytes: 0,
         addedAt: Date.now() + i,
@@ -221,24 +264,34 @@ export function useAddDownloads() {
           other: '# downloads added',
         })
       );
-      if (version) await place(client, added[0], version);
+      // Both manual picks and automatic batch members are resolved by the same runner.
     },
-    [client, user.Id]
+    [client, user.Id, user.Policy?.EnableContentDownloading]
   );
 }
 
 export function pauseDownload(download: Download): void {
-  downloadsHost()?.control(download.id, 'pause');
+  void updateDownloads([{ id: download.id, patch: { state: 'paused' } }]);
+  if (download.job) downloadsHost()?.control(download.job.id, 'pause');
 }
 
 export function resumeDownload(download: Download): void {
-  downloadsHost()?.control(download.id, 'resume');
+  if (download.job) {
+    void updateDownloads([{ id: download.id, patch: { state: 'queued' } }]);
+    downloadsHost()?.control(download.job.id, 'resume');
+    downloadsHost()?.control(download.job.id, 'retry');
+    downloadsHost()?.list();
+  } else
+    void updateDownloads([{ id: download.id, patch: { state: 'finding' } }]);
 }
 
 /** Searches again where no version was found, else asks the host to try again. */
 export function retryDownload(download: Download): void {
-  if (download.job) downloadsHost()?.control(download.id, 'retry');
-  else
+  if (download.job) {
+    downloadsHost()?.control(download.job.id, 'retry');
+    // If the native queue was cleared, re-register only after an explicit retry.
+    downloadsHost()?.add([download.job]);
+  } else
     updateDownloads([
       {
         id: download.id,
@@ -260,23 +313,41 @@ export function removeDownloads(downloads: Download[], files: boolean): void {
     )
   )
     closePlayback();
-  for (const d of downloads) if (d.job) downloadsHost()?.remove(d.id, files);
+  for (const d of downloads) {
+    if (d.job) downloadsHost()?.remove(d.job.id, files);
+    for (const id of d.failover?.retired ?? [])
+      downloadsHost()?.remove(id, true);
+  }
   deleteDownloads(downloads.map((d) => d.id));
 }
 
 /** Uses another version for a download that has not finished. */
 export function useReplaceVersion() {
-  const { client } = useSession();
+  const { user } = useSession();
   return React.useCallback(
     (download: Download, source: SourceInfo) => {
-      if (download.job) downloadsHost()?.remove(download.id, true);
+      if (
+        user.Policy?.EnableContentDownloading === false ||
+        !downloadable(source)
+      )
+        return;
+      if (download.job) downloadsHost()?.remove(download.job.id, true);
+      for (const id of download.failover?.retired ?? [])
+        downloadsHost()?.remove(id, true);
       const fresh: Download = {
         ...download,
         id: newId(),
         leader: undefined,
         batch: undefined,
         version: versionOf(source),
+        failover: {
+          ...downloadAttempt(),
+          requested: sourceKey(source),
+          preference: downloadPreference(source),
+        },
         job: undefined,
+        local: undefined,
+        source: undefined,
         bytes: 0,
         total: undefined,
         error: undefined,
@@ -285,9 +356,8 @@ export function useReplaceVersion() {
       };
       deleteDownloads([download.id]);
       addDownloads([fresh]);
-      void place(client, fresh, source);
     },
-    [client]
+    [user.Policy?.EnableContentDownloading]
   );
 }
 
@@ -351,27 +421,96 @@ export function useDownloadOf(
   );
 }
 
-function onHostEvent(event: HostEvent, readded: Set<string>, paused: boolean) {
+function onHostEvent(
+  event: HostEvent,
+  readded: Set<string>,
+  retired: Set<string>,
+  paused: boolean,
+  viewer: { base: string; userId?: string; canDownload: boolean }
+) {
   if (event.type === 'progress') {
-    setProgress(event.id, event.bytes, event.total ?? undefined, event.speed);
+    const owner = allDownloads().find(
+      (d) => d.job?.id === event.id && d.state !== 'paused'
+    );
+    if (owner)
+      setProgress(owner.id, event.bytes, event.total ?? undefined, event.speed);
     return;
   }
   setFolder(event.folder);
   const reported = new Map(event.jobs.map((j) => [j.id, j]));
   const changes: { id: string; patch: Partial<Download> }[] = [];
   const missing: Download[] = [];
+  const clean: string[] = [];
   for (const d of allDownloads()) {
-    const job = reported.get(d.id);
+    const mine =
+      viewer.canDownload &&
+      d.base === viewer.base &&
+      d.userId === viewer.userId;
+    const failover = d.failover;
+    for (const id of failover?.retired ?? []) {
+      if (reported.has(id) && !retired.has(id)) clean.push(id);
+    }
+    // Never map a retired worker's update onto its replacement.
+    const job = d.job && reported.get(d.job.id);
     if (job) {
+      if (
+        d.state === 'paused' &&
+        job.state !== 'paused' &&
+        job.state !== 'done'
+      )
+        continue;
+      const patchNext = retireFailedAttempt(
+        d,
+        job,
+        mine && !paused && !downloadsHost()?.handsOff
+      );
+      if (patchNext) {
+        const id = job.id;
+        retired.add(id);
+        retiring.add(d.id);
+        // The old worker is terminal; persist its retirement before deleting
+        // the old partial files. Each replacement has a fresh path and ID.
+        void updateDownloads([{ id: d.id, patch: patchNext }])
+          .then((saved) => {
+            if (saved) downloadsHost()?.remove(id, true);
+            else
+              void updateDownloads([
+                {
+                  id: d.id,
+                  patch: {
+                    state: 'failed',
+                    job: d.job,
+                    failover: d.failover
+                      ? { ...d.failover, exhausted: true }
+                      : undefined,
+                    error: t`Could not save the download queue`,
+                  },
+                },
+              ]);
+          })
+          .finally(() => {
+            retiring.delete(d.id);
+            void updateDownloads([{ id: d.id, patch: {} }], false);
+          });
+        continue;
+      }
       const local = job.video
         ? { video: job.video, subtitles: job.subtitles ?? [] }
         : undefined;
-      const patch = {
+      const exhausted =
+        failover &&
+        job.state === 'failed' &&
+        sourceDownloadFailed(job.error) &&
+        failover.tried.length >= DOWNLOAD_ATTEMPT_LIMIT;
+      const patch: Partial<Download> = {
         state: job.state,
         bytes: job.bytes,
         total: job.total ?? undefined,
-        error: job.error ?? undefined,
+        error: exhausted
+          ? t`No compatible source succeeded after 12 attempts`
+          : (job.error ?? undefined),
         local,
+        ...(exhausted ? { failover: { ...failover, exhausted: true } } : {}),
       };
       if (
         patch.state !== d.state ||
@@ -380,14 +519,25 @@ function onHostEvent(event: HostEvent, readded: Set<string>, paused: boolean) {
         (patch.state !== 'downloading' && patch.bytes !== d.bytes)
       )
         changes.push({ id: d.id, patch });
-    } else if (HOSTED.has(d.state) && d.job && !readded.has(d.id)) {
+    } else if (
+      mine &&
+      d.state !== 'paused' &&
+      d.state !== 'failed' &&
+      HOSTED.has(d.state) &&
+      d.job &&
+      !staging.has(d.job.id) &&
+      !readded.has(d.job.id)
+    ) {
       missing.push(d);
     }
   }
-  updateDownloads(changes);
-  // The app lost them, as after its queue file was deleted.
+  void updateDownloads(changes);
+  for (const id of clean) {
+    retired.add(id);
+    downloadsHost()?.remove(id, true);
+  }
   if (missing.length && !paused) {
-    missing.forEach((d) => readded.add(d.id));
+    missing.forEach((d) => readded.add(d.job!.id));
     downloadsHost()?.add(missing.map((d) => d.job!));
   }
 }
@@ -403,9 +553,20 @@ export function useDownloadRunner(paused: boolean): void {
   const { client, user } = useSession();
   const list = useDownloadList();
   const host = downloadsHost();
-  const latestPaused = React.useRef(paused);
-  latestPaused.current = paused;
-  const active = React.useRef(new Set<string>());
+  const blocked = paused || user.Policy?.EnableContentDownloading === false;
+  const viewer = React.useRef({
+    base: client.base,
+    userId: user.Id,
+    canDownload: !blocked,
+  });
+  viewer.current = {
+    base: client.base,
+    userId: user.Id,
+    canDownload: !blocked,
+  };
+  const active = React.useRef(new Map<string, AbortController>());
+  const latestPaused = React.useRef(blocked);
+  latestPaused.current = blocked;
   const [ready, setReady] = React.useState(false);
   // Searches the server turned away wait until it takes them again.
   const limitedUntil = React.useRef(0);
@@ -414,12 +575,13 @@ export function useDownloadRunner(paused: boolean): void {
   React.useEffect(() => {
     if (!host) return;
     const readded = new Set<string>();
+    const retired = new Set<string>();
     let unsubscribe = () => {};
     let live = true;
     void loaded.then(() => {
       if (!live) return;
       unsubscribe = host.subscribe((e) =>
-        onHostEvent(e, readded, latestPaused.current)
+        onHostEvent(e, readded, retired, latestPaused.current, viewer.current)
       );
       host.list();
       setReady(true);
@@ -439,62 +601,122 @@ export function useDownloadRunner(paused: boolean): void {
   }, [host]);
 
   // Jobs the app lost meanwhile are added back.
-  const wasPaused = React.useRef(paused);
+  const wasPaused = React.useRef(blocked);
   React.useEffect(() => {
-    if (wasPaused.current && !paused && ready) host?.list();
-    wasPaused.current = paused;
-  }, [paused, ready, host]);
+    if (wasPaused.current && !blocked && ready) host?.list();
+    wasPaused.current = blocked;
+  }, [blocked, ready, host]);
+  React.useEffect(() => {
+    if (ready && !blocked) host?.list();
+  }, [client.base, user.Id, ready, blocked, host]);
 
-  const resolve = useLatest(async (download: Download) => {
-    try {
-      const info = await requestPlaybackInfo(
-        client,
-        user.Id!,
-        download.item.Id!,
-        {
-          profile: DOWNLOAD_PROFILE,
-          support: downloadSupport(),
-          purpose: 'download',
-        }
-      );
-      const sources = playableSources(info);
-      const pick =
-        (download.group
-          ? sources.find((s) => s.aiostreams?.bingeGroup === download.group)
-          : undefined) ?? sources[0];
-      if (!pick) {
-        updateDownloads([
-          { id: download.id, patch: { state: 'needs-version' } },
-        ]);
-        release(download, null);
-        return;
-      }
-      release(download, pick.aiostreams?.bingeGroup ?? null);
-      await place(client, download, pick);
-    } catch (e) {
-      const { message } = e as Error;
-      if (e instanceof JellyfinError && e.status === 429) {
-        limitedUntil.current = Math.max(
-          limitedUntil.current,
-          Date.now() + (e.retryAfterMs ?? RATE_LIMITED_MS)
+  const resolve = useLatest(
+    async (download: Download, controller: AbortController) => {
+      const current = () =>
+        !controller.signal.aborted &&
+        viewer.current.canDownload &&
+        viewer.current.base === download.base &&
+        viewer.current.userId === download.userId &&
+        allDownloads().some(
+          (d) =>
+            d.id === download.id &&
+            (d.state === 'finding' ||
+              (d.job && (d.state === 'queued' || d.state === 'sent')))
         );
-        return;
-      }
-      updateDownloads([
-        {
-          id: download.id,
-          patch: {
-            state: 'failed',
-            error: t`Could not find versions: ${message}`,
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, DOWNLOAD_LOOKUP_MS);
+      try {
+        const info = await requestPlaybackInfo(
+          client,
+          download.userId,
+          download.item.Id!,
+          {
+            profile: DOWNLOAD_PROFILE,
+            support: downloadSupport(),
+            purpose: 'download',
+            signal: controller.signal,
+          }
+        );
+        if (!current()) return;
+        const state = download.failover ?? downloadAttempt();
+        const sources = playableSources(info);
+        const pick = nextDownloadSource(
+          sources,
+          state,
+          download.group,
+          downloadable
+        );
+        if (!pick) {
+          await updateDownloads([
+            {
+              id: download.id,
+              patch: {
+                state: state.tried.length ? 'failed' : 'needs-version',
+                error: state.tried.length
+                  ? t`No more compatible download sources`
+                  : undefined,
+              },
+            },
+          ]);
+          if (!state.tried.length) release(download, null);
+          return;
+        }
+        if (!state.tried.length)
+          release(download, pick.aiostreams?.bingeGroup ?? null);
+        await place(client, download, pick, current, controller.signal);
+      } catch (e) {
+        if (!current()) {
+          if (
+            !timedOut ||
+            !viewer.current.canDownload ||
+            viewer.current.base !== download.base ||
+            viewer.current.userId !== download.userId ||
+            !allDownloads().some(
+              (d) => d.id === download.id && d.state === 'finding'
+            )
+          )
+            return;
+        }
+        if (e instanceof JellyfinError && e.status === 429) {
+          const f = download.failover ?? downloadAttempt();
+          const count = (f.lookupErrors ?? 0) + 1;
+          limitedUntil.current = Math.max(
+            limitedUntil.current,
+            Date.now() + (e.retryAfterMs ?? RATE_LIMITED_MS)
+          );
+          if (count < 3) {
+            await updateDownloads([
+              {
+                id: download.id,
+                patch: { failover: { ...f, lookupErrors: count } },
+              },
+            ]);
+            return;
+          }
+        }
+        await updateDownloads([
+          {
+            id: download.id,
+            patch: {
+              state: 'failed',
+              error: timedOut
+                ? t`Finding download sources timed out`
+                : t`Could not find download sources`,
+            },
           },
-        },
-      ]);
-      release(download, null);
+        ]);
+        if (!download.failover?.tried.length) release(download, null);
+      } finally {
+        clearTimeout(timer);
+      }
     }
-  });
+  );
 
   React.useEffect(() => {
-    if (!host || !ready || paused) return;
+    if (!host || !ready || blocked) return;
     const wait = limitedUntil.current - Date.now();
     if (wait > 0) {
       const timer = setTimeout(() => setRetry((n) => n + 1), wait);
@@ -504,20 +726,42 @@ export function useDownloadRunner(paused: boolean): void {
     const waiting = list.filter(
       (d) =>
         d.state === 'finding' &&
-        // A picked version is placed where it was picked.
-        !d.version &&
         d.base === client.base &&
         d.userId === user.Id &&
         !active.current.has(d.id) &&
+        !retiring.has(d.id) &&
         (d.leader || !d.batch || d.group !== undefined)
     );
     for (const d of waiting.slice(0, Math.max(0, cap - active.current.size))) {
-      active.current.add(d.id);
-      void resolve.current(d).finally(() => {
+      const controller = new AbortController();
+      active.current.set(d.id, controller);
+      void resolve.current(d, controller).finally(() => {
         active.current.delete(d.id);
         // Wakes this effect for the next one.
         updateDownloads([{ id: d.id, patch: {} }], false);
       });
     }
-  }, [host, ready, paused, list, client.base, user.Id, resolve, retry]);
+  }, [host, ready, blocked, list, client.base, user.Id, resolve, retry]);
+  React.useEffect(
+    () => () => {
+      const attempts = active.current;
+      for (const control of attempts.values()) control.abort();
+    },
+    []
+  );
+  React.useEffect(() => {
+    for (const [id, control] of active.current) {
+      if (
+        blocked ||
+        !list.some(
+          (d) =>
+            d.id === id &&
+            d.state !== 'paused' &&
+            d.base === client.base &&
+            d.userId === user.Id
+        )
+      )
+        control.abort();
+    }
+  }, [blocked, list, client.base, user.Id]);
 }

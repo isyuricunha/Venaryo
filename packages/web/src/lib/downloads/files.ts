@@ -157,9 +157,20 @@ export function hostJob(
   item: BaseItemDto,
   series: BaseItemDto | undefined,
   source: SourceInfo,
-  opts: { subtitles: boolean }
+  opts: { subtitles: boolean; isolated?: boolean }
 ): { job: HostJob; subtitleStreams: number[] } {
-  const place = placeOf(item, series);
+  const normal = placeOf(item, series);
+  // A new native attempt never opens a previous attempt's partial files.
+  // Unit paths remain stable when the same job resumes, even across restart.
+  const place = opts.isolated
+    ? {
+        ...normal,
+        folder: `Venaryo Downloads/${id}/${normal.folder}`,
+        showFolder: normal.showFolder
+          ? `Venaryo Downloads/${id}/${normal.showFolder}`
+          : undefined,
+      }
+    : normal;
   const at = `${place.folder}/${place.base}`;
   const video = client.url(`/Items/${item.Id}/Download`, {
     MediaSourceId: source.Id,

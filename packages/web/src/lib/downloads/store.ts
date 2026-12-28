@@ -58,11 +58,22 @@ export const loaded: Promise<void> = open().then(
     })
 );
 
-async function persist(write: (store: IDBObjectStore) => void) {
+async function persist(
+  write: (store: IDBObjectStore) => void
+): Promise<boolean> {
   const db = await open();
-  if (!db) return;
-  const tx = db.transaction(STORE, 'readwrite');
-  write(tx.objectStore(STORE));
+  if (!db) return false;
+  try {
+    const tx = db.transaction(STORE, 'readwrite');
+    const done = new Promise<boolean>((resolve) => {
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = tx.onabort = () => resolve(false);
+    });
+    write(tx.objectStore(STORE));
+    return await done;
+  } catch {
+    return false;
+  }
 }
 
 export function allDownloads(): Download[] {
@@ -92,8 +103,8 @@ export function addDownloads(added: Download[]): void {
 export function updateDownloads(
   changes: { id: string; patch: Partial<Download> }[],
   save = true
-): void {
-  if (!changes.length) return;
+): Promise<boolean> {
+  if (!changes.length) return Promise.resolve(true);
   const byId = new Map(changes.map((c) => [c.id, c.patch]));
   const changed: Download[] = [];
   downloads = downloads.map((d) => {
@@ -104,7 +115,9 @@ export function updateDownloads(
     return next;
   });
   announce();
-  if (save) void persist((store) => changed.forEach((d) => store.put(d)));
+  return save
+    ? persist((store) => changed.forEach((d) => store.put(d)))
+    : Promise.resolve(true);
 }
 
 export function deleteDownloads(ids: string[]): void {

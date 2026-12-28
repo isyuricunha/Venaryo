@@ -49,7 +49,9 @@ function status(download: Download, speed: number | undefined): string {
   const of = total ? t`${got} of ${size}` : got;
   switch (download.state) {
     case 'finding':
-      return t`Finding a version…`;
+      return download.failover?.tried.length
+        ? t`Trying the next compatible source…`
+        : t`Finding a version…`;
     case 'needs-version':
       return t`No version was found to match. Pick one.`;
     case 'queued':
@@ -88,6 +90,7 @@ function DownloadRow({
   const picker = useVersionPicker();
   const host = downloadsHost();
   const { item, state } = download;
+  const attemptNumber = download.failover?.tried.length ?? 0;
   const art =
     landscapeUrl(client, item, { maxWidth: 320 }) ??
     posterUrl(client, item, { maxWidth: 320 });
@@ -99,7 +102,7 @@ function DownloadRow({
     icon: React.ReactNode;
     run: () => void;
   }[] = [];
-  if (state === 'downloading' || state === 'queued')
+  if (state === 'downloading' || state === 'queued' || state === 'finding')
     actions.push({
       name: 'pause',
       label: t`Pause`,
@@ -132,7 +135,7 @@ function DownloadRow({
       name: 'folder',
       label: t`Show in folder`,
       icon: <BiFolderOpen />,
-      run: () => host.folder?.open?.(download.id),
+      run: () => host.folder?.open?.(download.job?.id ?? download.id),
     });
 
   return (
@@ -181,6 +184,11 @@ function DownloadRow({
           )}
         >
           {status(download, speed)}
+          {!['done', 'sent'].includes(state) && attemptNumber > 0 && (
+            <span className="block text-[--muted]">
+              <Trans>Source attempt {attemptNumber} of 12</Trans>
+            </span>
+          )}
         </p>
         {(state === 'downloading' ||
           state === 'paused' ||
