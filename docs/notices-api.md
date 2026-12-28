@@ -98,3 +98,9 @@ drop observations, including an outcome; a recorded attempt without an outcome
 is not proof of delivery. The admin panel exposes waiting and dropped/failed
 writes since server start. PostgreSQL history write transactions set local
 250ms lock and 1s statement timeouts; these do not change other DB queries.
+
+SQLite history transactions temporarily disable synchronous lock waits while
+exclusively owning the driver's connection mutex. They restore the prior
+busy timeout on commit or rollback (including errors). A locked ledger
+write is dropped instead of blocking the Node event loop; other SQLite
+queries retain their existing busy timeout.

@@ -5,6 +5,7 @@ import type {
   IntervalUnit,
   Row,
   SqlInput,
+  TransactionOptions,
 } from './types.js';
 import { SqlFragment } from '../sql.js';
 import { DbError, classifySqliteError } from '../errors.js';
@@ -143,21 +144,40 @@ export class SqliteDriver implements DbDriver {
     return Number(v ?? 0);
   }
 
-  async tx<T>(fn: (tx: DbDriver) => Promise<T>): Promise<T> {
+  async tx<T>(
+    fn: (tx: DbDriver) => Promise<T>,
+    options?: TransactionOptions
+  ): Promise<T> {
     return this.mutex.run(async () => {
-      this.db.exec('BEGIN');
-      const txDriver = new SqliteTxDriver(this.db);
+      // SQLite's busy handler sleeps synchronously inside the native call.
+      // Best-effort writes must not stall unrelated JavaScript for the normal
+      // 5s timeout. Every exec/query/tx shares this mutex, so a temporary
+      // timeout cannot leak into another application's query or transaction.
+      const previous =
+        options?.sqliteBusyTimeout === 'fail-fast'
+          ? Number(this.db.pragma('busy_timeout', { simple: true }))
+          : undefined;
       try {
-        const r = await fn(txDriver);
-        this.db.exec('COMMIT');
-        return r;
-      } catch (e) {
+        if (previous !== undefined) this.db.pragma('busy_timeout = 0');
+        this.db.exec('BEGIN');
+        const txDriver = new SqliteTxDriver(this.db);
         try {
-          this.db.exec('ROLLBACK');
-        } catch {
-          // rollback failure is informational; the original error is what matters
+          const r = await fn(txDriver);
+          this.db.exec('COMMIT');
+          return r;
+        } catch (e) {
+          try {
+            this.db.exec('ROLLBACK');
+          } catch {
+            // rollback failure is informational; the original error is what matters
+          }
+          throw e;
         }
-        throw e;
+      } finally {
+        // Restore even if BEGIN, an operation or COMMIT throws. If shutdown
+        // has already closed the native handle there is nothing to restore.
+        if (previous !== undefined && this.db.open)
+          this.db.pragma('busy_timeout = ' + previous);
       }
     });
   }

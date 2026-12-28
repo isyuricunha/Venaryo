@@ -14,6 +14,12 @@ export type SqlInput = SqlFragment | string;
  */
 export type IntervalUnit = 'seconds' | 'minutes' | 'hours' | 'days';
 
+export type TransactionOptions = {
+  /** SQLite's synchronous lock wait is unsuitable for best-effort telemetry.
+   * Scope fail-fast behavior to this transaction only. */
+  sqliteBusyTimeout?: 'fail-fast';
+};
+
 export interface DbDriver {
   readonly dialect: Dialect;
 
@@ -46,7 +52,10 @@ export interface DbDriver {
    * transaction handle — use it (not the outer driver) for all queries
    * within the callback. Nested transactions are not supported.
    */
-  tx<T>(fn: (tx: DbDriver) => Promise<T>): Promise<T>;
+  tx<T>(
+    fn: (tx: DbDriver) => Promise<T>,
+    options?: TransactionOptions
+  ): Promise<T>;
 
   // --- dialect-aware SQL fragment helpers ---
   //

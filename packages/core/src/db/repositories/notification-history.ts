@@ -118,12 +118,13 @@ function result(r: Row) {
   };
 }
 
-// Limit time spent on the history table specifically, including a lock held
-// by another PostgreSQL connection. SET LOCAL scopes both timeouts to this
-// transaction; every other application query retains its existing policy.
+// Limit lock waits specifically for the observer. PostgreSQL timeouts are
+// transaction-local; SQLite disables its synchronous busy handler only while
+// this transaction holds the driver mutex. Other queries keep their policy.
 async function historyDb<T>(fn: (db: DbDriver) => Promise<T>): Promise<T> {
   const db = getDb();
-  if (db.dialect !== 'postgres') return fn(db);
+  if (db.dialect === 'sqlite')
+    return db.tx(fn, { sqliteBusyTimeout: 'fail-fast' });
   return db.tx(async (tx) => {
     await tx.exec("SET LOCAL lock_timeout = '250ms'");
     await tx.exec("SET LOCAL statement_timeout = '1000ms'");
@@ -220,57 +221,60 @@ export const NotificationHistoryRepository = {
     });
   },
   async list(input: Search, now = Date.now()) {
-    const db = getDb();
-    const since = now - input.days * day;
-    const filter = sql`at>=${since} ${input.kind ? sql`AND kind=${input.kind}` : raw('')}
+    return historyDb(async (db) => {
+      const since = now - input.days * day;
+      const filter = sql`at>=${since} ${input.kind ? sql`AND kind=${input.kind}` : raw('')}
       ${input.channel ? sql`AND channel=${input.channel}` : raw('')}
       ${input.state ? sql`AND state=${input.state}` : raw('')}`;
-    const cursor =
-      input.beforeAt !== undefined && input.beforeId !== undefined
-        ? sql`AND (at<${input.beforeAt} OR (at=${input.beforeAt} AND id<${input.beforeId}))`
-        : raw('');
-    const limit = Math.max(1, Math.min(100, input.limit));
-    const rows =
-      await db.query<Row>(sql`SELECT id,kind,channel,state,at,finished_at,item_count,http_status,
+      const cursor =
+        input.beforeAt !== undefined && input.beforeId !== undefined
+          ? sql`AND (at<${input.beforeAt} OR (at=${input.beforeAt} AND id<${input.beforeId}))`
+          : raw('');
+      const limit = Math.max(1, Math.min(100, input.limit));
+      const rows =
+        await db.query<Row>(sql`SELECT id,kind,channel,state,at,finished_at,item_count,http_status,
       attempt,retry_after_ms,next_action,next_at,available_at,expires_at FROM notification_history WHERE ${filter} ${cursor}
       ORDER BY at DESC,id DESC LIMIT ${limit + 1}`);
-    const items = rows.slice(0, limit).map(result);
-    const last = items.at(-1);
-    const counts = await db.query<{ state: State; count: number | string }>(
-      sql`SELECT state,COUNT(*) AS count FROM notification_history WHERE ${filter} GROUP BY state`
-    );
-    const pending = await db.one<{
-      total: number | string;
-      due: number | string | null;
-      oldest: number | string | null;
-      next_at: number | string | null;
-    }>(
-      sql`SELECT COUNT(*) AS total, SUM(CASE WHEN discord_due<=${now} THEN 1 ELSE 0 END) AS due,
+      const items = rows.slice(0, limit).map(result);
+      const last = items.at(-1);
+      const counts = await db.query<{ state: State; count: number | string }>(
+        sql`SELECT state,COUNT(*) AS count FROM notification_history WHERE ${filter} GROUP BY state`
+      );
+      const pending = await db.one<{
+        total: number | string;
+        due: number | string | null;
+        oldest: number | string | null;
+        next_at: number | string | null;
+      }>(
+        sql`SELECT COUNT(*) AS total, SUM(CASE WHEN discord_due<=${now} THEN 1 ELSE 0 END) AS due,
         MIN(created) AS oldest,MIN(discord_due) AS next_at FROM episode_alerts WHERE discord_due IS NOT NULL`
-    );
-    // Existing native receipts are real reads, not an estimate of delivery.
-    // They represent retained rows only, excluding deleted accounts/notices.
-    const noticeReads = await db.count(
-      sql`SELECT COUNT(*) FROM venaryo_notice_reads WHERE read_at>=${since}`
-    );
-    const episodeReads = await db.count(
-      sql`SELECT COUNT(*) FROM episode_alerts WHERE seen=1 AND created>=${since}`
-    );
-    return {
-      items,
-      next: rows.length > limit && last ? { at: last.at, id: last.id } : null,
-      counts: Object.fromEntries(counts.map((r) => [r.state, Number(r.count)])),
-      pending: {
-        total: Number(pending.total),
-        due: Number(pending.due ?? 0),
-        oldest: timestamp(pending.oldest),
-        nextAt: timestamp(pending.next_at),
-      },
-      retainedReads: { notices: noticeReads, episodes: episodeReads },
-      retentionDays: 30,
-      retentionRows: cap,
-      writeFailures: failures,
-      generatedAt: now,
-    };
+      );
+      // Existing native receipts are real reads, not an estimate of delivery.
+      // They represent retained rows only, excluding deleted accounts/notices.
+      const noticeReads = await db.count(
+        sql`SELECT COUNT(*) FROM venaryo_notice_reads WHERE read_at>=${since}`
+      );
+      const episodeReads = await db.count(
+        sql`SELECT COUNT(*) FROM episode_alerts WHERE seen=1 AND created>=${since}`
+      );
+      return {
+        items,
+        next: rows.length > limit && last ? { at: last.at, id: last.id } : null,
+        counts: Object.fromEntries(
+          counts.map((r) => [r.state, Number(r.count)])
+        ),
+        pending: {
+          total: Number(pending.total),
+          due: Number(pending.due ?? 0),
+          oldest: timestamp(pending.oldest),
+          nextAt: timestamp(pending.next_at),
+        },
+        retainedReads: { notices: noticeReads, episodes: episodeReads },
+        retentionDays: 30,
+        retentionRows: cap,
+        writeFailures: failures,
+        generatedAt: now,
+      };
+    });
   },
 };
