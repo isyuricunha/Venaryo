@@ -3313,8 +3313,8 @@ msgid "No download source succeeded after 12 attempts"
 msgstr "No download source succeeded after 12 attempts"
 
 #: src/app/downloads/page.tsx
-msgid "No downloadable source was found. Pick one."
-msgstr "No downloadable source was found. Pick one."
+msgid "No downloadable source was found. Try again."
+msgstr "No downloadable source was found. Try again."
 
 #: src/features/downloads/download-button.tsx
 msgid "No episodes to download there"

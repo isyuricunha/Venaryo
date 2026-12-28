@@ -53,7 +53,7 @@ function status(download: Download, speed: number | undefined): string {
         ? t`Trying the next download source…`
         : t`Finding a version…`;
     case 'needs-version':
-      return t`No downloadable source was found. Pick one.`;
+      return t`No downloadable source was found. Try again.`;
     case 'queued':
       return bytes ? t`Waiting · ${of}` : t`Waiting`;
     case 'paused':

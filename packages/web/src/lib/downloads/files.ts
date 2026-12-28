@@ -143,6 +143,7 @@ export function versionDetails(source: SourceInfo): SourceInfo {
     Path: _path,
     TranscodingUrl: _transcode,
     RequiredHttpHeaders: _headers,
+    VenaryoDownloadScope: _scope,
     ...rest
   } = source;
   return {

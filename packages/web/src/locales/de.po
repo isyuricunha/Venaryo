@@ -3316,7 +3316,7 @@ msgid "No download source succeeded after 12 attempts"
 msgstr ""
 
 #: src/app/downloads/page.tsx
-msgid "No downloadable source was found. Pick one."
+msgid "No downloadable source was found. Try again."
 msgstr ""
 
 #: src/features/downloads/download-button.tsx
