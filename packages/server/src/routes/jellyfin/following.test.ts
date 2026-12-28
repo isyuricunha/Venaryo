@@ -93,11 +93,45 @@ it('uses explicit follows with no watch history while keeping viewer scopes and 
     ).toBe(true);
     expect((await interests(a)).items).toHaveLength(2);
     expect(await db.query('SELECT * FROM watch_state')).toEqual([]);
-    // A stale/undecodable ID does not hide the valid subscriptions.
-    await db.exec(
-      'INSERT INTO viewer_interests(uuid,profile,item,followed,changed) VALUES (?,?,?,?,?)',
-      [uuid, 'a', 'f'.repeat(32), 1, 1]
-    );
+    // An undecodable legacy ID does not hide valid subscriptions. The same
+    // old ID may be followed by multiple profiles, with their own reactions
+    // and queued alerts.
+    const orphan = 'f'.repeat(32);
+    for (const [profile, reaction] of [
+      ['a', 'like'],
+      ['b', 'dislike'],
+    ]) {
+      await db.exec(
+        'INSERT INTO viewer_interests(uuid,profile,item,followed,checked,changed,reaction) VALUES (?,?,?,?,?,?,?)',
+        [uuid, profile, orphan, 1, 5, 1, reaction]
+      );
+      await db.exec(
+        'INSERT INTO episode_alerts(uuid,profile,item,episode,id,title,body,created) VALUES (?,?,?,?,?,?,?,?)',
+        [
+          uuid,
+          profile,
+          orphan,
+          'e'.repeat(32),
+          'alert-' + profile,
+          'Old',
+          'S1E1',
+          1,
+        ]
+      );
+    }
+    expect(
+      await updateInterest(a, { action: 'follow', item: orphan, value: true })
+    ).toBe(false);
+    expect(
+      await updateInterest(a, { action: 'react', item: orphan, value: 'hide' })
+    ).toBe(false);
+    expect(
+      await updateInterest(c, { action: 'follow', item: orphan, value: false })
+    ).toBe(true);
+    expect((await interests(c)).items).toEqual([]);
+    await expect(
+      updateInterest(a, { action: 'follow', item: 'malformed', value: false })
+    ).rejects.toThrow();
     const explicit = await listFollowedSeries(a, 100);
     expect(explicit.map((row) => row.baseId).sort()).toEqual([
       'kitsu:123',
@@ -110,6 +144,44 @@ it('uses explicit follows with no watch history while keeping viewer scopes and 
       { baseId: 'kitsu:123' },
     ]);
     expect(await listFollowedSeries(c, 100)).toEqual([]);
+    // Removal of a valid-format obsolete ID is idempotent and does not
+    // authorize a new follow, reaction or write to another profile.
+    for (let repeat = 0; repeat < 2; repeat++)
+      expect(
+        await updateInterest(a, {
+          action: 'follow',
+          item: orphan,
+          value: false,
+        })
+      ).toBe(true);
+    expect(
+      (await interests(a)).items.find((row) => row.item === orphan)
+    ).toMatchObject({ reaction: 'like', followed: null });
+    expect(
+      (await interests(b)).items.find((row) => row.item === orphan)
+    ).toMatchObject({ reaction: 'dislike', followed: 1 });
+    expect(
+      await db.query('SELECT profile,id FROM episode_alerts ORDER BY profile')
+    ).toEqual([{ profile: 'b', id: 'alert-b' }]);
+    expect(
+      await db.query(
+        'SELECT profile,checked FROM viewer_interests WHERE item=? ORDER BY profile',
+        [orphan]
+      )
+    ).toEqual([
+      { profile: 'a', checked: 0 },
+      { profile: 'b', checked: 5 },
+    ]);
+    expect(
+      await updateInterest(a, {
+        action: 'follow',
+        item: 'd'.repeat(32),
+        value: false,
+      })
+    ).toBe(true);
+    expect(
+      (await interests(a)).items.some((row) => row.item === 'd'.repeat(32))
+    ).toBe(false);
     // The calendar can use this descriptor before either a favorite or a
     // watch-state row exists. Once present, watch state enriches the same show.
     expect(combineScheduledSeries(explicit, [], [], 100)).toEqual(explicit);

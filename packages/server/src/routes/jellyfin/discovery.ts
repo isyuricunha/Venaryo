@@ -83,6 +83,24 @@ export async function updateInterest(ctx: Context, input: unknown) {
    VALUES(${ctx.uuid},${profile},${data.language},${data.resolution},${hook})
    ON CONFLICT(uuid,profile) DO UPDATE SET language=excluded.language,resolution=excluded.resolution,
    webhook=${data.webhook === undefined ? sql`episode_preferences.webhook` : sql`excluded.webhook`}`);
+  } else if (data.action === 'follow' && !data.value) {
+    // Removing an existing subscription must work even when the old item ID
+    // can no longer be decoded. Never create a row, and keep all writes inside
+    // the authenticated viewer's scope. Repeated requests are harmless.
+    await db.tx(async (tx) => {
+      const removed = await tx.exec(
+        sql`UPDATE viewer_interests SET followed=NULL,checked=0
+        WHERE ${scope(ctx)} AND item=${data.item} AND followed IS NOT NULL`
+      );
+      if (!removed.rowCount) return;
+      await tx.exec(
+        sql`DELETE FROM episode_alerts WHERE ${scope(ctx)} AND item=${data.item}`
+      );
+      await tx.exec(
+        sql`DELETE FROM viewer_interests WHERE ${scope(ctx)} AND item=${data.item}
+        AND followed IS NULL AND reaction IS NULL`
+      );
+    });
   } else {
     const decoded = await decodeItemId(data.item);
     if (
@@ -93,18 +111,9 @@ export async function updateInterest(ctx: Context, input: unknown) {
       return false;
     await db.tx(async (tx) => {
       if (data.action === 'follow') {
-        if (data.value) {
-          await tx.exec(sql`INSERT INTO viewer_interests(uuid,profile,item,followed,changed)
+        await tx.exec(sql`INSERT INTO viewer_interests(uuid,profile,item,followed,changed)
       VALUES(${ctx.uuid},${profile},${data.item},${now},${now})
       ON CONFLICT(uuid,profile,item) DO UPDATE SET followed=COALESCE(viewer_interests.followed,excluded.followed),changed=excluded.changed`);
-        } else {
-          await tx.exec(
-            sql`UPDATE viewer_interests SET followed=NULL,checked=0 WHERE ${scope(ctx)} AND item=${data.item}`
-          );
-          await tx.exec(
-            sql`DELETE FROM episode_alerts WHERE ${scope(ctx)} AND item=${data.item}`
-          );
-        }
       } else {
         await tx.exec(sql`INSERT INTO viewer_interests(uuid,profile,item,reaction,changed)
      VALUES(${ctx.uuid},${profile},${data.item},${data.value},${now})

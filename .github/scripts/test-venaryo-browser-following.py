@@ -12,7 +12,7 @@ from playwright.async_api import async_playwright, expect
 
 DIST = Path("packages/web/dist").resolve()
 USER_A, USER_B = "aa" * 16, "bb" * 16
-SHOW, ANIME, MISSING = ("01" * 16, "02" * 16, "03" * 16)
+SHOW, ANIME, MISSING, ORPHAN = ("01" * 16, "02" * 16, "03" * 16, "04" * 16)
 
 
 def reply(items):
@@ -32,7 +32,7 @@ def series(id_, name):
 
 async def verify(browser, locale, viewport):
     user = USER_A if locale == "en-GB" else USER_B
-    follows = {USER_A: {SHOW, ANIME, MISSING}, USER_B: set()}
+    follows = {USER_A: {SHOW, ANIME, MISSING, ORPHAN}, USER_B: set()}
     metadata = {
         SHOW: series(SHOW, "Harbor Pilot"),
         ANIME: series(ANIME, "Cloud Cartographer"),
@@ -90,7 +90,7 @@ async def verify(browser, locale, viewport):
             assert set(ids) <= follows[user]
             assert len(ids) <= 24
             return web.json_response(reply([
-                metadata[id_] for id_ in ids if id_ not in unavailable
+                metadata[id_] for id_ in ids if id_ in metadata and id_ not in unavailable
             ]))
         return web.json_response(reply([]))
 
@@ -124,10 +124,10 @@ async def verify(browser, locale, viewport):
             assert not changes
         else:
             cards = page.locator('[data-ui="followed-card"]')
-            await expect(cards).to_have_count(3)
+            await expect(cards).to_have_count(4)
             await expect(page.locator('[data-ui="poster-card-title"]').filter(has_text=re.compile("^Harbor Pilot$"))).to_be_visible()
             await expect(page.locator('[data-ui="poster-card-title"]').filter(has_text=re.compile("^Cloud Cartographer$"))).to_be_visible()
-            await expect(page.locator('[data-ui="poster-card-title"]').filter(has_text=re.compile("^Title unavailable$"))).to_be_visible()
+            await expect(page.locator('[data-ui="poster-card-title"]').filter(has_text=re.compile("^Title unavailable$"))).to_have_count(2)
             await expect(page.get_by_text("Some followed titles could not be loaded.")).to_be_visible()
             unavailable.clear()
             await page.get_by_role("button", name="Try again", exact=True).click()
@@ -137,14 +137,22 @@ async def verify(browser, locale, viewport):
             await target.focus()
             await page.keyboard.press("Enter")
             await expect(page.get_by_text("Could not save preferences. Try again.")).to_be_visible()
-            await expect(cards).to_have_count(3)
+            await expect(cards).to_have_count(4)
             assert rejected == [(USER_A, SHOW)]
             assert changes == []
             await target.focus()
             await page.keyboard.press("Enter")
-            await expect(cards).to_have_count(2)
+            await expect(cards).to_have_count(3)
             await expect(page.locator('[data-ui="poster-card-title"]').filter(has_text=re.compile("^Harbor Pilot$"))).to_have_count(0)
             assert changes == [(USER_A, SHOW)]
+            # Permanently unavailable metadata is not a reason to strand
+            # an obsolete follow: remove the exact orphan from its card.
+            await page.locator(f'[data-followed-id="{ORPHAN}"]').get_by_role(
+                "button", name="Unfollow series: Title unavailable"
+            ).click()
+            await expect(cards).to_have_count(2)
+            await expect(page.locator(f'[data-followed-id="{ORPHAN}"]')).to_have_count(0)
+            assert changes == [(USER_A, SHOW), (USER_A, ORPHAN)]
             await page.reload()
             await expect(cards).to_have_count(2)
             await expect(page.locator('[data-ui="poster-card-title"]').filter(has_text=re.compile("^Cloud Cartographer$"))).to_be_visible()
