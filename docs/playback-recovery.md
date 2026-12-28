@@ -569,8 +569,12 @@ or provider headers. The temporary server artifact is released after a
 completed or abandoned transfer and also has a server lease. Live,
 unbounded, unsupported or protected playlists are not silently treated
 as offline files. Closing the app may let an unfinished preparation
-expire; reopening can request the same selection again under the normal
-authorization and time limits.
+expire; reopening or resuming an expired native artifact performs one fresh,
+authenticated lookup of the same item and reselects the exact offer (or an
+unambiguous stable alias). The replacement uses a fresh descriptor and a new
+native job, without spending another source attempt or reusing old partial
+bytes. A missing or ambiguous offer falls back normally; authentication and
+server-capacity failures do not consume alternative source attempts.
 
 This applies to the app-owned native download queue and does not turn browsers,
 external download apps or TVs into offline download clients. No permanent server-side

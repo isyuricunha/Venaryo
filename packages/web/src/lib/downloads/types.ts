@@ -64,6 +64,8 @@ export interface Download {
   preparation?: HlsPreparation;
   /** Ready server artifact retained while its native worker fetches it. */
   artifactId?: string;
+  /** At most one expired artifact/descriptor refresh within this source attempt. */
+  hlsRenewed?: true;
   /** Set once a version is chosen. */
   job?: HostJob;
   /** The version without its addresses, to play the file from. */

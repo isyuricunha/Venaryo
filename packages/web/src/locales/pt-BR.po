@@ -6103,6 +6103,7 @@ msgid "The server is busy preparing another download. Try again."
 msgstr "O servidor está ocupado preparando outro download. Tente novamente."
 
 #: src/app/sign-in/page.tsx
+#: src/lib/downloads/index.ts
 msgid "The server is busy. Try again shortly."
 msgstr "O servidor está ocupado. Tente de novo em instantes."
 

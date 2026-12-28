@@ -41,10 +41,16 @@ import type {
 } from '@/lib/jellyfin/types';
 import { useLatest } from '@/hooks/use-latest';
 import { hostJob, versionDetails } from './files';
+import { downloadSelection } from './selection';
 import {
   HLS_PREPARATION_MS,
   HLS_PREPARE_REQUEST_MS,
   hlsDownload,
+  HlsArtifactExpired,
+  nativeHlsExpiry,
+  refreshExpiredHls,
+  refreshedHlsAttempt,
+  refreshedHlsSource,
   hlsSourceError,
   hlsDelay,
   preparationOf,
@@ -163,6 +169,8 @@ function nativeFailureText(
       const status = local.status;
       return t`The download server returned HTTP ${status}`;
     }
+    case 'busy':
+      return t`The server is busy. Try again shortly.`;
     case 'storage':
       return t`The device could not save the download. Check the storage and permissions.`;
     case 'admission':
@@ -258,6 +266,7 @@ async function place(
         ),
         preparation: undefined,
         artifactId: preparedHlsId,
+        hlsRenewed: preparedHlsId ? download.hlsRenewed : undefined,
         subtitleStreams,
         bytes: 0,
         total: undefined,
@@ -414,7 +423,8 @@ async function prepareAndPlace(
   download: Download,
   source: SourceInfo,
   current: () => boolean,
-  signal: AbortSignal
+  signal: AbortSignal,
+  refreshVersions: boolean
 ) {
   let preparation: HlsPreparation | undefined = download.preparation;
   let ownedId = preparation?.id;
@@ -433,6 +443,7 @@ async function prepareAndPlace(
         patch: {
           state: 'preparing',
           preparation,
+          hlsRenewed: undefined,
           source: versionDetails(source),
           version: versionOf(source),
           error: undefined,
@@ -470,7 +481,7 @@ async function prepareAndPlace(
     }
   }
   if (!preparation || !current()) return;
-  const selected = preparation.selection;
+  let selected = preparation.selection;
   if (
     selected.MediaSourceId !== source.Id ||
     selected.VenaryoDownloadKey !== source.VenaryoDownloadKey ||
@@ -556,8 +567,62 @@ async function prepareAndPlace(
     throw Error('HLS preparation interrupted');
   };
   let saveFailed = false;
+  let refreshMiss = false;
+  let expired = false;
   let resultError: HlsError | 'invalid' | 'timeout' | 'queue-save' | undefined;
   try {
+    if (expiredBeforeStart) throw new HlsArtifactExpired();
+    if (preparation.refresh) {
+      const info = await boundedHlsCall(
+        deadline.signal,
+        (refreshSignal) =>
+          requestPlaybackInfo(client, download.userId, download.item.Id!, {
+            profile: DOWNLOAD_PROFILE,
+            support: downloadSupport(),
+            purpose: 'download',
+            distinctHttpVersions: true,
+            ...(refreshVersions && { refresh: true }),
+            signal: refreshSignal,
+          }),
+        DOWNLOAD_LOOKUP_MS
+      );
+      if (!alive()) return;
+      const fresh = refreshedHlsSource(
+        playableSources(info),
+        source,
+        download.item.Id!,
+        downloadable,
+        download.failover
+      );
+      if (!fresh) {
+        refreshMiss = true;
+        throw Error('missing renewed source');
+      }
+      source = fresh;
+      selected = downloadSelection(fresh);
+      preparation = { startedAt: preparation.startedAt, selection: selected };
+      const latest = allDownloads().find((d) => d.id === download.id);
+      if (!latest || !alive()) return;
+      const saved = await updateDownloads([
+        {
+          id: download.id,
+          patch: {
+            preparation,
+            source: versionDetails(fresh),
+            version: versionOf(fresh),
+            failover: refreshedHlsAttempt(
+              latest.failover ?? downloadAttempt(),
+              fresh
+            ),
+          },
+        },
+      ]);
+      if (!saved) {
+        saveFailed = true;
+        throw Error('could not save renewed source');
+      }
+      if (!alive()) return;
+    }
     const result = await waitForHlsArtifact(
       {
         start: () =>
@@ -622,11 +687,16 @@ async function prepareAndPlace(
   } catch (error) {
     if (signal.aborted || !current()) return;
     if (saveFailed) resultError = 'queue-save';
-    else if (expiredBeforeStart) resultError = 'cancelled';
+    else if (refreshMiss) resultError = 'unavailable';
+    else if (
+      error instanceof HlsArtifactExpired ||
+      (error instanceof JellyfinError && error.status === 404)
+    )
+      expired = true;
     else if (timedOut) resultError = waitingForSlot ? 'rate-limit' : 'timeout';
     else if (
       error instanceof JellyfinError &&
-      [401, 403, 404].includes(error.status)
+      [401, 403].includes(error.status)
     )
       resultError = 'authorization';
     else if (error instanceof JellyfinError && error.status === 429)
@@ -637,9 +707,20 @@ async function prepareAndPlace(
     signal.removeEventListener('abort', cancel);
     if (!handedOff) await releaseHlsArtifact(client, ownedId);
   }
-  if (!resultError || !current()) return;
+  if (!current()) return;
   const latest = allDownloads().find((d) => d.id === download.id);
   if (!latest || latest.state !== 'preparing') return;
+  if (expired) {
+    const renewed = refreshExpiredHls(latest);
+    if (renewed) {
+      const saved = await updateDownloads([
+        { id: download.id, patch: renewed },
+      ]);
+      if (saved) return;
+      resultError = 'queue-save';
+    } else resultError = 'unavailable';
+  }
+  if (!resultError) return;
   const attempt = latest.failover ?? downloadAttempt();
   // Only authenticated, explicit source-specific packaging failures justify
   // a different candidate. First-party auth, capacity and cancellation do not.
@@ -652,6 +733,7 @@ async function prepareAndPlace(
       patch: {
         state: next ? 'finding' : 'failed',
         preparation: undefined,
+        ...(next && { hlsRenewed: undefined }),
         version: next ? undefined : latest.version,
         source: next ? undefined : latest.source,
         bytes: 0,
@@ -795,7 +877,18 @@ export function retryDownload(
   )
     return;
   const host = downloadsHost();
-  const restart = restartDownloadAttempt(latest);
+  const restart =
+    (latest.job &&
+      nativeHlsExpiry(
+        latest,
+        {
+          id: latest.job.id,
+          state: 'failed',
+          error: latest.failover?.terminalSourceError,
+        },
+        true
+      )) ??
+    restartDownloadAttempt(latest);
   if (restart) {
     // Persist the new cycle and old job retirement before discarding partials.
     // The runner must not start the new cycle until that write is complete.
@@ -892,6 +985,7 @@ export function useReplaceVersion() {
         local: undefined,
         preparation: undefined,
         artifactId: undefined,
+        hlsRenewed: undefined,
         source: undefined,
         bytes: 0,
         total: undefined,
@@ -1013,11 +1107,18 @@ function onHostEvent(
         job.state !== 'done'
       )
         continue;
-      const patchNext = retireFailedAttempt(
+      const renew = nativeHlsExpiry(
         d,
         job,
         mine && !paused && !downloadsHost()?.handsOff
       );
+      const patchNext =
+        renew ??
+        retireFailedAttempt(
+          d,
+          job,
+          mine && !paused && !downloadsHost()?.handsOff
+        );
       if (patchNext) {
         const id = job.id;
         retired.add(id);
@@ -1065,15 +1166,17 @@ function onHostEvent(
         (terminalSourceError || terminalAdmissionRejected
           ? (legacyDownloadAttempt(d) ?? downloadAttempt())
           : undefined);
+      const canRenewArtifact = !!nativeHlsExpiry(d, job, true);
       const exhausted =
         observed &&
         terminalSourceError &&
+        !canRenewArtifact &&
         observed.tried.length >= DOWNLOAD_ATTEMPT_LIMIT;
       const removeArtifact =
         mine &&
         !!d.artifactId &&
         (job.state === 'done' ||
-          !!terminalSourceError ||
+          (!!terminalSourceError && !canRenewArtifact) ||
           terminalAdmissionRejected);
       const patch: Partial<Download> = {
         state: job.state,
@@ -1102,13 +1205,14 @@ function onHostEvent(
                   : job.state === 'failed' && !terminalSourceError
                     ? { exhausted: undefined }
                     : {}),
-                ...(terminalSourceError && {
-                  firstSourceError:
-                    observed.firstSourceError ??
-                    observed.lastSourceError ??
-                    terminalSourceError,
-                  lastSourceError: terminalSourceError,
-                }),
+                ...(terminalSourceError &&
+                  !canRenewArtifact && {
+                    firstSourceError:
+                      observed.firstSourceError ??
+                      observed.lastSourceError ??
+                      terminalSourceError,
+                    lastSourceError: terminalSourceError,
+                  }),
               },
             }
           : {}),
@@ -1259,7 +1363,8 @@ export function useDownloadRunner(paused: boolean): void {
             download,
             download.source,
             current,
-            controller.signal
+            controller.signal,
+            refreshVersions
           );
           return;
         }
@@ -1317,7 +1422,8 @@ export function useDownloadRunner(paused: boolean): void {
             download,
             pick,
             current,
-            controller.signal
+            controller.signal,
+            refreshVersions
           );
         } else await place(client, download, pick, current, controller.signal);
       } catch (e) {

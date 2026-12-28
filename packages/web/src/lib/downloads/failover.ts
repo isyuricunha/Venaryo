@@ -7,6 +7,8 @@ export const DOWNLOAD_LOOKUP_MS = 35_000;
 export type DownloadAttempt = {
   tried: string[];
   triedAliases?: string[];
+  /** Renewed descriptors belong to an already counted logical attempt. */
+  renewedKeys?: string[];
   /** A legacy job may identify only an old slot, not a delivery digest. */
   legacyTriedAliases?: string[];
   /** Recognized, provider-specific failures (no locators or credentials). */
@@ -49,7 +51,7 @@ export function nextDownloadSource(
 ): SourceInfo | undefined {
   if (attempt.exhausted || attempt.tried.length >= DOWNLOAD_ATTEMPT_LIMIT)
     return;
-  const tried = new Set(attempt.tried);
+  const tried = new Set([...attempt.tried, ...(attempt.renewedKeys ?? [])]);
   const aliases = new Set(attempt.triedAliases ?? []);
   const legacyAliases = new Set(attempt.legacyTriedAliases ?? []);
   const eligible = sources.filter(
@@ -151,12 +153,13 @@ export function localDownloadFailure(
   error: string | null | undefined
 ):
   | { kind: 'http'; status: number }
-  | { kind: 'storage' | 'admission' | 'unsupported' | 'unknown' }
+  | { kind: 'storage' | 'admission' | 'unsupported' | 'busy' | 'unknown' }
   | undefined {
   if (!error) return;
   const http = /^The server answered ([1-5][0-9]{2})$/.exec(error);
   if (http) return { kind: 'http', status: Number(http[1]) };
   if (error === 'Download request rejected') return { kind: 'admission' };
+  if (error === 'Download service temporarily busy') return { kind: 'busy' };
   if (error === "this app can't download torrents or usenet releases")
     return { kind: 'unsupported' };
   if (
@@ -216,6 +219,7 @@ export function retireFailedAttempt(
     job: undefined,
     preparation: undefined,
     artifactId: undefined,
+    hlsRenewed: undefined,
     local: undefined,
     version: undefined,
     source: undefined,
@@ -278,6 +282,7 @@ export function restartDownloadAttempt(
     job: undefined,
     preparation: undefined,
     artifactId: undefined,
+    hlsRenewed: undefined,
     source: undefined,
     local: undefined,
     subtitleStreams: undefined,

@@ -3,12 +3,25 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   hlsArtifactFilePath,
+  HlsArtifactExpired,
+  nativeHlsExpiry,
+  refreshExpiredHls,
+  refreshedHlsSource,
+  refreshedHlsAttempt,
   hlsDownload,
   hlsSourceError,
   parseHlsReply,
   preparationOf,
   waitForHlsArtifact,
 } from './hls-prepare.js';
+import {
+  downloadAttempt,
+  nextDownloadSource,
+  localDownloadFailure,
+  sourceDownloadFailed,
+  restartDownloadAttempt,
+} from './failover.js';
+import type { Download } from './types';
 
 const id = 'a'.repeat(48);
 const other = 'b'.repeat(48);
@@ -113,27 +126,213 @@ test('polling returns only the ready artifact; tracks progress for the same opaq
   assert.equal(expected.State, 'ready');
 });
 
-test('reopening a persisted job polls it and re-prepares once if its lease expired', async () => {
+test('a missing persisted artifact demands fresh authenticated discovery before another POST', async () => {
   const calls: string[] = [];
-  const data = await waitForHlsArtifact(
-    {
-      async start() {
-        calls.push('start');
-        return { ...ready, Id: other };
+  await assert.rejects(
+    waitForHlsArtifact(
+      {
+        async start() {
+          calls.push('stale-post');
+          return { ...ready, Id: other };
+        },
+        async status(value) {
+          calls.push(value);
+          return undefined;
+        },
       },
-      async status(value) {
-        calls.push(value);
-        return undefined;
-      },
-    },
-    id,
-    new AbortController().signal,
-    () => true,
-    async () => {},
-    delay
+      id,
+      new AbortController().signal,
+      () => true,
+      async () => {},
+      delay
+    ),
+    HlsArtifactExpired
   );
-  assert.deepEqual(calls, [id, 'start']);
-  assert.equal(data.Id, other);
+  assert.deepEqual(calls, [id]);
+  const pending: Download = {
+    id: 'logical',
+    base: 'fixture',
+    userId: 'viewer',
+    item: { Id: 'ep' },
+    state: 'preparing',
+    source,
+    preparation: { ...preparationOf(source)!, id },
+    failover: { ...downloadAttempt(), tried: [source.VenaryoDownloadKey] },
+    bytes: 0,
+    addedAt: 1,
+  };
+  const patch = refreshExpiredHls(pending, 100);
+  assert.equal(patch?.hlsRenewed, true);
+  assert.equal(patch?.preparation?.refresh, true);
+  assert.equal(patch?.preparation?.id, undefined);
+  assert.equal(patch?.preparation?.startedAt, 100);
+  assert.deepEqual(patch?.failover?.tried, [source.VenaryoDownloadKey]);
+  assert.equal(refreshExpiredHls({ ...pending, ...patch }), undefined);
+  const misleading = { ...source, VenaryoDownloadKey: 'd'.repeat(64) };
+  const fresh = {
+    ...source,
+    VenaryoDownloadScope: 'fresh-scope',
+    MediaStreams: [
+      {
+        Type: 'Subtitle' as const,
+        Index: 3,
+        DeliveryUrl: '/authorized-sidecar',
+      },
+    ],
+  };
+  assert.equal(
+    refreshedHlsSource([misleading, fresh], source, 'ep', () => true),
+    fresh
+  );
+  assert.equal(
+    preparationOf(fresh)?.selection.VenaryoDownloadScope,
+    'fresh-scope'
+  );
+  assert.equal(
+    refreshedHlsSource(
+      [misleading, { ...misleading, VenaryoDownloadKey: 'e'.repeat(64) }],
+      source,
+      'ep',
+      () => true
+    ),
+    undefined
+  );
+  assert.equal(
+    refreshedHlsSource(
+      [misleading, { ...misleading, VenaryoDownloadFormat: undefined }],
+      source,
+      'ep',
+      () => true
+    ),
+    undefined
+  );
+  assert.equal(
+    refreshedHlsSource([misleading], source, 'ep', () => true),
+    misleading
+  );
+  assert.equal(
+    refreshedHlsSource([misleading], source, 'ep', () => true, {
+      ...downloadAttempt(),
+      tried: [misleading.VenaryoDownloadKey],
+    }),
+    undefined
+  );
+  assert.equal(
+    refreshedHlsSource(
+      [{ ...misleading, Id: 'unrelated' }],
+      source,
+      'ep',
+      () => true
+    ),
+    undefined
+  );
+  const attempt = refreshedHlsAttempt(pending.failover!, misleading);
+  assert.equal(attempt.tried.length, 1);
+  assert.equal(
+    nextDownloadSource(
+      [
+        source,
+        misleading,
+        { ...source, Id: 'new', VenaryoDownloadKey: 'f'.repeat(64) },
+      ],
+      attempt,
+      null,
+      () => true
+    )?.Id,
+    'new'
+  );
+});
+
+test('native queued/paused artifact expiry renews once with fresh job and unchanged source budget', () => {
+  const job = {
+    id: 'old-job',
+    title: 'video',
+    versionId: source.Id,
+    files: [],
+    texts: [],
+  };
+  const queued: Download = {
+    id: 'logical',
+    base: 'fixture',
+    userId: 'viewer',
+    item: { Id: 'ep' },
+    state: 'queued',
+    source: { ...source, Container: 'mkv' },
+    artifactId: id,
+    job,
+    failover: { ...downloadAttempt(), tried: [source.VenaryoDownloadKey] },
+    bytes: 20,
+    addedAt: 1,
+  };
+  const failure = {
+    id: job.id,
+    state: 'failed',
+    error: 'The server answered 404',
+  };
+  assert.equal(
+    nativeHlsExpiry({ ...queued, state: 'paused' }, failure, true),
+    undefined
+  );
+  assert.equal(nativeHlsExpiry(queued, failure, false), undefined);
+  assert.equal(
+    nativeHlsExpiry(queued, { ...failure, id: 'previous-job' }, true),
+    undefined
+  );
+  assert.equal(
+    nativeHlsExpiry(
+      queued,
+      { ...failure, error: 'The server answered 401' },
+      true
+    ),
+    undefined
+  );
+  assert.equal(
+    nativeHlsExpiry(
+      queued,
+      { ...failure, error: 'The server answered 403' },
+      true
+    ),
+    undefined
+  );
+  const patch = nativeHlsExpiry(queued, failure, true)!;
+  assert.equal(patch.state, 'preparing');
+  assert.equal(patch.job, undefined);
+  assert.equal(patch.artifactId, undefined);
+  assert.equal(patch.bytes, 0);
+  assert.equal(patch.preparation?.refresh, true);
+  assert.deepEqual(patch.failover?.retired, [job.id]);
+  assert.equal(patch.failover?.tried.length, 1);
+  assert.equal(
+    nativeHlsExpiry({ ...queued, hlsRenewed: true }, failure, true),
+    undefined
+  );
+});
+
+test('first-party busy is non-source and explicit native retry preserves the existing job', () => {
+  const error = 'Download service temporarily busy';
+  assert.equal(sourceDownloadFailed(error), false);
+  assert.deepEqual(localDownloadFailure(error), { kind: 'busy' });
+  assert.equal(
+    restartDownloadAttempt({
+      id: 'logical',
+      base: 'fixture',
+      userId: 'viewer',
+      item: { Id: 'ep' },
+      state: 'failed',
+      source,
+      job: {
+        id: 'native',
+        title: 'video',
+        versionId: source.Id,
+        files: [],
+        texts: [],
+      },
+      failover: { ...downloadAttempt(), tried: [source.VenaryoDownloadKey] },
+      bytes: 0,
+      addedAt: 1,
+    }),
+    undefined
+  );
 });
 
 test('mismatched artifact response and cancellation cannot start native download', async () => {
