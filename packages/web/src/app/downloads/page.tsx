@@ -50,10 +50,10 @@ function status(download: Download, speed: number | undefined): string {
   switch (download.state) {
     case 'finding':
       return download.failover?.tried.length
-        ? t`Trying the next compatible source…`
+        ? t`Trying the next download source…`
         : t`Finding a version…`;
     case 'needs-version':
-      return t`No version was found to match. Pick one.`;
+      return t`No downloadable source was found. Pick one.`;
     case 'queued':
       return bytes ? t`Waiting · ${of}` : t`Waiting`;
     case 'paused':
@@ -177,7 +177,8 @@ function DownloadRow({
         <p
           data-ui="download-status"
           className={cn(
-            'line-clamp-3 text-xs [overflow-wrap:anywhere] sm:text-sm',
+            'text-xs [overflow-wrap:anywhere] sm:text-sm',
+            state !== 'failed' && 'line-clamp-3',
             state === 'failed' || state === 'needs-version'
               ? 'text-red-300'
               : 'text-gray-300'
@@ -186,7 +187,7 @@ function DownloadRow({
           {status(download, speed)}
           {!['done', 'sent'].includes(state) && attemptNumber > 0 && (
             <span className="block text-[--muted]">
-              <Trans>Source attempt {attemptNumber} of 12</Trans>
+              <Trans>Source selections: {attemptNumber} / 12</Trans>
             </span>
           )}
         </p>

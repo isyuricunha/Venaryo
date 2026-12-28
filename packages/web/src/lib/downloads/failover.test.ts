@@ -5,9 +5,11 @@ import type { SourceInfo } from '@/lib/jellyfin/types';
 import type { Download } from './types';
 import {
   DOWNLOAD_ATTEMPT_LIMIT,
-  compatibleDownload,
+  downloadFailureDetail,
+  restartDownloadAttempt,
+  retireFailedAttempt,
+  sourceAlias,
   downloadAttempt,
-  downloadPreference,
   nextDownloadSource,
   sourceDownloadFailed,
   sourceKey,
@@ -38,7 +40,9 @@ const source = (
   },
 });
 test('server order, 12 distinct attempts, persists across page restart', () => {
-  const sources = Array.from({ length: 15 }, (_, i) => source(String(i)));
+  const sources: SourceInfo[] = Array.from({ length: 15 }, (_, i) =>
+    i % 2 ? { Id: String(i) } : source(String(i), ['English'])
+  );
   let a = downloadAttempt();
   const picks: string[] = [];
   for (let n = 0; n < 15; n++) {
@@ -49,7 +53,7 @@ test('server order, 12 distinct attempts, persists across page restart', () => {
       JSON.stringify({
         ...a,
         tried: [...a.tried, sourceKey(next)],
-        preference: a.preference ?? downloadPreference(next),
+        triedAliases: [...(a.triedAliases ?? []), sourceAlias(next)],
       })
     );
   }
@@ -63,56 +67,118 @@ test('server order, 12 distinct attempts, persists across page restart', () => {
     undefined
   );
 });
-test('manual selection first; incompatible/duplicate sources never substituted', () => {
-  const manual = source('manual'),
-    good = source('good'),
-    bad = source('english', ['English']),
-    pt = source('pt', ['Portuguese']),
-    duplicate = { ...manual, Id: 'renewed' };
-  const prefs = downloadPreference(manual);
-  const state = {
-    ...downloadAttempt(),
-    requested: sourceKey(manual),
-    preference: prefs,
-  };
+test('manual and initial batch choices rank first without excluding alternatives', () => {
+  const manual = source('manual');
+  const english = source('english', ['English']);
+  english.aiostreams!.bingeGroup = 'group';
+  const sparse = { Id: 'sparse' };
+  const duplicate = { ...manual, Id: 'renewed' };
+  const a = { ...downloadAttempt(), requested: sourceKey(manual) };
   assert.equal(
-    nextDownloadSource([good, manual, bad], state, null, () => true),
+    nextDownloadSource([english, manual], a, 'group', () => true),
     manual
   );
-  const used = { ...state, tried: [sourceKey(manual)] };
   assert.equal(
-    nextDownloadSource([duplicate, bad, pt, good], used, null, () => true),
-    good
-  );
-  assert.equal(
-    nextDownloadSource([duplicate, bad, pt], used, null, () => true),
-    undefined
-  );
-  assert.equal(
-    compatibleDownload(
-      prefs,
-      source('long', undefined, undefined, 1_400_000_000)
+    nextDownloadSource(
+      [sparse, english],
+      downloadAttempt(),
+      'group',
+      () => true
     ),
-    false
+    english
   );
-  const cut = source('cut');
-  cut.aiostreams!.editions = ['Director’s cut'];
-  assert.equal(compatibleDownload(prefs, cut), false);
+  const used = { ...a, tried: [sourceKey(manual)] };
+  assert.equal(
+    nextDownloadSource([duplicate, sparse, english], used, 'group', () => true),
+    sparse
+  );
 });
-test('unknown languages require same opaque release; subtitle tags remain compatible', () => {
-  const prefs = downloadPreference(source('x', [], 'same'));
-  assert.equal(compatibleDownload(prefs, source('y', [], 'other')), false);
-  assert.equal(compatibleDownload(prefs, source('z', [], 'same')), true);
-  const withSub = source('sub');
-  withSub.DefaultSubtitleStreamIndex = 2;
-  withSub.MediaStreams = [
-    { Type: 'Subtitle', Language: 'por', Index: 2 },
-    { Type: 'Audio', Language: 'pt-BR' },
-  ];
-  const noSub = source('no');
-  noSub.MediaStreams = [{ Type: 'Audio', Language: 'pt-BR' }];
-  assert.equal(compatibleDownload(downloadPreference(withSub), noSub), false);
-});
+
+const base: Download = {
+  id: 'download',
+  base: 'fixture',
+  userId: 'viewer',
+  item: { Id: 'fixture-item' },
+  state: 'failed',
+  bytes: 0,
+  addedAt: 1,
+};
+const job = {
+  id: 'native-job',
+  title: 'Synthetic',
+  versionId: 'a',
+  files: [],
+  texts: [],
+};
+
+for (const [kind, id] of [
+  ['Movie', 'movie-one'],
+  ['Episode', 'series-episode-one'],
+  ['Episode', 'anime-episode-one'],
+] as const) {
+  test(`${id}: old persisted incompatible metadata no longer excludes this item's alternatives`, () => {
+    const chosen = source('a');
+    chosen.DefaultSubtitleStreamIndex = 3;
+    chosen.MediaStreams = [{ Type: 'Subtitle', Index: 3, Language: 'por' }];
+    const alternative = source('other', ['Japanese']);
+    alternative.aiostreams!.editions = ['Director’s cut'];
+    alternative.RunTimeTicks = 99_000_000;
+    alternative.VenaryoSourceRuntimeVerified = undefined;
+    alternative.MediaStreams = [];
+    const missing: SourceInfo = { Id: 'sparse' };
+    const persisted = JSON.parse(
+      JSON.stringify({
+        ...base,
+        item: { Id: id, Type: kind },
+        job,
+        failover: {
+          ...downloadAttempt(),
+          tried: [sourceKey(chosen)],
+          preference: {
+            languages: ['Portuguese (Brazil)'],
+            subtitles: ['por'],
+            editions: [],
+            runtime: chosen.RunTimeTicks,
+            release: 'release-a',
+          },
+        },
+      })
+    ) as Download;
+    const retired = retireFailedAttempt(
+      persisted,
+      { id: job.id, state: 'failed', error: 'Source timed out' },
+      true
+    );
+    assert.ok(retired?.failover);
+    assert.equal(retired.failover.firstSourceError, 'Source timed out');
+    assert.equal(retired.failover.lastSourceError, 'Source timed out');
+    assert.equal(retired.job, undefined);
+    // The runner asks for this exact item and considers its returned list only.
+    const itemLists: Record<string, SourceInfo[]> = {
+      [id]: [chosen, alternative, missing],
+      'unrelated-item': [source('unrelated')],
+    };
+    assert.equal(
+      nextDownloadSource(
+        itemLists[persisted.item.Id!],
+        retired.failover,
+        null,
+        () => true
+      ),
+      alternative
+    );
+    assert.equal(
+      nextDownloadSource(
+        itemLists[persisted.item.Id!],
+        retired.failover,
+        null,
+        (s) => s !== alternative
+      ),
+      missing
+    );
+  });
+}
+
 test('only eligible sources; never retry on storage/auth/rate-limit or an exhausted cycle', () => {
   const bad = source('bad'),
     good = source('good');
@@ -140,12 +206,15 @@ test('only eligible sources; never retry on storage/auth/rate-limit or an exhaus
     'Source range was invalid',
     'Source timed out',
     'Source returned an invalid media body',
+    'Invalid download redirect',
+    'Too many download redirects',
   ])
     assert.equal(sourceDownloadFailed(e), true, e);
   for (const e of [
     'The server answered 401',
     'The server answered 403',
     'The server answered 429',
+    'Download provider headers could not be scoped',
     'Could not write download file',
     'No space left on device',
     'permission denied',
@@ -154,39 +223,124 @@ test('only eligible sources; never retry on storage/auth/rate-limit or an exhaus
     assert.equal(sourceDownloadFailed(e), false, String(e));
 });
 
-test('catalog/runtime claims cannot justify a different cut; verified evidence or same release is needed', () => {
-  const manual = { ...source('a'), VenaryoSourceRuntimeVerified: undefined };
-  const other = { ...source('b'), VenaryoSourceRuntimeVerified: undefined };
-  assert.equal(compatibleDownload(downloadPreference(manual), other), false);
+test('three-source exhaustion retains the actual last source error', () => {
+  const sources = ['a', 'b', 'c'].map((id) => source(id));
+  const d = {
+    ...base,
+    job,
+    failover: { ...downloadAttempt(), tried: sources.map(sourceKey) },
+  };
+  const failed = { id: job.id, state: 'failed', error: 'Source timed out' };
+  const retired = retireFailedAttempt(d, failed, true);
+  assert.ok(retired?.failover);
   assert.equal(
-    compatibleDownload(
-      downloadPreference(manual),
-      source('mirror', undefined, manual.aiostreams!.release)
-    ),
-    true
+    nextDownloadSource(sources, retired.failover, null, () => true),
+    undefined
   );
   assert.equal(
-    compatibleDownload(
-      downloadPreference(source('verified-a')),
-      source('verified-b')
+    downloadFailureDetail('No more sources', retired.failover.lastSourceError),
+    'No more sources · Source timed out'
+  );
+  assert.equal(
+    downloadFailureDetail('Summary', 'private arbitrary error'),
+    'Summary'
+  );
+  assert.equal(
+    downloadFailureDetail('Summary', 'Source disconnected', 'Source timed out'),
+    'Summary · Source timed out · Source disconnected'
+  );
+  assert.equal(
+    downloadFailureDetail(
+      'Summary',
+      'Source disconnected',
+      'Source disconnected'
     ),
-    true
+    'Summary · Source disconnected'
+  );
+  assert.equal(
+    retireFailedAttempt({ ...d, state: 'paused' }, failed, true),
+    undefined
+  );
+  assert.equal(
+    retireFailedAttempt(
+      d,
+      { ...failed, error: 'The server answered 429' },
+      true
+    ),
+    undefined
+  );
+  assert.equal(retireFailedAttempt(d, failed, false), undefined);
+});
+
+test('explicit retry after 12 failures gets fresh budget and retires terminal native job', () => {
+  const old = {
+    ...base,
+    job,
+    failover: {
+      ...downloadAttempt(),
+      requested: 'first',
+      requestedAlias: 'first-alias',
+      tried: Array.from({ length: 12 }, (_, i) => String(i)),
+      triedAliases: ['old-alias'],
+      retired: ['prior-job'],
+      exhausted: true,
+      lookupErrors: 3,
+      lastSourceError: 'The server answered 503',
+    },
+  };
+  assert.equal(
+    retireFailedAttempt(
+      old,
+      { id: job.id, state: 'failed', error: 'Source timed out' },
+      true
+    ),
+    undefined
+  );
+  const next = restartDownloadAttempt(old);
+  assert.deepEqual(next?.failover, {
+    tried: [],
+    retired: ['prior-job', 'native-job'],
+    requested: 'first',
+    requestedAlias: 'first-alias',
+    refreshOnRetry: true,
+  });
+  assert.equal(next?.state, 'finding');
+  assert.equal(next?.job, undefined);
+  assert.equal(next?.bytes, 0);
+  assert.equal(next?.error, undefined);
+  assert.ok(
+    next?.failover &&
+      nextDownloadSource([{ Id: 'fresh' }], next.failover, null, () => true)
+  );
+  assert.equal(
+    downloadFailureDetail('12 failed', 'The server answered 503'),
+    '12 failed · The server answered 503'
   );
 });
-test('only requested default subtitles are required; disabled or extra tracks do not block', () => {
-  const a = source('a'),
-    b = source('b');
-  a.MediaStreams = [
-    { Type: 'Subtitle', Index: 3, Language: 'por' },
-    { Type: 'Subtitle', Index: 4, Language: 'eng' },
-  ];
-  a.DefaultSubtitleStreamIndex = 3;
-  b.MediaStreams = [{ Type: 'Subtitle', Index: 8, Language: 'por' }];
-  assert.equal(compatibleDownload(downloadPreference(a, true), b), true);
-  b.MediaStreams = [];
-  assert.equal(compatibleDownload(downloadPreference(a, true), b), false);
-  assert.equal(compatibleDownload(downloadPreference(a, false), b), true);
+
+test('explicit retry after lookup resets exclusions but keeps cleanup IDs', () => {
+  const d = {
+    ...base,
+    failover: {
+      ...downloadAttempt(),
+      tried: ['prior-source'],
+      retired: ['prior-job'],
+      lookupErrors: 3,
+      exhausted: true,
+    },
+  };
+  assert.deepEqual(restartDownloadAttempt(d)?.failover, {
+    tried: [],
+    retired: ['prior-job'],
+    refreshOnRetry: true,
+  });
+  assert.equal(restartDownloadAttempt({ ...d, state: 'paused' }), undefined);
+  assert.equal(
+    restartDownloadAttempt({ ...d, job, failover: downloadAttempt() }),
+    undefined
+  );
 });
+
 test('opaque download keys reject duplicates across changing ordered aliases', () => {
   const first = { ...source('a'), VenaryoDownloadKey: 'opaque-same' };
   const duplicate = { ...source('b'), VenaryoDownloadKey: 'opaque-same' };
@@ -194,7 +348,6 @@ test('opaque download keys reject duplicates across changing ordered aliases', (
   const attempt = {
     ...downloadAttempt(),
     tried: [sourceKey(first)],
-    preference: downloadPreference(first),
   };
   assert.equal(
     nextDownloadSource([duplicate, mirror], attempt, null, () => true),

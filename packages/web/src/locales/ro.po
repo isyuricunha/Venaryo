@@ -3306,10 +3306,6 @@ msgstr "Niciun canal {typed}"
 msgid "No channels in this group."
 msgstr "Niciun canal în acest grup."
 
-#: src/lib/downloads/index.ts
-msgid "No compatible source succeeded after 12 attempts"
-msgstr ""
-
 #: src/lib/playback/video.ts
 msgid "No decoded data observed"
 msgstr ""
@@ -3321,6 +3317,14 @@ msgstr "Nu există detalii pentru acest titlu"
 #: src/app/settings/account.tsx
 msgid "No device is waiting with that code."
 msgstr "Niciun dispozitiv nu așteaptă cu acel cod."
+
+#: src/lib/downloads/index.ts
+msgid "No download source succeeded after 12 attempts"
+msgstr ""
+
+#: src/app/downloads/page.tsx
+msgid "No downloadable source was found. Pick one."
+msgstr ""
 
 #: src/features/downloads/download-button.tsx
 msgid "No episodes to download there"
@@ -3348,7 +3352,7 @@ msgid "No messages yet. Say hello."
 msgstr "Încă nu sunt mesaje. Începe o conversație."
 
 #: src/lib/downloads/index.ts
-msgid "No more compatible download sources"
+msgid "No more download sources"
 msgstr ""
 
 #: src/features/notices/inbox.tsx
@@ -3414,10 +3418,6 @@ msgstr "Celălalt dispozitiv nu a putut fi contactat"
 #: src/lib/party/follow.ts
 msgid "No version of {title} plays here."
 msgstr "Nicio versiune a {title} nu poate fi redată aici."
-
-#: src/app/downloads/page.tsx
-msgid "No version was found to match. Pick one."
-msgstr "Nu s-a găsit nicio versiune care să corespundă. Alege una."
 
 #: src/features/versions/version-list.tsx
 msgid "No versions match."
@@ -5500,13 +5500,13 @@ msgstr "Sunet"
 msgid "Source"
 msgstr "Sursă"
 
-#: src/app/downloads/page.tsx
-msgid "Source attempt {attemptNumber} of 12"
-msgstr ""
-
 #: src/app/settings/about.tsx
 msgid "Source code"
 msgstr "Cod sursă"
+
+#: src/app/downloads/page.tsx
+msgid "Source selections: {attemptNumber} / 12"
+msgstr ""
 
 #: src/lib/input/keys.ts
 msgid "Space"
@@ -6531,7 +6531,7 @@ msgid "Try them"
 msgstr "Încearcă-le"
 
 #: src/app/downloads/page.tsx
-msgid "Trying the next compatible source…"
+msgid "Trying the next download source…"
 msgstr ""
 
 #: src/app/settings/player.tsx

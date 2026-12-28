@@ -3282,10 +3282,6 @@ msgstr "אין ערוץ {typed}"
 msgid "No channels in this group."
 msgstr "אין ערוצים בקבוצה הזאת."
 
-#: src/lib/downloads/index.ts
-msgid "No compatible source succeeded after 12 attempts"
-msgstr ""
-
 #: src/lib/playback/video.ts
 msgid "No decoded data observed"
 msgstr ""
@@ -3297,6 +3293,14 @@ msgstr "אין פרטים לכותר הזה"
 #: src/app/settings/account.tsx
 msgid "No device is waiting with that code."
 msgstr "אין מכשיר שממתין עם הקוד הזה."
+
+#: src/lib/downloads/index.ts
+msgid "No download source succeeded after 12 attempts"
+msgstr ""
+
+#: src/app/downloads/page.tsx
+msgid "No downloadable source was found. Pick one."
+msgstr ""
 
 #: src/features/downloads/download-button.tsx
 msgid "No episodes to download there"
@@ -3324,7 +3328,7 @@ msgid "No messages yet. Say hello."
 msgstr "עדיין אין הודעות. אפשר לומר שלום."
 
 #: src/lib/downloads/index.ts
-msgid "No more compatible download sources"
+msgid "No more download sources"
 msgstr ""
 
 #: src/features/notices/inbox.tsx
@@ -3386,10 +3390,6 @@ msgstr "לא היה אפשר להתחבר לאף שרת Usenet"
 #: src/lib/party/follow.ts
 msgid "No version of {title} plays here."
 msgstr "אין גרסה של {title} שניתן לנגן כאן."
-
-#: src/app/downloads/page.tsx
-msgid "No version was found to match. Pick one."
-msgstr "לא נמצאה גרסה תואמת. יש לבחור גרסה."
 
 #: src/features/versions/version-list.tsx
 msgid "No versions match."
@@ -5455,13 +5455,13 @@ msgstr "צליל"
 msgid "Source"
 msgstr "מקור"
 
-#: src/app/downloads/page.tsx
-msgid "Source attempt {attemptNumber} of 12"
-msgstr ""
-
 #: src/app/settings/about.tsx
 msgid "Source code"
 msgstr "קוד מקור"
+
+#: src/app/downloads/page.tsx
+msgid "Source selections: {attemptNumber} / 12"
+msgstr ""
 
 #: src/lib/input/keys.ts
 msgid "Space"
@@ -6466,7 +6466,7 @@ msgid "Try them"
 msgstr "התנסות"
 
 #: src/app/downloads/page.tsx
-msgid "Trying the next compatible source…"
+msgid "Trying the next download source…"
 msgstr ""
 
 #: src/app/settings/player.tsx

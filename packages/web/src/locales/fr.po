@@ -3332,10 +3332,6 @@ msgstr "Pas de canal {typed}"
 msgid "No channels in this group."
 msgstr "Pas de canaux dans ce groupe."
 
-#: src/lib/downloads/index.ts
-msgid "No compatible source succeeded after 12 attempts"
-msgstr ""
-
 #: src/lib/playback/video.ts
 msgid "No decoded data observed"
 msgstr ""
@@ -3347,6 +3343,14 @@ msgstr "Impossible de charger ce titre"
 
 #: src/app/settings/account.tsx
 msgid "No device is waiting with that code."
+msgstr ""
+
+#: src/lib/downloads/index.ts
+msgid "No download source succeeded after 12 attempts"
+msgstr ""
+
+#: src/app/downloads/page.tsx
+msgid "No downloadable source was found. Pick one."
 msgstr ""
 
 #: src/features/downloads/download-button.tsx
@@ -3375,7 +3379,7 @@ msgid "No messages yet. Say hello."
 msgstr "Aucun message pour l'instant. Dites bonjour !"
 
 #: src/lib/downloads/index.ts
-msgid "No more compatible download sources"
+msgid "No more download sources"
 msgstr ""
 
 #: src/features/notices/inbox.tsx
@@ -3441,10 +3445,6 @@ msgstr "Impossible de joindre l'autre appareil"
 #: src/lib/party/follow.ts
 msgid "No version of {title} plays here."
 msgstr "Aucune version de {title} ne peut être lue ici."
-
-#: src/app/downloads/page.tsx
-msgid "No version was found to match. Pick one."
-msgstr "Aucune version correspondante trouvée. Choisissez-en une."
 
 #: src/features/versions/version-list.tsx
 msgid "No versions match."
@@ -5545,13 +5545,13 @@ msgstr "Son"
 msgid "Source"
 msgstr "Source"
 
-#: src/app/downloads/page.tsx
-msgid "Source attempt {attemptNumber} of 12"
-msgstr ""
-
 #: src/app/settings/about.tsx
 msgid "Source code"
 msgstr "Code source"
+
+#: src/app/downloads/page.tsx
+msgid "Source selections: {attemptNumber} / 12"
+msgstr ""
 
 #: src/lib/input/keys.ts
 msgid "Space"
@@ -6582,7 +6582,7 @@ msgid "Try them"
 msgstr "Les tester"
 
 #: src/app/downloads/page.tsx
-msgid "Trying the next compatible source…"
+msgid "Trying the next download source…"
 msgstr ""
 
 #: src/app/settings/player.tsx

@@ -3297,10 +3297,6 @@ msgstr "Ingen kanal {typed}"
 msgid "No channels in this group."
 msgstr "Ingen kanaler i denne gruppen."
 
-#: src/lib/downloads/index.ts
-msgid "No compatible source succeeded after 12 attempts"
-msgstr ""
-
 #: src/lib/playback/video.ts
 msgid "No decoded data observed"
 msgstr ""
@@ -3312,6 +3308,14 @@ msgstr "Ingen detaljer for denne tittelen"
 #: src/app/settings/account.tsx
 msgid "No device is waiting with that code."
 msgstr "Ingen enhet venter med den koden."
+
+#: src/lib/downloads/index.ts
+msgid "No download source succeeded after 12 attempts"
+msgstr ""
+
+#: src/app/downloads/page.tsx
+msgid "No downloadable source was found. Pick one."
+msgstr ""
 
 #: src/features/downloads/download-button.tsx
 msgid "No episodes to download there"
@@ -3339,7 +3343,7 @@ msgid "No messages yet. Say hello."
 msgstr "Ingen meldinger ennå. Si hei."
 
 #: src/lib/downloads/index.ts
-msgid "No more compatible download sources"
+msgid "No more download sources"
 msgstr ""
 
 #: src/features/notices/inbox.tsx
@@ -3404,10 +3408,6 @@ msgstr "Fikk ikke kontakt med den andre enheten"
 #: src/lib/party/follow.ts
 msgid "No version of {title} plays here."
 msgstr "Ingen versjon av {title} kan spilles her."
-
-#: src/app/downloads/page.tsx
-msgid "No version was found to match. Pick one."
-msgstr "Fant ingen samsvarende versjon. Velg en."
 
 #: src/features/versions/version-list.tsx
 msgid "No versions match."
@@ -5482,13 +5482,13 @@ msgstr "Lyd"
 msgid "Source"
 msgstr "Kilde"
 
-#: src/app/downloads/page.tsx
-msgid "Source attempt {attemptNumber} of 12"
-msgstr ""
-
 #: src/app/settings/about.tsx
 msgid "Source code"
 msgstr "Kildekode"
+
+#: src/app/downloads/page.tsx
+msgid "Source selections: {attemptNumber} / 12"
+msgstr ""
 
 #: src/lib/input/keys.ts
 msgid "Space"
@@ -6509,7 +6509,7 @@ msgid "Try them"
 msgstr "Prøv dem"
 
 #: src/app/downloads/page.tsx
-msgid "Trying the next compatible source…"
+msgid "Trying the next download source…"
 msgstr ""
 
 #: src/app/settings/player.tsx

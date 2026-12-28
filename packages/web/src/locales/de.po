@@ -3299,10 +3299,6 @@ msgstr "Kein Kanal \"{typed}\""
 msgid "No channels in this group."
 msgstr "Keine Kanäle in dieser Gruppe vorhanden."
 
-#: src/lib/downloads/index.ts
-msgid "No compatible source succeeded after 12 attempts"
-msgstr ""
-
 #: src/lib/playback/video.ts
 msgid "No decoded data observed"
 msgstr ""
@@ -3314,6 +3310,14 @@ msgstr "Keine Details für diesen Titel vorhanden"
 #: src/app/settings/account.tsx
 msgid "No device is waiting with that code."
 msgstr "Kein Gerät wartet mit diesem Code."
+
+#: src/lib/downloads/index.ts
+msgid "No download source succeeded after 12 attempts"
+msgstr ""
+
+#: src/app/downloads/page.tsx
+msgid "No downloadable source was found. Pick one."
+msgstr ""
 
 #: src/features/downloads/download-button.tsx
 msgid "No episodes to download there"
@@ -3341,7 +3345,7 @@ msgid "No messages yet. Say hello."
 msgstr "Noch keine Nachrichten. Sag hallo."
 
 #: src/lib/downloads/index.ts
-msgid "No more compatible download sources"
+msgid "No more download sources"
 msgstr ""
 
 #: src/features/notices/inbox.tsx
@@ -3406,10 +3410,6 @@ msgstr "Das andere Gerät ist nicht erreichbar"
 #: src/lib/party/follow.ts
 msgid "No version of {title} plays here."
 msgstr "Keine Version von {title} lässt sich hier abspielen."
-
-#: src/app/downloads/page.tsx
-msgid "No version was found to match. Pick one."
-msgstr "Keine passende Version gefunden. Wähle eine aus."
 
 #: src/features/versions/version-list.tsx
 msgid "No versions match."
@@ -5487,13 +5487,13 @@ msgstr "Ton"
 msgid "Source"
 msgstr "Quelle"
 
-#: src/app/downloads/page.tsx
-msgid "Source attempt {attemptNumber} of 12"
-msgstr ""
-
 #: src/app/settings/about.tsx
 msgid "Source code"
 msgstr "Quellcode"
+
+#: src/app/downloads/page.tsx
+msgid "Source selections: {attemptNumber} / 12"
+msgstr ""
 
 #: src/lib/input/keys.ts
 msgid "Space"
@@ -6516,7 +6516,7 @@ msgid "Try them"
 msgstr "Ausprobieren"
 
 #: src/app/downloads/page.tsx
-msgid "Trying the next compatible source…"
+msgid "Trying the next download source…"
 msgstr ""
 
 #: src/app/settings/player.tsx

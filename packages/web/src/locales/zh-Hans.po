@@ -3329,10 +3329,6 @@ msgstr ""
 msgid "No channels in this group."
 msgstr ""
 
-#: src/lib/downloads/index.ts
-msgid "No compatible source succeeded after 12 attempts"
-msgstr ""
-
 #: src/lib/playback/video.ts
 msgid "No decoded data observed"
 msgstr ""
@@ -3344,6 +3340,14 @@ msgstr "无法加载此内容"
 
 #: src/app/settings/account.tsx
 msgid "No device is waiting with that code."
+msgstr ""
+
+#: src/lib/downloads/index.ts
+msgid "No download source succeeded after 12 attempts"
+msgstr ""
+
+#: src/app/downloads/page.tsx
+msgid "No downloadable source was found. Pick one."
 msgstr ""
 
 #: src/features/downloads/download-button.tsx
@@ -3372,7 +3376,7 @@ msgid "No messages yet. Say hello."
 msgstr "还没有消息，打个招呼吧。"
 
 #: src/lib/downloads/index.ts
-msgid "No more compatible download sources"
+msgid "No more download sources"
 msgstr ""
 
 #: src/features/notices/inbox.tsx
@@ -3438,10 +3442,6 @@ msgstr "无法连接到另一台设备"
 #: src/lib/party/follow.ts
 msgid "No version of {title} plays here."
 msgstr "此处无法播放《{title}》的任何版本。"
-
-#: src/app/downloads/page.tsx
-msgid "No version was found to match. Pick one."
-msgstr "没有找到匹配的版本，请手动选择。"
 
 #: src/features/versions/version-list.tsx
 msgid "No versions match."
@@ -5546,13 +5546,13 @@ msgstr "声音"
 msgid "Source"
 msgstr "来源"
 
-#: src/app/downloads/page.tsx
-msgid "Source attempt {attemptNumber} of 12"
-msgstr ""
-
 #: src/app/settings/about.tsx
 msgid "Source code"
 msgstr "源代码"
+
+#: src/app/downloads/page.tsx
+msgid "Source selections: {attemptNumber} / 12"
+msgstr ""
 
 #: src/lib/input/keys.ts
 msgid "Space"
@@ -6585,7 +6585,7 @@ msgid "Try them"
 msgstr "尝试这些选项"
 
 #: src/app/downloads/page.tsx
-msgid "Trying the next compatible source…"
+msgid "Trying the next download source…"
 msgstr ""
 
 #: src/app/settings/player.tsx

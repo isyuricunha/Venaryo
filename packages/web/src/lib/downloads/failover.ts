@@ -4,25 +4,19 @@ import type { Download } from './types';
 export const DOWNLOAD_ATTEMPT_LIMIT = 12;
 export const DOWNLOAD_LOOKUP_MS = 35_000;
 
-/** Only non-secret metadata is retained across app restarts. */
-export type DownloadPreference = {
-  languages: string[];
-  subtitles: string[];
-  editions: string[];
-  runtime?: number;
-  runtimeVerified?: boolean;
-  release?: string;
-};
-
 export type DownloadAttempt = {
   tried: string[];
   triedAliases?: string[];
-  preference?: DownloadPreference;
+  /** Recognized, provider-specific failures (no locators or credentials). */
+  firstSourceError?: string;
+  lastSourceError?: string;
   requested?: string;
   requestedAlias?: string;
   retired: string[];
   exhausted?: boolean;
   lookupErrors?: number;
+  /** A deliberate new cycle requests fresh discovery when supported. */
+  refreshOnRetry?: true;
 };
 
 export const downloadAttempt = (): DownloadAttempt => ({
@@ -38,98 +32,8 @@ export const sourceKey = (source: SourceInfo): string =>
   source.Id ||
   '';
 
-const values = (xs: (string | null | undefined)[]) =>
-  [
-    ...new Set(
-      xs.flatMap((x) =>
-        x?.trim() && !/^(und|unknown|undefined)$/i.test(x.trim())
-          ? [x.trim().toLowerCase().replaceAll('_', '-')]
-          : []
-      )
-    ),
-  ].sort();
-
 export const sourceAlias = (source: SourceInfo): string =>
   source.aiostreams?.id || source.Id || '';
-
-function subtitleTags(source: SourceInfo): string[] {
-  return values(
-    (source.MediaStreams ?? [])
-      .filter((s) => s.Type === 'Subtitle')
-      .map((s) =>
-        s.Language ? s.Language + (s.IsForced ? ':forced' : '') : undefined
-      )
-  );
-}
-
-export function downloadPreference(
-  source: SourceInfo,
-  saveSubtitles = true
-): DownloadPreference {
-  const audio = (source.MediaStreams ?? []).filter((s) => s.Type === 'Audio');
-  const subtitles =
-    saveSubtitles && (source.DefaultSubtitleStreamIndex ?? -1) >= 0
-      ? (source.MediaStreams ?? []).filter(
-          (s) =>
-            s.Type === 'Subtitle' &&
-            s.Index === source.DefaultSubtitleStreamIndex
-        )
-      : [];
-  return {
-    // Preserve actual and declared region/cut labels, not just the primary locale.
-    languages: values([
-      ...(source.aiostreams?.languages ?? []),
-      ...audio.map((s) => s.Language),
-    ]),
-    subtitles: values(
-      subtitles.map((s) =>
-        s.Language ? s.Language + (s.IsForced ? ':forced' : '') : undefined
-      )
-    ),
-    editions: values(source.aiostreams?.editions ?? []),
-    runtime:
-      source.RunTimeTicks && source.RunTimeTicks > 0
-        ? source.RunTimeTicks
-        : undefined,
-    runtimeVerified: source.VenaryoSourceRuntimeVerified === true,
-    release: source.aiostreams?.release,
-  };
-}
-
-const equal = (a: string[], b: string[]) =>
-  a.length === b.length && a.every((s, i) => s === b[i]);
-
-export function compatibleDownload(
-  preference: DownloadPreference,
-  source: SourceInfo
-): boolean {
-  const candidate = downloadPreference(source);
-  const sameRelease =
-    !!preference.release && preference.release === candidate.release;
-  if (!equal(preference.editions, candidate.editions)) return false;
-  if (!equal(preference.languages, candidate.languages)) return false;
-  if (!preference.languages.length && !sameRelease) return false;
-  if (!preference.subtitles.every((s) => subtitleTags(source).includes(s)))
-    return false;
-  // Catalog runtimes are not proof that two different files are the same cut.
-  if (
-    !sameRelease &&
-    (!preference.runtimeVerified ||
-      !candidate.runtimeVerified ||
-      !preference.runtime ||
-      !candidate.runtime)
-  )
-    return false;
-  // Even releases claiming the same opaque release cannot contradict duration evidence.
-  if (
-    preference.runtime &&
-    candidate.runtime &&
-    Math.abs(preference.runtime - candidate.runtime) >
-      Math.min(600_000_000, preference.runtime * 0.01)
-  )
-    return false;
-  return true;
-}
 
 /** The source order is the server's; a manually requested source or initial batch preference wins. */
 export function nextDownloadSource(
@@ -158,14 +62,14 @@ export function nextDownloadSource(
     );
     if (requested) return requested;
   }
-  const choices = eligible.filter(
-    (s) => !attempt.preference || compatibleDownload(attempt.preference, s)
-  );
+  // A fresh offline file starts from byte zero. Metadata about audio,
+  // subtitles, runtime or cut must not disqualify a downloadable version
+  // of this exact item, including entries from older persisted queues.
   if (!attempt.tried.length && group) {
-    const matching = choices.find((s) => s.aiostreams?.bingeGroup === group);
+    const matching = eligible.find((s) => s.aiostreams?.bingeGroup === group);
     if (matching) return matching;
   }
-  return choices[0];
+  return eligible[0];
 }
 
 /** Only failures of the selected source justify another source. Auth, rate limit,
@@ -177,7 +81,7 @@ export function sourceDownloadFailed(
     !!error &&
     (/^The server answered (404|408|410|416|5[0-9]{2})$/.test(error) ||
       error === 'Source denied access (HTTP 403)' ||
-      /^(?:Source returned no downloadable media|Source response was incomplete|Source range was invalid|Source timed out|Source disconnected|Source returned an invalid media body)$/.test(
+      /^(?:Source returned no downloadable media|Source response was incomplete|Source range was invalid|Source timed out|Source disconnected|Source returned an invalid media body|Invalid download redirect|Too many download redirects)$/.test(
         error
       ) ||
       /^(?:the answer ended early|timed out|timeout|unexpected EOF)$/i.test(
@@ -216,7 +120,68 @@ export function retireFailedAttempt(
     bytes: 0,
     total: undefined,
     error: undefined,
-    failover: { ...attempt, retired: [...attempt.retired, job.id] },
+    failover: {
+      ...attempt,
+      firstSourceError:
+        attempt.firstSourceError ??
+        attempt.lastSourceError ??
+        job.error ??
+        undefined,
+      lastSourceError: job.error ?? undefined,
+      retired: [...attempt.retired, job.id],
+    },
+  };
+}
+
+/** Keep the actual, recognized source failure when showing a terminal summary. */
+export function downloadFailureDetail(
+  summary: string,
+  error: string | null | undefined,
+  firstError?: string | null
+): string {
+  const reasons = [
+    ...new Set([firstError, error].filter(sourceDownloadFailed)),
+  ];
+  return [summary, ...reasons].join(' · ');
+}
+
+/** A deliberate retry starts a new bounded search after exhaustion (or an
+ * unsuccessful lookup), keeping retired IDs for cleanup, not the old budget.
+ * An ordinary native error such as lack of disk space retries its existing job. */
+export function restartDownloadAttempt(
+  download: Download
+): Partial<Download> | undefined {
+  const attempt = download.failover;
+  if (download.state !== 'failed') return;
+  if (
+    download.job &&
+    !(attempt?.exhausted && attempt.tried.length >= DOWNLOAD_ATTEMPT_LIMIT)
+  )
+    return;
+  return {
+    state: 'finding',
+    error: undefined,
+    version: undefined,
+    job: undefined,
+    source: undefined,
+    local: undefined,
+    subtitleStreams: undefined,
+    bytes: 0,
+    total: undefined,
+    failover: {
+      ...downloadAttempt(),
+      refreshOnRetry: true,
+      ...(attempt?.requested && { requested: attempt.requested }),
+      ...(attempt?.requestedAlias && {
+        requestedAlias: attempt.requestedAlias,
+      }),
+      retired: [
+        ...new Set([
+          ...(attempt?.retired ?? []),
+          ...(download.job ? [download.job.id] : []),
+        ]),
+      ],
+    },
   };
 }
 

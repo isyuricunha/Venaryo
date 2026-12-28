@@ -12,7 +12,8 @@ import {
   DOWNLOAD_ATTEMPT_LIMIT,
   DOWNLOAD_LOOKUP_MS,
   downloadAttempt,
-  downloadPreference,
+  downloadFailureDetail,
+  restartDownloadAttempt,
   nextDownloadSource,
   sourceDownloadFailed,
   sourceKey,
@@ -21,6 +22,7 @@ import {
   promoteDownloadBatches,
 } from './failover';
 import { useSession } from '@/lib/jellyfin/session';
+import { useFeature } from '@/lib/jellyfin/server-info';
 import { onSettingsChange, settings } from '@/lib/settings';
 import { pickable } from '@/lib/format';
 import type {
@@ -167,10 +169,8 @@ async function place(
         error: undefined,
         failover: {
           ...failover,
-          preference: failover.tried.length
-            ? failover.preference
-            : downloadPreference(source, settings.downloads.subtitles.read()),
           lookupErrors: 0,
+          refreshOnRetry: undefined,
           tried: [...failover.tried, sourceKey(source)],
           triedAliases: [...(failover.triedAliases ?? []), sourceAlias(source)],
         },
@@ -253,10 +253,6 @@ export function useAddDownloads() {
                 ...downloadAttempt(),
                 requested: sourceKey(version),
                 requestedAlias: sourceAlias(version),
-                preference: downloadPreference(
-                  version,
-                  settings.downloads.subtitles.read()
-                ),
               }
             : downloadAttempt(),
         state: 'finding',
@@ -292,19 +288,38 @@ export function resumeDownload(download: Download): void {
     void updateDownloads([{ id: download.id, patch: { state: 'finding' } }]);
 }
 
-/** Searches again where no version was found, else asks the host to try again. */
+/** Starts a fresh bounded search after exhaustion, or retries a native job. */
 export function retryDownload(download: Download): void {
-  if (download.job) {
-    downloadsHost()?.control(download.job.id, 'retry');
+  const latest = allDownloads().find((d) => d.id === download.id);
+  if (!latest || latest.state !== 'failed' || retiring.has(latest.id)) return;
+  const host = downloadsHost();
+  const restart = restartDownloadAttempt(latest);
+  if (restart) {
+    // Persist the new cycle and old job retirement before discarding partials.
+    // The runner must not start the new cycle until that write is complete.
+    retiring.add(latest.id);
+    void updateDownloads([{ id: latest.id, patch: restart }])
+      .then((saved) => {
+        if (saved) {
+          if (latest.job) host?.remove(latest.job.id, true);
+        } else {
+          void updateDownloads([
+            {
+              id: latest.id,
+              patch: { ...latest, error: t`Could not save the download queue` },
+            },
+          ]);
+        }
+      })
+      .finally(() => {
+        retiring.delete(latest.id);
+        void updateDownloads([{ id: latest.id, patch: {} }], false);
+      });
+  } else if (latest.job) {
+    host?.control(latest.job.id, 'retry');
     // If the native queue was cleared, re-register only after an explicit retry.
-    downloadsHost()?.add([download.job]);
-  } else
-    updateDownloads([
-      {
-        id: download.id,
-        patch: { state: 'finding', error: undefined, version: undefined },
-      },
-    ]);
+    host?.add([latest.job]);
+  }
 }
 
 /** `files` also deletes what it saved, which the mini player may be playing. */
@@ -354,10 +369,6 @@ export function useReplaceVersion() {
           ...downloadAttempt(),
           requested: sourceKey(source),
           requestedAlias: sourceAlias(source),
-          preference: downloadPreference(
-            source,
-            settings.downloads.subtitles.read()
-          ),
         },
         job: undefined,
         local: undefined,
@@ -524,10 +535,27 @@ function onHostEvent(
         bytes: job.bytes,
         total: job.total ?? undefined,
         error: exhausted
-          ? t`No compatible source succeeded after 12 attempts`
+          ? downloadFailureDetail(
+              t`No download source succeeded after 12 attempts`,
+              job.error,
+              failover.firstSourceError ?? failover.lastSourceError
+            )
           : (job.error ?? undefined),
         local,
-        ...(exhausted ? { failover: { ...failover, exhausted: true } } : {}),
+        ...(exhausted
+          ? {
+              failover: {
+                ...failover,
+                exhausted: true,
+                firstSourceError:
+                  failover.firstSourceError ??
+                  failover.lastSourceError ??
+                  job.error ??
+                  undefined,
+                lastSourceError: job.error ?? undefined,
+              },
+            }
+          : {}),
       };
       if (
         patch.state !== d.state ||
@@ -568,6 +596,7 @@ const RATE_LIMITED_MS = 15_000;
  */
 export function useDownloadRunner(paused: boolean): void {
   const { client, user } = useSession();
+  const refreshVersions = useFeature('refreshVersions');
   const list = useDownloadList();
   const host = downloadsHost();
   const blocked = paused || user.Policy?.EnableContentDownloading === false;
@@ -646,6 +675,7 @@ export function useDownloadRunner(paused: boolean): void {
         controller.abort();
       }, DOWNLOAD_LOOKUP_MS);
       try {
+        const state = download.failover ?? downloadAttempt();
         const info = await requestPlaybackInfo(
           client,
           download.userId,
@@ -655,11 +685,11 @@ export function useDownloadRunner(paused: boolean): void {
             support: downloadSupport(),
             purpose: 'download',
             distinctHttpVersions: true,
+            ...(state.refreshOnRetry && refreshVersions && { refresh: true }),
             signal: controller.signal,
           }
         );
         if (!current()) return;
-        const state = download.failover ?? downloadAttempt();
         const sources = playableSources(info);
         const pick = nextDownloadSource(
           sources,
@@ -674,8 +704,15 @@ export function useDownloadRunner(paused: boolean): void {
               patch: {
                 state: state.tried.length ? 'failed' : 'needs-version',
                 error: state.tried.length
-                  ? t`No more compatible download sources`
+                  ? downloadFailureDetail(
+                      t`No more download sources`,
+                      state.lastSourceError,
+                      state.firstSourceError
+                    )
                   : undefined,
+                ...(state.tried.length
+                  ? { failover: { ...state, exhausted: true } }
+                  : {}),
               },
             },
           ]);
@@ -720,9 +757,13 @@ export function useDownloadRunner(paused: boolean): void {
             id: download.id,
             patch: {
               state: 'failed',
-              error: timedOut
-                ? t`Finding download sources timed out`
-                : t`Could not find download sources`,
+              error: downloadFailureDetail(
+                timedOut
+                  ? t`Finding download sources timed out`
+                  : t`Could not find download sources`,
+                download.failover?.lastSourceError,
+                download.failover?.firstSourceError
+              ),
             },
           },
         ]);
