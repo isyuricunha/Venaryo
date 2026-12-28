@@ -53,6 +53,8 @@ export interface ResumeEvidence {
   readonly durationMs: number;
   readonly roles: readonly string[];
   readonly audioRoles: readonly string[];
+  /** Present only when the running player identified its selected audio. */
+  readonly selectedAudioRole?: string;
 }
 
 type SourceTrack = NonNullable<SourceInfo['MediaStreams']>[number];
@@ -72,10 +74,12 @@ function roleHash(track: SourceTrack): string {
   );
 }
 
-function knownAudioRoles(source: SourceInfo, requireAll: boolean) {
-  const audio = (source.MediaStreams ?? []).filter(
-    (track) => track.Type === 'Audio'
-  );
+function audioTracks(source: SourceInfo) {
+  return (source.MediaStreams ?? []).filter((track) => track.Type === 'Audio');
+}
+
+function knownAudioRoles(source: SourceInfo) {
+  const audio = audioTracks(source);
   const known = audio.filter((track) => {
     const lang = track.Language?.trim().toLowerCase();
     // Undefined/multiple/unspecified language codes are not a positive match.
@@ -85,20 +89,59 @@ function knownAudioRoles(source: SourceInfo, requireAll: boolean) {
       !['und', 'mul', 'mis', 'zxx', 'unk'].includes(lang.split(/[-_]/)[0])
     );
   });
-  if (!known.length || (requireAll && known.length !== audio.length)) return;
+  if (!known.length || known.length !== audio.length) return;
   return known.map(roleHash);
 }
 
-function measuredResumeEvidence(
+function invariantAudioRole(roles: readonly string[] | undefined) {
+  return roles?.length && roles.every((role) => role === roles[0])
+    ? roles[0]
+    : undefined;
+}
+
+/** Match the actual engine selection's semantic identity, not its ordinal or
+ * the advertised default. An engine may omit this information entirely. */
+function selectedAudioRole(source: SourceInfo, meaning: string | undefined) {
+  if (!meaning) return;
+  const matching = audioTracks(source).filter(
+    (track) =>
+      JSON.stringify([
+        track.Language?.trim().toLowerCase().replaceAll('_', '-'),
+        track.Title?.trim().toLowerCase() || '',
+        !!track.IsForced,
+        !!track.IsHearingImpaired,
+        // Jellyfin's stream descriptor has no visual-impaired flag. Do not
+        // mistake a positive engine-only accessibility flag for equivalence.
+        false,
+      ]) === meaning
+  );
+  return invariantAudioRole(matching.map(roleHash));
+}
+
+/** Prefer evidence from the actual opened source. A refreshed descriptor for
+ * the same exact ID may establish duration, but cannot invent its audio facts. */
+export function rememberResumeEvidence(
   source: SourceInfo,
-  requireAllAudio: boolean
+  selectedMeaning?: string,
+  measured: SourceInfo = source
 ): ResumeEvidence | undefined {
-  const durationMs = (source.RunTimeTicks ?? NaN) / 10_000;
-  const audioRoles = knownAudioRoles(source, requireAllAudio);
+  const durationMs = (measured.RunTimeTicks ?? NaN) / 10_000;
+  const audioRoles = knownAudioRoles(source);
+  const measuredAudio = knownAudioRoles(measured);
+  const selected = selectedMeaning
+    ? selectedAudioRole(source, selectedMeaning)
+    : invariantAudioRole(audioRoles);
   if (
     !audioRoles ||
-    source.VenaryoSourceRuntimeVerified !== true ||
+    !measuredAudio ||
+    !selected ||
+    !audioRoles.includes(selected) ||
+    !measuredAudio.includes(selected) ||
+    !source.Id ||
+    source.Id !== measured.Id ||
+    measured.VenaryoSourceRuntimeVerified !== true ||
     !browserRecoveryDescriptor(source) ||
+    !browserRecoveryDescriptor(measured) ||
     !Number.isFinite(durationMs) ||
     durationMs <= 0
   )
@@ -107,15 +150,21 @@ function measuredResumeEvidence(
     (track) => track.Type === 'Audio' || track.Type === 'Subtitle'
   );
   if (tracks.length > 128) return;
-  return { durationMs, roles: tracks.map(roleHash), audioRoles };
+  return {
+    durationMs,
+    roles: tracks.map(roleHash),
+    audioRoles,
+    ...(selectedMeaning && { selectedAudioRole: selected }),
+  };
 }
 
-export function rememberResumeEvidence(
-  source: SourceInfo
-): ResumeEvidence | undefined {
-  // Without known audio roles, a later version could silently change the
-  // selected language. An unverified/legacy bookmark retains the choices UI.
-  return measuredResumeEvidence(source, true);
+function evidenceAudioRole(evidence: ResumeEvidence) {
+  if (!validRoleHashes(evidence.audioRoles)) return;
+  return evidence.selectedAudioRole === undefined
+    ? invariantAudioRole(evidence.audioRoles)
+    : evidence.audioRoles.includes(evidence.selectedAudioRole)
+      ? evidence.selectedAudioRole
+      : undefined;
 }
 
 export function matchesResumeEvidence(
@@ -123,29 +172,36 @@ export function matchesResumeEvidence(
   evidence: ResumeEvidence,
   positionMs: number
 ): boolean {
-  // Remembered evidence may originate in an older or malformed localStorage.
+  // Earlier scoped entries can establish audio equivalence only when every
+  // possible prior selection has the same role. Mixed-language legacy entries
+  // cannot tell which track really played.
+  const selected = evidenceAudioRole(evidence);
   if (
+    !selected ||
     !Number.isFinite(evidence.durationMs) ||
     !Number.isFinite(positionMs) ||
     positionMs <= 0 ||
     evidence.durationMs - positionMs <= 1000 ||
     !validRoleHashes(evidence.roles) ||
-    !validRoleHashes(evidence.audioRoles) ||
-    !evidence.audioRoles.every((role) => evidence.roles.includes(role))
+    !includesRoles(evidence.roles, evidence.audioRoles)
   )
     return false;
-  const current = measuredResumeEvidence(source, false);
+  const current = rememberResumeEvidence(source);
   if (
     !current ||
-    !browserRecoveryDescriptor(source) ||
+    invariantAudioRole(current.audioRoles) !== selected ||
     Math.abs(current.durationMs - evidence.durationMs) > 2000 ||
     current.durationMs - positionMs <= 1000
   )
     return false;
-  return (
-    includesRoles(current.roles, evidence.roles) &&
-    includesRoles(current.audioRoles, evidence.audioRoles)
-  );
+  // The browser can start the default/first decodable track before it exposes
+  // selectable tracks. A second, different audio role is not safe merely
+  // because the selected role also exists. Unselected old audio roles need
+  // not be present; the actual selected audio and subtitle roles must remain.
+  const remaining = [...evidence.roles];
+  for (const role of evidence.audioRoles)
+    remaining.splice(remaining.indexOf(role), 1);
+  return includesRoles(current.roles, [...remaining, selected]);
 }
 
 function validRoleHashes(roles: readonly string[]) {
@@ -175,7 +231,8 @@ export function persistentStallCandidate(
   positionMs: number,
   durationMs: number,
   /** Present only for an authenticated automatic action which captured ranks. */
-  ranked?: readonly SourceInfo[]
+  ranked?: readonly SourceInfo[],
+  evidence?: ResumeEvidence
 ): SourceInfo | undefined {
   if (!prior.Id || !Number.isFinite(positionMs) || positionMs < 0) return;
   // At the first frame there is no position or track selection to carry.
@@ -205,27 +262,18 @@ export function persistentStallCandidate(
     );
   };
   // A positively measured changed cut overrides evidence from the previous lookup.
+  const measured = from.VenaryoSourceRuntimeVerified === true ? from : prior;
+  const proof = evidence ?? rememberResumeEvidence(prior, undefined, measured);
+  const selected = proof && evidenceAudioRole(proof);
   if (
     resume &&
-    (!provenRuntime(
-      from.VenaryoSourceRuntimeVerified === true ? from : prior
-    ) ||
-      !knownAudioRoles(from, true))
+    (!proof ||
+      !selected ||
+      !provenRuntime(measured) ||
+      !knownAudioRoles(prior)?.includes(selected) ||
+      !knownAudioRoles(from)?.includes(selected))
   )
     return;
-  const roles = (source: SourceInfo) =>
-    (source.MediaStreams ?? [])
-      .filter((track) => track.Type === 'Audio' || track.Type === 'Subtitle')
-      .map((track) =>
-        JSON.stringify([
-          track.Type,
-          track.Language?.trim().toLowerCase(),
-          track.Title?.trim().toLowerCase(),
-          !!track.IsForced,
-          !!track.IsHearingImpaired,
-        ])
-      );
-  const expected = roles(from);
   return (ranked ?? ordered.slice(at + 1)).find((source) => {
     if (
       !source.Id ||
@@ -237,16 +285,11 @@ export function persistentStallCandidate(
     )
       return false;
     if (!resume) return true;
-    if (!provenRuntime(source) || !knownAudioRoles(source, false)) return false;
-    // Do not confuse codec/container changes, track reordering, or extra
-    // tracks with a different language or accessibility role.
-    const available = roles(source);
-    for (const role of expected) {
-      const i = available.indexOf(role);
-      if (i === -1) return false;
-      available.splice(i, 1);
-    }
-    return true;
+    return (
+      !!proof &&
+      provenRuntime(source) &&
+      matchesResumeEvidence(source, proof, positionMs)
+    );
   });
 }
 

@@ -66,11 +66,14 @@ export const lastVersions = {
   },
 };
 
-export const lastVersionOf = (source: SourceInfo): LastVersion => ({
+export const lastVersionOf = (
+  source: SourceInfo,
+  selectedAudioMeaning?: string
+): LastVersion => ({
   id: source.Id!,
   release: source.aiostreams?.release,
   service: source.aiostreams?.service,
-  timeline: rememberResumeEvidence(source),
+  timeline: rememberResumeEvidence(source, selectedAudioMeaning),
 });
 
 export function findVersion(

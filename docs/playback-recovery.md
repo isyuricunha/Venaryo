@@ -12,9 +12,13 @@ selection remains available even when automatic playback is enabled.
 If an authenticated named lookup no longer offers the last version, a scoped
 browser Continue action may automatically choose another freshly offered source
 at the original bookmark. It requires the earlier successfully played version's
-verified runtime and known audio/subtitle role facts. At least one identified
-audio language is required, and an unknown audio role, subtitle-only metadata,
-or a duration estimate cannot authorize a remembered source replacement.
+verified runtime and known audio/subtitle role facts. The selected audio role
+must be unambiguous, either because the engine identified its actual selection
+or because all the original audio tracks have the same semantic role. The
+replacement must offer only that audio role; a matching secondary language
+does not prove that the browser will select it rather than the default. Unknown
+audio, subtitle-only metadata, ambiguous multilingual bookmarks, or duration
+estimates cannot authorize a remembered source replacement.
 Same-source retries and zero-position playback retain their ordinary behavior.
 Remembered evidence is stored locally by viewer, server and title (finite duration and fixed-size
 track-role hashes, no media URLs or credentials). The replacement must match
@@ -433,7 +437,11 @@ position, both sources need source-specific runtime evidence within two seconds
 of the running duration. For the active source this may already come from its
 own authenticated probe; the alternate still needs evidence before selection. A catalog's estimated episode
 length is not evidence about a particular edit. Known language and accessibility
-roles must remain available. Additional tracks and codec/container differences do not disqualify it.
+roles for the selected audio and prior subtitles must remain available. A
+multilingual playing source can preserve an observed selection using another
+version with that same unambiguous audio role. Extra audio tracks with the
+same role, additional subtitle tracks, and codec/container differences do not
+disqualify it; a different possible audio selection does.
 
 Eligible plans include remote browser media, server-directed conversion and
 opaque, server-authorized mediated sources. The client hands off only the named
@@ -450,7 +458,9 @@ playback speed and track preferences. The original automatic startup deadline
 applies until playback starts. A renderer that fails before starting cannot
 replace the requested resume position with its initial clock. A new source
 must uniquely match the selected language, title and accessibility flags.
-Ambiguous or unavailable tracks use the normal selection policy. Disabled
+Ambiguous or unavailable roles cannot authorize an automatic nonzero
+cross-source handoff. Ordinary manual play retains its normal track selection
+policy. Disabled
 subtitles stay disabled. Locally supplied subtitle files and timing adjustments
 are not transferred across versions.
 

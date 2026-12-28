@@ -1489,10 +1489,24 @@ function useNextVersion(
         const same = ordered.filter((entry) => entry.Id === source.Id);
         const timeline =
           matchTimeline && startMs > 0
-            ? (prior?.timeline ??
-              intent?.resume?.timeline ??
-              rememberResumeEvidence(source) ??
-              (same.length === 1 ? rememberResumeEvidence(same[0]) : undefined))
+            ? (() => {
+                // Once a renderer has played, its current selected role wins
+                // over the earlier bookmark or a freshly advertised default.
+                const measured =
+                  source.VenaryoSourceRuntimeVerified === true
+                    ? source
+                    : same.length === 1
+                      ? same[0]
+                      : source;
+                const actual = rememberResumeEvidence(
+                  source,
+                  preferences.audio?.meaning,
+                  measured
+                );
+                return played.current
+                  ? actual
+                  : (prior?.timeline ?? intent?.resume?.timeline ?? actual);
+              })()
             : undefined;
         if (matchTimeline && startMs > 0) {
           if (!timeline) return;
@@ -1508,7 +1522,8 @@ function useNextVersion(
               source,
               startMs,
               runtime,
-              automatic ? remaining : undefined
+              automatic ? remaining : undefined,
+              timeline
             )
           : remaining[0];
         return next ? { next, timeline } : undefined;
@@ -1584,10 +1599,26 @@ function useReporting(
   // A server that sends the object without the feature numbers versions by position.
   const lasting = useFeature('versions') || !source.aiostreams;
 
+  // The actual engine selection can disambiguate a multilingual source.
+  // Only its matching semantic hash is stored, never the raw track title.
+  const selectedAudioMeaning = player.recoveryPreferences?.()?.audio?.meaning;
   React.useEffect(() => {
     if (started && lasting && source.Id)
-      lastVersions.set(item.Id!, client.base, user.Id!, lastVersionOf(source));
-  }, [started, lasting, item.Id, client.base, user.Id, source]);
+      lastVersions.set(
+        item.Id!,
+        client.base,
+        user.Id!,
+        lastVersionOf(source, selectedAudioMeaning)
+      );
+  }, [
+    started,
+    lasting,
+    item.Id,
+    client.base,
+    user.Id,
+    source,
+    selectedAudioMeaning,
+  ]);
   React.useEffect(() => {
     if (started && item.Type === 'TvChannel')
       noteChannelPlayed(user.Id!, item.Id!);

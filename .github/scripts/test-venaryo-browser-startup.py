@@ -71,6 +71,8 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
     opening_activity = []
     remembered_exists = False
     remembered_verified = False
+    remembered_mixed_only = False
+    remembered_named_mixed = False
     remembered_requests = []
     remembered_reads = []
     repairs = []
@@ -238,7 +240,14 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
             return web.FileResponse(clip.parent / ("navigation-av.mp4" if ranked_navigation else "ranked-av.mp4"), headers={"Content-Type":"video/mp4"})
         if remembered_version and path in ("/media/native", "/media/next", "/media/invalid"):
             remembered_reads.append(path.rsplit("/", 1)[1])
-            return web.FileResponse(clip.parent / "ranked-av.mp4", headers={"Content-Type":"video/mp4", "Cache-Control":"no-store"})
+            case = path.rsplit("/", 1)[1]
+            fixture = "ranked-av.mp4"
+            if remembered_verified:
+                fixture = ("remembered-dual-first.mp4" if case == "native"
+                           else "remembered-dual-last.mp4" if case == "next" and
+                           (remembered_mixed_only or remembered_named_mixed)
+                           else "remembered-pt-av.mp4")
+            return web.FileResponse(clip.parent / fixture, headers={"Content-Type":"video/mp4", "Cache-Control":"no-store"})
         if retry_after_deadline:
             if path == "/Venaryo/DirectMediaAccess":
                 assert req.method == "POST" and 'Token="fixture"' in req.headers.get("Authorization", "")
@@ -366,12 +375,25 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
             if remembered_version:
                 remembered_requests.append(requested)
                 def version(case):
-                    return {"Id":SOURCES[case], "Name":case, "Type":"Default",
-                            "Container":"mp4", "Protocol":"Http", "Path":origin+"/media/"+case,
-                            "SupportsDirectPlay":True, "RunTimeTicks":40_000_000, "MediaStreams":[],
-                            **({"VenaryoSourceRuntimeVerified":True,"IsRemote":True,
-                                "MediaStreams":[{"Type":"Audio","Language":"eng" if case=="native" else "por","Codec":"aac","Index":1,"IsDefault":True}]}
-                               if remembered_verified else {})}
+                    source = {"Id":SOURCES[case], "Name":case, "Type":"Default",
+                              "Container":"mp4", "Protocol":"Http", "Path":origin+"/media/"+case,
+                              "SupportsDirectPlay":True, "RunTimeTicks":40_000_000, "MediaStreams":[]}
+                    if remembered_verified:
+                        mixed = case == "native" or (case == "next" and
+                            (remembered_mixed_only or (remembered_named_mixed and requested)))
+                        if mixed:
+                            # The selected PT role exists, but EN is the default.
+                            # Test both audio/default index orders.
+                            en = {"Type":"Audio","Language":"eng","Codec":"aac","Index":1 if case=="native" else 2,"IsDefault":True}
+                            pt = {"Type":"Audio","Language":"por","Codec":"aac","Index":2 if case=="native" else 1,"IsDefault":False}
+                            tracks = [en,pt] if case == "native" else [pt,en]
+                            default = en["Index"]
+                        else:
+                            tracks = [{"Type":"Audio","Language":"por","Codec":"aac","Index":1,"IsDefault":True}]
+                            default = 1
+                        source.update({"VenaryoSourceRuntimeVerified":True, "IsRemote":True,
+                                       "MediaStreams":tracks, "DefaultAudioStreamIndex":default})
+                    return source
                 cases = ([NAMES[requested]] if requested and (requested != SOURCES["invalid"] or remembered_exists)
                          else ["invalid", "next"] if remembered_exists else ["native", "next"])
                 return web.json_response({"PlaySessionId":"remembered-session", "MediaSources":[version(case) for case in cases]})
@@ -946,6 +968,7 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                 await page.locator(resume_button).first.click(timeout=12000)
                 await page.wait_for_function("()=>{let v=document.querySelector('video'); return v?.currentTime>2.15&&v.videoWidth>0&&v.webkitAudioDecodedByteCount>0}", timeout=12000)
                 await page.wait_for_function("(key)=>Object.values(JSON.parse(localStorage.getItem(key)||'{}')).some(v=>v.timeline?.roles?.length)", arg=scoped)
+                saved = await page.evaluate("(key)=>localStorage.getItem(key)", scoped)
                 remembered_exists = False
                 remembered_reads.clear()
                 await page.goto(origin + "/jellyfin/web/#/item/" + ITEM)
@@ -954,7 +977,24 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                 await page.wait_for_function("(id)=>location.hash.includes('source='+id)&&(()=>{let v=document.querySelector('video');return v?.currentTime>2.15&&v.videoWidth>0&&v.webkitAudioDecodedByteCount>0})()", arg=SOURCES["next"], timeout=12000)
                 assert set(remembered_reads) == {"next"}, remembered_reads
                 assert not await page.locator('[data-ui="versions-list"]').count()
-                print("Verified measured remembered playback auto-recovered at 2 seconds; mismatched audio never opened.",flush=True)
+                print("Verified measured remembered playback auto-recovered at 2 seconds; English-default dual audio never opened.",flush=True)
+
+                # The old source had one PT audio. Neither dual-language
+                # default ordering may open silently when it is all that remains.
+                # Also catch a nominal lookup whose track layout changed after ranking.
+                for mode in ("both-dual", "named-changed"):
+                    remembered_mixed_only = mode == "both-dual"
+                    remembered_named_mixed = mode == "named-changed"
+                    remembered_reads.clear()
+                    await page.goto(origin + "/jellyfin/web/#/item/" + ITEM)
+                    await page.evaluate("([key,value])=>localStorage.setItem(key,value)", [scoped,saved])
+                    await page.reload(wait_until="domcontentloaded")
+                    await page.locator(resume_button).first.click(timeout=12000)
+                    await page.locator('[data-ui="player-error"]').get_by_role("button", name="Other versions").click(timeout=12000)
+                    await page.locator('[data-ui="versions-list"] [data-ui="version"]').last.wait_for(timeout=10000)
+                    await page.get_by_role("button", name="Resume from 0:02").wait_for(timeout=8000)
+                    assert not remembered_reads, (mode, remembered_reads)
+                    print("Verified remembered audio role ambiguity opens choices at 2 seconds:", mode, flush=True)
                 await browser.close()
                 print("Verified: the missing remembered source preserved the bookmark across choices, did not change a healthy version, and could be explicitly reopened on the exact same route when it returned.", flush=True)
                 return
@@ -1896,6 +1936,21 @@ if __name__ == "__main__":
                 "-c:v","libx264","-pix_fmt","yuv420p","-g","12","-c:a","aac","-b:a","96k",
                 "-movflags","+faststart",str(tmp/"ranked-av.mp4"),
             ],check=True)
+        if args.remembered_version:
+            subprocess.run(["ffmpeg","-v","error","-i",str(tmp/"ranked-av.mp4"),
+                "-c","copy","-metadata:s:a:0","language=por","-movflags","+faststart",str(tmp/"remembered-pt-av.mp4")], check=True)
+            for mode in ("first","last"):
+                order = [1, 2] if mode == "first" else [2, 1]
+                en = "0" if mode == "first" else "1"
+                pt = "1" if mode == "first" else "0"
+                subprocess.run(["ffmpeg","-v","error","-i",str(tmp/"ranked-av.mp4"),
+                    "-f","lavfi","-i","sine=frequency=660:sample_rate=48000",
+                    "-f","lavfi","-i","sine=frequency=880:sample_rate=48000",
+                    "-map","0:v:0","-map",f"{order[0]}:a:0","-map",f"{order[1]}:a:0","-t","4",
+                    "-c:v","copy","-c:a","aac","-metadata:s:a:"+en,"language=eng",
+                    "-metadata:s:a:"+pt,"language=por","-disposition:a:"+en,"default",
+                    "-disposition:a:"+pt,"0","-movflags","+faststart",
+                    str(tmp/("remembered-dual-"+mode+".mp4"))],check=True)
         if args.ranked_startup:
             subprocess.run(["ffmpeg","-v","error","-stream_loop","9","-i",str(tmp/"ranked-av.mp4"),
                 "-c","copy","-t","40","-movflags","+faststart",str(tmp/"navigation-av.mp4")], check=True)

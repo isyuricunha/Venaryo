@@ -271,7 +271,7 @@ test('a stalled or cancelled shared lookup stops promptly and its late result ca
     assert.equal(dispatched, 0);
   }
 });
-test('track order can change but the available roles must match', () => {
+test('track order and codec may change but available subtitle roles and audio selection must match', () => {
   const a = { Type: 'Audio' as const, Language: 'por', Codec: 'aac', Index: 1 };
   const b = {
     Type: 'Subtitle' as const,
@@ -284,7 +284,7 @@ test('track order can change but the available roles must match', () => {
     MediaStreams: [
       { ...b, Index: 1 },
       { ...a, Index: 2, Codec: 'opus' },
-      { Type: 'Audio', Language: 'eng', Codec: 'aac', Index: 3 },
+      { ...a, Codec: 'aac', Index: 3 },
     ],
   });
   assert.equal(
@@ -400,5 +400,106 @@ test('unknown audio or subtitle-only metadata cannot authorize a cross-source bo
       2000
     ),
     false
+  );
+});
+
+test('a present Portuguese secondary track cannot prove the effective audio selection', () => {
+  const pt = { Type: 'Audio' as const, Language: 'por', Index: 1 };
+  const en = { Type: 'Audio' as const, Language: 'eng', Index: 2 };
+  const old = source('old', { MediaStreams: [pt], DefaultAudioStreamIndex: 1 });
+  const proof = rememberResumeEvidence(old)!;
+  for (const candidate of [
+    source('candidate', {
+      MediaStreams: [{ ...en, IsDefault: true }, pt],
+      DefaultAudioStreamIndex: 2,
+    }),
+    source('candidate', {
+      MediaStreams: [pt, { ...en, IsDefault: true }],
+      DefaultAudioStreamIndex: 2,
+    }),
+    source('candidate', {
+      MediaStreams: [{ ...pt, IsDefault: true }, en],
+      DefaultAudioStreamIndex: 1,
+    }),
+    source('candidate', {
+      MediaStreams: [pt, { Type: 'Audio', Index: 2 }],
+      DefaultAudioStreamIndex: 1,
+    }),
+  ]) {
+    assert.equal(matchesResumeEvidence(candidate, proof, 2000), false);
+    assert.equal(
+      persistentStallCandidate([old, candidate], old, 2000, 40000),
+      undefined
+    );
+    assert.equal(
+      persistentStallCandidate([old, candidate], old, 0, 40000),
+      candidate
+    );
+    assert.equal(
+      exactRecoverySource([candidate], candidate.Id!, 2000, 40000, false),
+      candidate
+    );
+  }
+  const reordered = source('reordered', {
+    MediaStreams: [
+      { ...pt, Index: 3 },
+      { ...pt, Index: 2, IsDefault: true },
+    ],
+    DefaultAudioStreamIndex: 2,
+  });
+  assert.equal(matchesResumeEvidence(reordered, proof, 2000), true);
+  assert.equal(
+    persistentStallCandidate([old, reordered], old, 2000, 40000),
+    reordered
+  );
+});
+
+test('a known actual selection can recover from multilingual audio to an equivalent unambiguous role', () => {
+  const pt = { Type: 'Audio' as const, Language: 'por', Index: 1 };
+  const en = { Type: 'Audio' as const, Language: 'eng', Index: 2 };
+  const old = source('old', {
+    MediaStreams: [{ ...en, IsDefault: true }, pt],
+    DefaultAudioStreamIndex: 2,
+  });
+  const actual = JSON.stringify(['por', '', false, false, false]);
+  assert.equal(rememberResumeEvidence(old), undefined);
+  assert.equal(
+    rememberResumeEvidence(
+      old,
+      JSON.stringify(['spa', '', false, false, false])
+    ),
+    undefined
+  );
+  const proof = rememberResumeEvidence(old, actual)!;
+  assert.ok(proof.selectedAudioRole?.match(/^[a-f0-9]{64}$/));
+  assert.ok(!JSON.stringify(proof).includes('por'));
+  const ptOnly = source('pt', { MediaStreams: [{ ...pt, Index: 3 }] });
+  const enOnly = source('en', { MediaStreams: [en] });
+  const dual = source('dual', { MediaStreams: [pt, en] });
+  assert.equal(matchesResumeEvidence(ptOnly, proof, 2000), true);
+  assert.equal(matchesResumeEvidence(enOnly, proof, 2000), false);
+  assert.equal(matchesResumeEvidence(dual, proof, 2000), false);
+  const legacy = { ...proof, selectedAudioRole: undefined };
+  assert.equal(matchesResumeEvidence(ptOnly, legacy, 2000), false);
+  assert.equal(
+    persistentStallCandidate(
+      [old, enOnly, ptOnly],
+      old,
+      2000,
+      40000,
+      undefined,
+      proof
+    ),
+    ptOnly
+  );
+  // A newly verified duration cannot supply a selected role which was not
+  // positively established by the actual opened descriptor.
+  assert.equal(
+    rememberResumeEvidence(
+      { ...old, VenaryoSourceRuntimeVerified: undefined },
+      actual,
+      { ...old, MediaStreams: [en] }
+    ),
+    undefined
   );
 });
