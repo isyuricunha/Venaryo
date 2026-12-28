@@ -210,17 +210,32 @@ it('uses the fractional retry and global scope from a Discord JSON response with
   now += 1;
   expect((await send('c')).delivered).toBe(1);
 }, 30000);
-it('emits a clickable canonical episode link through the real embed builder', async () => {
+it('emits a personal episode card through the real delivery worker', async () => {
   const outbound = vi.fn(
     async (_url: Parameters<typeof fetch>[0], _init?: RequestInit) => ok()
   );
   vi.stubGlobal('fetch', outbound);
-  await enqueue('a', 'first', 1);
+  await enqueue('a', 'first', 12);
+  const body = 'S2E12 · 1080p · Brazilian Portuguese';
+  await db.exec('UPDATE episode_alerts SET body=? WHERE id=?', [
+    body,
+    'alert-12',
+  ]);
   expect((await send('a')).delivered).toBe(1);
   const payload = JSON.parse(String(outbound.mock.calls[0][1]!.body));
-  expect(payload.embeds[0].url).toBe(
-    'https://example.invalid/jellyfin/web/#/item/' + episode(1)
+  expect(payload.allowed_mentions).toEqual({ parse: [] });
+  expect(payload.embeds).toHaveLength(1);
+  const embed = payload.embeds[0];
+  expect(embed.url).toBe(
+    'https://example.invalid/jellyfin/web/#/item/' + episode(12)
   );
+  expect(embed.title).toBe('Example');
+  expect(embed.description).toContain(body);
+  expect(embed.author?.name).toMatch(/alerta de episódio/i);
+  expect(embed.author?.name).not.toMatch(/novidades|24 horas/i);
+  expect(embed.footer?.text).toMatch(/série acompanhada/i);
+  expect((await send('a')).delivered).toBe(0);
+  expect(outbound).toHaveBeenCalledTimes(1);
 }, 30000);
 
 it('returns a claimed delivery to its original due date when access is suspended mid-read', async () => {
