@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
+import fsPromises from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, basename, dirname } from 'node:path';
 import { it } from 'node:test';
@@ -511,6 +513,254 @@ it('does not publish an output cut short by the file budget or misleading durati
     );
     assert.deepEqual(await readdir(temporary), []);
   } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+const masterPlaylist = (...urls: string[]) =>
+  '#EXTM3U\n' +
+  urls
+    .map((url) => '#EXT-X-STREAM-INF:BANDWIDTH=100000\n' + url + '\n')
+    .join('');
+
+it('tries distinct authorized sibling variants after unsupported and audio-only candidates', async () => {
+  const { root, temporary } = await setup();
+  try {
+    const video = await generated(root, 'mpegts', true);
+    const audio = join(root, 'audio');
+    await mkdir(audio);
+    execFileSync(
+      ffmpeg,
+      [
+        '-nostdin',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-f',
+        'lavfi',
+        '-i',
+        'sine=frequency=440:sample_rate=44100',
+        '-t',
+        '2',
+        '-c:a',
+        'aac',
+        '-f',
+        'hls',
+        '-hls_time',
+        '1',
+        '-hls_playlist_type',
+        'vod',
+        '-hls_segment_filename',
+        join(audio, 'part%d.ts'),
+        join(audio, 'index.m3u8'),
+      ],
+      { stdio: 'ignore', timeout: 15000 }
+    );
+    const requested: string[] = [];
+    const progress: HlsDownloadProgress[] = [];
+    const fetch: VerifiedHlsFetcher = async (url) => {
+      requested.push(url.pathname);
+      if (url.pathname === '/index.m3u8')
+        return playlist(
+          url,
+          masterPlaylist(
+            '/live/index.m3u8',
+            '/live/index.m3u8',
+            '/audio/index.m3u8',
+            '/video/index.m3u8'
+          )
+        );
+      if (url.pathname === '/live/index.m3u8')
+        return playlist(
+          url,
+          '#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\na.ts\n'
+        );
+      const dir = url.pathname.startsWith('/audio/') ? audio : video;
+      if (url.pathname === '/video/index.m3u8')
+        assert.deepEqual(await readdir(temporary), []);
+      return {
+        finalUrl: url.href,
+        body: await readFile(join(dir, basename(url.pathname))),
+      };
+    };
+    const artifact = await packageFiniteHlsVod(
+      options(temporary, fetch, {
+        onProgress: (event) => progress.push(event),
+      })
+    );
+    assert.equal(
+      requested.filter((path) => path === '/live/index.m3u8').length,
+      1
+    );
+    assert(requested.some((path) => path.startsWith('/audio/part')));
+    assert(requested.some((path) => path.startsWith('/video/part')));
+    assert(
+      progress.every((p, i) => i === 0 || p.bytes >= progress[i - 1].bytes)
+    );
+    assert.deepEqual(await readdir(temporary), [
+      basename(dirname(artifact.path)),
+    ]);
+    await artifact.dispose();
+    assert.deepEqual(await readdir(temporary), []);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('never falls back to a sibling after authorization, transport, rate, limit, timeout or cancellation failure', async () => {
+  const { root, temporary } = await setup();
+  try {
+    for (const code of [
+      'authorization',
+      'rate-limit',
+      'transport-policy',
+      'transport',
+      'limit',
+      'timeout',
+      'cancelled',
+      'unsafe-uri',
+      'verify',
+      'remux',
+      'io',
+      'cleanup',
+    ] as const) {
+      const requested: string[] = [];
+      await assert.rejects(
+        packageFiniteHlsVod(
+          options(temporary, async (url) => {
+            requested.push(url.pathname);
+            if (url.pathname === '/index.m3u8')
+              return playlist(url, masterPlaylist('/first.m3u8', '/next.m3u8'));
+            throw new HlsDownloadError(code);
+          })
+        ),
+        errorCode(code)
+      );
+      assert.deepEqual(requested, ['/index.m3u8', '/first.m3u8']);
+      assert.deepEqual(await readdir(temporary), []);
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('shares attempted-segment and received-byte caps across sibling variants', async () => {
+  const { root, temporary } = await setup();
+  try {
+    const requested: string[] = [];
+    const master = masterPlaylist('/first.m3u8', '/next.m3u8');
+    const first = media('a.ts');
+    const next = media('b.ts');
+    await assert.rejects(
+      packageFiniteHlsVod(
+        options(
+          temporary,
+          async (url) => {
+            requested.push(url.pathname);
+            if (url.pathname === '/index.m3u8') return playlist(url, master);
+            if (url.pathname === '/first.m3u8') return playlist(url, first);
+            if (url.pathname === '/next.m3u8') return playlist(url, next);
+            return { finalUrl: url.href, body: Buffer.from('bad segment') };
+          },
+          { limits: { ...limits, maxSegments: 1 } }
+        )
+      ),
+      errorCode('limit')
+    );
+    assert.deepEqual(requested, [
+      '/index.m3u8',
+      '/first.m3u8',
+      '/a.ts',
+      '/next.m3u8',
+    ]);
+    assert.deepEqual(await readdir(temporary), []);
+
+    requested.length = 0;
+    const total = 512;
+    const bad = Buffer.alloc(
+      total - Buffer.byteLength(master) - Buffer.byteLength(first) - 10
+    );
+    await assert.rejects(
+      packageFiniteHlsVod(
+        options(
+          temporary,
+          async (url, opt) => {
+            requested.push(url.pathname);
+            if (url.pathname === '/index.m3u8') return playlist(url, master);
+            if (url.pathname === '/first.m3u8') return playlist(url, first);
+            if (url.pathname === '/next.m3u8') {
+              assert.equal(opt.maxBytes, 10);
+              return playlist(url, next);
+            }
+            return { finalUrl: url.href, body: bad, contentType: 'text/html' };
+          },
+          { limits: { ...limits, maxTotalBytes: total } }
+        )
+      ),
+      errorCode('limit')
+    );
+    assert.deepEqual(requested, [
+      '/index.m3u8',
+      '/first.m3u8',
+      '/a.ts',
+      '/next.m3u8',
+    ]);
+    assert.deepEqual(await readdir(temporary), []);
+
+    requested.length = 0;
+    await assert.rejects(
+      packageFiniteHlsVod(
+        options(
+          temporary,
+          async (url) => {
+            requested.push(url.pathname);
+            if (url.pathname === '/index.m3u8') return playlist(url, master);
+            throw new HlsDownloadError('invalid-media');
+          },
+          { limits: { ...limits, maxTotalBytes: total } }
+        )
+      ),
+      errorCode('limit')
+    );
+    assert.deepEqual(requested, ['/index.m3u8', '/first.m3u8']);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('shares concurrent artifact disposal, retries failure and stays idempotent after success', async () => {
+  const { root, temporary } = await setup();
+  const realRm = fsPromises.rm;
+  try {
+    const dir = await generated(root, 'mpegts', false);
+    const artifact = await packageFiniteHlsVod(
+      options(temporary, async (url) => ({
+        finalUrl: url.href,
+        body: await readFile(join(dir, basename(url.pathname))),
+      }))
+    );
+    let calls = 0;
+    fsPromises.rm = async (...args: Parameters<typeof realRm>) => {
+      if (args[0] === dirname(artifact.path) && ++calls === 1)
+        throw new Error('synthetic transient cleanup failure');
+      return realRm(...args);
+    };
+    syncBuiltinESMExports();
+    const first = artifact.dispose();
+    const concurrent = artifact.dispose();
+    assert.equal(first, concurrent);
+    await assert.rejects(first, /synthetic transient cleanup failure/);
+    assert.equal(calls, 1);
+    assert((await stat(artifact.path)).isFile());
+    const retry = artifact.dispose();
+    assert.notEqual(retry, first);
+    await retry;
+    assert.equal(artifact.dispose(), retry);
+    assert.equal(calls, 2);
+    assert.deepEqual(await readdir(temporary), []);
+  } finally {
+    fsPromises.rm = realRm;
+    syncBuiltinESMExports();
     await rm(root, { recursive: true, force: true });
   }
 });

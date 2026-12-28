@@ -668,6 +668,7 @@ export async function packageFiniteHlsVod(
     if (signal.aborted) throw aborted();
   };
   let bytesFetched = 0;
+  let segmentsAttempted = 0;
   let segmentsDone = 0;
   let segmentsTotal = 0;
   let directory: string | undefined;
@@ -710,52 +711,55 @@ export async function packageFiniteHlsVod(
       );
     } catch (error) {
       if (requestSignal.aborted) throw requestAbort();
-      if (error instanceof HlsDownloadError) throw error;
+      if (error instanceof HlsDownloadError) {
+        // An otherwise retryable transport failure does not report its byte
+        // count. Reserve the full request budget before allowing a variant
+        // fallback, rather than treating the failed request as free.
+        if (
+          error.code === 'invalid-media' ||
+          error.code === 'unsupported-playlist'
+        )
+          bytesFetched += maxBytes;
+        throw error;
+      }
       return fail('transport');
     }
     if (requestSignal.aborted) throw requestAbort();
     if (!(result.body instanceof Uint8Array) || !result.body.byteLength)
       fail('invalid-media');
     if (result.body.byteLength > maxBytes) fail('limit');
+    // Failed MIME/playlist/media validation still consumed transport bytes.
+    bytesFetched += result.body.byteLength;
     const finalUrl = authorizedUrl(result.finalUrl, allowed);
     if (url.protocol === 'https:' && finalUrl.protocol === 'http:')
       fail('unsafe-uri');
     const type = headersafeType(result.contentType);
     if (kind === 'playlist' ? !playlistType(type) : !mediaType(type))
       fail('invalid-media');
-    bytesFetched += result.body.byteLength;
     return { bytes: result.body, finalUrl };
   }
 
-  try {
-    checkAbort();
-    const root = await checkPrivateRoot(options.tempRoot);
-    await executable(options.ffmpegPath);
-    await executable(options.ffprobePath);
-    await freeAt(root, limits.minFreeBytes);
-    progress('playlist');
-    let response = await fetchBounded(entry, 'playlist');
-    let playlist = parsePlaylist(
-      response.bytes,
-      response.finalUrl,
-      allowed,
-      limits
-    );
-    if (playlist.kind === 'master') {
-      // A single explicit layer, preserving the server's variant order.
-      response = await fetchBounded(playlist.variants[0], 'playlist');
-      playlist = parsePlaylist(
-        response.bytes,
-        response.finalUrl,
-        allowed,
-        limits
-      );
+  async function cleanupDirectory(): Promise<void> {
+    if (!directory) return;
+    try {
+      await rm(directory, { recursive: true, force: true });
+      directory = undefined;
+    } catch {
+      fail('cleanup');
     }
-    if (playlist.kind !== 'media') fail('unsupported-playlist');
-    const media = playlist as MediaPlaylist;
+  }
+
+  async function packageMedia(
+    root: string,
+    media: MediaPlaylist
+  ): Promise<FiniteHlsDownloadArtifact> {
+    checkAbort();
+    if (media.segments.length > limits.maxSegments - segmentsAttempted)
+      fail('limit');
+    segmentsDone = 0;
+    segmentsTotal = media.segments.length;
     directory = await mkdtemp(join(root, 'finite-hls-'));
     await chmod(directory, 0o700);
-    segmentsTotal = media.segments.length;
     const localFiles: string[] = [];
     const writeMedia = async (name: string, data: Uint8Array) => {
       checkAbort();
@@ -780,6 +784,7 @@ export async function packageFiniteHlsVod(
     }
     for (const [index, segment] of media.segments.entries()) {
       checkAbort();
+      segmentsAttempted++;
       const body = (await fetchBounded(segment.url, 'segment')).bytes;
       if (!mediaBytes(body, media.init ? 'fragment' : 'ts'))
         fail('invalid-media');
@@ -965,18 +970,73 @@ export async function packageFiniteHlsVod(
       size: file.size,
       durationSeconds: seconds,
       dispose() {
-        disposing ??= rm(ownedDirectory, { recursive: true, force: true });
+        // Share in-flight cleanup and remember success, but a failed
+        // filesystem operation must be retryable by the artifact owner.
+        disposing ??= rm(ownedDirectory, {
+          recursive: true,
+          force: true,
+        }).catch((error) => {
+          disposing = undefined;
+          throw error;
+        });
         return disposing;
       },
     };
-  } catch (error) {
-    if (directory) {
+  }
+
+  try {
+    checkAbort();
+    const root = await checkPrivateRoot(options.tempRoot);
+    await executable(options.ffmpegPath);
+    await executable(options.ffprobePath);
+    await freeAt(root, limits.minFreeBytes);
+    progress('playlist');
+    const response = await fetchBounded(entry, 'playlist');
+    const playlist = parsePlaylist(
+      response.bytes,
+      response.finalUrl,
+      allowed,
+      limits
+    );
+    if (playlist.kind === 'media') return await packageMedia(root, playlist);
+
+    // Only one master layer, in provider order. A particular representation
+    // can be unusable without invalidating its authorized siblings. Never
+    // switch after a transport policy, authorization, resource, rate, timeout,
+    // cancellation, I/O or tool verification failure. All siblings share the
+    // original deadline, byte budget and attempted-segment budget.
+    let last: HlsDownloadError | undefined;
+    const distinct = new Map(playlist.variants.map((url) => [url.href, url]));
+    for (const variant of distinct.values()) {
+      checkAbort();
+      segmentsDone = 0;
+      segmentsTotal = 0;
+      progress('playlist');
       try {
-        await rm(directory, { recursive: true, force: true });
-      } catch {
-        return fail('cleanup');
+        const candidate = await fetchBounded(variant, 'playlist');
+        const media = parsePlaylist(
+          candidate.bytes,
+          candidate.finalUrl,
+          allowed,
+          limits
+        );
+        if (media.kind !== 'media') fail('unsupported-playlist');
+        return await packageMedia(root, media as MediaPlaylist);
+      } catch (error) {
+        await cleanupDirectory();
+        checkAbort();
+        if (
+          !(error instanceof HlsDownloadError) ||
+          (error.code !== 'unsupported-playlist' &&
+            error.code !== 'invalid-media')
+        )
+          throw error;
+        last = error;
       }
     }
+    throw last ?? new HlsDownloadError('unsupported-playlist');
+  } catch (error) {
+    await cleanupDirectory();
     if (signal.aborted) throw aborted();
     if (error instanceof HlsDownloadError) throw error;
     return fail('io');
