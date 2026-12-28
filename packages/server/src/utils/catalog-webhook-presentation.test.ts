@@ -338,6 +338,7 @@ it('identifies an absolute anime episode without inventing season one', () => {
 it('retains a personal episode notification body and its specific player link', async () => {
   // The episode-delivery worker supplies no artwork or released date.
   const link = 'https://example.org/jellyfin/web/#/item/b2' + '0'.repeat(30);
+  const title = 'Exemplo · S1E2';
   const body = 'S2E12 · 1080p · Brazilian Portuguese';
   const request = vi.fn<typeof fetch>(async () =>
     Response.json({ id: 'confirmed', embeds: [{}] })
@@ -348,23 +349,29 @@ it('retains a personal episode notification body and its specific player link', 
       [
         {
           id: 'episode',
-          line: 'Exemplo',
+          line: title,
           card: () => ({
             category: 'Episódios',
-            title: 'Exemplo',
+            title,
             subtitle: body,
             link,
           }),
         },
       ],
-      request
+      request,
+      false,
+      'followed-episode'
     )
   ).resolves.toEqual({ confirmed: true, embeds: 1 });
   const wire = JSON.parse(String(request.mock.calls[0][1]?.body));
   expect(wire.embeds).toHaveLength(1);
-  expect(wire.embeds[0].title).toBe('Exemplo');
+  expect(wire.embeds[0].title).toBe(title);
   expect(wire.embeds[0].url).toBe(link);
   expect(visible(wire.embeds[0])).toContain(body);
+  expect(wire.embeds[0].description).not.toMatch(
+    /temporada 1|episódio de série/i
+  );
+  expect(wire.embeds[0].author?.name).toMatch(/alerta de episódio/i);
   expect(wire.embeds[0].thumbnail).toBeUndefined();
   expect(wire.allowed_mentions).toEqual({ parse: [] });
 });

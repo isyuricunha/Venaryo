@@ -216,8 +216,10 @@ it('emits a personal episode card through the real delivery worker', async () =>
   );
   vi.stubGlobal('fetch', outbound);
   await enqueue('a', 'first', 12);
+  const title = 'Example · S1E2';
   const body = 'S2E12 · 1080p · Brazilian Portuguese';
-  await db.exec('UPDATE episode_alerts SET body=? WHERE id=?', [
+  await db.exec('UPDATE episode_alerts SET title=?, body=? WHERE id=?', [
+    title,
     body,
     'alert-12',
   ]);
@@ -229,8 +231,9 @@ it('emits a personal episode card through the real delivery worker', async () =>
   expect(embed.url).toBe(
     'https://example.invalid/jellyfin/web/#/item/' + episode(12)
   );
-  expect(embed.title).toBe('Example');
+  expect(embed.title).toBe(title);
   expect(embed.description).toContain(body);
+  expect(embed.description).not.toMatch(/temporada 1|episódio de série/i);
   expect(embed.author?.name).toMatch(/alerta de episódio/i);
   expect(embed.author?.name).not.toMatch(/novidades|24 horas/i);
   expect(embed.footer?.text).toMatch(/série acompanhada/i);
