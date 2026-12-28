@@ -1,5 +1,5 @@
 import React from 'react';
-import { useParams } from '@tanstack/react-router';
+import { useLocation, useParams } from '@tanstack/react-router';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { TextInput } from '@aiostreams/ui/text-input';
 import { PasswordInput } from '@aiostreams/ui/password-input';
@@ -18,28 +18,56 @@ interface AcceptResult {
   username: string;
 }
 
+function fragmentToken(hash: string): string {
+  return new URLSearchParams(hash.replace(/^#/, '')).get('token') ?? '';
+}
+
 export function InvitePage() {
   const { token: parameter } = useParams({ strict: false }) as {
     token: string;
   };
+  const hash = useLocation({ select: (location) => location.hash });
   const manual = parameter === 'link';
-  const { pt, lang } = inviteLocale();
-  const [token] = React.useState(() =>
-    manual
-      ? (new URLSearchParams(window.location.hash.slice(1)).get('token') ?? '')
-      : parameter
+  const token = manual ? fragmentToken(hash) : parameter;
+  // A different invite is a different capability, even when the SPA route
+  // and its path are unchanged. No previous form, error, or mutation state
+  // may carry over through hash navigation or browser back/forward.
+  return (
+    <InviteForm
+      key={JSON.stringify([manual, token])}
+      manual={manual}
+      token={token}
+    />
   );
+}
+
+function InviteForm({ manual, token }: { manual: boolean; token: string }) {
+  const { pt, lang } = inviteLocale();
+  const mounted = React.useRef(false);
+  const [initialPath] = React.useState(() => window.location.pathname);
+  React.useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const isCurrentInvite = () =>
+    mounted.current &&
+    window.location.pathname === initialPath &&
+    (!manual || fragmentToken(window.location.hash) === token);
   const validManual = !manual || /^[A-Za-z0-9_-]{43}$/.test(token);
   const meta = useQuery({
     queryKey: ['invite', manual ? 'link' : 'email', token],
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       manual
         ? api<InviteMeta>('POST /user/invite-link/check', {
             body: { token },
             cache: 'no-store',
+            signal,
           })
         : api<InviteMeta>(`/user/invite/${encodeURIComponent(token)}`, {
             cache: 'no-store',
+            signal,
           }),
     enabled: validManual,
     retry: false,
@@ -68,7 +96,10 @@ export function InvitePage() {
           ),
     onSuccess: () => {
       // Remove the capability from this history entry on successful use.
-      window.location.replace('/jellyfin/web/index.html');
+      // An acceptance already in flight may have succeeded server-side
+      // after navigating away. It must not redirect the next invitation.
+      if (isCurrentInvite())
+        window.location.replace('/jellyfin/web/index.html');
     },
     onSettled: () => {
       acceptLock.current = false;
@@ -78,6 +109,7 @@ export function InvitePage() {
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
     if (
+      !isCurrentInvite() ||
       !username ||
       !password ||
       acceptLock.current ||

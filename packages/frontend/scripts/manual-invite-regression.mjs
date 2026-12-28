@@ -24,6 +24,20 @@ child.stdout?.resume();
 child.stderr?.resume();
 const exited = once(child, 'exit');
 let browser;
+const releaseGates = [];
+async function bounded(promise, label) {
+  let timer;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(Error(label + ' timed out')), 15000);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 try {
   const fixture = await Promise.race([
     once(child, 'message').then(([value]) => value),
@@ -152,11 +166,199 @@ try {
     body: JSON.stringify({ token }),
   });
   assert.equal(replay.status, 400);
+  // A private link can be opened while the previous invitation is still
+  // mounted (hash-only navigation). Use real server-issued links and prove
+  // that every location change creates an independent form.
+  async function issueInvite() {
+    const created = await fetch(origin + '/api/v1/dashboard/invites', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: 'aiostreams.session=' + session,
+      },
+      body: JSON.stringify({ delivery: 'link', ttlHours: 1 }),
+    });
+    assert.equal(created.status, 201);
+    const data = await created.json();
+    return new URLSearchParams(new URL(data.data.link).hash.slice(1)).get(
+      'token'
+    );
+  }
+  const a = await issueInvite();
+  const b = await issueInvite();
+  const invalid = '0'.repeat(43);
+  const ctx = await browser.newContext({ locale: 'en-US' });
+  await restrict(ctx);
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(15_000);
+  page.on('pageerror', (error) => errors.push(error.message));
+  const navRequests = [];
+  page.on('request', (req) =>
+    navRequests.push({
+      url: req.url(),
+      referrer: req.headers().referer,
+    })
+  );
+  const navigateHash = (value) =>
+    page.evaluate((token) => {
+      window.location.hash = 'token=' + token;
+    }, value);
+  const validHeading = () =>
+    page.getByRole('heading', { name: 'Create your profile' }).waitFor();
+  const emptyFields = () =>
+    page.waitForFunction(() =>
+      ['username', 'password', 'confirm'].every((id) => {
+        const input = document.getElementById(id);
+        return input instanceof HTMLInputElement && input.value === '';
+      })
+    );
+  await page.goto(origin + '/invite/link#token=' + invalid);
+  await page.getByRole('heading', { name: 'Invite unavailable' }).waitFor();
+  await page.evaluate(() => {
+    window.__manualInviteDocument = true;
+  });
+  await navigateHash(a);
+  await validHeading();
+  await emptyFields();
+  assert(await page.evaluate(() => window.__manualInviteDocument === true));
+
+  await page.locator('#username').fill('credentials-from-old-invite');
+  await page.locator('#password').fill('fixture-old-password');
+  await page.locator('#confirm').fill('fixture-old-password');
+  await navigateHash(b);
+  await validHeading();
+  await emptyFields();
+  assert(await page.evaluate(() => window.__manualInviteDocument === true));
+  await page.locator('#username').fill('draft-for-b');
+  await page.goBack();
+  await page.waitForURL('**/invite/link#token=' + a);
+  await validHeading();
+  await emptyFields();
+  await page.locator('#username').fill('draft-for-a');
+  await page.goForward();
+  await page.waitForURL('**/invite/link#token=' + b);
+  await validHeading();
+  await emptyFields();
+  assert(await page.evaluate(() => window.__manualInviteDocument === true));
+
+  // Deliver an obsolete invalid response only after a new valid link has
+  // settled. An aborted fetch is fine; showing its error in B is not.
+  const delayedInvalid = '1'.repeat(43);
+  let settleCheck;
+  const checkHeld = new Promise((resolve) => {
+    settleCheck = resolve;
+  });
+  let releaseCheck;
+  const waitCheck = new Promise((resolve) => {
+    releaseCheck = resolve;
+  });
+  releaseGates.push(releaseCheck);
+  let doneCheck;
+  const checkDone = new Promise((resolve) => {
+    doneCheck = resolve;
+  });
+  await page.route('**/api/v1/user/invite-link/check', async (route) => {
+    if (route.request().postDataJSON()?.token !== delayedInvalid)
+      return route.continue();
+    try {
+      const response = await route.fetch();
+      settleCheck(response.status());
+      await waitCheck;
+      await route.fulfill({ response }).catch(() => {});
+    } finally {
+      settleCheck();
+      doneCheck();
+    }
+  });
+  await navigateHash(delayedInvalid);
+  assert.equal(await bounded(checkHeld, 'old metadata request'), 400);
+  await navigateHash(a);
+  await validHeading();
+  await emptyFields();
+  releaseCheck();
+  await bounded(checkDone, 'old metadata completion');
+  await validHeading();
+  assert.equal(
+    await page.getByRole('heading', { name: 'Invite unavailable' }).count(),
+    0
+  );
+
+  // The real server consumes A, but its successful response is held while
+  // B replaces the form. The older callback must not redirect B away.
+  let acceptHeldResolve;
+  const acceptHeld = new Promise((resolve) => {
+    acceptHeldResolve = resolve;
+  });
+  let acceptRelease;
+  const acceptWait = new Promise((resolve) => {
+    acceptRelease = resolve;
+  });
+  releaseGates.push(acceptRelease);
+  let acceptDoneResolve;
+  const acceptDone = new Promise((resolve) => {
+    acceptDoneResolve = resolve;
+  });
+  await page.route('**/api/v1/user/invite-link/accept', async (route) => {
+    const submitted = route.request().postDataJSON();
+    if (submitted?.token !== a) return route.continue();
+    const response = await route.fetch();
+    acceptHeldResolve(response.status());
+    await acceptWait;
+    const delivered = await route.fulfill({ response }).then(
+      () => true,
+      () => false
+    );
+    acceptDoneResolve(delivered);
+  });
+  await page.locator('#username').fill('old-accepted-invite');
+  await page.locator('#password').fill('fixture-old-password');
+  await page.locator('#confirm').fill('fixture-old-password');
+  await page.getByRole('button', { name: 'Create profile' }).click();
+  assert.equal(await bounded(acceptHeld, 'old accept request'), 201);
+  await navigateHash(b);
+  await validHeading();
+  await emptyFields();
+  await page.locator('#username').fill('new-current-invite');
+  await page.locator('#password').fill('fixture-new-password');
+  await page.locator('#confirm').fill('fixture-new-password');
+  acceptRelease();
+  assert.equal(await bounded(acceptDone, 'old accept response'), true);
+  // After A settles, B still owns the form; its user's chosen fields survive.
+  await page.waitForTimeout(150);
+  assert.equal(new URL(page.url()).hash, '#token=' + b);
+  assert.equal(
+    await page.locator('#username').inputValue(),
+    'new-current-invite'
+  );
+  assert.equal(
+    await page.locator('#password').inputValue(),
+    'fixture-new-password'
+  );
+  assert(await page.evaluate(() => window.__manualInviteDocument === true));
+  const bRequest = page.waitForRequest(
+    (req) =>
+      new URL(req.url()).pathname === '/api/v1/user/invite-link/accept' &&
+      req.postDataJSON()?.token === b
+  );
+  await page.getByRole('button', { name: 'Create profile' }).click();
+  const sent = (await bRequest).postDataJSON();
+  assert.equal(sent.username, 'new-current-invite');
+  assert.equal(sent.password, 'fixture-new-password');
+  await page.waitForURL('**/jellyfin/web/index.html');
+  assert(
+    navRequests.every((r) =>
+      [a, b, invalid, delayedInvalid].every(
+        (t) => !r.url.includes(t) && !(r.referrer || '').includes(t)
+      )
+    )
+  );
+  await ctx.close();
   assert.deepEqual(errors, []);
   console.log(
-    'PASS: real manual invite UI, clipboard, two locales/layouts, current account creation, replay and URL/referrer protection'
+    'PASS: real manual invite UI, clipboard, two locales/layouts, current account creation, replay, hash navigation, stale check/accept and URL/referrer protection'
   );
 } finally {
+  releaseGates.forEach((release) => release());
   await browser?.close();
   if (child.connected) child.send('stop');
   await exited;
