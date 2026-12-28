@@ -1,7 +1,7 @@
 //! Downloads the page hands over. Each runs on its own thread, resumes from
 //! what is already on disk, and the queue outlives the app.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -27,6 +27,13 @@ const MAX_CONCURRENT: u32 = 4;
 /// How long a torrent may take to find its details and verify its first piece, or a usenet
 /// release to import.
 const HOLD_WAIT: Duration = Duration::from_secs(120);
+const REJECTED_REQUEST: &str = "Download request rejected";
+const ACCESS_FILE_ERROR: &str = "Could not access download file";
+const DEVICE_ERROR: &str = "Download failed on device";
+const VIDEO_EXTENSIONS: &[&str] = &[
+    "mkv", "mp4", "m4v", "avi", "mov", "webm", "ts", "m2ts", "wmv", "flv", "mpg", "mpeg", "ogv",
+    "3gp",
+];
 const EXTENSIONS: &[&str] = &[
     "mkv", "mp4", "m4v", "avi", "mov", "webm", "ts", "m2ts", "wmv", "flv", "mpg", "mpeg", "ogv",
     "3gp", "srt", "vtt", "ass", "ssa", "sub", "sup", "idx", "ttml", "jpg", "jpeg", "png", "webp",
@@ -143,6 +150,7 @@ impl Downloads {
             folder: saved.folder.unwrap_or(default_folder),
             concurrent: saved.concurrent.unwrap_or(2).clamp(1, MAX_CONCURRENT),
             jobs: saved.jobs,
+            rejected: BTreeSet::new(),
             running: HashMap::new(),
             removing: HashMap::new(),
             speeds: HashMap::new(),
@@ -152,11 +160,22 @@ impl Downloads {
             shared: shared.clone(),
             agent: agent(),
         };
-        for job in &mut queue.jobs {
+        // Older versions admitted invalid specs. Never resume or remove their
+        // arbitrary paths; report the valid ID and leave the existing files alone.
+        let rejected = &mut queue.rejected;
+        queue.jobs.retain_mut(|job| {
+            if check(&job.spec).is_err() {
+                if valid_job_id(&job.spec.id) {
+                    rejected.insert(job.spec.id.clone());
+                }
+                return false;
+            }
             if job.state == State::Downloading {
                 job.state = State::Queued;
             }
-        }
+            job.error = job.error.as_deref().map(safe_download_error);
+            true
+        });
         thread::Builder::new()
             .name("downloads".into())
             .spawn(move || queue.run(received))
@@ -222,6 +241,10 @@ struct Queue {
     folder: PathBuf,
     concurrent: u32,
     jobs: Vec<Job>,
+    // Rejected specs never become saved jobs or acquire filesystem targets.
+    // The WebView persists the failed ACK; after restart an unacknowledged
+    // add is validated again. A corrected, explicit Add may reuse the ID.
+    rejected: BTreeSet<String>,
     running: HashMap<String, Arc<AtomicBool>>,
     /// Removed while running: its files go once its thread lets go of them.
     removing: HashMap<String, Job>,
@@ -260,17 +283,23 @@ impl Queue {
         match command {
             Command::Add(jobs) => {
                 for spec in jobs {
-                    if self.jobs.iter().any(|j| j.spec.id == spec.id) {
-                        continue;
-                    }
-                    if let Err(e) = check(&spec) {
-                        log::warn!("download {}: {e}", spec.id);
+                    if !valid_job_id(&spec.id) {
+                        log::warn!("download request rejected: invalid id");
                         (self.emit)(Outbound::Error {
-                            message: format!("Can't download {}: {e}", spec.title),
+                            message: REJECTED_REQUEST.into(),
                         });
                         continue;
                     }
-                    log::info!("download added id={} title={}", spec.id, spec.title);
+                    if self.jobs.iter().any(|j| j.spec.id == spec.id) {
+                        continue;
+                    }
+                    if check(&spec).is_err() {
+                        log::warn!("download request rejected id={}", spec.id);
+                        self.rejected.insert(spec.id);
+                        continue;
+                    }
+                    self.rejected.remove(&spec.id);
+                    log::info!("download added id={}", spec.id);
                     self.jobs.push(Job {
                         spec,
                         folder: self.folder.clone(),
@@ -291,6 +320,9 @@ impl Queue {
             Command::Retry(id) => self.set_state(&id, |s| s == State::Failed, State::Queued),
             Command::Remove { id, files } => {
                 let Some(at) = self.jobs.iter().position(|j| j.spec.id == id) else {
+                    if self.rejected.remove(&id) {
+                        self.changed();
+                    }
                     return;
                 };
                 let job = self.jobs.remove(at);
@@ -305,7 +337,7 @@ impl Queue {
             }
             Command::List => {}
             Command::SetFolder(folder) => {
-                log::info!("download folder={}", folder.display());
+                log::info!("download folder changed");
                 self.folder = folder;
             }
             Command::SetConcurrent(n) => self.concurrent = n.clamp(1, MAX_CONCURRENT),
@@ -341,9 +373,10 @@ impl Queue {
                 // Paused or removed, which the command already recorded.
                 Err(Failure::Stopped) => {}
                 Err(Failure::Error(e)) => {
-                    log::warn!("download failed id={id}: {e}");
+                    let error = safe_download_error(&e);
+                    log::warn!("download failed id={id}: {error}");
                     job.state = State::Failed;
-                    job.error = Some(e);
+                    job.error = Some(error);
                 }
             }
         }
@@ -372,9 +405,15 @@ impl Queue {
                 self.events.clone(),
                 self.agent.clone(),
             );
-            let _ = thread::Builder::new()
+            if thread::Builder::new()
                 .name("download".into())
-                .spawn(move || work(spec, folder, agent, stop, events));
+                .spawn(move || work(spec, folder, agent, stop, events))
+                .is_err()
+            {
+                self.running.remove(&job.spec.id);
+                job.state = State::Failed;
+                job.error = Some(DEVICE_ERROR.into());
+            }
         }
         self.save();
         self.share();
@@ -403,6 +442,15 @@ impl Queue {
                             .collect(),
                     }
                 })
+                .chain(self.rejected.iter().map(|id| DownloadStatus {
+                    id: id.clone(),
+                    state: State::Failed.name(),
+                    bytes: 0,
+                    total: None,
+                    error: Some(REJECTED_REQUEST.into()),
+                    video: None,
+                    subtitles: Vec::new(),
+                }))
                 .collect(),
         });
     }
@@ -516,20 +564,34 @@ impl Queue {
     }
 }
 
-fn check(spec: &DownloadJob) -> Result<(), String> {
-    let id_ok = !spec.id.is_empty()
-        && spec.id.len() <= 64
-        && spec
-            .id
+fn valid_job_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
-    if !id_ok {
-        return Err("bad id".into());
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+fn check(spec: &DownloadJob) -> Result<(), String> {
+    let rejected = || REJECTED_REQUEST.to_owned();
+    if !valid_job_id(&spec.id)
+        || spec
+            .files
+            .iter()
+            .filter(|f| f.kind == FileKind::Video)
+            .count()
+            != 1
+    {
+        return Err(rejected());
     }
+    let mut targets = BTreeSet::new();
     for file in &spec.files {
-        let http = file.url.starts_with("http://") || file.url.starts_with("https://");
-        if file.torrent.is_none() && file.usenet.is_none() && !http {
-            return Err("only http(s) addresses".into());
+        if file.torrent.is_some() && file.usenet.is_some()
+            || file.torrent.is_none()
+                && file.usenet.is_none()
+                && validated_url(Url::parse(&file.url).ok()).is_err()
+        {
+            return Err(rejected());
         }
         for (name, value) in file
             .headers
@@ -537,13 +599,28 @@ fn check(spec: &DownloadJob) -> Result<(), String> {
             .chain(file.upstream_headers.iter().flatten())
         {
             if !is_header_name(name) || !is_header_value(value) {
-                return Err(format!("header {name} is not allowed"));
+                return Err(rejected());
             }
         }
-        place(Path::new("."), &file.path)?;
+        let path = place(Path::new("."), &file.path)?;
+        if file.kind == FileKind::Video
+            && !path
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| VIDEO_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()))
+        {
+            return Err(rejected());
+        }
+        // An ancillary text/image must never replace the video.
+        if !targets.insert(path.to_string_lossy().to_lowercase()) {
+            return Err(rejected());
+        }
     }
     for text in &spec.texts {
-        place(Path::new("."), &text.path)?;
+        let path = place(Path::new("."), &text.path)?;
+        if !targets.insert(path.to_string_lossy().to_lowercase()) {
+            return Err(rejected());
+        }
     }
     Ok(())
 }
@@ -555,9 +632,9 @@ fn place(folder: &Path, relative: &str) -> Result<PathBuf, String> {
     let mut parts = 0;
     for component in path.components() {
         let Component::Normal(part) = component else {
-            return Err(format!("{relative} is not a relative path"));
+            return Err(REJECTED_REQUEST.into());
         };
-        let part = part.to_str().ok_or("not unicode")?;
+        let part = part.to_str().ok_or(REJECTED_REQUEST)?;
         let stem = part.split('.').next().unwrap_or("").to_ascii_uppercase();
         let bad = part.is_empty()
             || part.len() > 200
@@ -567,7 +644,7 @@ fn place(folder: &Path, relative: &str) -> Result<PathBuf, String> {
                 .any(|c| c.is_control() || "<>:\"/\\|?*".contains(c))
             || RESERVED.contains(&stem.as_str());
         if bad {
-            return Err(format!("{part} is not a usable name"));
+            return Err(REJECTED_REQUEST.into());
         }
         out.push(part);
         parts += 1;
@@ -578,7 +655,7 @@ fn place(folder: &Path, relative: &str) -> Result<PathBuf, String> {
         .map(str::to_ascii_lowercase)
         .unwrap_or_default();
     if parts == 0 || !EXTENSIONS.contains(&extension.as_str()) {
-        return Err(format!("{relative} is not a media file"));
+        return Err(REJECTED_REQUEST.into());
     }
     Ok(out)
 }
@@ -712,7 +789,11 @@ fn work(
             match fetched {
                 // Art or a subtitle missing never costs the video.
                 Err(Failure::Error(e)) if file.kind != FileKind::Video => {
-                    log::warn!("download {}: skipped {}: {e}", spec.id, file.path)
+                    log::warn!(
+                        "download {}: ancillary file failed: {}",
+                        spec.id,
+                        safe_download_error(&e)
+                    )
                 }
                 result => result?,
             }
@@ -727,9 +808,63 @@ fn work(
 
 fn write_text(path: &Path, text: &str) -> Result<(), String> {
     if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        fs::create_dir_all(dir).map_err(|e| safe_io_error(&e))?;
     }
-    fs::write(path, text).map_err(|e| e.to_string())
+    fs::write(path, text).map_err(|e| safe_io_error(&e))
+}
+
+/// Only stable codes are safe to send, persist or log. Engine and OS errors
+/// can contain URLs, credentials or paths; never include their raw messages.
+fn safe_download_error(error: &str) -> String {
+    if error.eq_ignore_ascii_case("timed out") || error.eq_ignore_ascii_case("timeout") {
+        return "Source timed out".into();
+    }
+    if error.eq_ignore_ascii_case("the answer ended early")
+        || error.eq_ignore_ascii_case("unexpected EOF")
+    {
+        return "Source response was incomplete".into();
+    }
+    match error {
+        REJECTED_REQUEST
+        | ACCESS_FILE_ERROR
+        | DEVICE_ERROR
+        | "No space left on device"
+        | "Permission denied"
+        | "Read-only file system"
+        | "Source denied access (HTTP 403)"
+        | "Source returned no downloadable media"
+        | "Source response was incomplete"
+        | "Source range was invalid"
+        | "Source timed out"
+        | "Source disconnected"
+        | "Source returned an invalid media body"
+        | "Invalid download redirect"
+        | "Too many download redirects"
+        | UNSCOPED_HEADERS => error.into(),
+        _ => {
+            if let Some(status) = error.strip_prefix("The server answered ")
+                && status.len() == 3
+                && status.bytes().all(|b| b.is_ascii_digit())
+                && status
+                    .parse::<u16>()
+                    .is_ok_and(|n| (400..=599).contains(&n))
+            {
+                return error.into();
+            }
+            DEVICE_ERROR.into()
+        }
+    }
+}
+
+fn safe_io_error(error: &std::io::Error) -> String {
+    use std::io::ErrorKind;
+    match error.kind() {
+        ErrorKind::StorageFull => "No space left on device",
+        ErrorKind::PermissionDenied => "Permission denied",
+        ErrorKind::ReadOnlyFilesystem => "Read-only file system",
+        _ => ACCESS_FILE_ERROR,
+    }
+    .into()
 }
 
 /// Accept partial responses only if their framing names the exact requested offset.
@@ -1044,7 +1179,7 @@ fn fetch(
     video: bool,
     report: impl Fn(u64, Option<u64>),
 ) -> Result<(), Failure> {
-    let fail = |e: std::io::Error| Failure::Error(e.to_string());
+    let fail = |e: std::io::Error| Failure::Error(safe_io_error(&e));
     if let Ok(meta) = fs::metadata(path) {
         if video && !has_media_prefix(path).map_err(fail)? {
             return Err(Failure::Error(
@@ -1244,7 +1379,7 @@ fn fetch(
                             written += n as u64;
                             report(have + written, total);
                         }
-                        Err(e) => break Some(e.to_string()),
+                        Err(_) => break Some(()),
                     }
                 };
                 file.flush().map_err(fail)?;
@@ -1282,7 +1417,7 @@ fn fetch(
             return Err(Failure::Error(error));
         };
         failures += 1;
-        log::info!("download retry in {wait}s: {error}");
+        log::info!("download retry in {wait}s: {}", safe_download_error(&error));
         let until = Instant::now() + Duration::from_secs(*wait);
         while Instant::now() < until {
             if stop.load(Ordering::Relaxed) {
@@ -1379,6 +1514,187 @@ mod tests {
         bytes[3] = 24;
         bytes[4..8].copy_from_slice(b"ftyp");
         bytes
+    }
+
+    fn admission_job(id: &str) -> DownloadJob {
+        DownloadJob {
+            id: id.into(),
+            title: "synthetic title".into(),
+            files: vec![crate::bridge::DownloadFile {
+                url: "https://example.invalid/video.mp4?opaque=fixture".into(),
+                path: "movie.mp4".into(),
+                kind: FileKind::Video,
+                headers: BTreeMap::new(),
+                upstream_headers: None,
+                torrent: None,
+                usenet: None,
+                choose: None,
+            }],
+            texts: Vec::new(),
+        }
+    }
+
+    fn admission_queue(name: &str) -> (Queue, mpsc::Receiver<Outbound>) {
+        let path = test_path(name);
+        let folder = path.parent().unwrap().to_path_buf();
+        let (events, _received) = mpsc::channel();
+        let (output, messages) = mpsc::channel();
+        let queue = Queue {
+            folder,
+            concurrent: 0, // Inspect admission without opening a network connection.
+            jobs: Vec::new(),
+            rejected: BTreeSet::new(),
+            running: HashMap::new(),
+            removing: HashMap::new(),
+            speeds: HashMap::new(),
+            events,
+            emit: Box::new(move |event| output.send(event).unwrap()),
+            state_file: path.with_extension("json"),
+            shared: Arc::new(Mutex::new(Shared::default())),
+            agent: agent(),
+        };
+        (queue, messages)
+    }
+
+    fn admission_state(messages: &mpsc::Receiver<Outbound>) -> Vec<DownloadStatus> {
+        match messages.recv_timeout(Duration::from_secs(1)).unwrap() {
+            Outbound::DownloadState { jobs, .. } => jobs,
+            _ => panic!("Expected a correlated download state"),
+        }
+    }
+
+    #[test]
+    fn validates_one_real_video_and_rejects_path_aliases() {
+        let mut item = admission_job("valid-id");
+        assert!(check(&item).is_ok());
+        for extension in VIDEO_EXTENSIONS {
+            item.files[0].path = format!("movie.{extension}");
+            assert!(check(&item).is_ok());
+        }
+        item.files[0].path = "movie.json".into();
+        assert!(check(&item).is_err());
+        item.files[0].path = "movie.mp4".into();
+        item.files.push(item.files[0].clone());
+        assert!(check(&item).is_err());
+        item.files.pop();
+        item.texts.push(crate::bridge::DownloadText {
+            path: "MOVIE.mp4".into(),
+            text: "never overwrite the video".into(),
+        });
+        assert!(check(&item).is_err());
+        item.texts.clear();
+        item.files[0].kind = FileKind::Image;
+        assert!(check(&item).is_err());
+        item.files[0].kind = FileKind::Video;
+        item.files[0].url = "https://user:password@example.invalid/video.mp4".into();
+        assert!(check(&item).is_err());
+        item.files[0].url = "http://example.invalid/video.mp4?opaque=fixture".into();
+        assert!(check(&item).is_ok());
+    }
+
+    #[test]
+    fn rejected_id_gets_safe_terminal_ack_without_saved_spec_or_file_removal() {
+        let (mut queue, messages) = admission_queue("admission-ack");
+        let original = queue.folder.join("movie.mp4");
+        fs::write(&original, b"unrelated fixture").unwrap();
+        let mut invalid = admission_job("rejected-id");
+        invalid.title = "secret-title-fixture".into();
+        invalid.files[0].url = "secret-url-fixture".into();
+        invalid.files[0].path = "secret-path-fixture/movie.mp4".into();
+        queue.command(Command::Add(vec![invalid.clone()]));
+        let states = admission_state(&messages);
+        assert_eq!(states.len(), 1);
+        let failed = &states[0];
+        assert_eq!(failed.id, "rejected-id");
+        assert_eq!(failed.state, "failed");
+        assert_eq!(failed.error.as_deref(), Some(REJECTED_REQUEST));
+        assert_eq!(failed.bytes, 0);
+        assert!(failed.total.is_none() && failed.video.is_none() && failed.subtitles.is_empty());
+        assert!(queue.jobs.is_empty() && queue.running.is_empty());
+        assert!(
+            !fs::read_to_string(&queue.state_file)
+                .unwrap()
+                .contains("secret-")
+        );
+        queue.command(Command::Retry("rejected-id".into()));
+        assert_eq!(admission_state(&messages)[0].state, "failed");
+        queue.command(Command::Resume("rejected-id".into()));
+        assert_eq!(admission_state(&messages)[0].state, "failed");
+        queue.command(Command::Remove {
+            id: "rejected-id".into(),
+            files: true,
+        });
+        assert!(admission_state(&messages).is_empty());
+        assert_eq!(fs::read(&original).unwrap(), b"unrelated fixture");
+        // Explicit corrected Add can reuse the ID; invalid Add never creates a job.
+        queue.command(Command::Add(vec![invalid]));
+        assert_eq!(admission_state(&messages)[0].state, "failed");
+        queue.command(Command::Add(vec![admission_job("rejected-id")]));
+        assert_eq!(admission_state(&messages)[0].state, "queued");
+        assert!(queue.rejected.is_empty());
+        fs::remove_dir_all(&queue.folder).unwrap();
+    }
+
+    #[test]
+    fn invalid_ids_and_unknown_errors_never_escape_to_state() {
+        let (mut queue, messages) = admission_queue("admission-errors");
+        queue.command(Command::Add(vec![admission_job("invalid://secret-id")]));
+        match messages.recv_timeout(Duration::from_secs(1)).unwrap() {
+            Outbound::Error { message } => assert_eq!(message, REJECTED_REQUEST),
+            _ => panic!("Expected generic error for invalid ID"),
+        }
+        assert!(admission_state(&messages).is_empty());
+        queue.command(Command::Add(vec![admission_job("accepted")]));
+        assert_eq!(admission_state(&messages)[0].state, "queued");
+        queue.finished(
+            "accepted",
+            Err(Failure::Error(
+                "https://secret.invalid/token?key=sensitive-fixture".into(),
+            )),
+        );
+        assert_eq!(
+            admission_state(&messages)[0].error.as_deref(),
+            Some(DEVICE_ERROR)
+        );
+        assert!(
+            !fs::read_to_string(&queue.state_file)
+                .unwrap()
+                .contains("sensitive-fixture")
+        );
+        for known in [
+            "The server answered 401",
+            "The server answered 403",
+            "The server answered 429",
+            "The server answered 503",
+            "Source denied access (HTTP 403)",
+            "Source timed out",
+            "Source response was incomplete",
+            "Source returned no downloadable media",
+            UNSCOPED_HEADERS,
+        ] {
+            assert_eq!(safe_download_error(known), known);
+        }
+        assert_eq!(
+            safe_download_error("unexpected EOF"),
+            "Source response was incomplete"
+        );
+        assert_eq!(
+            safe_download_error("The server answered 403 https://secret.invalid"),
+            DEVICE_ERROR
+        );
+        assert_eq!(
+            safe_io_error(&std::io::Error::other("secret path")),
+            ACCESS_FILE_ERROR
+        );
+        assert_eq!(
+            safe_io_error(&std::io::Error::from(std::io::ErrorKind::StorageFull)),
+            "No space left on device"
+        );
+        assert_eq!(
+            safe_io_error(&std::io::Error::from(std::io::ErrorKind::PermissionDenied)),
+            "Permission denied"
+        );
+        fs::remove_dir_all(&queue.folder).unwrap();
     }
 
     #[test]
