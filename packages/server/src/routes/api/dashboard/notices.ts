@@ -173,7 +173,7 @@ for (const [action, status] of [
       );
       // Concurrent or idempotent publication does not create a second event.
       if (n.updatedAt !== expectedUpdatedAt)
-        await recordNotification({
+        recordNotification({
           kind: 'notice',
           channel: 'inbox',
           state: status,

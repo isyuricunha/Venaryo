@@ -1,3 +1,4 @@
+import { notificationHistoryObserverStatus } from '../../../utils/notification-history.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import {
@@ -49,21 +50,22 @@ router.get('/', async (req, res) => {
     res.json(
       createResponse({
         success: true,
-        data: await NotificationHistoryRepository.list(input.data),
+        data: {
+          ...(await NotificationHistoryRepository.list(input.data)),
+          observer: notificationHistoryObserverStatus(),
+        },
       })
     );
   } catch {
-    res
-      .status(500)
-      .json(
-        createResponse({
-          success: false,
-          error: {
-            code: 'INTERNAL_ERROR',
-            message: 'Notification history is unavailable',
-          },
-        })
-      );
+    res.status(500).json(
+      createResponse({
+        success: false,
+        error: {
+          code: 'INTERNAL_ERROR',
+          message: 'Notification history is unavailable',
+        },
+      })
+    );
   }
 });
 export default router;

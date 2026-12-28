@@ -90,3 +90,11 @@ at most 30 days with a 50,000-row periodic cap (brief bursts between prunes
 can exceed it). A scheduled task cleans up idle instances; additional
 housekeeping runs after batches of inserts. Failure to record evidence is
 reported separately without changing the notification flow.
+
+History writes use one background FIFO with a maximum of 256 outstanding
+operations per process. Notification delivery, retry scheduling, publication
+and read acknowledgment do not wait for that FIFO. A saturated queue may
+drop observations, including an outcome; a recorded attempt without an outcome
+is not proof of delivery. The admin panel exposes waiting and dropped/failed
+writes since server start. PostgreSQL history write transactions set local
+250ms lock and 1s statement timeouts; these do not change other DB queries.

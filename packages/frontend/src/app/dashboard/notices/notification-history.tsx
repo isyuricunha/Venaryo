@@ -36,6 +36,12 @@ type History = {
   retentionDays: number;
   retentionRows: number;
   writeFailures: number;
+  observer: {
+    pending: number;
+    dropped: number;
+    failed: number;
+    capacity: number;
+  };
   generatedAt: number;
 };
 type TextPair = readonly [string, string];
@@ -270,7 +276,18 @@ export function NotificationHistory() {
               'Recibos de webhook confirmam uma mensagem no Discord, não uma leitura. Registros do feed provam apenas que o servidor concluiu uma resposta HTTP. A exibição e entrega push no dispositivo não são medidas. O histórico começa após a instalação, mantém até 30 dias com limite aproximado de 50 mil eventos e nunca reenvia registros.'
             )}
           </p>
-          {data.writeFailures > 0 && (
+          {data.observer.pending > 0 && (
+            <p className="text-xs text-[--muted]">
+              {tr(
+                'History records waiting to be written',
+                'Registros de histórico aguardando gravação'
+              )}
+              : {data.observer.pending}
+            </p>
+          )}
+          {(data.writeFailures > 0 ||
+            data.observer.dropped > 0 ||
+            data.observer.failed > 0) && (
             <p
               role="alert"
               className="rounded-lg border border-amber-500/40 p-3 text-sm"
@@ -278,7 +295,12 @@ export function NotificationHistory() {
               {tr(
                 'Some history writes failed since server start; delivery was not interrupted.',
                 'Alguns registros de histórico falharam desde a inicialização; o envio não foi interrompido.'
-              )}
+              )}{' '}
+              {tr('Queue drops', 'Descartes por fila cheia')}:{' '}
+              {data.observer.dropped}
+              {' · '}
+              {tr('Failed writes', 'Falhas de gravação')}:{' '}
+              {data.writeFailures + data.observer.failed}
             </p>
           )}
           {data.items.length === 0 ? (

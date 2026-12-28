@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { getDb } from '../db.js';
 import { raw, sql } from '../sql.js';
+import type { DbDriver } from '../driver/types.js';
 
 export const notificationHistoryKinds = [
   'catalog',
@@ -117,12 +118,32 @@ function result(r: Row) {
   };
 }
 
+// Limit time spent on the history table specifically, including a lock held
+// by another PostgreSQL connection. SET LOCAL scopes both timeouts to this
+// transaction; every other application query retains its existing policy.
+async function historyDb<T>(fn: (db: DbDriver) => Promise<T>): Promise<T> {
+  const db = getDb();
+  if (db.dialect !== 'postgres') return fn(db);
+  return db.tx(async (tx) => {
+    await tx.exec("SET LOCAL lock_timeout = '250ms'");
+    await tx.exec("SET LOCAL statement_timeout = '1000ms'");
+    return fn(tx);
+  });
+}
+
 // Existing delivery/read actions must continue if the audit subsystem fails.
 // No user-controlled content, account identifiers, webhook fingerprints,
 // channel identifiers, provider bodies or credentials enter this interface.
 export const NotificationHistoryRepository = {
-  async record(event: Event, now = Date.now()): Promise<string | undefined> {
+  async record(
+    event: Event,
+    now = Date.now(),
+    id = randomUUID()
+  ): Promise<string | undefined> {
     if (
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        id
+      ) ||
       !Number.isSafeInteger(event.count) ||
       event.count < 0 ||
       event.count > 100_000 ||
@@ -131,18 +152,23 @@ export const NotificationHistoryRepository = {
       !notificationHistoryStates.includes(event.state)
     )
       return;
-    const id = randomUUID();
     try {
-      await getDb().exec(sql`INSERT INTO notification_history
+      await historyDb((db) =>
+        db.exec(sql`INSERT INTO notification_history
         (id,kind,channel,state,at,finished_at,item_count,attempt,available_at,expires_at,http_status)
         VALUES (${id},${event.kind},${event.channel},${event.state},${now},
           ${event.state === 'attempted' ? null : now},${event.count},
-          ${intOrNull(event.attempt, 1, 100)},${intOrNull(event.availableAt)},${intOrNull(event.expiresAt)},${intOrNull(event.httpStatus, 100, 599)})`);
+          ${intOrNull(event.attempt, 1, 100)},${intOrNull(event.availableAt)},${intOrNull(event.expiresAt)},${intOrNull(event.httpStatus, 100, 599)})`)
+      );
       // Keep the retained row count close to its cap even under bursts. The
       // scheduled prune cleans up when no notifications arrive at all.
       if (--writesUntilPrune <= 0) {
         writesUntilPrune = 128;
-        void this.prune(now).catch(writeFailed);
+        try {
+          await this.prune(now);
+        } catch {
+          writeFailed();
+        }
       }
       return id;
     } catch {
@@ -157,10 +183,11 @@ export const NotificationHistoryRepository = {
   ) {
     if (!id) return;
     try {
-      await getDb()
-        .exec(sql`UPDATE notification_history SET state=${outcome.state},finished_at=${now},
+      await historyDb((db) =>
+        db.exec(sql`UPDATE notification_history SET state=${outcome.state},finished_at=${now},
         http_status=${intOrNull(outcome.httpStatus, 100, 599)},retry_after_ms=${intOrNull(outcome.retryAfterMs)}
-        WHERE id=${id} AND state='attempted'`);
+        WHERE id=${id} AND state='attempted'`)
+      );
     } catch {
       writeFailed();
     }
@@ -168,27 +195,29 @@ export const NotificationHistoryRepository = {
   async next(id: string | undefined, action: NextAction, nextAt?: number) {
     if (!id) return;
     try {
-      await getDb()
-        .exec(sql`UPDATE notification_history SET next_action=${action},next_at=${intOrNull(nextAt)}
-        WHERE id=${id}`);
+      await historyDb((db) =>
+        db.exec(sql`UPDATE notification_history SET next_action=${action},next_at=${intOrNull(nextAt)}
+        WHERE id=${id}`)
+      );
     } catch {
       writeFailed();
     }
   },
   async prune(now = Date.now(), maxRows = cap) {
-    const db = getDb();
-    // Bounds the ledger without touching source queues or read receipts.
-    const expired = await db.exec(
-      sql`DELETE FROM notification_history WHERE at<${now - retention}`
-    );
-    const boundary = await db.maybeOne<{ at: number | string; id: string }>(
-      sql`SELECT at,id FROM notification_history ORDER BY at DESC,id DESC LIMIT 1 OFFSET ${Math.max(1, maxRows) - 1}`
-    );
-    const removed = boundary
-      ? await db.exec(sql`DELETE FROM notification_history WHERE at<${Number(boundary.at)}
+    return historyDb(async (db) => {
+      // Bounds the ledger without touching source queues or read receipts.
+      const expired = await db.exec(
+        sql`DELETE FROM notification_history WHERE at<${now - retention}`
+      );
+      const boundary = await db.maybeOne<{ at: number | string; id: string }>(
+        sql`SELECT at,id FROM notification_history ORDER BY at DESC,id DESC LIMIT 1 OFFSET ${Math.max(1, maxRows) - 1}`
+      );
+      const removed = boundary
+        ? await db.exec(sql`DELETE FROM notification_history WHERE at<${Number(boundary.at)}
           OR (at=${Number(boundary.at)} AND id<${boundary.id})`)
-      : { rowCount: 0 };
-    return expired.rowCount + removed.rowCount;
+        : { rowCount: 0 };
+      return expired.rowCount + removed.rowCount;
+    });
   },
   async list(input: Search, now = Date.now()) {
     const db = getDb();

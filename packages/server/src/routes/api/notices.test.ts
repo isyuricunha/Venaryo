@@ -587,9 +587,13 @@ it('shows admin-only notification evidence, deduplicated reads and paginated rec
     await expect
       .poll(async () => (await list()).counts.feed_written ?? 0)
       .toBeGreaterThan(before.counts.feed_written ?? 0);
+    await expect
+      .poll(async () => (await list()).counts.published ?? 0)
+      .toBe((before.counts.published ?? 0) + 1);
+    await expect
+      .poll(async () => (await list()).counts.read ?? 0)
+      .toBe((before.counts.read ?? 0) + 1);
     const after = await list();
-    expect(after.counts.published).toBe((before.counts.published ?? 0) + 1);
-    expect(after.counts.read).toBe((before.counts.read ?? 0) + 1);
     expect(
       after.items.some(
         (event: any) =>

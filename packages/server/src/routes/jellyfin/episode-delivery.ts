@@ -76,7 +76,7 @@ export async function deliverEpisodes(
       cycle.fail('Discord webhook unavailable');
       cycle.abandoned++;
       abandoned = true;
-      observation.id = await recordNotification({
+      observation.id = recordNotification({
         kind: 'episode',
         channel: 'webhook',
         state: 'error',
@@ -183,16 +183,16 @@ export async function deliverEpisodes(
       });
       if (changed.rowCount) {
         if (due !== null)
-          await nextNotification(observation.id, 'retry_scheduled', due);
-        else if (abandoned) await nextNotification(observation.id, 'abandoned');
+          nextNotification(observation.id, 'retry_scheduled', due);
+        else if (abandoned) nextNotification(observation.id, 'abandoned');
       }
       return;
     }
     const changed = await db.exec(finish);
     if (changed.rowCount) {
       if (due !== null)
-        await nextNotification(observation.id, 'retry_scheduled', due);
-      else if (abandoned) await nextNotification(observation.id, 'abandoned');
+        nextNotification(observation.id, 'retry_scheduled', due);
+      else if (abandoned) nextNotification(observation.id, 'abandoned');
     }
   }
 }

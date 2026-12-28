@@ -76,7 +76,7 @@ export async function updateInterest(ctx: Context, input: unknown) {
       sql`UPDATE episode_alerts SET seen=1 WHERE ${scope(ctx)} AND id=${data.alert} AND seen=0`
     );
     if (changed.rowCount)
-      await recordNotification({
+      recordNotification({
         kind: 'episode',
         channel: 'inbox',
         state: 'read',
@@ -397,7 +397,7 @@ async function checkSeries(
     if (result.rowCount) {
       cycle.alerts++;
       const expiresAt = alertCreated + 30 * 86400000;
-      await recordNotification({
+      recordNotification({
         kind: 'episode',
         channel: 'inbox',
         state: 'published',
@@ -405,7 +405,7 @@ async function checkSeries(
         expiresAt,
       });
       if (targetHash)
-        await recordNotification({
+        recordNotification({
           kind: 'episode',
           channel: 'webhook',
           state: 'queued',

@@ -69,7 +69,7 @@ router.get(
       if (res.statusCode !== 200 || !counts) return;
       for (const kind of ['notice', 'episode'] as const) {
         if (counts[kind])
-          void recordNotification({
+          recordNotification({
             kind,
             channel: 'device',
             state: 'feed_written',
@@ -106,7 +106,7 @@ router.post(
     const counts = await NoticeRepository.markAll(owner);
     for (const kind of ['notice', 'episode'] as const)
       if (counts?.[kind])
-        await recordNotification({
+        recordNotification({
           kind,
           channel: 'inbox',
           state: 'read',
@@ -124,7 +124,7 @@ router.post(
       .parse(req.body);
     const count = await NoticeRepository.mark(owner, id, revision);
     if (count)
-      await recordNotification({
+      recordNotification({
         kind: 'notice',
         channel: 'inbox',
         state: 'read',

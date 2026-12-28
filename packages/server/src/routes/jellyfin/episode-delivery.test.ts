@@ -6,6 +6,7 @@ import type { DbDriver } from '@aiostreams/core/dist/db/driver/types.js';
 import type { EpisodeCycle } from './discovery.js';
 import type { JellyfinRequestContext } from './context.js';
 import { hash } from '../../utils/catalog-digest.js';
+import { notificationHistoryObserverStatus } from '../../utils/notification-history.js';
 import { viewerDenial } from '../../viewer-policy.js';
 
 vi.mock('../../viewer-policy.js', () => ({ viewerDenial: vi.fn(() => null) }));
@@ -120,7 +121,13 @@ beforeEach(async () => {
   );
   await addProfile('a', 'first');
 });
+const historyIdle = () =>
+  vi.waitFor(
+    () => expect(notificationHistoryObserverStatus().pending).toBe(0),
+    { timeout: 5000 }
+  );
 afterEach(async () => {
+  await historyIdle();
   const { closeDb } = await import('@aiostreams/core');
   await closeDb();
   vi.unstubAllGlobals();
@@ -136,6 +143,7 @@ it('keeps a Discord deadline for fresh episodes, restarts, and other profiles sh
   vi.stubGlobal('fetch', outbound);
   await enqueue('a', 'first', 1);
   await send('a');
+  await historyIdle();
   const history = await db.one(
     'SELECT state,http_status,attempt,retry_after_ms,next_action,next_at FROM notification_history'
   );
@@ -247,6 +255,7 @@ it('emits a personal episode card through the real delivery worker', async () =>
   expect(embed.author?.name).toMatch(/alerta de episódio/i);
   expect(embed.author?.name).not.toMatch(/novidades|24 horas/i);
   expect(embed.footer?.text).toMatch(/série acompanhada/i);
+  await historyIdle();
   const receipt = await db.one(
     'SELECT kind,state,http_status,item_count FROM notification_history'
   );
@@ -335,3 +344,67 @@ it('does not send a stale opt-in when the webhook or queue row changes during lo
   spy.mockRestore();
   expect(outbound).toHaveBeenCalledTimes(0);
 }, 30000);
+
+it.skipIf(!process.env.VENARYO_EPISODE_TEST_PG_SOCKET)(
+  'a PostgreSQL ledger lock cannot delay or duplicate a delivery or a 429 queue update',
+  async () => {
+    const held = Promise.withResolvers<void>(),
+      release = Promise.withResolvers<void>();
+    const lock = db.tx(async (tx) => {
+      await tx.exec('LOCK TABLE notification_history IN ACCESS EXCLUSIVE MODE');
+      held.resolve();
+      await release.promise;
+    });
+    const outbound = vi
+      .fn()
+      .mockResolvedValueOnce(ok())
+      .mockResolvedValueOnce(limited());
+    vi.stubGlobal('fetch', outbound);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await held.promise;
+      await enqueue('a', 'first', 21);
+      await enqueue('a', 'first', 22);
+      // Both rows are due while the observer cannot access its private table.
+      const result = await Promise.race([
+        send('a'),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error('worker waited for notification history')),
+            3000
+          );
+        }),
+      ]);
+      expect(result.delivered).toBe(1);
+      expect(result.retries).toBe(1);
+      expect(outbound).toHaveBeenCalledTimes(2);
+      const rows = await db.query<{
+        id: string;
+        discord_due: number | string | null;
+        discord_attempts: number | string;
+      }>(
+        'SELECT id,discord_due,discord_attempts FROM episode_alerts ORDER BY id'
+      );
+      expect(rows[0].discord_due).toBeNull();
+      expect(Number(rows[0].discord_attempts)).toBe(1);
+      expect(Number(rows[1].discord_due)).toBe(now + 600_000);
+      expect(Number(rows[1].discord_attempts)).toBe(1);
+      // The history transaction times out locally; its lock does not affect
+      // the live queue or a later check for already-delivered episodes.
+      await historyIdle();
+      await send('a');
+      expect(outbound).toHaveBeenCalledTimes(2);
+    } finally {
+      clearTimeout(timer);
+      release.resolve();
+      await lock;
+    }
+    const { NotificationHistoryRepository } = await import('@aiostreams/core');
+    const status = await NotificationHistoryRepository.list({
+      days: 1,
+      limit: 10,
+    });
+    expect(status.writeFailures).toBeGreaterThan(0);
+  },
+  30000
+);

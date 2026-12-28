@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type {
   NotificationHistoryOutcome,
   NotificationHistoryRepository as HistoryRepo,
@@ -6,32 +7,96 @@ import { DiscordHttpError, sendDigest, type Entry } from './catalog-digest.js';
 
 type History = typeof HistoryRepo;
 type Event = Parameters<History['record']>[0];
-// A non-essential observer cannot stop production sends, receipt writes or
-// queue updates (including when the database is briefly unavailable).
-async function history(): Promise<History | undefined> {
+type Work = (repo: History) => Promise<unknown>;
+const MAX_PENDING = 256;
+const work: Work[] = [];
+let running = false;
+let scheduled = false;
+let dropped = 0;
+let failed = 0;
+
+export function notificationHistoryObserverStatus() {
+  return {
+    pending: work.length + Number(running),
+    dropped,
+    failed,
+    capacity: MAX_PENDING,
+  };
+}
+
+// Never await this queue in a delivery, read or publication path. A stuck
+// database operation accounts for one slot; there is one writer and a hard
+// cap on queued closures, all containing only fixed codes/counts/timestamps.
+// FIFO ordering ensures outcomes and retry observations follow their attempt.
+function schedule() {
+  if (scheduled || running || !work.length) return;
+  scheduled = true;
+  setImmediate(() => {
+    scheduled = false;
+    void runNext();
+  });
+}
+async function runNext() {
+  const job = work.shift();
+  if (!job) return;
+  running = true;
   try {
-    return (await import('@aiostreams/core')).NotificationHistoryRepository;
+    const { NotificationHistoryRepository: repo } =
+      await import('@aiostreams/core');
+    if (repo) await job(repo);
+    else failed = Math.min(Number.MAX_SAFE_INTEGER, failed + 1);
   } catch {
-    return undefined;
+    failed = Math.min(Number.MAX_SAFE_INTEGER, failed + 1);
+  } finally {
+    running = false;
+    schedule();
   }
 }
-export async function recordNotification(event: Event) {
-  try {
-    return await (await history())?.record(event);
-  } catch {
-    return undefined;
+function enqueue(job: Work) {
+  if (work.length + Number(running) >= MAX_PENDING) {
+    dropped = Math.min(Number.MAX_SAFE_INTEGER, dropped + 1);
+    return false;
   }
+  work.push(job);
+  schedule();
+  return true;
 }
-export async function nextNotification(
+export function recordNotification(event: Event) {
+  const id = randomUUID();
+  const at = Date.now();
+  // Do not retain a caller's object in the queue; explicitly project the only
+  // fields allowed in the operational ledger.
+  const copy: Event = {
+    kind: event.kind,
+    channel: event.channel,
+    state: event.state,
+    count: event.count,
+    attempt: event.attempt,
+    availableAt: event.availableAt,
+    expiresAt: event.expiresAt,
+    httpStatus: event.httpStatus,
+  };
+  return enqueue((repo) => repo.record(copy, at, id)) ? id : undefined;
+}
+export function nextNotification(
   id: string | undefined,
   action: 'retry_scheduled' | 'next_check' | 'abandoned',
   due?: number
 ) {
-  try {
-    await (await history())?.next(id, action, due);
-  } catch {
-    /* independent observer */
-  }
+  if (id) enqueue((repo) => repo.next(id, action, due));
+}
+function finishNotification(
+  id: string | undefined,
+  outcome: NotificationHistoryOutcome
+) {
+  if (!id) return;
+  const at = Date.now();
+  const observation: NotificationHistoryOutcome = {
+    state: outcome.state,
+    httpStatus: outcome.httpStatus,
+    retryAfterMs: outcome.retryAfterMs,
+  };
+  enqueue((repo) => repo.finish(id, observation, at));
 }
 
 type Observation = { id?: string };
@@ -53,8 +118,7 @@ export async function sendObservedDigest(
   let accepted = false,
     httpStatus: number | undefined,
     attempted = false;
-  // The ledger write happens before sendDigest starts its 8s HTTP clock.
-  obs.id = await recordNotification({
+  obs.id = recordNotification({
     kind: options.kind,
     channel: 'webhook',
     state: 'attempted',
@@ -67,13 +131,6 @@ export async function sendObservedDigest(
     httpStatus = response.status;
     return response;
   };
-  const finish = async (outcome: NotificationHistoryOutcome) => {
-    try {
-      await (await history())?.finish(obs.id, outcome);
-    } catch {
-      /* independent observer */
-    }
-  };
   try {
     const receipt = await sendDigest(
       url,
@@ -85,24 +142,25 @@ export async function sendObservedDigest(
         accepted = confirmed;
       }
     );
-    await finish({ state: accepted ? 'confirmed' : 'accepted', httpStatus });
+    finishNotification(obs.id, {
+      state: accepted ? 'confirmed' : 'accepted',
+      httpStatus,
+    });
     return receipt;
   } catch (error) {
-    {
-      const http = error instanceof DiscordHttpError ? error : undefined;
-      await finish({
-        state:
-          http?.status === 429
-            ? 'rate_limited'
-            : http || !attempted
-              ? 'error'
-              : 'ambiguous',
-        httpStatus,
-        retryAfterMs: http?.retryAfterMs,
-      });
-      if (options.kind === 'catalog' && !options.recap)
-        await nextNotification(obs.id, 'next_check');
-    }
+    const http = error instanceof DiscordHttpError ? error : undefined;
+    finishNotification(obs.id, {
+      state:
+        http?.status === 429
+          ? 'rate_limited'
+          : http || !attempted
+            ? 'error'
+            : 'ambiguous',
+      httpStatus,
+      retryAfterMs: http?.retryAfterMs,
+    });
+    if (options.kind === 'catalog' && !options.recap)
+      nextNotification(obs.id, 'next_check');
     throw error;
   }
 }

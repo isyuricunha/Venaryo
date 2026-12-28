@@ -1,6 +1,7 @@
 """Check the actual administrator history UI against an isolated local app."""
 import os
 import runpy
+import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -20,8 +21,14 @@ def main():
             for i in range(27):
                 notice = BASE["create"](admin, BASE["content"](f"private synthetic history fixture {i}"))
                 BASE["transition"](admin, notice, "publish")
-            data = BASE["req"](admin, "GET", HISTORY + "?kind=notice&limit=25")["data"]
-            assert data["counts"]["published"] == 27
+            deadline=time.monotonic()+5
+            while True:
+                data=BASE["req"](admin,"GET",HISTORY+"?kind=notice&limit=25")["data"]
+                if data["counts"].get("published")==27 and data["observer"]["pending"]==0:
+                    break
+                assert time.monotonic()<deadline,"The private observer did not finish its fixture writes"
+                time.sleep(.05)
+            assert data["observer"]["dropped"]==0 and data["observer"]["failed"]==0
             assert len(data["items"]) == 25 and data["next"]
             assert "private synthetic history fixture" not in str(data)
             browser = pw.chromium.launch(
