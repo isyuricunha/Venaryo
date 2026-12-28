@@ -199,13 +199,15 @@ export class DirectMediaSessionRepository {
       // An in-flight request must not revoke other sessions after losing its
       // own. SQLite serializes this single statement; PostgreSQL additionally
       // serializes the account's device-management transactions.
+      const now = Date.now();
       const result = await executor.exec(sql`DELETE FROM direct_media_sessions
         WHERE ${scopeOf(uuid, profileScope, current)} AND id <> ${current}
+        AND expires_at > ${now}
         ${target ?? sql``}
         AND EXISTS (
           SELECT 1 FROM direct_media_sessions AS acting
           WHERE acting.id = ${current} AND acting.uuid = ${uuid}
-            AND acting.expires_at > ${Date.now()}
+            AND acting.expires_at > ${now}
         )`);
       return result.rowCount ?? 0;
     };

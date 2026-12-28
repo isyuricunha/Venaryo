@@ -111,6 +111,18 @@ it('tracks device metadata, viewer boundaries and selective persistent revocatio
   assert(!(await sessions.touch(a, foreign, device('a', 'Foreign'), now)));
   assert(await sessions.activeFor(a, account, now));
   assert(!(await sessions.activeFor(a, foreign, now)));
+  // Simulate a last-used device that has now expired, but its row has not
+  // been reclaimed yet. Neither listing nor revocation includes this row.
+  const expired = await sessions.create(
+    account,
+    now - 90 * day - 1,
+    device('a', 'Expired device')
+  );
+  assert(!(await sessions.activeFor(expired, account, now)));
+  assert.equal(
+    await sessions.revokeForViewer(account, null, a, expired),
+    false
+  );
   const owned = await sessions.listForViewer(account, null, a, 0, 50, now);
   assert.equal(owned.total, 4);
   assert.equal(owned.sessions[0].id, a);
@@ -130,6 +142,16 @@ it('tracks device metadata, viewer boundaries and selective persistent revocatio
   assert(!(await sessions.activeFor(b, account, now)));
   assert(!(await sessions.touch(b, account, device('a', 'Replay'), now)));
   assert.equal(await sessions.revokeOthers(account, null, a), 2);
+  assert.equal(
+    await getDb().count(
+      sql`SELECT COUNT(*) FROM direct_media_sessions WHERE id = ${expired}`
+    ),
+    1
+  );
+  assert.equal(
+    (await sessions.listForViewer(account, null, a, 0, 50, now)).total,
+    1
+  );
   assert(await sessions.activeFor(a, account, now));
   assert(await sessions.activeFor(d, foreign, now));
   assert(!(await sessions.activeFor(c, account, now)));
