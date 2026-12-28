@@ -13,8 +13,11 @@ internal const val DOWNLOAD_REJECTED = "Download request rejected"
 internal fun validDownloadId(id: String) =
     id.isNotEmpty() && id.length <= 64 && id.all { it.isLetterOrDigit() || it in "-_" }
 
-internal fun validDownloadSpec(spec: DownloadSpec) =
-    validDownloadId(spec.id) && spec.files.count { it.kind == Kind.Video } == 1
+internal fun validDownloadSpec(spec: DownloadSpec): Boolean {
+    val video = spec.files.singleOrNull { it.kind == Kind.Video } ?: return false
+    return validDownloadId(spec.id) && isVideoPath(video.path) &&
+        uniqueDownloadPaths(spec.files.map { it.path } + spec.texts.map { it.path })
+}
 
 internal data class RestoredDownloads(val jobs: List<Job>, val rejectedIds: List<String>)
 

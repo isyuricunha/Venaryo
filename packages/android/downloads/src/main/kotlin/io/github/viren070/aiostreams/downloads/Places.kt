@@ -2,9 +2,13 @@ package io.github.viren070.aiostreams.downloads
 
 import java.io.File
 
-private val EXTENSIONS = setOf(
+private val VIDEO_EXTENSIONS = setOf(
     "mkv", "mp4", "m4v", "avi", "mov", "webm", "ts", "m2ts", "wmv", "flv", "mpg", "mpeg", "ogv",
-    "3gp", "srt", "vtt", "ass", "ssa", "sub", "sup", "idx", "ttml", "jpg", "jpeg", "png", "webp",
+    "3gp",
+)
+
+private val EXTENSIONS = VIDEO_EXTENSIONS + setOf(
+    "srt", "vtt", "ass", "ssa", "sub", "sup", "idx", "ttml", "jpg", "jpeg", "png", "webp",
     "avif", "json",
 )
 
@@ -26,6 +30,17 @@ internal fun place(folder: File, relative: String): File {
     }
     require(relative.substringAfterLast('.', "").lowercase() in EXTENSIONS) { "$relative is not a media file" }
     return File(folder, relative)
+}
+
+internal fun isVideoPath(path: String) = path.substringAfterLast('.', "").lowercase() in VIDEO_EXTENSIONS
+
+/** Compare the same validated relative targets case-insensitively for portable filesystems. */
+internal fun uniqueDownloadPaths(paths: List<String>): Boolean {
+    val seen = mutableSetOf<String>()
+    return paths.all { path ->
+        val target = runCatching { place(File("."), path).path.lowercase() }.getOrNull()
+        target != null && seen.add(target)
+    }
 }
 
 internal fun partOf(file: File) = File(file.parentFile, "${file.name}.part")
