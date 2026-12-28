@@ -270,7 +270,16 @@ export function VersionPickerProvider({
       const remembered = !opts.version
         ? rememberedVersion(item, startMs, base, userId)
         : undefined;
-      if (remembered?.unavailable) {
+      const canRecoverBookmark =
+        !!remembered?.timeline &&
+        !playlist &&
+        (item.Type === 'Movie' || item.Type === 'Episode') &&
+        currentHost().name === 'browser' &&
+        chosenPlayer().kind === 'app' &&
+        !!firstPartyBase(base, window.location.href) &&
+        settings.player.quality.read() === 0 &&
+        settings.failover.enabled.read();
+      if (remembered?.unavailable && !canRecoverBookmark) {
         // The earlier Continue already confirmed this source is gone.
         // Keep the resume point without automatically choosing a different cut.
         setRequest({ item, startMs, replace, playlist });
@@ -303,7 +312,11 @@ export function VersionPickerProvider({
               : latest.current.automaticAvailable,
             latest.current.startupSources,
             startMs > 0
-              ? { sourceId: last?.id, startMs: Math.round(startMs) }
+              ? {
+                  sourceId: last?.id,
+                  startMs: Math.round(startMs),
+                  timeline: remembered?.timeline,
+                }
               : undefined
           );
         }

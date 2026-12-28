@@ -1,3 +1,5 @@
+import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import type { SourceInfo } from '../jellyfin/types.js';
 
 /** Classify a descriptor already returned for this authenticated item. A
@@ -45,11 +47,94 @@ export function browserRecoveryDescriptor(source: SourceInfo): boolean {
   );
 }
 
+/** Store only a measured duration and fixed-size track role hashes. No media
+ * locators, credentials, filenames or provider text enter remembered evidence. */
+export interface ResumeEvidence {
+  readonly durationMs: number;
+  readonly roles: readonly string[];
+}
+
+function roleHashes(source: SourceInfo): string[] {
+  return (source.MediaStreams ?? [])
+    .filter((track) => track.Type === 'Audio' || track.Type === 'Subtitle')
+    .map((track) =>
+      bytesToHex(
+        sha256(
+          utf8ToBytes(
+            JSON.stringify([
+              track.Type,
+              track.Language?.trim().toLowerCase(),
+              track.Title?.trim().toLowerCase(),
+              !!track.IsForced,
+              !!track.IsHearingImpaired,
+            ])
+          )
+        )
+      )
+    );
+}
+
+export function rememberResumeEvidence(
+  source: SourceInfo
+): ResumeEvidence | undefined {
+  const durationMs = (source.RunTimeTicks ?? NaN) / 10_000;
+  if (
+    source.VenaryoSourceRuntimeVerified !== true ||
+    !browserRecoveryDescriptor(source) ||
+    !Number.isFinite(durationMs) ||
+    durationMs <= 0
+  )
+    return;
+  const roles = roleHashes(source);
+  // Without measured track facts a later source may silently change the audio
+  // or accessibility role. A legacy/unknown bookmark retains the choices UI.
+  if (!roles.length || roles.length > 128) return;
+  return { durationMs, roles };
+}
+
+export function matchesResumeEvidence(
+  source: SourceInfo,
+  evidence: ResumeEvidence,
+  positionMs: number
+): boolean {
+  // Remembered evidence may originate in an older or malformed localStorage.
+  if (
+    !Number.isFinite(evidence.durationMs) ||
+    !Number.isFinite(positionMs) ||
+    positionMs <= 0 ||
+    evidence.durationMs - positionMs <= 1000 ||
+    !Array.isArray(evidence.roles) ||
+    !evidence.roles.length ||
+    evidence.roles.length > 128 ||
+    !evidence.roles.every(
+      (role) => typeof role === 'string' && /^[a-f0-9]{64}$/.test(role)
+    )
+  )
+    return false;
+  const current = rememberResumeEvidence(source);
+  if (
+    !current ||
+    !browserRecoveryDescriptor(source) ||
+    Math.abs(current.durationMs - evidence.durationMs) > 2000 ||
+    current.durationMs - positionMs <= 1000
+  )
+    return false;
+  const roles = [...current.roles];
+  for (const expected of evidence.roles) {
+    const index = roles.indexOf(expected);
+    if (index < 0) return false;
+    roles.splice(index, 1);
+  }
+  return true;
+}
+
 export function persistentStallCandidate(
   ordered: readonly SourceInfo[],
   prior: SourceInfo,
   positionMs: number,
-  durationMs: number
+  durationMs: number,
+  /** Present only for an authenticated automatic action which captured ranks. */
+  ranked?: readonly SourceInfo[]
 ): SourceInfo | undefined {
   if (!prior.Id || !Number.isFinite(positionMs) || positionMs < 0) return;
   // At the first frame there is no position or track selection to carry.
@@ -63,10 +148,10 @@ export function persistentStallCandidate(
   const at = ordered.findIndex((source) => source.Id === prior.Id);
   const unique = (id: SourceInfo['Id']) =>
     ordered.filter((source) => source.Id === id).length === 1;
-  if (at < 0 || !unique(prior.Id)) return;
+  if ((at < 0 && !ranked) || (at >= 0 && !unique(prior.Id))) return;
   // Prepared playback descriptors may intentionally contain no locator.
   // Use only the same ID from the scoped, freshly enumerated source set.
-  const from = ordered[at];
+  const from = at >= 0 ? ordered[at] : prior;
   if (!browserRecoveryDescriptor(from)) return;
   const provenRuntime = (entry: SourceInfo) => {
     const value = (entry.RunTimeTicks ?? NaN) / 10_000;
@@ -97,10 +182,12 @@ export function persistentStallCandidate(
         ])
       );
   const expected = roles(from);
-  return ordered.slice(at + 1).find((source) => {
+  return (ranked ?? ordered.slice(at + 1)).find((source) => {
     if (
       !source.Id ||
+      source.Id === prior.Id ||
       !unique(source.Id) ||
+      !ordered.includes(source) ||
       !browserRecoveryDescriptor(source) ||
       (source.Path && from.Path && source.Path === from.Path)
     )

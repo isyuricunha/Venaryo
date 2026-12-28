@@ -36,6 +36,8 @@ interface Rescue {
   /** Absolute deadline for the recovery list and its one authorized named lookup. */
   lookupUntil?: number;
   durationMs: number;
+  ranking?: import('./venaryo-automatic').RecoveryRanking;
+  timeline?: import('./persistent-stall').ResumeEvidence;
 }
 type Handoff = { rescue: Rescue; startMs: number; playlist?: string };
 let selection:

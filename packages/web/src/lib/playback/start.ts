@@ -191,7 +191,7 @@ function race(
         next.done = true;
         if (settled) return;
         appLog('info', `start: version ${next.index + 1} failed: ${e.message}`);
-        noteFailed(itemId, next.source);
+        noteFailed(client, itemId, next.source);
         next.stream?.close();
         follow();
         decide();
@@ -251,7 +251,9 @@ export function useEngineStart(
     const rest = () =>
       queryClient
         .fetchQuery(infoOptions(itemId))
-        .then((info) => nextVersions(itemId, playableSources(info), source));
+        .then((info) =>
+          nextVersions(client, itemId, playableSources(info), source)
+        );
     const run = race(client, itemId, source, rest, setStats);
     void run.done.then((opened) =>
       setState({ for: id, opened, failed: !opened })
@@ -293,6 +295,7 @@ export function useStandby(
         .fetchQuery(infoOptions(itemId))
         .then((info) => {
           const [first, ...rest] = nextVersions(
+            client,
             itemId,
             playableSources(info),
             source

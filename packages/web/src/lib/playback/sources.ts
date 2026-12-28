@@ -1,10 +1,15 @@
 import { storedMap } from '@/lib/storage';
 import type { PlaybackInfoResponse, SourceInfo } from '@/lib/jellyfin/types';
+import {
+  rememberResumeEvidence,
+  type ResumeEvidence,
+} from './persistent-stall';
 
 export interface LastVersion {
   id: string;
   release?: string;
   service?: string;
+  timeline?: ResumeEvidence;
 }
 
 type RememberedVersion = LastVersion & { unavailable?: true };
@@ -55,6 +60,7 @@ export const lastVersionOf = (source: SourceInfo): LastVersion => ({
   id: source.Id!,
   release: source.aiostreams?.release,
   service: source.aiostreams?.service,
+  timeline: rememberResumeEvidence(source),
 });
 
 export function findVersion(

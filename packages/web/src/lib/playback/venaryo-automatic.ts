@@ -6,14 +6,73 @@ export interface VenaryoAutomaticIntent {
   readonly expiresAt: number;
   readonly sourceLimit?: number;
   readonly startupUntil?: number;
-  /** Present only for a user-initiated Continue action, never for a manual source. */
-  readonly resume?: { readonly sourceId?: string; readonly startMs: number };
+  /** A Continue or episode transition with a named preference, never a manual source. */
+  readonly resume?: {
+    readonly sourceId?: string;
+    readonly startMs: number;
+    readonly timeline?: import('./persistent-stall.js').ResumeEvidence;
+    readonly replacement?: true;
+  };
+  readonly ranking?: RecoveryRanking;
   readonly alternate?: {
     readonly sourceId: string;
     readonly startMs: number;
     readonly attempted: readonly string[];
     readonly following?: readonly string[];
   };
+}
+
+/** Snapshot of an authorized playback action, without any media URLs. */
+export interface RecoveryRanking {
+  readonly ids: readonly string[];
+  /** A no-fallback binge-group preference may not authorize unrelated versions. */
+  readonly restrict?: boolean;
+}
+
+const capturedRankings = new WeakMap<VenaryoAutomaticIntent, RecoveryRanking>();
+export function automaticRanking(owner: VenaryoAutomaticIntent) {
+  return owner.ranking ?? capturedRankings.get(owner);
+}
+
+export function captureAutomaticRanking(
+  owner: VenaryoAutomaticIntent,
+  offered: readonly { Id?: string | null }[]
+) {
+  if (automaticRanking(owner)) return;
+  const ids = uniqueOfferedIds(offered);
+  if (ids.length) capturedRankings.set(owner, { ids });
+}
+
+function uniqueOfferedIds(offered: readonly { Id?: string | null }[]) {
+  const counts = new Map<string, number>();
+  for (const { Id } of offered)
+    if (Id) counts.set(Id, (counts.get(Id) ?? 0) + 1);
+  return [...counts].filter(([, count]) => count === 1).map(([id]) => id);
+}
+
+/** Reconcile only freshly offered, unique IDs with the captured priority.
+ * A missing failed ID must not discard all remaining authorized candidates. */
+export function rankedRecoveryCandidates<T extends { Id?: string | null }>(
+  offered: readonly T[],
+  failed: string,
+  attempted: readonly string[],
+  ranking?: RecoveryRanking
+): T[] {
+  const unique = uniqueOfferedIds(offered);
+  const allowed = new Set(unique);
+  const order = ranking
+    ? [...ranking.ids, ...(ranking.restrict ? [] : unique)]
+    : unique;
+  const seen = new Set([...attempted, failed]);
+  const byId = new Map(offered.map((source) => [source.Id, source]));
+  const candidates: T[] = [];
+  for (const id of order) {
+    if (!allowed.has(id) || seen.has(id)) continue;
+    seen.add(id);
+    const source = byId.get(id);
+    if (source) candidates.push(source);
+  }
+  return candidates;
 }
 
 let pending: VenaryoAutomaticIntent | undefined;
@@ -26,13 +85,15 @@ export function stageVenaryoAutomaticIntent(
   viewer: object,
   prepareMediated = true,
   limit = DEFAULT_STARTUP_SOURCES,
-  resume?: VenaryoAutomaticIntent['resume']
+  resume?: VenaryoAutomaticIntent['resume'],
+  ranking?: RecoveryRanking
 ) {
   pending = {
     itemId,
     viewer,
     prepareMediated: !resume && prepareMediated,
     resume,
+    ranking,
     sourceLimit:
       Number.isInteger(limit) && limit >= 1 && limit <= 12
         ? limit
@@ -103,6 +164,7 @@ export function stageVenaryoStartupAlternate(
     return false;
   pending = {
     ...owner,
+    ranking: automaticRanking(owner),
     prepareMediated: false,
     expiresAt: now + HANDOFF_MS,
     alternate: {

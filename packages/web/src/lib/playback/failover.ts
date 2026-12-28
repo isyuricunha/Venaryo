@@ -5,25 +5,30 @@ import { settings } from '@/lib/settings';
 import { appLog } from '@/lib/hosts/shell/bridge';
 import { useLatest } from '@/hooks/use-latest';
 import type { PlayerState } from './controller';
-import { createVersionFailureCache } from './version-failure-cache';
+import { scopedVersionFailures } from './version-failure-cache';
 import { createAutomaticTerminalFailover } from './automatic-terminal-failover';
 
 /** Buffering this long while playing counts as the version failing. */
 const STALL_MS = 15_000;
 
 /** Temporary observations for automatic selection only; manual choices are never blocked. */
-const failed = createVersionFailureCache();
+const observations = scopedVersionFailures();
 
-export function noteFailed(itemId: string, source: SourceInfo): void {
-  if (source.Id) failed.note(itemId, source.Id);
+export function noteFailed(
+  viewer: object,
+  itemId: string,
+  source: SourceInfo
+): void {
+  if (source.Id) observations(viewer).note(itemId, source.Id);
 }
 
-export function noteStarted(itemId: string): void {
-  failed.clear(itemId);
+export function noteStarted(viewer: object, itemId: string): void {
+  observations(viewer).clear(itemId);
 }
 
 /** The versions after `source` in the list that haven't failed here, to fail over to. */
 export function nextVersions(
+  viewer: object,
   itemId: string,
   versions: SourceInfo[],
   source: SourceInfo
@@ -32,7 +37,9 @@ export function nextVersions(
   if (at < 0) return [];
   return versions
     .slice(at + 1)
-    .filter((v) => v.Id !== source.Id && !failed.has(itemId, v.Id!));
+    .filter(
+      (v) => v.Id !== source.Id && !observations(viewer).has(itemId, v.Id!)
+    );
 }
 
 interface Retry {

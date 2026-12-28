@@ -9,17 +9,39 @@ Play picks the first ranked version when no preference exists. An explicit
 profile, administrator or legacy choice to open the picker still wins; manual
 selection remains available even when automatic playback is enabled.
 
-If an authenticated named lookup no longer offers the last version and still
-has other playable choices, **Other versions** opens the list at the original
-bookmark. Nothing starts until the viewer picks a version. Later Continue/Watch
-actions for that unavailable version open the list rather than repeating the
-named lookup. The stale marker belongs to that viewer, server, title and saved
-version; opening a copied URL or choosing a version manually cannot set it.
-Successfully playing a version replaces the viewer's remembered entry.
-If the old version returns in the picker, choosing it explicitly opens a
-fresh named lookup, even at the same bookmark and address. For live TV, a
-channel change with a known unavailable version opens choices while leaving
-the current channel playing until the viewer picks a replacement.
+If an authenticated named lookup no longer offers the last version, a scoped
+browser Continue action may automatically choose another freshly offered source
+at the original bookmark. It requires the earlier successfully played version's
+verified runtime and known audio/subtitle role facts. Remembered evidence is
+stored locally by viewer, server and title (finite duration and fixed-size
+track-role hashes, no media URLs or credentials). The replacement must match
+those facts in both the new ranked list and its own fresh named response. Equal
+catalog duration alone is not evidence. When evidence is absent, incompatible,
+or expires with the action, **Other versions** preserves the bookmark and
+nothing starts until the viewer chooses. Previously remembered entries without
+measured evidence continue to use the choices flow. The stale marker belongs to
+that viewer, server, title and saved version; opening a copied URL or choosing a
+version manually cannot set it. Successfully playing a version replaces the
+remembered entry. If the old version returns in the picker, choosing it
+explicitly opens a fresh named lookup even at the same bookmark and address.
+For live TV, a channel change with a known unavailable version opens choices
+while leaving the current channel playing until the viewer picks a replacement.
+
+For same-origin browser **Next episode** and **Previous episode** actions without
+a playlist, the existing carried binge-group version remains the first choice.
+If it fails or vanishes, the new episode owns its own bounded automatic action.
+The viewer's first-version fallback policy continues to determine whether
+versions outside the binge group are eligible. Captured ordered IDs are
+reconciled against each freshly authenticated version list; duplicate IDs and
+already attempted versions never start again in that action. A disappearing
+failed source does not discard every remaining eligible source. A replacement
+that goes missing before its renderer opens consumes an attempt and keeps the
+same recovery deadlines and timeline restrictions rather than beginning a new
+action. When its remaining candidates cannot be proven compatible, the viewer
+can open the versions at the preserved bookmark. Explicit
+versions, copied links, live TV, external/native clients, party queues and local
+downloads retain their existing routes. Short-lived client failure observations
+are scoped to the viewer/server session rather than a process-wide title ID.
 
 Automatic remux preparation is negotiated separately. The authenticated web
 client may request it for movies, and for episodes only when the server also
@@ -34,7 +56,7 @@ playback lifetime. If preparation is declined, native playback remains available
 
 Continue keeps its saved position and remembered source without requesting
 fresh unnamed preparation. A later source change must meet the timeline checks
-below. Explicitly selected sources, playlists, external players, and manually
+above and below. Explicitly selected sources, playlists, external players, and manually
 chosen quality do not enter automatic stall switching. Live channels use their
 own reconnect policy. A replacement is named, and only an exact, single-use
 in-memory handoff may carry the remaining automatic startup budget to that

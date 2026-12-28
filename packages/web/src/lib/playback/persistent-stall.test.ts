@@ -6,6 +6,8 @@ import type { SourceInfo } from '../jellyfin/types.js';
 import {
   browserRecoveryDescriptor,
   exactRecoverySource,
+  rememberResumeEvidence,
+  matchesResumeEvidence,
   nextLiveCandidate,
   persistentStallCandidate,
   scopedVersionLookup,
@@ -294,4 +296,74 @@ test('track order can change but the available roles must match', () => {
     persistentStallCandidate([first, other], first, 1000, 40000),
     undefined
   );
+});
+
+test('owned ranked recovery can keep a measured bookmark even when the old version vanished', () => {
+  assert.equal(persistentStallCandidate([next], prior, 8000, 40000), undefined);
+  assert.equal(
+    persistentStallCandidate([next], prior, 8000, 40000, [next]),
+    next
+  );
+  const changed = source('two', { RunTimeTicks: 500_000_000 });
+  assert.equal(
+    persistentStallCandidate([changed], prior, 8000, 40000, [changed]),
+    undefined
+  );
+  assert.equal(
+    persistentStallCandidate([next, next], prior, 8000, 40000, [next]),
+    undefined
+  );
+  assert.equal(
+    persistentStallCandidate([], prior, 8000, 40000, [next]),
+    undefined
+  );
+});
+test('remembered recovery checks verified runtime and track roles without storing private locators', () => {
+  const audio = {
+    Type: 'Audio' as const,
+    Language: 'por',
+    Title: 'Portuguese',
+    Index: 1,
+  };
+  const pt = source('a', {
+    MediaStreams: [audio],
+    Path: 'https://example.test/hidden?token=secret',
+  });
+  const proof = rememberResumeEvidence(pt)!;
+  assert.ok(proof.roles[0].match(/^[a-f0-9]{64}$/));
+  assert.ok(
+    !JSON.stringify(proof).includes('Portuguese') &&
+      !JSON.stringify(proof).includes('secret')
+  );
+  const compatible = source('b', { MediaStreams: [{ ...audio, Index: 4 }] });
+  assert.equal(matchesResumeEvidence(compatible, proof, 8000), true);
+  assert.equal(
+    matchesResumeEvidence(
+      { ...compatible, VenaryoSourceRuntimeVerified: undefined },
+      proof,
+      8000
+    ),
+    false
+  );
+  assert.equal(
+    matchesResumeEvidence(
+      { ...compatible, RunTimeTicks: 800_000_000 },
+      proof,
+      8000
+    ),
+    false
+  );
+  assert.equal(
+    matchesResumeEvidence(
+      { ...compatible, MediaStreams: [{ ...audio, Language: 'eng' }] },
+      proof,
+      8000
+    ),
+    false
+  );
+  assert.equal(
+    matchesResumeEvidence(compatible, { ...proof, roles: ['bogus'] }, 8000),
+    false
+  );
+  assert.equal(rememberResumeEvidence({ ...pt, MediaStreams: [] }), undefined);
 });

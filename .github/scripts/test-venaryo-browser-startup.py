@@ -23,6 +23,7 @@ DIST = Path(os.environ.get("QA_DIST", "packages/web/dist")).resolve()
 ITEM = "ab" * 16
 VIEWER = "aa" * 16
 SERIES = "bc" * 16
+NEXT_EPISODE = "bd" * 16
 GRANT = "cc" * 16
 SESSION = "00000000-0000-4000-8000-000000000111"
 OFFER = "00000000-0000-4000-8000-000000000222"
@@ -68,6 +69,7 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
     opening_media = []
     opening_activity = []
     remembered_exists = False
+    remembered_verified = False
     remembered_requests = []
     remembered_reads = []
     repairs = []
@@ -78,6 +80,8 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
     ranked_episode_capability = False
     ranked_status = 503
     ranked_missing = False
+    ranked_navigation = False
+    ranked_refreshes = []
     ranked_missing_reads = []
     quota_reads = []
     quota_retry_after = 2
@@ -229,7 +233,7 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                 return web.Response(status=ranked_status, headers={"Cache-Control": "no-store"})
             if path.endswith(("/slow", "/bad3", "/bad4", "/bad5")):
                 return web.Response(status=503, headers={"Cache-Control": "no-store"})
-            return web.FileResponse(clip.parent / "ranked-av.mp4", headers={"Content-Type":"video/mp4"})
+            return web.FileResponse(clip.parent / ("navigation-av.mp4" if ranked_navigation else "ranked-av.mp4"), headers={"Content-Type":"video/mp4"})
         if remembered_version and path in ("/media/native", "/media/next", "/media/invalid"):
             remembered_reads.append(path.rsplit("/", 1)[1])
             return web.FileResponse(clip.parent / "ranked-av.mp4", headers={"Content-Type":"video/mp4", "Cache-Control":"no-store"})
@@ -362,7 +366,10 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                 def version(case):
                     return {"Id":SOURCES[case], "Name":case, "Type":"Default",
                             "Container":"mp4", "Protocol":"Http", "Path":origin+"/media/"+case,
-                            "SupportsDirectPlay":True, "RunTimeTicks":40_000_000, "MediaStreams":[]}
+                            "SupportsDirectPlay":True, "RunTimeTicks":40_000_000, "MediaStreams":[],
+                            **({"VenaryoSourceRuntimeVerified":True,"IsRemote":True,
+                                "MediaStreams":[{"Type":"Audio","Language":"eng" if case=="native" else "por","Codec":"aac","Index":1,"IsDefault":True}]}
+                               if remembered_verified else {})}
                 cases = ([NAMES[requested]] if requested and (requested != SOURCES["invalid"] or remembered_exists)
                          else ["invalid", "next"] if remembered_exists else ["native", "next"])
                 return web.json_response({"PlaySessionId":"remembered-session", "MediaSources":[version(case) for case in cases]})
@@ -435,13 +442,19 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                     return {"Id":SOURCES[case],"VenaryoOfferId":"offer-"+case,"Name":case,"Type":"Default","Protocol":"Http",
                             "Container":"mp4","IsRemote":True,"SupportsDirectPlay":True,
                             "SupportsTranscoding":False,"Path":origin+"/media/"+case,
-                            "RunTimeTicks":40_000_000,"MediaStreams":[]}
-                if ranked_missing:
+                            "RunTimeTicks":400_000_000 if ranked_navigation else 40_000_000,"MediaStreams":[],
+                            **({"aiostreams":{"id":SOURCES[case],"bingeGroup":"fixture-group" if case in ("next","slow") else "other"}} if ranked_navigation else {})}
+                if ranked_navigation:
+                    cases = ["slow","next"] if not requested else [NAMES[requested]]
+                elif ranked_missing:
                     # A fails. B was ranked but is gone when opened; the named
                     # response contains A and C, not a substitute for B.
                     if requested == SOURCES["slow"]:
                         ranked_missing_reads.append(len(ranked_reads))
                         cases = ["invalid","next"]
+                    elif not requested and ranked_missing_reads:
+                        ranked_refreshes.append(True)
+                        cases = ["next"]   # both failed and vanished IDs disappeared from the refreshed rankings
                     else:
                         cases = ["invalid","slow","next"] if not requested else [NAMES[requested]]
                 else:
@@ -676,11 +689,21 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
             return web.json_response({"VenaryoAutomaticMediated": ranked_capability if ranked_startup else True, **({"VenaryoAutomaticMediatedEpisodes": True} if ranked_episode_capability else {}), "VenaryoWebHls": True, "VenaryoDirectRelay": True, **({"VenaryoAudioRepair":True} if audio_repair else {})})
         if path == "/Users/Me":
             return web.json_response({"Id": VIEWER, "Name": "Fixture", "Configuration": ({"SubtitleMode": "None"} if optional_subtitle_off else {}), "Policy": {}})
+        if ranked_navigation and path == f"/Shows/{SERIES}/Episodes":
+            return web.json_response({"Items":[
+                {**TITLE,"Type":"Episode","SeriesId":SERIES,"IndexNumber":1,"ParentIndexNumber":1},
+                {**TITLE,"Id":NEXT_EPISODE,"Type":"Episode","SeriesId":SERIES,"IndexNumber":2,"ParentIndexNumber":1}
+            ],"TotalRecordCount":2})
         if ranked_startup and path == "/Shows/NextUp":
             return web.json_response({"Items":[{**TITLE,"Type":"Episode","SeriesId":SERIES,"IndexNumber":1,"ParentIndexNumber":1}],"TotalRecordCount":1})
         if path.endswith("/Items") and req.query.get("Ids"):
             dto = TITLE
-            if ranked_startup:
+            if ranked_navigation:
+                requested_item = req.query.get("Ids")
+                dto = ({**TITLE,"Id":SERIES,"Type":"Series"} if requested_item==SERIES else
+                       {**TITLE,"Id":requested_item,"Type":"Episode","SeriesId":SERIES,
+                        "IndexNumber":2 if requested_item==NEXT_EPISODE else 1,"ParentIndexNumber":1})
+            elif ranked_startup:
                 dto = ({**TITLE,"Id":SERIES,"Type":"Series"} if req.query.get("Ids")==SERIES else {**TITLE,"Type":ranked_kind})
             elif remembered_version:
                 dto = {**TITLE, "UserData":{"PlaybackPositionTicks":20_000_000}}
@@ -902,6 +925,30 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                 await page.wait_for_function("()=>{let v=document.querySelector('video'); return v?.currentTime>2.15&&v.videoWidth>0&&v.webkitAudioDecodedByteCount>0}", timeout=12000)
                 assert remembered_requests.count(SOURCES["invalid"]) == before + 1
                 assert page.url == route and set(remembered_reads) == {"invalid"}
+                await returned.close()
+
+                # Learn exact playback evidence from a successful prior open.
+                # An incompatible audio track is first in the refreshed list;
+                # actual compatible AAC playback must resume at its bookmark.
+                remembered_verified = True
+                remembered_exists = True
+                verified = await browser.new_context()
+                await verified.add_init_script(init_script)
+                await verified.add_init_script(seed())
+                page = await verified.new_page()
+                await page.goto(origin + "/jellyfin/web/#/item/" + ITEM)
+                await page.locator(resume_button).first.click(timeout=12000)
+                await page.wait_for_function("()=>{let v=document.querySelector('video'); return v?.currentTime>2.15&&v.videoWidth>0&&v.webkitAudioDecodedByteCount>0}", timeout=12000)
+                await page.wait_for_function("(key)=>Object.values(JSON.parse(localStorage.getItem(key)||'{}')).some(v=>v.timeline?.roles?.length)", arg=scoped)
+                remembered_exists = False
+                remembered_reads.clear()
+                await page.goto(origin + "/jellyfin/web/#/item/" + ITEM)
+                await page.reload(wait_until="domcontentloaded")
+                await page.locator(resume_button).first.click(timeout=12000)
+                await page.wait_for_function("(id)=>location.hash.includes('source='+id)&&(()=>{let v=document.querySelector('video');return v?.currentTime>2.15&&v.videoWidth>0&&v.webkitAudioDecodedByteCount>0})()", arg=SOURCES["next"], timeout=12000)
+                assert set(remembered_reads) == {"next"}, remembered_reads
+                assert not await page.locator('[data-ui="versions-list"]').count()
+                print("Verified measured remembered playback auto-recovered at 2 seconds; mismatched audio never opened.",flush=True)
                 await browser.close()
                 print("Verified: the missing remembered source preserved the bookmark across choices, did not change a healthy version, and could be explicitly reopened on the exact same route when it returned.", flush=True)
                 return
@@ -1042,6 +1089,7 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                 await page.locator('button[data-venaryo-automatic="native"]').first.click(timeout=10000)
                 await page.wait_for_function("(id)=>location.hash.includes('source='+id) && Array.from(document.querySelectorAll('video')).some(v=>v.currentTime>.3 && v.videoWidth && v.webkitAudioDecodedByteCount>0)",arg=SOURCES["next"],timeout=20000)
                 assert ranked_missing_reads and "/media/invalid" in ranked_reads[:ranked_missing_reads[0]]
+                assert ranked_refreshes, "recovery did not reconcile the refreshed ranking"
                 assert "/media/invalid" not in ranked_reads[ranked_missing_reads[0]:] and "/media/slow" not in ranked_reads,ranked_reads
                 await poll(lambda: bool(events("next","/Attempt")))
                 assert events("next","/Attempt")[-1]["Selection"]["Ordinal"] == 3
@@ -1148,6 +1196,26 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                 await poll(lambda:bool(events("invalid","/Attempt")))
                 assert events("invalid","/Attempt")[-1]["Selection"]["Kind"] == "manual"
                 print("Verified explicit picker reports manual selection.",flush=True)
+                await context.close()
+                context = await browser.new_context()
+                await context.add_init_script(init_script)
+                ranked_navigation, ranked_capability, ranked_kind = True, False, "Episode"
+                ranked_status = 503
+                ranked_reads.clear()
+                reports.clear()
+                page = await launch(play("next"))
+                decoded = "(()=>{let v=document.querySelector('video');return v?.currentTime>.15&&v.videoWidth>0&&v.webkitAudioDecodedByteCount>0})()"
+                await page.wait_for_function(decoded, timeout=12000)
+                await page.locator('button[data-name="next"]:enabled').first.wait_for(state="attached",timeout=8000)
+                await page.keyboard.press("Shift+N")
+                await page.wait_for_function("([id,source])=>location.hash.includes(id)&&location.hash.includes('source='+source)&&"+decoded, arg=[NEXT_EPISODE,SOURCES["next"]], timeout=18000)
+                assert "/media/slow" in ranked_reads and "/media/next" in ranked_reads
+                await poll(lambda:any(kind=="/Attempt" and body.get("ItemId")==NEXT_EPISODE and body.get("Selection",{}).get("Kind")=="automatic-alternate" for kind,body in reports))
+                print("Verified next episode carried the preferred version; after its 503 the alternate decoded.",flush=True)
+                await page.locator('button[data-name="previous"]:enabled').first.wait_for(state="attached",timeout=8000)
+                await page.keyboard.press("Shift+P")
+                await page.wait_for_function("([id,source])=>location.hash.includes(id)&&location.hash.includes('source='+source)&&"+decoded, arg=[ITEM,SOURCES["next"]], timeout=18000)
+                print("Verified previous episode returned to real video/AAC playback.",flush=True)
                 await browser.close()
                 return
             if prepared_expired_retry:
@@ -1777,6 +1845,9 @@ if __name__ == "__main__":
                 "-c:v","libx264","-pix_fmt","yuv420p","-g","12","-c:a","aac","-b:a","96k",
                 "-movflags","+faststart",str(tmp/"ranked-av.mp4"),
             ],check=True)
+        if args.ranked_startup:
+            subprocess.run(["ffmpeg","-v","error","-stream_loop","9","-i",str(tmp/"ranked-av.mp4"),
+                "-c","copy","-t","40","-movflags","+faststart",str(tmp/"navigation-av.mp4")], check=True)
         if args.retry_after_deadline:
             subprocess.run(["ffmpeg","-v","error","-i",str(tmp/"ranked-av.mp4"),"-c","copy","-f","hls","-hls_time","1","-hls_playlist_type","vod","-hls_segment_filename",str(tmp/"retry%d.ts"),str(tmp/"manual-retry.m3u8")], check=True)
         if args.opening_progress:

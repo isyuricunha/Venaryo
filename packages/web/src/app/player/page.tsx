@@ -46,6 +46,8 @@ import { nextVersions, noteStarted, noteFailed } from '@/lib/playback/failover';
 import {
   browserRecoveryDescriptor,
   exactRecoverySource,
+  matchesResumeEvidence,
+  rememberResumeEvidence,
   nextLiveCandidate,
   persistentStallCandidate,
   scopedVersionLookup,
@@ -79,6 +81,9 @@ import {
   type AutomaticVenaryoHlsPlayback,
 } from '@/lib/playback/venaryo-hls';
 import {
+  automaticRanking,
+  captureAutomaticRanking,
+  rankedRecoveryCandidates,
   makeVenaryoNativeRetry,
   makeVenaryoStartupTransition,
   matchesAutomaticStartup,
@@ -613,15 +618,13 @@ function PlayerSession({
         if (!playing) return;
         const info = await queryClient.fetchQuery(infoOptions(itemId));
         const ordered = playableSources(info);
-        if (!ordered.some((entry) => entry.Id === playing.source.Id)) return;
-        const remaining = nextVersions(itemId, ordered, playing.source)
-          .map((x) => x.Id)
-          .filter(
-            (id): id is string =>
-              !!id &&
-              !venaryoAutomatic?.alternate?.attempted.includes(id) &&
-              ordered.filter((other) => other.Id === id).length === 1
-          );
+        if (!venaryoAutomatic || !playing.source.Id) return;
+        const remaining = rankedRecoveryCandidates(
+          ordered,
+          playing.source.Id,
+          venaryoAutomatic.alternate?.attempted ?? [],
+          automaticRanking(venaryoAutomatic)
+        ).map((entry) => entry.Id!);
         return remaining.length
           ? { id: remaining[0], following: remaining.slice(1) }
           : undefined;
@@ -687,6 +690,10 @@ function PlayerSession({
     lookupWindow,
     enabled: native && !local && useRankedList,
   });
+  React.useEffect(() => {
+    if (automaticSelection && venaryoAutomatic && listed.data)
+      captureAutomaticRanking(venaryoAutomatic, playableSources(listed.data));
+  }, [automaticSelection, venaryoAutomatic, listed.data]);
   const named = explicit || playableSources(listed.data)[0]?.Id || undefined;
   const info = usePlaybackInfo(itemId, {
     sourceId: named,
@@ -792,13 +799,24 @@ function PlayerSession({
       : undefined);
   // The scoped continuation of an HTTP preparation is still a named HTTP
   // source, not a finder for a different renderer or an unrelated version.
+  const resumeTimeline =
+    startMs > 0
+      ? (rescue?.timeline ??
+        (automaticSelection &&
+        (venaryoAutomatic?.alternate || venaryoAutomatic?.resume?.replacement)
+          ? venaryoAutomatic?.resume?.timeline
+          : undefined))
+      : undefined;
   const source =
-    preparedRetry &&
-    selectedSource &&
-    (selectedSource.IsInfiniteStream ||
-      selectedSource.Type === 'Placeholder' ||
-      selectedSource.aiostreams?.ytId ||
-      streamsFromEngine(selectedSource))
+    (selectedSource &&
+      resumeTimeline &&
+      !matchesResumeEvidence(selectedSource, resumeTimeline, startMs)) ||
+    (preparedRetry &&
+      selectedSource &&
+      (selectedSource.IsInfiniteStream ||
+        selectedSource.Type === 'Placeholder' ||
+        selectedSource.aiostreams?.ytId ||
+        streamsFromEngine(selectedSource)))
       ? undefined
       : selectedSource;
   const channel = item.data?.Type === 'TvChannel';
@@ -840,53 +858,138 @@ function PlayerSession({
     if (missingRemembered && playbackNow() === missingRemembered)
       lastVersions.markUnavailable(itemId, client.base, user.Id!, sourceId);
   }, [missingRemembered, itemId, client.base, user.Id, sourceId]);
-  const handledMissing = React.useRef<VenaryoAutomaticIntent | undefined>(
-    undefined
-  );
+  const orphanIntent =
+    selectedByUser &&
+    venaryoAutomatic &&
+    (startMs === 0 || venaryoAutomatic.resume?.timeline)
+      ? venaryoAutomatic
+      : undefined;
+  const orphanRescue =
+    rescue?.automatic && !rescue.paused && (startMs === 0 || rescue.timeline)
+      ? rescue
+      : undefined;
+  const orphanOwner = orphanIntent ?? orphanRescue;
+  const handledMissing = React.useRef<object | undefined>(undefined);
+  const [findingAlternate, setFindingAlternate] = React.useState(false);
+  const latestOrphanLookup = useLatest({ queryClient, infoOptions });
+  const hasNamedReply = !!info.data;
   React.useEffect(() => {
     if (
       !missing ||
       !native ||
-      !startupOwner ||
+      !orphanOwner ||
       !named ||
       mini ||
-      !info.data ||
-      handledMissing.current === startupOwner ||
-      playbackNow()?.venaryoAutomatic !== startupOwner ||
+      !hasNamedReply ||
+      handledMissing.current === orphanOwner ||
+      playbackNow() !== activePlayback ||
       !settings.failover.enabled.read() ||
       settings.player.quality.read() !== 0
     )
       return;
-    handledMissing.current = startupOwner;
-    // This source vanished before it had a renderer. Only the exact Play
-    // action may advance through its previous rankings; never use the first
-    // unrelated entry from a named response. Each following ID is opened
-    // with a fresh authenticated named read and consumes the existing budget.
-    const ranked = playableSources(listed.data);
-    const from = ranked.findIndex((s) => s.Id === named);
-    const ids =
-      startupOwner.alternate?.following ??
-      (from >= 0
-        ? ranked
-            .slice(from + 1)
-            .map((s) => s.Id)
-            .filter(
-              (id): id is string =>
-                !!id && ranked.filter((s) => s.Id === id).length === 1
+    handledMissing.current = orphanOwner;
+    const timeline = orphanIntent?.resume?.timeline ?? orphanRescue?.timeline;
+    const ranking = orphanIntent
+      ? automaticRanking(orphanIntent)
+      : orphanRescue?.ranking;
+    const attempted = [
+      ...new Set([
+        ...(orphanIntent?.alternate?.attempted ??
+          orphanRescue?.attempted ??
+          []),
+        named,
+      ]),
+    ];
+    const limit = orphanIntent?.sourceLimit ?? orphanRescue?.limit ?? 6;
+    if (attempted.length >= limit) return;
+    const deadline = Math.min(
+      orphanIntent?.startupUntil ?? orphanRescue?.startupUntil ?? Infinity,
+      orphanRescue?.lookupUntil ?? Infinity
+    );
+    let current = true;
+    const owns = () =>
+      current &&
+      playbackNow() === activePlayback &&
+      settings.failover.enabled.read() &&
+      settings.player.quality.read() === 0 &&
+      canDispatchOpening(deadline);
+    const lookup = latestOrphanLookup.current;
+    setFindingAlternate(true);
+    // A named lookup is not a ranked list. Reconcile a fresh authenticated
+    // full list with the captured priorities; never open a returned URL here.
+    void scopedVersionLookup(
+      owns,
+      async () => {
+        const fresh = playableSources(
+          await lookup.queryClient.fetchQuery({
+            ...lookup.infoOptions(itemId, undefined, { full: startMs > 0 }),
+            // Use the existing server decision about cache freshness; a
+            // shared React Query result may otherwise be several minutes old.
+            staleTime: 0,
+          })
+        );
+        const candidates = rankedRecoveryCandidates(
+          fresh,
+          named,
+          attempted,
+          ranking
+        );
+        return (
+          startMs > 0
+            ? candidates.filter(
+                (entry) =>
+                  timeline && matchesResumeEvidence(entry, timeline, startMs)
+              )
+            : candidates
+        ).map((entry) => entry.Id!);
+      },
+      ([id, ...others]) => {
+        if (!id) return false;
+        if (orphanIntent) {
+          if (
+            !stageVenaryoStartupAlternate(
+              orphanIntent,
+              named,
+              id,
+              startMs,
+              others
             )
-        : []);
-    const [id, ...others] = ids;
-    if (id && stageVenaryoStartupAlternate(startupOwner, named, id, 0, others))
-      playOn({ itemId, sourceId: id, startMs: 0 });
+          )
+            return false;
+          playOn({ itemId, sourceId: id, startMs });
+        } else if (orphanRescue) {
+          // Preserve the original recovery budget and verified timeline after
+          // a selected replacement itself vanished before opening.
+          playOn({ itemId, sourceId: id, startMs }, 'automatic-failover', {
+            ...orphanRescue,
+            attempted,
+          });
+        } else return false;
+        return true;
+      },
+      undefined,
+      Math.min(12_000, openingTimeLeft(deadline))
+    ).finally(() => {
+      if (current) setFindingAlternate(false);
+    });
+    return () => {
+      current = false;
+      setFindingAlternate(false);
+      // Do not cancel a query shared by the details screen.
+    };
   }, [
     missing,
     native,
-    startupOwner,
+    orphanOwner,
+    orphanIntent,
+    orphanRescue,
+    activePlayback,
     named,
     mini,
-    info.data,
-    listed.data,
+    hasNamedReply,
     itemId,
+    startMs,
+    latestOrphanLookup,
   ]);
   const zap = useZap(item.data, channel);
   const youTubeId = playing ? undefined : source?.aiostreams?.ytId;
@@ -1020,6 +1123,7 @@ function PlayerSession({
       (!item.data && item.isLoading) ||
       (useRankedList && listed.isLoading) ||
       info.isLoading ||
+      findingAlternate ||
       playback.isLoading ||
       picks.isLoading ||
       youTube.isLoading ||
@@ -1038,8 +1142,7 @@ function PlayerSession({
   const needsChoices =
     !loading &&
     !!item.data &&
-    (openingExpired ||
-      (!!(sourceId || namedOverride) && !source && !rescue && !startupOwner));
+    (openingExpired || (!!(sourceId || namedOverride || named) && !source));
   const failure = needsChoices ? (
     <NamedChoiceFailure
       item={item.data!}
@@ -1064,7 +1167,7 @@ function PlayerSession({
           hidden={!!playing && !covered}
           status={
             engine.status ??
-            (!sourceId && !playing && loading
+            ((findingAlternate || !sourceId) && !playing && loading
               ? t`Finding a version…`
               : undefined)
           }
@@ -1355,7 +1458,7 @@ function useNextVersion(
       !!stalled ||
       (startMs > 0 &&
         (!!intent || prior?.automatic === true || !owner.sourceId));
-    if (!stalled) noteFailed(item.Id!, source);
+    if (!stalled) noteFailed(client, item.Id!, source);
     return scopedVersionLookup(
       owns,
       async () => {
@@ -1374,9 +1477,13 @@ function useNextVersion(
               )
             : await query();
         const ordered = playableSources(info);
-        const remaining = nextVersions(item.Id!, ordered, source).filter(
-          (entry) => entry.Id && !attempted.includes(entry.Id)
-        );
+        const automatic = !!intent || prior?.automatic === true;
+        const ranking = intent ? automaticRanking(intent) : prior?.ranking;
+        const remaining = automatic
+          ? rankedRecoveryCandidates(ordered, source.Id!, attempted, ranking)
+          : nextVersions(client, item.Id!, ordered, source).filter(
+              (entry) => entry.Id && !attempted.includes(entry.Id)
+            );
         return matchTimeline
           ? persistentStallCandidate(
               ordered.filter(
@@ -1384,7 +1491,8 @@ function useNextVersion(
               ),
               source,
               startMs,
-              runtime
+              runtime,
+              automatic ? remaining : undefined
             )
           : remaining[0];
       },
@@ -1403,6 +1511,13 @@ function useNextVersion(
             attempted,
             limit,
             durationMs: runtime,
+            ranking: intent ? automaticRanking(intent) : prior?.ranking,
+            timeline:
+              startMs > 0
+                ? (prior?.timeline ??
+                  intent?.resume?.timeline ??
+                  rememberResumeEvidence(source))
+                : undefined,
             startupUntil,
             lookupUntil,
             automatic:
@@ -2133,7 +2248,7 @@ function Player({
   React.useEffect(() => {
     if (started) {
       played.current = true;
-      noteStarted(item.Id!);
+      noteStarted(client, item.Id!);
     }
   }, [started, item.Id]);
   const segments = useShownSegments(

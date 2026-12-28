@@ -1,7 +1,10 @@
 /* eslint-disable lingui/no-unlocalized-strings -- test identities */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createVersionFailureCache } from './version-failure-cache.js';
+import {
+  createVersionFailureCache,
+  scopedVersionFailures,
+} from './version-failure-cache.js';
 test('observations expire without another source starting and remain scoped to an item', () => {
   let now = 1000;
   const cache = createVersionFailureCache(() => now, 100);
@@ -28,4 +31,20 @@ test('bounded storage never grows indefinitely', () => {
   for (let i = 0; i < 129; i++) cache.note('128', String(i));
   assert(!cache.has('128', '0'));
   assert(cache.has('128', '128'));
+});
+
+test('an identical item and version never inherit another viewer/server failure', () => {
+  let now = 0;
+  const scoped = scopedVersionFailures(() => now, 100);
+  const viewerA = {};
+  const viewerB = {};
+  scoped(viewerA).note('item', 'source');
+  assert(scoped(viewerA).has('item', 'source'));
+  assert(!scoped(viewerB).has('item', 'source'));
+  assert(!scoped({}).has('item', 'source'));
+  scoped(viewerB).note('item', 'source');
+  scoped(viewerA).clear('item');
+  assert(scoped(viewerB).has('item', 'source'));
+  now = 100;
+  assert(!scoped(viewerB).has('item', 'source'));
 });

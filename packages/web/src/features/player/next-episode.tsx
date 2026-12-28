@@ -4,6 +4,7 @@ import React from 'react';
 import { toast } from 'sonner';
 import { useQueryClient } from '@tanstack/react-query';
 import { useSession } from '@/lib/jellyfin/session';
+import { useServerInfo } from '@/lib/jellyfin/server-info';
 import { currentHost } from '@/lib/hosts';
 import { usePlaybackInfoOptions } from '@/lib/jellyfin/playback-info';
 import { usePlaylistName, useUpNext, type UpNext } from '@/lib/playlists';
@@ -20,8 +21,13 @@ import { versionsPath } from '@/lib/paths';
 import {
   listVersionsFromPlayer,
   playOn as moveOn,
+  playbackNow,
 } from '@/lib/playback/session';
-import { playableSources } from '@/lib/playback/sources';
+import { lastVersions, playableSources } from '@/lib/playback/sources';
+import { matchesResumeEvidence } from '@/lib/playback/persistent-stall';
+import { chosenPlayer } from '@/lib/playback/player-choice';
+import { firstPartyBase } from '@/lib/playback/venaryo-hls';
+import { stageVenaryoAutomaticIntent } from '@/lib/playback/venaryo-automatic';
 import { playerUrl, requiredHeaders } from '@/lib/playback/stream';
 import { openFromEngine, streamsFromEngine } from '@/lib/playback/start';
 import type { EngineStream } from '@/lib/streams';
@@ -174,7 +180,8 @@ export function useUpNextPrompt({
   /** The playlist it was started from. */
   playlist?: string;
 }) {
-  const { client } = useSession();
+  const { client, user } = useSession();
+  const { startupSources } = useServerInfo();
   const queryClient = useQueryClient();
   const infoOptions = usePlaybackInfoOptions();
   const downloaded = useFindDownloaded();
@@ -219,7 +226,8 @@ export function useUpNextPrompt({
 
   const leaving = React.useRef(false);
   // The latest press wins; a lookup it overtook is dropped when it lands.
-  const wanted = React.useRef<string | null>(null);
+  const wanted = React.useRef<{ key: string } | null>(null);
+  const latestSession = useLatest({ client, userId: user.Id });
   /** `previous`, `next`, or the id of a title picked from a list. */
   const [loading, setLoading] = React.useState<string | null>(null);
   const playOne = React.useCallback(
@@ -230,8 +238,15 @@ export function useUpNextPrompt({
         else group.play(target, playlist);
         return true;
       }
-      if (wanted.current === key) return true;
-      wanted.current = key;
+      if (wanted.current?.key === key) return true;
+      const action = { key };
+      wanted.current = action;
+      const owner = playbackNow();
+      const owns = () =>
+        wanted.current === action &&
+        playbackNow() === owner &&
+        latestSession.current.client === client &&
+        latestSession.current.userId === user.Id;
       const go = (sourceId: string) =>
         moveOn({
           itemId: target.Id!,
@@ -254,14 +269,103 @@ export function useUpNextPrompt({
       });
       try {
         const info = await queryClient.fetchQuery(infoOptions(target.Id!));
-        if (wanted.current !== key) return true;
+        if (!owns()) return true;
+        let offers = playableSources(info);
+        const position = resumeMs(target);
+        const last =
+          position > 0
+            ? lastVersions.get(target.Id!, client.base, user.Id!)
+            : undefined;
+        let version = carryOn(offers, source, fallbackFirst);
+        // A browser episode transition is an owned automatic action, not a
+        // manual selection of the carried version. Respect binge-only mode.
+        const automatic =
+          !playlist &&
+          !owner?.mini &&
+          target.Type === 'Episode' &&
+          currentHost().name === 'browser' &&
+          chosenPlayer().kind === 'app' &&
+          !!firstPartyBase(client.base, window.location.href) &&
+          settings.player.quality.read() === 0 &&
+          settings.failover.enabled.read();
+        if (automatic && last) {
+          const exact = offers.filter((entry) => entry.Id === last.id);
+          if (exact.length === 1 && !last.unavailable) version = exact[0];
+          else if (last.timeline) {
+            // A full list is needed to establish a replacement's own media
+            // facts, not the shared episode duration in a compact list.
+            const full = playableSources(
+              await queryClient.fetchQuery(
+                infoOptions(target.Id!, undefined, { full: true })
+              )
+            );
+            if (!owns()) return true;
+            offers = full;
+            const carried = carryOn(full, source, fallbackFirst);
+            const matches = full.filter(
+              (entry) =>
+                entry.Id &&
+                full.filter((other) => other.Id === entry.Id).length === 1 &&
+                matchesResumeEvidence(entry, last.timeline!, position)
+            );
+            // Revalidate the named response too; an offer may rotate its URL.
+            version =
+              carried && matches.includes(carried)
+                ? carried
+                : fallbackFirst
+                  ? matches[0]
+                  : undefined;
+          } else version = undefined;
+        }
+        if (
+          !version?.Id ||
+          (automatic &&
+            offers.filter((entry) => entry.Id === version!.Id).length !== 1)
+        ) {
+          leaving.current = true;
+          listVersionsFromPlayer(versionsPath(target, playlist));
+          return true;
+        }
+        if (
+          automatic &&
+          offers.filter((entry) => entry.Id === version!.Id).length === 1
+        ) {
+          const bunch = version.aiostreams?.bingeGroup;
+          const ranked = offers.filter(
+            (entry) =>
+              fallbackFirst ||
+              (bunch && entry.aiostreams?.bingeGroup === bunch) ||
+              entry.Id === version!.Id
+          );
+          stageVenaryoAutomaticIntent(
+            target.Id!,
+            client,
+            false,
+            startupSources,
+            {
+              sourceId: version.Id,
+              startMs: Math.round(position),
+              timeline: last?.timeline,
+              ...(last?.timeline &&
+                last.id !== version.Id && {
+                  replacement: true,
+                }),
+            },
+            {
+              ids: [
+                version.Id,
+                ...ranked.flatMap((entry) => (entry.Id ? [entry.Id] : [])),
+              ],
+              restrict: !fallbackFirst,
+            }
+          );
+        }
         leaving.current = true;
-        const version = carryOn(playableSources(info), source, fallbackFirst);
-        if (version) go(version.Id!);
-        else listVersionsFromPlayer(versionsPath(target, playlist));
+        go(version.Id);
         return true;
       } catch {
-        if (wanted.current !== key) return true;
+        if (!owns()) return true;
+        leaving.current = false;
         toast.error(
           playlist
             ? t`Could not find versions of that title`
@@ -269,14 +373,25 @@ export function useUpNextPrompt({
         );
         return false;
       } finally {
-        if (wanted.current === key) {
+        if (wanted.current === action) {
           wanted.current = null;
           setLoading(null);
           dismissNotice();
         }
       }
     },
-    [queryClient, infoOptions, source, fallbackFirst, group, downloaded]
+    [
+      queryClient,
+      infoOptions,
+      source,
+      fallbackFirst,
+      group,
+      downloaded,
+      client,
+      user.Id,
+      startupSources,
+      latestSession,
+    ]
   );
   React.useEffect(() => dismissNotice, []);
   const playNext = React.useCallback(

@@ -2,6 +2,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  automaticRanking,
+  captureAutomaticRanking,
+  rankedRecoveryCandidates,
   makeVenaryoNativeRetry,
   makeVenaryoStartupTransition,
   matchesAutomaticStartup,
@@ -518,5 +521,70 @@ test('alternate handoff is single-use and bound to target, position, deadline an
       0
     ),
     false
+  );
+});
+
+test('a ranked action can advance after the current source disappears or ranks rotate', () => {
+  stageVenaryoAutomaticIntent(selection.itemId, viewer, false, 6);
+  const owner = takeVenaryoAutomaticIntent(selection)!;
+  captureAutomaticRanking(owner, [{ Id: 'a' }, { Id: 'b' }, { Id: 'c' }]);
+  captureAutomaticRanking(owner, [{ Id: 'different' }]);
+  const fresh = ['c', 'b', 'd', 'dup', 'dup'].map((Id) => ({ Id }));
+  assert.deepEqual(
+    rankedRecoveryCandidates(fresh, 'a', [], automaticRanking(owner)).map(
+      (x) => x.Id
+    ),
+    ['b', 'c', 'd']
+  );
+  assert.equal(
+    stageVenaryoStartupAlternate(owner, 'a', 'b', 0, ['c', 'd']),
+    true
+  );
+  const next = takeVenaryoAutomaticIntent({ ...selection, sourceId: 'b' })!;
+  assert.deepEqual(automaticRanking(next)?.ids, ['a', 'b', 'c']);
+  assert.deepEqual(
+    rankedRecoveryCandidates(fresh, 'b', ['a'], automaticRanking(next)).map(
+      (x) => x.Id
+    ),
+    ['c', 'd']
+  );
+});
+
+test('a named next episode gets bounded automatic identity without overriding the binge-only preference', () => {
+  const rank = { ids: ['b', 'c'], restrict: true };
+  stageVenaryoAutomaticIntent(
+    selection.itemId,
+    viewer,
+    false,
+    6,
+    { sourceId: 'b', startMs: 0 },
+    rank
+  );
+  assert.equal(
+    takeVenaryoAutomaticIntent({ ...selection, sourceId: 'a' }),
+    undefined
+  );
+  stageVenaryoAutomaticIntent(
+    selection.itemId,
+    viewer,
+    false,
+    6,
+    { sourceId: 'b', startMs: 0 },
+    rank
+  );
+  const current = takeVenaryoAutomaticIntent({ ...selection, sourceId: 'b' })!;
+  assert.ok(current);
+  assert.deepEqual(
+    rankedRecoveryCandidates(
+      [{ Id: 'a' }, { Id: 'c' }],
+      'b',
+      [],
+      automaticRanking(current)
+    ),
+    [{ Id: 'c' }]
+  );
+  assert.deepEqual(
+    rankedRecoveryCandidates([{ Id: 'a' }], 'b', [], automaticRanking(current)),
+    []
   );
 });

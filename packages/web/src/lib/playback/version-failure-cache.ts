@@ -33,3 +33,19 @@ export function createVersionFailureCache(now = Date.now, ttlMs = 60_000) {
     },
   };
 }
+
+/** A client object is replaced when the viewer or server session changes. */
+export function scopedVersionFailures(now = Date.now, ttlMs = 60_000) {
+  const scopes = new WeakMap<
+    object,
+    ReturnType<typeof createVersionFailureCache>
+  >();
+  return (viewer: object) => {
+    let cache = scopes.get(viewer);
+    if (!cache) {
+      cache = createVersionFailureCache(now, ttlMs);
+      scopes.set(viewer, cache);
+    }
+    return cache;
+  };
+}
