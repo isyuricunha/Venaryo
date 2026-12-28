@@ -239,11 +239,7 @@ export function buildEmbeds(cards: Card[], recap: boolean, now = Date.now()) {
   const list = [...cards].sort((a, b) => releaseOrder(b) - releaseOrder(a));
   const mode = recap ? 'ÚLTIMAS 24 HORAS' : 'NOVIDADES DO CATÁLOGO';
   const banner =
-    'VENARYO · ' +
-    mode +
-    ' · ' +
-    list.length +
-    (list.length === 1 ? ' item' : ' itens');
+    mode + ' · ' + list.length + (list.length === 1 ? ' item' : ' itens');
   const footer = recap
     ? 'Datas informadas pelos catálogos'
     : 'Atualização do catálogo';
