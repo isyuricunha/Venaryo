@@ -57,6 +57,10 @@ import {
   downloadVersionKey,
 } from './venaryo-distinct-versions.js';
 import { downloadHeaderScope } from './venaryo-download-header-scope.js';
+import {
+  issueDownloadScope,
+  verifyDownloadScope,
+} from './venaryo-download-scope.js';
 import { discoveryResponse } from './venaryo-discovery-progress.js';
 import type { DiscoveryObserver } from '@aiostreams/core';
 import { advertisesVenaryoPlayback } from './venaryo-native.js';
@@ -500,14 +504,25 @@ async function playbackInfo(req: Request, res: Response) {
     const record = records[i];
     // Stored-media enrichment can update the selected record after dedup.
     // The issued key must attest the descriptor actually returned below.
-    if (downloads?.keys.has(record))
+    if (downloads?.keys.has(record)) {
+      const key = downloadVersionKey(
+        appConfig.bootstrap.secretKey,
+        [loc.ctx.scope(), loc.ctx.userId, loc.itemId],
+        record
+      );
+      const scope = issueDownloadScope(
+        appConfig.bootstrap.secretKey,
+        { ...loc.ctx, itemId: loc.itemId },
+        loc.ctx.scope(),
+        memo.createdAt,
+        record.msid,
+        key
+      );
       Object.assign(source, {
-        VenaryoDownloadKey: downloadVersionKey(
-          appConfig.bootstrap.secretKey,
-          [loc.ctx.scope(), loc.ctx.userId, loc.itemId],
-          record
-        ),
+        VenaryoDownloadKey: key,
+        ...(scope && { VenaryoDownloadScope: scope }),
       });
+    }
     const id = mediated.get(records[i]);
     return id ? projectHeaderMediatedSource(source, id) : source;
   });
@@ -553,15 +568,33 @@ async function exactDownloadSource(
   loc: Located,
   key: string
 ): Promise<MediaSourceRecord | undefined> {
-  const memo = loc.memo;
   if (
     !req.jf ||
-    !memo ||
     !loc.requestedMsid ||
     !/^[a-f0-9]{64}$/.test(key) ||
     (loc.descriptor.k !== 'movie' && loc.descriptor.k !== 'episode') ||
     param(req, 'itemId').replace(/-/g, '').toLowerCase() !== loc.itemId
   )
+    return undefined;
+  const ticket = qs(req, 'VenaryoDownloadScope');
+  const scope =
+    ticket === undefined
+      ? loc.ctx.scope()
+      : verifyDownloadScope(
+          appConfig.bootstrap.secretKey,
+          { ...loc.ctx, itemId: loc.itemId },
+          ticket,
+          loc.requestedMsid,
+          key
+        );
+  if (!scope) return undefined;
+  // Only the original authenticated, signed scope may differ from this
+  // native request. No scan or generic play-session fallback.
+  const memo =
+    scope === loc.ctx.scope()
+      ? loc.memo
+      : await readPlaybackMemo(loc.ctx, loc.itemId, scope);
+  if (!memo || memo.uuid !== loc.ctx.uuid || memo.itemId !== loc.itemId)
     return undefined;
   const retained = memo.sources.find((s) => s.msid === loc.requestedMsid);
   const source =
@@ -573,7 +606,7 @@ async function exactDownloadSource(
     source.live ||
     downloadVersionKey(
       appConfig.bootstrap.secretKey,
-      [loc.ctx.scope(), loc.ctx.userId, loc.itemId],
+      [scope, loc.ctx.userId, loc.itemId],
       source
     ) !== key
   )
@@ -582,12 +615,9 @@ async function exactDownloadSource(
   // version's subtitle routes and pointer available past the normal cap.
   if (!retained) {
     memo.sources.push(source);
-    await writePlaybackMemo(
-      memo,
-      loc.ctx.scope(),
-      loc.ctx.profile.id || undefined
-    );
+    await writePlaybackMemo(memo, scope, loc.ctx.profile.id || undefined);
   }
+  loc.memo = memo;
   return source;
 }
 
@@ -616,28 +646,35 @@ async function chooseFile(req: Request, res: Response) {
   const exactKey = qs(req, 'VenaryoDownloadKey');
   if (exactKey !== undefined)
     observeDownloadHandoff(req, res, 'choose-file', true);
+  if (exactKey === undefined && qs(req, 'VenaryoDownloadScope') !== undefined) {
+    res.status(404).json({ Message: 'No playable stream' });
+    return;
+  }
   if (exactKey !== undefined && !req.jf) {
     res.status(401).json({ Message: 'Authentication required' });
     return;
   }
   const loc = await locate(req, param(req, 'itemId'));
   const files = bodyOf(req).Files;
-  const memo =
-    loc && Array.isArray(files)
-      ? exactKey !== undefined
-        ? loc.memo
-        : await ensureMemo(loc)
-      : null;
-  if (!loc || !memo || !Array.isArray(files)) {
+  if (!loc || !Array.isArray(files)) {
     res.status(404).json({ Message: 'Item not found' });
     return;
   }
-  const source =
-    exactKey !== undefined
-      ? await exactDownloadSource(req, loc, exactKey)
-      : pickSource(memo, loc.requestedMsid);
-  if (exactKey !== undefined && !source) {
-    res.status(404).json({ Message: 'No playable stream' });
+  let memo: PlaybackMemo | null;
+  let source: MediaSourceRecord | undefined;
+  if (exactKey !== undefined) {
+    source = await exactDownloadSource(req, loc, exactKey);
+    memo = loc.memo;
+    if (!source || !memo) {
+      res.status(404).json({ Message: 'No playable stream' });
+      return;
+    }
+  } else {
+    memo = await ensureMemo(loc);
+    source = memo ? pickSource(memo, loc.requestedMsid) : undefined;
+  }
+  if (!memo) {
+    res.status(404).json({ Message: 'Item not found' });
     return;
   }
   const index = await chooseReleaseFile(
@@ -661,6 +698,14 @@ async function streamHandler(req: Request, res: Response, isPlayback = false) {
   if (download)
     observeDownloadHandoff(req, res, 'resolve', exactKey !== undefined);
   try {
+    if (
+      download &&
+      exactKey === undefined &&
+      qs(req, 'VenaryoDownloadScope') !== undefined
+    ) {
+      res.status(404).json({ Message: 'No playable stream' });
+      return;
+    }
     if (exactKey !== undefined && !req.jf) {
       res.status(401).json({ Message: 'Authentication required' });
       return;

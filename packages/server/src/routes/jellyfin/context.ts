@@ -80,6 +80,9 @@ export interface JellyfinRequestContext {
   ownerEngine(): Promise<AIOStreams>;
   /** Playback memos are keyed by this, so a config change never reuses them. */
   scope(): string;
+  /** Committed viewer and inherited-config witness. Server-only; absent
+   * when the relationship cannot be verified. */
+  configurationRevision?: string;
   /** Metas fetched while serving this request, keyed `type|id`. */
   metas: Map<string, Promise<ParsedMeta | null>>;
   /** The libraries, resolved once per request; one cache read per catalog. */
@@ -98,6 +101,7 @@ interface CachedConfig {
   /** As saved, for variants to patch before the sync and validation. */
   stored: UserData;
   revision: string;
+  configurationRevision?: string;
   loadedAt: number;
 }
 const CONFIG_TTL = 300;
@@ -129,10 +133,22 @@ function sendConfigBusy(res: Response, error: JellyfinConfigBusyError): void {
     .json({ Message: error.message });
 }
 
+type ConfigRevisionState = NonNullable<
+  Awaited<ReturnType<typeof UserRepository.getConfigRevisionWithParent>>
+>;
+
+function revisionKey(state: ConfigRevisionState): string {
+  return state.parentUuid
+    ? getSimpleTextHash(
+        JSON.stringify([state.revision, state.parentUuid, state.parentRevision])
+      )
+    : state.revision;
+}
+
 async function loadConfig(
   uuid: string,
   encryptedPassword: string,
-  revision: string
+  state: ConfigRevisionState
 ): Promise<CachedConfig | null> {
   const dec = decryptString(encryptedPassword);
   if (!dec.success || dec.data == null) return null;
@@ -156,7 +172,15 @@ async function loadConfig(
   return {
     userData: await syncAndValidate(userData),
     stored,
-    revision,
+    revision: revisionKey(state),
+    // Legacy rows with mismatched inheritance metadata retain ordinary
+    // playback, but cannot issue a signed cross-variant scope.
+    configurationRevision:
+      state.revision &&
+      (stored.parentConfig?.uuid ?? null) === state.parentUuid &&
+      (!state.parentUuid || state.parentRevision)
+        ? revisionKey(state)
+        : undefined,
     loadedAt: Date.now(),
   };
 }
@@ -208,18 +232,21 @@ export async function resolveConfigEntry(
   const passwordKey = getSimpleTextHash(encryptedPassword);
   for (let attempt = 0; attempt < CONFIG_READ_ATTEMPTS; attempt++) {
     // Sessions must consult the committed revision before using a local cache.
-    const revision = await UserRepository.getConfigRevision(uuid);
-    if (revision === null) return null;
+    const state = await UserRepository.getConfigRevisionWithParent(uuid);
+    if (state === null) return null;
+    const revision = revisionKey(state);
     const key = `${uuid}|${revision}|${passwordKey}`;
     const current = await configCache.get(key).catch(() => undefined);
     if (current && Date.now() - current.loadedAt <= CONFIG_TTL * 1000)
       return current;
     let pending = inFlight.get(key);
     if (!pending) {
-      pending = loadConfig(uuid, encryptedPassword, revision)
+      pending = loadConfig(uuid, encryptedPassword, state)
         .then(async (loaded) => {
-          // A read spanning a write proves neither valid nor invalid credentials.
-          if ((await UserRepository.getConfigRevision(uuid)) !== revision)
+          // A read spanning a child or parent write proves neither valid nor invalid credentials.
+          const current =
+            await UserRepository.getConfigRevisionWithParent(uuid);
+          if (!current || revisionKey(current) !== revision)
             return CONFIG_CHANGED;
           if (loaded)
             void configCache
@@ -657,6 +684,7 @@ async function buildContext(
     views: getViews,
     leafEvidence: getLeafEvidence,
     scope: () => (scope ??= memoScope(finalUserData, entry.revision)),
+    configurationRevision: entry.configurationRevision,
   };
 }
 

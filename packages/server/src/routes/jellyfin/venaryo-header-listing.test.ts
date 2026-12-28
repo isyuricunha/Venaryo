@@ -52,7 +52,8 @@ const fixture = vi.hoisted(() => {
     profile: { id: 'viewer' },
     client: { name: 'AIOStreams Web' },
     baseUrl: 'https://player.example.test',
-    scope: () => 'fixture-scope',
+    scope: () => 'a1'.repeat(32),
+    configurationRevision: 'fixture-revision',
     userData: {},
   };
   return {
@@ -168,7 +169,10 @@ vi.mock('./preferences.js', () => ({
   storedPreferences: async () => undefined,
 }));
 vi.mock('./resolve.js', () => ({
-  readPlaybackMemo: async () => fixture.memo,
+  readPlaybackMemo: async (_ctx: unknown, _item: string, scope?: string) =>
+    scope === undefined || scope === fixture.ctx.scope()
+      ? fixture.memo
+      : undefined,
   resolvePlayback: async (
     _ctx: unknown,
     _descriptor: unknown,
@@ -510,7 +514,16 @@ describe('download listing and authenticated resolver handoff', () => {
     app.use(express.json());
     app.use((req, _res, next) => {
       const viewer = req.get('X-Fixture-Viewer');
-      if (viewer) req.jf = { ...fixture.ctx, userId: viewer } as typeof req.jf;
+      if (viewer)
+        req.jf = {
+          ...fixture.ctx,
+          userId: viewer,
+          scope: req.get('X-Fixture-Native')
+            ? () => 'b2'.repeat(32)
+            : fixture.ctx.scope,
+          configurationRevision:
+            req.get('X-Fixture-Revision') ?? fixture.ctx.configurationRevision,
+        } as typeof req.jf;
       next();
     });
     app.use(router);
@@ -541,6 +554,7 @@ describe('download listing and authenticated resolver handoff', () => {
           ETag: string;
           Path: string;
           VenaryoDownloadKey?: string;
+          VenaryoDownloadScope?: string;
         }[];
       };
     };
@@ -550,10 +564,12 @@ describe('download listing and authenticated resolver handoff', () => {
       status: number,
       location?: string,
       auth: Record<string, string> = viewer,
-      scope?: string
+      scope?: string,
+      ticket?: string
     ) => {
       const query = new URLSearchParams({ MediaSourceId: id });
       if (key !== undefined) query.set('VenaryoDownloadKey', key);
+      if (ticket !== undefined) query.set('VenaryoDownloadScope', ticket);
       const r = await fetch(
         root + '/Items/' + fixture.item + '/Download?' + query,
         {
@@ -629,6 +645,79 @@ describe('download listing and authenticated resolver handoff', () => {
       ]);
       expect(JSON.stringify(observed)).not.toContain('fixture-private');
       expect(JSON.stringify(observed)).not.toContain(first.VenaryoDownloadKey);
+      // A native User-Agent can activate a different configuration variant;
+      // resolve only the original signed memo, not an arbitrary other scope.
+      const native = { ...viewer, 'X-Fixture-Native': '1' };
+      expect(first.VenaryoDownloadScope).toMatch(/^v1\./);
+      await redirect(
+        first.Id,
+        first.VenaryoDownloadKey,
+        404,
+        undefined,
+        native
+      );
+      await redirect(
+        first.Id,
+        first.VenaryoDownloadKey,
+        302,
+        protectedSource.url,
+        native,
+        downloadHeaderScope(protectedSource as unknown as MediaSourceRecord),
+        first.VenaryoDownloadScope
+      );
+      await redirect(
+        first.Id,
+        first.VenaryoDownloadKey,
+        404,
+        undefined,
+        { ...native, 'X-Fixture-Revision': 'changed-parent-revision' },
+        undefined,
+        first.VenaryoDownloadScope
+      );
+      await redirect(
+        first.Id,
+        first.VenaryoDownloadKey,
+        404,
+        undefined,
+        { ...native, 'X-Fixture-Viewer': 'viewer-two' },
+        undefined,
+        first.VenaryoDownloadScope
+      );
+      await redirect(
+        second.Id,
+        second.VenaryoDownloadKey,
+        404,
+        undefined,
+        native,
+        undefined,
+        first.VenaryoDownloadScope
+      );
+      await redirect(
+        first.Id,
+        first.VenaryoDownloadKey,
+        404,
+        undefined,
+        native,
+        undefined,
+        first.VenaryoDownloadScope + '0'
+      );
+      const select = new URLSearchParams({
+        MediaSourceId: first.Id,
+        VenaryoDownloadKey: first.VenaryoDownloadKey!,
+        VenaryoDownloadScope: first.VenaryoDownloadScope!,
+      });
+      const chosen = await fetch(
+        root + '/Items/' + fixture.item + '/ChooseFile?' + select,
+        {
+          method: 'POST',
+          headers: native,
+          body: JSON.stringify({
+            Files: [{ Name: 'fixture.mp4', Size: 1024 }],
+          }),
+        }
+      );
+      expect(chosen.status).toBe(200);
+      await chosen.body?.cancel();
       const legacy = await post({
         ...body,
         VenaryoDistinctHttpVersions: false,

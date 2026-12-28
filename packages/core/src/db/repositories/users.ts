@@ -453,6 +453,30 @@ export class UserRepository {
     return row?.config_revision ?? null;
   }
 
+  /** One committed read covers the child and its live source configuration.
+   * A missing/disabled parent cannot authorize a cross-variant download. */
+  static async getConfigRevisionWithParent(uuid: string): Promise<{
+    revision: string;
+    parentUuid: string | null;
+    parentRevision: string | null;
+  } | null> {
+    return (
+      (await getDb().maybeOne<{
+        revision: string;
+        parentUuid: string | null;
+        parentRevision: string | null;
+      }>(
+        sql`SELECT child.config_revision AS revision,
+              child.parent_uuid AS "parentUuid",
+              parent.config_revision AS "parentRevision"
+              FROM users AS child
+              LEFT JOIN users AS parent
+                ON parent.uuid = child.parent_uuid AND parent.legacy_disabled = 0
+              WHERE child.uuid = ${uuid} AND child.legacy_disabled = 0`
+      )) ?? null
+    );
+  }
+
   /** Rotate only the stored lock that was verified by the session and PIN check. */
   static async replaceProfilePin(
     uuid: string,
