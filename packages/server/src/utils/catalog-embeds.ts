@@ -99,7 +99,16 @@ function link(card: Card) {
   return href;
 }
 
-function details(card: Card) {
+function details(card: Card, personal: boolean) {
+  // Followed-episode delivery puts the complete show name in title and the
+  // episode marker in subtitle. These are not synthesized catalog titles.
+  if (personal)
+    return {
+      title: safe(card.title, 128) || FALLBACK_TITLE,
+      detail: 'Episódio',
+      short: '',
+    };
+
   // The catalog appends this marker after the show name. Parse it before
   // clipping the name, so long titles cannot displace the episode identity.
   const split = card.title.lastIndexOf('·');
@@ -128,9 +137,14 @@ function details(card: Card) {
   };
 }
 
-function subtitle(card: Card, item: ReturnType<typeof details>) {
+function subtitle(
+  card: Card,
+  item: ReturnType<typeof details>,
+  personal: boolean
+) {
   const value = safe(card.subtitle ?? '', 140);
   if (!value) return;
+  if (personal) return value;
   const fold = (s: string) =>
     s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
   const normalized = fold(value);
@@ -158,11 +172,11 @@ function subtitle(card: Card, item: ReturnType<typeof details>) {
 const linked = (text: string, href?: string) =>
   href ? '[' + text + '](' + href + ')' : text;
 
-function individual(cards: Card[], budget: number) {
+function individual(cards: Card[], budget: number, personal: boolean) {
   const used = new Set<string>();
   const notes: (string | undefined)[] = [];
   const embeds: Embed[] = cards.map((card) => {
-    const item = details(card);
+    const item = details(card, personal);
     const href = link(card);
     // Discord hides all but the first embed with the same URL. Some catalog
     // entries legitimately link to the same show instead of individual episodes.
@@ -176,7 +190,7 @@ function individual(cards: Card[], budget: number) {
       thumbnail: artwork(card.poster),
     };
     budget -= embed.title.length + embed.description.length;
-    notes.push(subtitle(card, item));
+    notes.push(subtitle(card, item, personal));
     return embed;
   });
   for (const [i, note] of notes.entries()) {
@@ -187,7 +201,7 @@ function individual(cards: Card[], budget: number) {
   return { embeds, shown: embeds.length };
 }
 
-function grouped(cards: Card[], budget: number) {
+function grouped(cards: Card[], budget: number, personal: boolean) {
   const groups = (Object.keys(styles) as Card['category'][]).map(
     (category) => ({
       category,
@@ -203,9 +217,10 @@ function grouped(cards: Card[], budget: number) {
     for (const group of groups) {
       const card = group.cards[i];
       if (!card) continue;
-      const item = details(card);
+      const item = details(card, personal);
       const name = [item.title, item.short].filter(Boolean).join(' · ');
-      const line = '• ' + linked(name, link(card));
+      const note = personal ? subtitle(card, item, personal) : undefined;
+      const line = '• ' + linked(name, link(card)) + (note ? ' · ' + note : '');
       let page = group.pages.at(-1);
       const addPage =
         !page || page.description.length + 1 + line.length > MAX_DESCRIPTION;
@@ -258,12 +273,13 @@ export function buildEmbeds(
     : recap
       ? 'Datas informadas pelos catálogos'
       : 'Atualização do catálogo';
-  const omitted = (n: number) => 'Mais ' + n + ' no catálogo · ';
+  const omitted = (n: number) =>
+    'Mais ' + n + (personal ? ' alertas · ' : ' no catálogo · ');
   const budget = MAX_TEXT - banner.length - footer.length;
   const { embeds, shown } =
     list.length <= MAX_EMBEDS
-      ? individual(list, budget)
-      : grouped(list, budget - omitted(list.length).length);
+      ? individual(list, budget, personal)
+      : grouped(list, budget - omitted(list.length).length, personal);
 
   embeds[0].author = { name: banner };
   const last = embeds[embeds.length - 1];
