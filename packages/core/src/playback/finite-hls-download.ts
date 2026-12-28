@@ -668,6 +668,7 @@ export async function packageFiniteHlsVod(
     if (signal.aborted) throw aborted();
   };
   let bytesFetched = 0;
+  let bytesReserved = 0;
   let segmentsAttempted = 0;
   let segmentsDone = 0;
   let segmentsTotal = 0;
@@ -686,7 +687,7 @@ export async function packageFiniteHlsVod(
   };
   async function fetchBounded(url: URL, kind: HlsFetchKind) {
     checkAbort();
-    const remaining = limits.maxTotalBytes - bytesFetched;
+    const remaining = limits.maxTotalBytes - bytesFetched - bytesReserved;
     const maxBytes = Math.min(
       kind === 'playlist' ? limits.maxPlaylistBytes : limits.maxSegmentBytes,
       remaining
@@ -719,21 +720,24 @@ export async function packageFiniteHlsVod(
           error.code === 'invalid-media' ||
           error.code === 'unsupported-playlist'
         )
-          bytesFetched += maxBytes;
+          bytesReserved += maxBytes;
         throw error;
       }
       return fail('transport');
     }
     if (requestSignal.aborted) throw requestAbort();
-    if (!(result.body instanceof Uint8Array) || !result.body.byteLength)
-      fail('invalid-media');
-    if (result.body.byteLength > maxBytes) fail('limit');
-    // Failed MIME/playlist/media validation still consumed transport bytes.
-    bytesFetched += result.body.byteLength;
+    // Validate the transport scope even when the returned body is unusable:
+    // an authorization/policy violation can never become a sibling fallback.
     const finalUrl = authorizedUrl(result.finalUrl, allowed);
     if (url.protocol === 'https:' && finalUrl.protocol === 'http:')
       fail('unsafe-uri');
     const type = headersafeType(result.contentType);
+    if (!(result.body instanceof Uint8Array) || !result.body.byteLength)
+      fail('invalid-media');
+    if (result.body.byteLength > maxBytes) fail('limit');
+    // Failed MIME/playlist/media validation still consumed transport bytes.
+    // Only confirmed received bytes are emitted as progress.
+    bytesFetched += result.body.byteLength;
     if (kind === 'playlist' ? !playlistType(type) : !mediaType(type))
       fail('invalid-media');
     return { bytes: result.body, finalUrl };

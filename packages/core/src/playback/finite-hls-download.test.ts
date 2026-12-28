@@ -764,3 +764,81 @@ it('shares concurrent artifact disposal, retries failure and stays idempotent af
     await rm(root, { recursive: true, force: true });
   }
 });
+
+it('reports actual observed bytes while reserving budget for unmeasured failed fetches', async () => {
+  const { root, temporary } = await setup();
+  try {
+    const master = masterPlaylist('/first.m3u8', '/second.m3u8', '/third.m3u8');
+    const broken = '#EXTM3U\n';
+    const progress: HlsDownloadProgress[] = [];
+    const maximums: number[] = [];
+    const total = 512;
+    await assert.rejects(
+      packageFiniteHlsVod(
+        options(
+          temporary,
+          async (url, opt) => {
+            maximums.push(opt.maxBytes);
+            if (url.pathname === '/index.m3u8') return playlist(url, master);
+            if (url.pathname === '/first.m3u8')
+              throw new HlsDownloadError('invalid-media');
+            return playlist(url, broken);
+          },
+          {
+            limits: { ...limits, maxPlaylistBytes: 256, maxTotalBytes: total },
+            onProgress: (event) => progress.push(event),
+          }
+        )
+      ),
+      errorCode('unsupported-playlist')
+    );
+    const masterBytes = Buffer.byteLength(master);
+    assert.deepEqual(
+      progress.map((event) => event.bytes),
+      [0, masterBytes, masterBytes, masterBytes + Buffer.byteLength(broken)]
+    );
+    assert.deepEqual(maximums, [
+      256,
+      256,
+      total - masterBytes - 256,
+      total - masterBytes - 256 - Buffer.byteLength(broken),
+    ]);
+    assert.deepEqual(await readdir(temporary), []);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('checks returned final URL authorization and downgrade before empty body fallback', async () => {
+  const { root, temporary } = await setup();
+  try {
+    for (const finalUrl of [
+      'https://unapproved.invalid/first.m3u8',
+      'http://fixture.invalid/first.m3u8',
+    ]) {
+      const requested: string[] = [];
+      await assert.rejects(
+        packageFiniteHlsVod(
+          options(
+            temporary,
+            async (url) => {
+              requested.push(url.pathname);
+              if (url.pathname === '/index.m3u8')
+                return playlist(
+                  url,
+                  masterPlaylist('/first.m3u8', '/next.m3u8')
+                );
+              return { finalUrl, body: Buffer.alloc(0) };
+            },
+            { authorizedOrigins: [origin, 'http://fixture.invalid'] }
+          )
+        ),
+        errorCode('unsafe-uri')
+      );
+      assert.deepEqual(requested, ['/index.m3u8', '/first.m3u8']);
+      assert.deepEqual(await readdir(temporary), []);
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
