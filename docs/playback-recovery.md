@@ -47,8 +47,11 @@ ordered IDs are
 reconciled against each authenticated version list; duplicate IDs and
 already attempted versions never start again in that action. An eligible cached
 list is reused without new discovery. Only when it has no compatible candidate
-does automatic recovery make one explicit discovery refresh, within the same
-attempt and time budgets. A canceled or expired lookup cannot initiate it. A disappearing
+does automatic recovery request fresh discovery, within the same attempt and
+time budgets. All unopened automatic handoffs share one refresh budget; a
+later incident after genuine playback gets a new one. A server advertising
+refreshVersions receives an explicit addon refresh; older servers receive only
+a fresh client query. A canceled or expired lookup cannot initiate it. A disappearing
 failed source does not discard every remaining eligible source. A replacement
 that goes missing before its renderer opens consumes an attempt and keeps the
 same recovery deadlines and timeline restrictions rather than beginning a new

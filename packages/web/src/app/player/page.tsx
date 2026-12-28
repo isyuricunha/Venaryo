@@ -82,6 +82,8 @@ import {
 } from '@/lib/playback/venaryo-hls';
 import {
   automaticRanking,
+  automaticDiscoveryBudget,
+  claimDiscoveryRefresh,
   captureAutomaticRanking,
   candidateAfterDiscovery,
   rankedRecoveryCandidates,
@@ -643,7 +645,9 @@ function PlayerSession({
             return remaining.length
               ? { id: remaining[0], following: remaining.slice(1) }
               : undefined;
-          }
+          },
+          () =>
+            claimDiscoveryRefresh(automaticDiscoveryBudget(venaryoAutomatic))
         );
       },
       ({ id: next, following }, at, report) => {
@@ -932,34 +936,47 @@ function PlayerSession({
       canDispatchOpening(deadline);
     const lookup = latestOrphanLookup.current;
     setFindingAlternate(true);
-    // A named lookup is not a ranked list. Reconcile a fresh authenticated
-    // full list with the captured priorities; never open a returned URL here.
+    const discoveryBudget = orphanIntent
+      ? automaticDiscoveryBudget(orphanIntent)
+      : (orphanRescue?.discoveryBudget ?? { used: false });
+    // A named lookup is not a ranked list. Reconcile against the authenticated
+    // list; a vanished source may leave only stale failed IDs in the memo.
+    // Never open a returned URL, and share one forced refresh across handoffs.
     void scopedVersionLookup(
       owns,
-      async () => {
-        const fresh = playableSources(
-          await lookup.queryClient.fetchQuery({
-            ...lookup.infoOptions(itemId, undefined, { full: startMs > 0 }),
-            // Use the existing server decision about cache freshness; a
-            // shared React Query result may otherwise be several minutes old.
-            staleTime: 0,
-          })
-        );
-        const candidates = rankedRecoveryCandidates(
-          fresh,
-          named,
-          attempted,
-          ranking
-        );
-        return (
-          startMs > 0
-            ? candidates.filter(
-                (entry) =>
-                  timeline && matchesResumeEvidence(entry, timeline, startMs)
-              )
-            : candidates
-        ).map((entry) => entry.Id!);
-      },
+      (currentLookup) =>
+        candidateAfterDiscovery(
+          currentLookup,
+          (refresh) =>
+            lookup.queryClient.fetchQuery({
+              ...lookup.infoOptions(itemId, undefined, {
+                full: startMs > 0,
+                refresh,
+              }),
+              // Even the ordinary reconciliation cannot use an older client
+              // cache after the named server response contradicted that list.
+              staleTime: 0,
+            }),
+          (info) => {
+            const candidates = rankedRecoveryCandidates(
+              playableSources(info),
+              named,
+              attempted,
+              ranking
+            );
+            const ids = (
+              startMs > 0
+                ? candidates.filter(
+                    (entry) =>
+                      timeline &&
+                      matchesResumeEvidence(entry, timeline, startMs)
+                  )
+                : candidates
+            ).map((entry) => entry.Id!);
+            return ids.length ? ids : undefined;
+          },
+          () => claimDiscoveryRefresh(discoveryBudget)
+        ),
       ([id, ...others]) => {
         if (!id) return false;
         if (orphanIntent) {
@@ -980,6 +997,7 @@ function PlayerSession({
           playOn({ itemId, sourceId: id, startMs }, 'automatic-failover', {
             ...orphanRescue,
             attempted,
+            discoveryBudget,
           });
         } else return false;
         return true;
@@ -1471,6 +1489,12 @@ function useNextVersion(
           settings.player.quality.read() === 0));
     // Never carry a nonzero playback position to an unverified timeline.
     // A terminal failure on the legacy/manual playback path retains its own policy.
+    // Playback which really started may encounter a new incident later.
+    // An unopened replacement instead shares the existing action budget.
+    const discoveryBudget = played.current
+      ? { used: false }
+      : (prior?.discoveryBudget ??
+        (intent && automaticDiscoveryBudget(intent)) ?? { used: false });
     const matchTimeline =
       !!stalled ||
       (startMs > 0 &&
@@ -1558,7 +1582,9 @@ function useNextVersion(
               : remaining[0];
             return next ? { next, timeline } : undefined;
           },
-          !!stalled || !!intent || prior?.automatic === true
+          () =>
+            (!!stalled || !!intent || prior?.automatic === true) &&
+            claimDiscoveryRefresh(discoveryBudget)
         ),
       ({ next, timeline }) => {
         if (!next.Id || next.Id === source.Id) return false;
@@ -1576,6 +1602,7 @@ function useNextVersion(
             limit,
             durationMs: runtime,
             ranking: intent ? automaticRanking(intent) : prior?.ranking,
+            discoveryBudget,
             timeline,
             startupUntil,
             lookupUntil,

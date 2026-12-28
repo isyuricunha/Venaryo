@@ -37,6 +37,7 @@ interface Rescue {
   lookupUntil?: number;
   durationMs: number;
   ranking?: import('./venaryo-automatic').RecoveryRanking;
+  discoveryBudget?: import('./venaryo-automatic').RecoveryDiscoveryBudget;
   timeline?: import('./persistent-stall').ResumeEvidence;
 }
 type Handoff = { rescue: Rescue; startMs: number; playlist?: string };

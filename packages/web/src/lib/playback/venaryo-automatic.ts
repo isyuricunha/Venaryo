@@ -14,12 +14,37 @@ export interface VenaryoAutomaticIntent {
     readonly replacement?: true;
   };
   readonly ranking?: RecoveryRanking;
+  readonly discoveryBudget?: RecoveryDiscoveryBudget;
   readonly alternate?: {
     readonly sourceId: string;
     readonly startMs: number;
     readonly attempted: readonly string[];
     readonly following?: readonly string[];
   };
+}
+
+/** Only one fresh discovery per unopened automatic handoff chain. A new
+ * playback incident after genuine playback gets a distinct budget. */
+export interface RecoveryDiscoveryBudget {
+  used: boolean;
+}
+const legacyDiscoveryBudgets = new WeakMap<
+  VenaryoAutomaticIntent,
+  RecoveryDiscoveryBudget
+>();
+export function automaticDiscoveryBudget(owner: VenaryoAutomaticIntent) {
+  if (owner.discoveryBudget) return owner.discoveryBudget;
+  const previous = legacyDiscoveryBudgets.get(owner);
+  if (previous) return previous;
+  const budget = { used: false };
+  legacyDiscoveryBudgets.set(owner, budget);
+  return budget;
+}
+
+export function claimDiscoveryRefresh(budget: RecoveryDiscoveryBudget) {
+  if (budget.used) return false;
+  budget.used = true;
+  return true;
 }
 
 /** Snapshot of an authorized playback action, without any media URLs. */
@@ -82,13 +107,14 @@ export async function candidateAfterDiscovery<T, R>(
   current: () => boolean,
   read: (refresh: boolean) => Promise<T>,
   select: (info: T) => R | undefined,
-  mayRefresh = true
+  claimRefresh: () => boolean = () => true
 ): Promise<R | undefined> {
   if (!current()) return;
   const cached = await read(false);
   if (!current()) return;
   const candidate = select(cached);
-  if (candidate !== undefined || !mayRefresh) return candidate;
+  if (candidate !== undefined || !current() || !claimRefresh())
+    return candidate;
   const fresh = await read(true);
   if (!current()) return;
   return select(fresh);
@@ -128,6 +154,7 @@ export function stageVenaryoAutomaticIntent(
     prepareMediated: !resume && prepareMediated,
     resume,
     ranking,
+    discoveryBudget: { used: false },
     sourceLimit:
       Number.isInteger(limit) && limit >= 1 && limit <= 12
         ? limit
@@ -199,6 +226,7 @@ export function stageVenaryoStartupAlternate(
   pending = {
     ...owner,
     ranking: automaticRanking(owner),
+    discoveryBudget: automaticDiscoveryBudget(owner),
     prepareMediated: false,
     expiresAt: now + HANDOFF_MS,
     alternate: {

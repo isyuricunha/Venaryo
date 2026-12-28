@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   candidateAfterDiscovery,
+  automaticDiscoveryBudget,
+  claimDiscoveryRefresh,
   automaticRanking,
   eligibleContinuationVersions,
   captureAutomaticRanking,
@@ -643,7 +645,7 @@ test('rotating recovery refreshes exactly once only after cached eligible candid
       },
       (offered) =>
         rankedRecoveryCandidates(offered, 'failed', ['failed'])[0]?.Id,
-      mode !== 'legacy'
+      () => mode !== 'legacy'
     );
     const expected =
       mode === 'cached' ? 'cached' : mode === 'rotated' ? 'new' : undefined;
@@ -653,4 +655,26 @@ test('rotating recovery refreshes exactly once only after cached eligible candid
       mode === 'rotated' || mode === 'empty' ? [false, true] : [false]
     );
   }
+});
+
+test('one refresh budget is shared from terminal failure through vanished named handoffs', async () => {
+  stageVenaryoAutomaticIntent(selection.itemId, viewer);
+  const original = takeVenaryoAutomaticIntent(selection)!;
+  const budget = automaticDiscoveryBudget(original);
+  assert.equal(claimDiscoveryRefresh(budget), true);
+  assert.equal(stageVenaryoStartupAlternate(original, 'A', 'B', 0), true);
+  const next = takeVenaryoAutomaticIntent({ ...selection, sourceId: 'B' })!;
+  assert.equal(automaticDiscoveryBudget(next), budget);
+  const reads: boolean[] = [];
+  const candidate = await candidateAfterDiscovery(
+    () => true,
+    async (refresh) => {
+      reads.push(refresh);
+      return refresh ? ['C'] : [];
+    },
+    (items) => items[0],
+    () => claimDiscoveryRefresh(automaticDiscoveryBudget(next))
+  );
+  assert.equal(candidate, undefined);
+  assert.deepEqual(reads, [false]);
 });

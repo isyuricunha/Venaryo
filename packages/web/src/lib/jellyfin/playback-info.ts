@@ -268,6 +268,7 @@ export function usePlaybackInfoOptions() {
   const distinctHttpVersions = useFeature('distinctHttpVersions');
   const discoveryStatus = useFeature('discoveryStatus');
   const discoveryProgress = useFeature('discoveryProgress');
+  const refreshVersions = useFeature('refreshVersions');
   const key = useKey();
   const maxBitrate = useMaxBitrate();
   const [p2p] = useSetting(settings.p2p.enabled);
@@ -308,10 +309,11 @@ export function usePlaybackInfoOptions() {
           ...(usenet ? ['usenet'] : []),
         ],
         queryFn: (context) => {
-          const { observeDiscovery, ...rest } = opts;
+          const { observeDiscovery, refresh, ...rest } = opts;
           return request(itemId, {
             sourceId,
             ...rest,
+            ...(refresh && refreshVersions && { refresh: true }),
             ...(discoveryProgress &&
               !sourceId &&
               !opts.purpose &&
@@ -330,6 +332,7 @@ export function usePlaybackInfoOptions() {
       distinctHttpVersions,
       discoveryStatus,
       discoveryProgress,
+      refreshVersions,
     ]
   );
 }

@@ -84,6 +84,9 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
     ranked_status = 503
     ranked_missing = False
     ranked_rotating = False
+    ranked_refresh_supported = True
+    ranked_rotating_chain = False
+    ranked_rotating_normal_reads = []
     ranked_forced_requests = []
     ranked_navigation = False
     ranked_policy = ""
@@ -480,9 +483,18 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                     cases = (["bad3","bad4"] if ranked_policy=="outside" and NEXT_EPISODE in path else ["slow","next"]) if not requested else [NAMES[requested]]
                 elif ranked_rotating:
                     if requested:
-                        cases = [NAMES[requested]]
+                        if ranked_rotating_chain and requested == SOURCES["slow"]:
+                            ranked_missing_reads.append(len(ranked_reads))
+                            cases = ["invalid"]
+                        else:
+                            cases = [NAMES[requested]]
                     elif body.get("Refresh") is True and "/media/invalid" in ranked_reads:
+                        cases = ["slow"] if ranked_rotating_chain and not ranked_missing_reads else ["next"]
+                    elif not ranked_refresh_supported and "/media/invalid" in ranked_reads:
+                        ranked_rotating_normal_reads.append(True)
                         cases = ["next"]
+                    elif ranked_rotating_chain and ranked_missing_reads:
+                        cases = ["slow"]
                     else:
                         cases = ["invalid"]
                 elif ranked_missing:
@@ -492,8 +504,8 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                         ranked_missing_reads.append(len(ranked_reads))
                         cases = ["invalid","next"]
                     elif not requested and ranked_missing_reads:
-                        ranked_refreshes.append(True)
-                        cases = ["next"]   # both failed and vanished IDs disappeared from the refreshed rankings
+                        ranked_refreshes.append(body.get("Refresh") is True)
+                        cases = ["next"] if body.get("Refresh") is True else ["invalid","slow"]
                     else:
                         cases = ["invalid","slow","next"] if not requested else [NAMES[requested]]
                 else:
@@ -758,7 +770,7 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
             return web.json_response({"Items": [dto], "TotalRecordCount": 1})
         if path == "/System/Info/Public":
             return web.json_response({"Id": "server", "ServerName": "Fixture", "Version": "10.10.0",
-                                      **({"aiostreams": {"features": {"refreshVersions": 1, "renewSource": 1}}} if (named_retry or running_renewal or prepared_chain) else {"aiostreams": {"features": {"refreshVersions": 1, "discoveryStatus": 1}}} if discovery_retry else {"aiostreams":{"features":{"refreshVersions":1,"discoveryProgress":1}}} if discovery_progress else {"aiostreams":{"features":{"versions":1}}} if (progress_watchdog or alternate_audio or audio_evidence or retry_after_deadline) else {})})
+                                      **(({"aiostreams": {"features": {"versions":1,"refreshVersions":1}}} if ranked_refresh_supported else {}) if ranked_startup or persistent_stall else {"aiostreams": {"features": {"refreshVersions": 1, "renewSource": 1}}} if (named_retry or running_renewal or prepared_chain) else {"aiostreams": {"features": {"refreshVersions": 1, "discoveryStatus": 1}}} if discovery_retry else {"aiostreams":{"features":{"refreshVersions":1,"discoveryProgress":1}}} if discovery_progress else {"aiostreams":{"features":{"versions":1}}} if (progress_watchdog or alternate_audio or audio_evidence or retry_after_deadline) else {})})
         if path.startswith("/Sessions/Playing"):
             kind = path.removeprefix("/Sessions/Playing")
             reports.append((kind, body))
@@ -1151,7 +1163,7 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                 await page.locator('button[data-venaryo-automatic="native"]').first.click(timeout=10000)
                 await page.wait_for_function("(id)=>location.hash.includes('source='+id) && Array.from(document.querySelectorAll('video')).some(v=>v.currentTime>.3 && v.videoWidth && v.webkitAudioDecodedByteCount>0)",arg=SOURCES["next"],timeout=20000)
                 assert ranked_missing_reads and "/media/invalid" in ranked_reads[:ranked_missing_reads[0]]
-                assert ranked_refreshes, "recovery did not reconcile the refreshed ranking"
+                assert ranked_refreshes == [False,True] and len(ranked_forced_requests)==1, ranked_refreshes
                 assert "/media/invalid" not in ranked_reads[ranked_missing_reads[0]:] and "/media/slow" not in ranked_reads,ranked_reads
                 await poll(lambda: bool(events("next","/Attempt")))
                 assert events("next","/Attempt")[-1]["Selection"]["Ordinal"] == 3
@@ -1170,22 +1182,49 @@ async def verify(clip, tls, pin, optional_subtitle_off=False, named_retry=False,
                 await page.close()
                 ranked_missing = False
                 ranked_rotating = True
+                for ranked_refresh_supported in (True,False):
+                    await context.close()
+                    context = await browser.new_context()
+                    await context.add_init_script(init_script)
+                    ranked_reads.clear()
+                    ranked_forced_requests.clear()
+                    ranked_rotating_normal_reads.clear()
+                    reports.clear()
+                    page = await launch(f"#/item/{ITEM}")
+                    await page.locator('button[data-venaryo-automatic="native"]').first.click(timeout=10000)
+                    await page.wait_for_function("(id)=>location.hash.includes('source='+id) && Array.from(document.querySelectorAll('video')).some(v=>v.currentTime>.3 && v.videoWidth && v.webkitAudioDecodedByteCount>0)",arg=SOURCES["next"],timeout=20000)
+                    if ranked_refresh_supported:
+                        assert len(ranked_forced_requests)==1 and ranked_forced_requests[0]>0, ranked_forced_requests
+                    else:
+                        assert not ranked_forced_requests and len(ranked_rotating_normal_reads)==1, (ranked_forced_requests,ranked_rotating_normal_reads)
+                    assert "/media/invalid" in ranked_reads and "/media/next" in ranked_reads,ranked_reads
+                    await poll(lambda: bool(events("next","/Attempt")))
+                    assert events("next","/Attempt")[-1]["Selection"]["Ordinal"] == 2
+                    print("Verified exhausted cached list A; one fresh discovery found C and real video/AAC played as attempt 2. Refresh advertised:",ranked_refresh_supported,flush=True)
+                    await page.close()
+
+                # Terminal exhaustion spent the action's only refresh. The next
+                # named candidate disappears but cannot start a second forced run.
+                ranked_refresh_supported = True
+                ranked_rotating_chain = True
                 await context.close()
                 context = await browser.new_context()
                 await context.add_init_script(init_script)
                 ranked_reads.clear()
                 ranked_forced_requests.clear()
-                reports.clear()
+                ranked_missing_reads.clear()
                 page = await launch(f"#/item/{ITEM}")
                 await page.locator('button[data-venaryo-automatic="native"]').first.click(timeout=10000)
-                await page.wait_for_function("(id)=>location.hash.includes('source='+id) && Array.from(document.querySelectorAll('video')).some(v=>v.currentTime>.3 && v.videoWidth && v.webkitAudioDecodedByteCount>0)",arg=SOURCES["next"],timeout=20000)
-                assert len(ranked_forced_requests)==1 and ranked_forced_requests[0]>0, ranked_forced_requests
-                assert "/media/invalid" in ranked_reads and "/media/next" in ranked_reads,ranked_reads
-                await poll(lambda: bool(events("next","/Attempt")))
-                assert events("next","/Attempt")[-1]["Selection"]["Ordinal"] == 2
-                print("Verified exhausted cached list A; one explicit fresh discovery found C and real video/AAC played as attempt 2.",flush=True)
+                await page.locator('[data-ui="player-error"]').get_by_role("button",name="Other versions").wait_for(timeout=16000)
+                assert len(ranked_forced_requests)==1 and ranked_missing_reads and "/media/next" not in ranked_reads, (ranked_forced_requests,ranked_missing_reads,ranked_reads)
+                print("Verified terminal and vanished named handoffs share one refresh budget; no second forced discovery.",flush=True)
                 await page.close()
+                ranked_rotating_chain = False
                 ranked_rotating = False
+                # Keep the existing six-source/TLS test on its original legacy
+                # capability surface. Advertising Refresh also activates the
+                # separately tested same-source renewal behavior.
+                ranked_refresh_supported = False
                 for kind, capability, status in (("Episode", True, 403), ("Episode", True, 503), ("Movie", True, 404), ("Movie", False, 429), ("Movie", False, 0)):
                     # Separate local preferences, history and cached title metadata
                     # for each case; the synthetic item ID is deliberately reused.
