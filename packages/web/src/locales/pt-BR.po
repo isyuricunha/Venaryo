@@ -7358,24 +7358,12 @@ msgid "Cinema"
 msgstr "Cinema"
 
 #: src/components/media/cinema-notice.tsx
-msgid "Possible cinema recording"
-msgstr "Possível gravação de cinema"
-
-#: src/components/media/cinema-notice.tsx
-msgid "This film may have been recorded in a cinema. Picture and sound quality may be poor."
-msgstr "O filme pode ter sido gravado em uma sala de cinema, com baixa qualidade de imagem e som."
-
-#: src/components/media/cinema-notice.tsx
 msgid "Digital release expected on {date}."
 msgstr "Lançamento digital previsto para {date}."
 
 #: src/components/media/cinema-notice.tsx
 msgid "Physical release expected on {date}."
 msgstr "Lançamento em mídia física previsto para {date}."
-
-#: src/components/media/cinema-notice.tsx
-msgid "No digital or physical release date has been confirmed."
-msgstr "Ainda não há data confirmada para o lançamento digital ou em mídia física."
 
 #: src/features/reviews/reviews.tsx
 msgid "Reviews"
@@ -7422,10 +7410,6 @@ msgid "Anonymous"
 msgstr "Anônimo"
 
 #: src/features/reviews/reviews.tsx
-msgid "Translation unavailable"
-msgstr "Tradução indisponível"
-
-#: src/features/reviews/reviews.tsx
 msgid "Translating…"
 msgstr "Traduzindo…"
 
@@ -7454,13 +7438,45 @@ msgid "Featured"
 msgstr "Em destaque"
 
 #: src/features/reviews/reviews.tsx
-msgid "Most recent"
-msgstr "Mais recentes"
-
-#: src/features/reviews/reviews.tsx
 msgid "{provider} is unavailable."
 msgstr "Não foi possível consultar {provider}."
 
 #: src/features/reviews/reviews.tsx
 msgid "More from {provider}"
 msgstr "Ver mais de {provider}"
+
+#: src/components/media/cinema-notice.tsx
+msgid "Recent theatrical release"
+msgstr "Estreia recente nos cinemas"
+
+#: src/components/media/cinema-notice.tsx
+msgid "Some versions may have lower picture or sound quality. Release dates vary by country."
+msgstr "A imagem ou o som podem ter qualidade mais baixa em algumas versões. As datas de lançamento variam por país."
+
+#: src/components/media/cinema-notice.tsx
+msgid "No digital or physical release date is listed."
+msgstr "Ainda não há data informada para o lançamento digital ou em mídia física."
+
+#: src/features/reviews/reviews.tsx
+msgid "Newest loaded"
+msgstr "Mais recentes entre as carregadas"
+
+#: src/features/reviews/reviews.tsx
+msgid "Show more reviews"
+msgstr "Mostrar mais críticas"
+
+#: src/features/reviews/reviews.tsx
+msgid "Translation unavailable. Showing the original."
+msgstr "Não foi possível traduzir. Você está lendo o texto original."
+
+#: src/features/reviews/reviews.tsx
+msgid "Translation matches the original."
+msgstr "A tradução é igual ao original."
+
+#: src/features/reviews/reviews.tsx
+msgid "Machine translation"
+msgstr "Tradução automática"
+
+#: src/features/reviews/reviews.tsx
+msgid "Cancel translation"
+msgstr "Cancelar tradução"

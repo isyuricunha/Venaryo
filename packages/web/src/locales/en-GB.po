@@ -7325,24 +7325,12 @@ msgid "Cinema"
 msgstr "Cinema"
 
 #: src/components/media/cinema-notice.tsx
-msgid "Possible cinema recording"
-msgstr "Possible cinema recording"
-
-#: src/components/media/cinema-notice.tsx
-msgid "This film may have been recorded in a cinema. Picture and sound quality may be poor."
-msgstr "This film may have been recorded in a cinema. Picture and sound quality may be poor."
-
-#: src/components/media/cinema-notice.tsx
 msgid "Digital release expected on {date}."
 msgstr "Digital release expected on {date}."
 
 #: src/components/media/cinema-notice.tsx
 msgid "Physical release expected on {date}."
 msgstr "Physical release expected on {date}."
-
-#: src/components/media/cinema-notice.tsx
-msgid "No digital or physical release date has been confirmed."
-msgstr "No digital or physical release date has been confirmed."
 
 #: src/features/reviews/reviews.tsx
 msgid "Reviews"
@@ -7389,10 +7377,6 @@ msgid "Anonymous"
 msgstr "Anonymous"
 
 #: src/features/reviews/reviews.tsx
-msgid "Translation unavailable"
-msgstr "Translation unavailable"
-
-#: src/features/reviews/reviews.tsx
 msgid "Translating…"
 msgstr "Translating…"
 
@@ -7421,13 +7405,45 @@ msgid "Featured"
 msgstr "Featured"
 
 #: src/features/reviews/reviews.tsx
-msgid "Most recent"
-msgstr "Most recent"
-
-#: src/features/reviews/reviews.tsx
 msgid "{provider} is unavailable."
 msgstr "{provider} is unavailable."
 
 #: src/features/reviews/reviews.tsx
 msgid "More from {provider}"
 msgstr "More from {provider}"
+
+#: src/components/media/cinema-notice.tsx
+msgid "Recent theatrical release"
+msgstr "Recent theatrical release"
+
+#: src/components/media/cinema-notice.tsx
+msgid "Some versions may have lower picture or sound quality. Release dates vary by country."
+msgstr "Some versions may have lower picture or sound quality. Release dates vary by country."
+
+#: src/components/media/cinema-notice.tsx
+msgid "No digital or physical release date is listed."
+msgstr "No digital or physical release date is listed."
+
+#: src/features/reviews/reviews.tsx
+msgid "Newest loaded"
+msgstr "Newest loaded"
+
+#: src/features/reviews/reviews.tsx
+msgid "Show more reviews"
+msgstr "Show more reviews"
+
+#: src/features/reviews/reviews.tsx
+msgid "Translation unavailable. Showing the original."
+msgstr "Translation unavailable. Showing the original."
+
+#: src/features/reviews/reviews.tsx
+msgid "Translation matches the original."
+msgstr "Translation matches the original."
+
+#: src/features/reviews/reviews.tsx
+msgid "Machine translation"
+msgstr "Machine translation"
+
+#: src/features/reviews/reviews.tsx
+msgid "Cancel translation"
+msgstr "Cancel translation"

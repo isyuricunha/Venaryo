@@ -7324,23 +7324,11 @@ msgid "Cinema"
 msgstr ""
 
 #: src/components/media/cinema-notice.tsx
-msgid "Possible cinema recording"
-msgstr ""
-
-#: src/components/media/cinema-notice.tsx
-msgid "This film may have been recorded in a cinema. Picture and sound quality may be poor."
-msgstr ""
-
-#: src/components/media/cinema-notice.tsx
 msgid "Digital release expected on {date}."
 msgstr ""
 
 #: src/components/media/cinema-notice.tsx
 msgid "Physical release expected on {date}."
-msgstr ""
-
-#: src/components/media/cinema-notice.tsx
-msgid "No digital or physical release date has been confirmed."
 msgstr ""
 
 #: src/features/reviews/reviews.tsx
@@ -7388,10 +7376,6 @@ msgid "Anonymous"
 msgstr ""
 
 #: src/features/reviews/reviews.tsx
-msgid "Translation unavailable"
-msgstr ""
-
-#: src/features/reviews/reviews.tsx
 msgid "Translating…"
 msgstr ""
 
@@ -7420,13 +7404,45 @@ msgid "Featured"
 msgstr ""
 
 #: src/features/reviews/reviews.tsx
-msgid "Most recent"
-msgstr ""
-
-#: src/features/reviews/reviews.tsx
 msgid "{provider} is unavailable."
 msgstr ""
 
 #: src/features/reviews/reviews.tsx
 msgid "More from {provider}"
+msgstr ""
+
+#: src/components/media/cinema-notice.tsx
+msgid "Recent theatrical release"
+msgstr ""
+
+#: src/components/media/cinema-notice.tsx
+msgid "Some versions may have lower picture or sound quality. Release dates vary by country."
+msgstr ""
+
+#: src/components/media/cinema-notice.tsx
+msgid "No digital or physical release date is listed."
+msgstr ""
+
+#: src/features/reviews/reviews.tsx
+msgid "Newest loaded"
+msgstr ""
+
+#: src/features/reviews/reviews.tsx
+msgid "Show more reviews"
+msgstr ""
+
+#: src/features/reviews/reviews.tsx
+msgid "Translation unavailable. Showing the original."
+msgstr ""
+
+#: src/features/reviews/reviews.tsx
+msgid "Translation matches the original."
+msgstr ""
+
+#: src/features/reviews/reviews.tsx
+msgid "Machine translation"
+msgstr ""
+
+#: src/features/reviews/reviews.tsx
+msgid "Cancel translation"
 msgstr ""
