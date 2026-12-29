@@ -123,6 +123,7 @@ class Packages(unittest.TestCase):
             tv.stage(platform, folder / platform, self.root)
         expected = tv.group_assets(V, folder, self.root / "expected")
         sha, tag = self.sha, tv.PREFIX + V
+        draft_tag = "untagged-" + "a"*20
         state = {"tip": sha, "ancestor": True, "refs": {}, "releases": [], "writes": [], "uploads": [], "expected": expected}
         def release():
             return state["releases"][0]
@@ -152,10 +153,13 @@ class Packages(unittest.TestCase):
                 self.assertIn("draft=true", args)
                 state["releases"].append({"tag_name": tag, "target_commitish": sha, "name": "Venaryo TV " + V,
                                           "body": next(a[5:] for a in args if a.startswith("body=")),
-                                          "draft": True, "prerelease": False, "id": 13, "assets": []})
+                                          "draft": True, "prerelease": False, "id": 13, "assets": [],
+                                          "html_url": f"https://github.com/{tv.REPO}/releases/tag/{draft_tag}"})
             elif endpoint == "releases/13":
                 self.assertIn("draft=false", args)
                 release().update(draft=False, html_url="fixture://release", published_at="2026-12-29T08:00:00Z")
+                for asset in release()["assets"]:
+                    asset["browser_download_url"] = tv.download_url(tag, asset["name"])
             else:
                 raise AssertionError(endpoint)
             return copy.deepcopy(release())
@@ -167,7 +171,8 @@ class Packages(unittest.TestCase):
                 self.assertNotIn(name, [a["name"] for a in release()["assets"]])
                 state["uploads"].append(name)
                 digest, size = expected[name]
-                release()["assets"].append({"name": name, "size": size, "digest": digest, "state": "uploaded", "browser_download_url": tv.download_url(tag, name)})
+                locator = draft_tag if release()["html_url"].endswith("/" + draft_tag) else tag
+                release()["assets"].append({"name": name, "size": size, "digest": digest, "state": "uploaded", "browser_download_url": tv.download_url(locator, name)})
             return ""
         env = dict(GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF="refs/heads/Venaryo", GITHUB_REPOSITORY=tv.REPO,
                    GITHUB_REPOSITORY_ID="1486835197", GITHUB_SHA=sha, GITHUB_RUN_ID="22")
@@ -270,6 +275,30 @@ class Packages(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Duplicate"):
             publish()
         self.assertEqual(len(state["writes"]), count)
+
+    def test_only_the_exact_draft_locator_is_accepted_before_promotion(self):
+        state, publish, _, _, _ = self.fake()
+        publish()
+        release = state["releases"][0]
+        asset = release["assets"][0]
+        draft_tag = "untagged-" + "a"*20
+        draft_url = f"https://github.com/{tv.REPO}/releases/tag/{draft_tag}"
+        release.update(draft=True, html_url=draft_url)
+        asset["browser_download_url"] = tv.download_url(draft_tag, asset["name"])
+        self.assertEqual(tv.check_release(release, V, self.sha, state["expected"], True), [])
+        expected_url = asset["browser_download_url"]
+        for invalid in (tv.download_url("untagged-" + "b"*20, asset["name"]),
+                        expected_url.replace(tv.REPO, "another/repo"), expected_url + "?unexpected=1"):
+            asset["browser_download_url"] = invalid
+            with self.assertRaisesRegex(ValueError, "Conflicting"):
+                tv.check_release(release, V, self.sha, state["expected"], True)
+        asset["browser_download_url"] = expected_url
+        release["html_url"] = draft_url.replace(tv.REPO, "another/repo")
+        with self.assertRaisesRegex(ValueError, "Conflicting"):
+            tv.check_release(release, V, self.sha, state["expected"], True)
+        release.update(draft=False, html_url=draft_url)
+        with self.assertRaisesRegex(ValueError, "Conflicting"):
+            tv.check_release(release, V, self.sha, state["expected"], True)
 
     def test_signer_continuity_and_previous_manifest_checksum(self):
         import hashlib

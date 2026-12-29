@@ -362,6 +362,21 @@ def download_url(tag, name):
     return f"https://github.com/{REPO}/releases/download/{tag}/{name}"
 
 
+def release_asset_url(release, name):
+    url = download_url(release["tag_name"], name)
+    allowed = {url}
+    if release["draft"]:
+        # GitHub may expose a draft under an untagged-* URL even though its
+        # immutable release tag already exists. Accept only the exact draft
+        # locator returned for this release, never a different repo or draft.
+        match = re.fullmatch(
+            rf"https://github\.com/{re.escape(REPO)}/releases/tag/(untagged-[0-9a-f]{{20,64}})",
+            release.get("html_url") or "")
+        if match:
+            allowed.add(download_url(match.group(1), name))
+    return allowed
+
+
 def check_release(release, version, sha, expected, complete):
     identity(release, version, sha)
     require(len(artifact_marker(release)[1]) == len(PLATFORMS), "Missing current Android TV provenance")
@@ -375,7 +390,7 @@ def check_release(release, version, sha, expected, complete):
         name = asset["name"]
         require(name not in present and name in public and asset.get("state") == "uploaded"
                 and (asset.get("digest"), asset.get("size")) == expected[name]
-                and asset.get("browser_download_url") == download_url(release["tag_name"], name),
+                and asset.get("browser_download_url") in release_asset_url(release, name),
                 "Conflicting or unverifiable uploaded asset; nothing will be overwritten")
         present.add(name)
     missing = sorted(public - present)
