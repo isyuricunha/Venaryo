@@ -3,6 +3,7 @@ import { DocsLayout } from 'fumadocs-ui/layouts/docs';
 import { FaBook } from 'react-icons/fa';
 import { getChangelogEntries } from '@/lib/source';
 import { baseOptions, sidebarLinks } from '@/lib/layout.shared';
+import { RELEASE_PRODUCTS, releaseSectionUrl } from '@/lib/changelog-releases';
 
 export default function Layout({ children }: LayoutProps<'/'>) {
   return (
@@ -24,17 +25,31 @@ export default function Layout({ children }: LayoutProps<'/'>) {
 function changelogTree(): PageTree.Root {
   return {
     name: 'Changelog',
-    children: getChangelogEntries().map((entry) => ({
-      type: 'page',
-      url: entry.url,
-      name: (
-        <span className="flex flex-col gap-0.5">
-          <span className="font-medium">
-            {entry.data.version ? `v${entry.data.version}` : entry.slugs.at(-1)}
+    children: [
+      {
+        type: 'page',
+        url: '/changelog',
+        name: 'Latest stable releases',
+      },
+      ...RELEASE_PRODUCTS.map((product) => ({
+        type: 'page' as const,
+        url: releaseSectionUrl(product.anchor),
+        name: product.title,
+      })),
+      ...getChangelogEntries().map((entry) => ({
+        type: 'page' as const,
+        url: entry.url,
+        name: (
+          <span className="flex flex-col gap-0.5">
+            <span className="font-medium">
+              {entry.data.version
+                ? `v${entry.data.version}`
+                : entry.slugs.at(-1)}
+            </span>
+            <span className="text-xs opacity-70">{entry.data.title}</span>
           </span>
-          <span className="text-xs opacity-70">{entry.data.title}</span>
-        </span>
-      ),
-    })),
+        ),
+      })),
+    ],
   };
 }
