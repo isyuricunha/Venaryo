@@ -151,7 +151,21 @@ export function reviewTranslator(store: Store, provide: Provider = google) {
   const budgets = new Map<string, { count: number; until: number }>();
   let active = 0,
     pausedUntil = 0,
-    sweepAfter = 0;
+    sweepAfter = 0,
+    writing = 0;
+
+  // Persistence is optional: a slow or failed cache must not occupy a provider
+  // slot or withhold a completed translation. The store has no abort contract.
+  // Cap real outstanding writes, rather than racing them against deadlines,
+  // and skip persistence while saturated. Every result remains in the hot LRU.
+  function persist(key: string, text: string) {
+    if (writing >= 2) return;
+    writing++;
+    void Promise.resolve()
+      .then(() => store.set(key, text, TTL))
+      .catch(() => undefined)
+      .finally(() => writing--);
+  }
 
   function charge(viewer: string) {
     const now = Date.now();
@@ -242,7 +256,7 @@ export function reviewTranslator(store: Store, provide: Provider = google) {
       }
       if (output.length > MAX_RESULT || !output.trim()) throw new Unavailable();
       hot.set(key, output);
-      await store.set(key, output, TTL).catch(() => undefined);
+      persist(key, output);
       return output;
     } finally {
       const next = queue.values().next().value;

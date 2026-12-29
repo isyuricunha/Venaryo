@@ -300,3 +300,55 @@ it('backs off on a provider outage without suppressing known translations', asyn
   vi.advanceTimersByTime(3000);
   expect(await translate('next', option(3))).toBe('next');
 });
+
+it('returns newly translated text while persistent cache writes hang, without exceeding two real writes', async () => {
+  vi.useFakeTimers();
+  const cache = store();
+  const firstWrite = Promise.withResolvers<void>();
+  const secondWrite = Promise.withResolvers<void>();
+  cache.set
+    .mockImplementationOnce(() => firstWrite.promise)
+    .mockImplementationOnce(() => secondWrite.promise);
+  const provider = vi.fn(async (s: string) => s);
+  const translate = reviewTranslator(cache, provider);
+
+  // All viewers, including first readers, succeed without waiting for SQL.
+  const burst = Promise.all(
+    [1, 2, 3, 4].map((i) => translate(String(i), option(i)))
+  );
+  await vi.advanceTimersByTimeAsync(0);
+  await expect(burst).resolves.toEqual(['1', '2', '3', '4']);
+  expect(cache.set).toHaveBeenCalledTimes(2);
+  expect(await translate('3', option(3))).toBe('3');
+  // A timer-based timeout must not falsely free a slot while the real write
+  // is outstanding. Even well past the provider deadline, new reads work.
+  vi.advanceTimersByTime(60_000);
+  expect(await translate('5', option(5))).toBe('5');
+  expect(cache.set).toHaveBeenCalledTimes(2);
+  expect(provider).toHaveBeenCalledTimes(5);
+
+  firstWrite.resolve();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(await translate('6', option(6))).toBe('6');
+  expect(cache.set).toHaveBeenCalledTimes(3);
+
+  secondWrite.reject(Error('persistent cache unavailable'));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(await translate('7', option(7))).toBe('7');
+  expect(cache.set).toHaveBeenCalledTimes(4);
+});
+
+it('does not lose a valid translation when cache persistence throws synchronously', async () => {
+  const cache = store();
+  cache.set.mockImplementationOnce(() => {
+    throw Error('cache unavailable');
+  });
+  const provider = vi.fn(async (s: string) => s);
+  const translate = reviewTranslator(cache, provider);
+  expect(await translate('public review', opts)).toBe('public review');
+  expect(await translate('public review', opts)).toBe('public review');
+  expect(cache.set).toHaveBeenCalledTimes(1);
+  expect(provider).toHaveBeenCalledTimes(1);
+  expect(await translate('other', option(1))).toBe('other');
+  expect(cache.set).toHaveBeenCalledTimes(2);
+});
