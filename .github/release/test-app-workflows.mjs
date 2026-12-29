@@ -124,6 +124,36 @@ assert.ok(
     step.run?.includes('test-app-workflows.mjs')
   )
 );
+const recovery = workflow('venaryo-macos-capacity');
+assert.deepEqual(recovery.permissions, {});
+assert.deepEqual(recovery.on.workflow_run, {
+  workflows: ['Desktop Check', 'Venaryo Desktop auth smoke', 'Desktop Release'],
+  types: ['completed'],
+  branches: ['Venaryo'],
+});
+assert.deepEqual(Object.keys(recovery.on).sort(), [
+  'workflow_dispatch',
+  'workflow_run',
+]);
+const controller = recovery.jobs.recover;
+assert.deepEqual(controller.permissions, {
+  actions: 'write',
+  checks: 'read',
+  contents: 'read',
+});
+assert.equal(controller['runs-on'], 'ubuntu-24.04');
+assert.equal(controller.concurrency.queue, 'max');
+assert.match(controller.concurrency.group, /workflow_run.id/);
+assert.match(controller.if, /workflow_run.event == 'push'/);
+assert.match(controller.if, /github.repository_id == '1486835197'/);
+assert.match(controller.if, /github.actor == 'github-actions\[bot\]'/);
+assert.equal(controller.steps[0].with.ref, '${{ github.workflow_sha }}');
+assert.equal(controller.steps[0].with['persist-credentials'], false);
+assert.ok(
+  validation.jobs.checks.steps.some((s) =>
+    s.run?.includes('test-venaryo-macos-capacity.py')
+  )
+);
 const serverCI = workflow('venaryo-ci');
 assert.equal(serverCI.jobs.scope.with.product, 'server-validation');
 assert.equal(serverCI.jobs['release-scope'].with.product, 'server');

@@ -40,3 +40,30 @@ A new stable app archive uses the most recent stable server tag at the time the 
 The publisher reads historical and new tags and reuses a reservation on retries. Keep existing tags and release assets in place. For manual dispatch, continue using `desktop-vX.Y.Z` or `android-vX.Y.Z` as the requested version. The final tag comes from the publisher. Arch Linux packages use that exact tag.
 
 The rolling channels remain `venaryo-desktop` and `venaryo-android`. Android through 0.1.24 checks the archive name before downloading. Preserve the signed transition release `venaryo-android-v0.1.25` and its immutable assets indefinitely. The stable rolling update.json retains its manifest at the root. Starting with the next release, the nested `latest` manifest points newer clients to the current archive. Older devices install 0.1.25 first and get the latest version on the next update check. Direct APK downloads always use current binaries.
+
+## Automatic recovery when GitHub cannot assign a macOS runner
+
+On canonical `Venaryo` pushes only, **Recover unassigned macOS runners** watches **Desktop Check**,
+**Venaryo Desktop auth smoke**, and **Desktop Release**. A cancelled check is not enough: GitHub
+Actions must report that it could not acquire a hosted runner, on the expected Mac architecture,
+before any step ran. Build, test, signing or publishing errors and deliberate cancellations remain
+visible for an operator. No PAT, extra app version, new release workflow run, or retry inside a
+macOS step is required.
+
+The controller uses [GitHub's job rerun](https://docs.github.com/en/rest/actions/workflow-runs#re-run-a-job-from-a-workflow-run):
+one original run, its original commit, the affected matrix job and its dependents. Successful
+siblings are not rebuilt. Both architectures can be recovered individually. The initial attempt
+plus **up to ten retries** equals eleven total attempts, including manual reruns. GitHub cannot
+guarantee capacity: once that limit is reached, the failure remains visible. Inspect the original
+run's attempts and the recovery workflow for the decision; fix real build failures normally.
+
+An Ubuntu controller polls once a minute **only during an active recovery**. It can hand off an
+exceptionally long queue to itself before the hosted job deadline. This does not rely on recursive
+workflow-run events from the built-in token. A newer relevant check, eligible desktop release or
+rewritten branch supersedes the old work; an unrelated documentation-only push does not suppress
+a pending desktop release. Automation stops at seven days, the staging artifacts' retention
+period. The ordinary archive/version guards still apply. On recovered desktop release success, a
+stale **Latest downloads** index is reconciled through its existing idempotent workflow.
+
+Run `python3 -B .github/scripts/test-venaryo-macos-capacity.py` to exercise the controller
+off-line. These tests do not queue hosted machines, publish assets or send any GitHub writes.
