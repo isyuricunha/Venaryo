@@ -1,5 +1,9 @@
 import { createHash } from 'node:crypto';
-import { reviewTranslator, translationOptions } from './review-translation.js';
+import {
+  reviewTranslator,
+  reviewTranslationRetryAfter,
+  translationOptions,
+} from './review-translation.js';
 import { Router } from 'express';
 import {
   Cache,
@@ -156,8 +160,15 @@ router.post(
       res.sendStatus(400);
       return;
     }
+    const controller = new AbortController();
+    const onClose = () => controller.abort();
+    res.once('close', onClose);
     try {
+      if (res.destroyed) return;
+      // The page may be shared with other viewers. A disconnected caller
+      // cannot cancel their lookup or start a new translation after leaving.
       const page = await loadPage(query.data, ctx.userData);
+      if (controller.signal.aborted) return;
       const review = page.items.find(
         (item) => item.revision === options.data.revision
       );
@@ -165,9 +176,21 @@ router.post(
         res.sendStatus(404);
         return;
       }
-      res.json({ text: await translateReview(review.text, options.data) });
-    } catch {
+      const text = await translateReview(review.text, options.data, {
+        viewer: ctx.userId,
+        signal: controller.signal,
+      });
+      if (!controller.signal.aborted) res.json({ text });
+    } catch (error) {
+      if (controller.signal.aborted || res.destroyed) return;
+      const retry =
+        error instanceof ReviewsUnavailable
+          ? error.retryAfter
+          : reviewTranslationRetryAfter(error);
+      if (retry !== undefined) res.set('Retry-After', String(retry));
       res.status(503).json({ Message: 'Translation unavailable' });
+    } finally {
+      res.off('close', onClose);
     }
   })
 );
