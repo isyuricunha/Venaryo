@@ -7,10 +7,12 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.core.content.ContextCompat
@@ -19,6 +21,8 @@ import io.github.viren070.aiostreams.logs.AppLog
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.zip.ZipFile
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -27,8 +31,10 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import kotlinx.serialization.json.put
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 
 /**
  * Updates from the release feeds, as the desktop app's: each channel's newest
@@ -44,13 +50,38 @@ class Updater(
     private val main = Handler(Looper.getMainLooper())
     private val client = OkHttpClient()
     private val folder = File(activity.cacheDir, "updates")
-    private val installed = if ("-nightly" in BuildConfig.VERSION_NAME) "nightly" else "stable"
+    private val installed = if (!BuildConfig.TV_EDITION && "-nightly" in BuildConfig.VERSION_NAME) "nightly" else "stable"
     private var channel = installed
     private var ready: Ready? = null
     /** Waiting on the user to let this app install apps. */
     private var installing = false
 
-    private class Ready(val file: File, val version: String)
+    private class Ready(
+        val file: File,
+        val version: String,
+        val tv: Pair<TvUpdateFeed.Manifest, TvUpdateFeed.Apk>? = null,
+    )
+
+    private class TvResult(val state: String, val error: String? = null)
+    private var lastTvCheck: Long? = null
+    private var lastTvResult: TvResult? = null
+    @Volatile private var tvReleased = false
+    @Volatile private var currentTvCall: Call? = null
+    // No mobile-feed or HTTP fallback. Asset requests may follow only GitHub's
+    // expected HTTPS storage hosts, without attaching any account credentials.
+    private val tvClient by lazy {
+        OkHttpClient.Builder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .callTimeout(15, TimeUnit.MINUTES)
+            .build()
+    }
+    private val tvMetadataClient by lazy {
+        tvClient.newBuilder().callTimeout(30, TimeUnit.SECONDS).build()
+    }
+
 
     private val recheck = object : Runnable {
         override fun run() {
@@ -104,6 +135,10 @@ class Updater(
     }
 
     fun release() {
+        if (BuildConfig.TV_EDITION) {
+            tvReleased = true
+            currentTvCall?.cancel()
+        }
         main.removeCallbacks(recheck)
         activity.unregisterReceiver(results)
         worker.shutdownNow()
@@ -113,6 +148,10 @@ class Updater(
     private fun check(requested: String?) = worker.execute {
         // A build the release workflow didn't sign can't take its updates.
         if (BuildConfig.DEBUG) return@execute report("off")
+        if (BuildConfig.TV_EDITION) {
+            checkTv()
+            return@execute
+        }
         if (requested != null && requested != channel) {
             channel = requested
             ready?.file?.delete()
@@ -197,6 +236,177 @@ class Updater(
         }
     }
 
+    private fun checkTv() {
+        // A TV build always remains on the grouped stable TV feed, even if a
+        // stale web bridge asks for a different channel.
+        if (tvReleased) return
+        channel = "stable"
+        ready?.let { return report("ready", it.version) }
+        val now = SystemClock.elapsedRealtime()
+        val previous = lastTvCheck
+        if (previous != null && now - previous < TV_RECHECK_COOLDOWN_MS) {
+            lastTvResult?.let { return report(it.state, error = it.error) }
+        }
+        fun done(state: String, error: String? = null) {
+            lastTvCheck = SystemClock.elapsedRealtime()
+            lastTvResult = TvResult(state, error)
+            report(state, error = error)
+        }
+        val noBuild = activity.getString(R.string.update_no_build)
+        if (Build.SUPPORTED_ABIS.none { it in TvUpdateFeed.armAbis }) {
+            return done("error", noBuild)
+        }
+        report("checking")
+        var partial: File? = null
+        try {
+            check(activity.packageName == TvUpdateFeed.PACKAGE_ID)
+            // Releases are returned newest first. Scan bounded pages of actual
+            // release metadata, never /releases/latest (that is the server feed).
+            // The TV release publisher makes versions monotonically increasing.
+            var release: TvUpdateFeed.Release? = null
+            for (number in 1..TvUpdateFeed.MAX_PAGES) {
+                val page = TvUpdateFeed.page(tvText(TvUpdateFeed.apiPage(number), TvUpdateFeed.MAX_METADATA_BYTES, true))
+                release = page.newest
+                if (release != null || page.count < TvUpdateFeed.PAGE_SIZE) break
+            }
+            if (release == null) return done("error", activity.getString(R.string.update_tv_feed_unavailable))
+            val manifest = TvUpdateFeed.manifest(
+                release,
+                tvText(release.manifestUrl, TvUpdateFeed.MAX_MANIFEST_BYTES),
+            )
+            check(certificates(installedPackage()) == setOf(manifest.signerSha256))
+            if (!manifest.newerThan(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toLong())) {
+                return done("current")
+            }
+            val apk = manifest.preferred(Build.SUPPORTED_ABIS.toList()) ?: return done("error", noBuild)
+            folder.mkdirs()
+            // The package installer needs staging space as well as the download.
+            if (folder.usableSpace < (apk.size * 2L + TV_DISK_RESERVE_BYTES)) {
+                return done("error", activity.getString(R.string.update_tv_no_space))
+            }
+            report("downloading", release.version.toString())
+            val file = File.createTempFile("venaryo-tv-update-", ".apk", folder)
+            partial = file
+            fetchTv(apk.url, false, false).use { response ->
+                val declared = response.body.contentLength()
+                check(declared == -1L || declared == apk.size)
+                response.body.byteStream().use { input ->
+                    file.outputStream().use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        var remaining = apk.size
+                        while (remaining > 0L) {
+                            val n = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+                            check(n > 0)
+                            output.write(buffer, 0, n)
+                            remaining -= n
+                        }
+                        check(input.read() == -1)
+                    }
+                }
+            }
+            validateTvApk(file, manifest, apk)
+            ready = Ready(file, release.version.toString(), manifest to apk)
+            partial = null
+            report("ready", release.version.toString())
+        } catch (e: TvFeedHttpError) {
+            done("error", activity.getString(R.string.update_feed_answered, e.status))
+        } catch (e: Exception) {
+            AppLog.w(TAG, "TV update check failed: ${e.javaClass.simpleName}")
+            done("error", activity.getString(R.string.update_damaged))
+        } finally {
+            currentTvCall = null
+            partial?.delete()
+        }
+    }
+
+    private class TvFeedHttpError(val status: Int) : Exception()
+
+    private fun tvText(url: String, limit: Long, api: Boolean = false): String =
+        fetchTv(url, true, api).use {
+            val source = it.body.source()
+            check(!source.request(limit + 1L))
+            source.readUtf8()
+        }
+
+    private fun fetchTv(url: String, metadata: Boolean, api: Boolean): Response {
+        val transport = if (metadata) tvMetadataClient else tvClient
+        var request = Request.Builder().url(url).apply {
+            if (api) {
+                header("Accept", "application/vnd.github+json")
+                header("X-GitHub-Api-Version", "2022-11-28")
+            }
+        }.build()
+        val deadline = SystemClock.elapsedRealtime() + if (metadata) 30_000L else 15L * 60L * 1000L
+        repeat(TV_REDIRECT_LIMIT + 1) {
+            check(!tvReleased)
+            val target = request.url
+            check(TvUpdateFeed.allowedEndpoint(
+                target.isHttps, target.host, target.port, target.username, target.password, api,
+            ))
+            val remaining = deadline - SystemClock.elapsedRealtime()
+            check(remaining > 0)
+            val call = transport.newCall(request)
+            call.timeout().timeout(remaining, TimeUnit.MILLISECONDS)
+            currentTvCall = call
+            if (tvReleased) call.cancel()
+            val response = call.execute()
+            if (response.isSuccessful) return response
+            if (!response.isRedirect) {
+                response.close()
+                throw TvFeedHttpError(response.code)
+            }
+            val next = response.use { target.resolve(it.header("Location") ?: error("Missing redirect")) }
+                ?: error("Invalid redirect")
+            request = request.newBuilder().url(next).build()
+        }
+        error("Too many TV update redirects")
+    }
+
+    @Suppress("DEPRECATION")
+    private fun signingFlag(): Int = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        PackageManager.GET_SIGNING_CERTIFICATES
+    } else PackageManager.GET_SIGNATURES
+
+    @Suppress("DEPRECATION")
+    private fun installedPackage(): PackageInfo =
+        activity.packageManager.getPackageInfo(activity.packageName, signingFlag())
+
+    @Suppress("DEPRECATION")
+    private fun certificates(info: PackageInfo): Set<String> {
+        val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.signingInfo?.apkContentsSigners
+        } else info.signatures
+        return signatures.orEmpty().mapTo(mutableSetOf()) {
+            MessageDigest.getInstance("SHA-256").digest(it.toByteArray()).joinToString("") { byte -> "%02x".format(byte) }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun validateTvApk(file: File, manifest: TvUpdateFeed.Manifest, apk: TvUpdateFeed.Apk) {
+        check(file.length() == apk.size && sha256(file) == apk.sha256)
+        val installed = installedPackage()
+        val candidate = activity.packageManager.getPackageArchiveInfo(file.absolutePath, signingFlag())
+            ?: error("Invalid TV APK")
+        check(candidate.packageName == TvUpdateFeed.PACKAGE_ID &&
+            candidate.packageName == installed.packageName &&
+            candidate.versionName == manifest.release.version.toString())
+        val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) candidate.longVersionCode
+            else candidate.versionCode.toLong()
+        check(code == manifest.versionCode &&
+            manifest.newerThan(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toLong()))
+        check(TvUpdateFeed.certMatches(manifest.signerSha256, certificates(installed), certificates(candidate)))
+        // Check the actual packaged native architecture, not just its filename.
+        ZipFile(file).use { zip ->
+            val abis = zip.entries().asSequence().mapNotNull { entry ->
+                if (!entry.isDirectory && entry.name.startsWith("lib/") && entry.name.endsWith(".so"))
+                    entry.name.split('/').getOrNull(1) else null
+            }.toSet()
+            check(TvUpdateFeed.abiMatches(apk.abi, abis))
+        }
+        // The Android package installer still performs its own signature and
+        // update checks; these are additional checks before offering Install.
+    }
+
     /** Before Android 8 one setting allows every source, and the installer asks for it itself. */
     private fun canInstall() =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.O || activity.packageManager.canRequestPackageInstalls()
@@ -205,11 +415,36 @@ class Updater(
         val update = ready ?: return
         if (!canInstall()) {
             installing = true
-            activity.startActivity(
-                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${activity.packageName}")),
-            )
+            val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${activity.packageName}"))
+            if (!BuildConfig.TV_EDITION) {
+                activity.startActivity(intent)
+            } else {
+                try {
+                    activity.startActivity(intent)
+                } catch (_: Exception) {
+                    // Some OEM TVs use a different settings screen. Do not
+                    // bypass Android's installation permission on those TVs.
+                    installing = false
+                    report("error", update.version, activity.getString(R.string.update_tv_permission))
+                }
+            }
             return
         }
+        if (BuildConfig.TV_EDITION) {
+            try {
+                val (manifest, apk) = requireNotNull(update.tv)
+                validateTvApk(update.file, manifest, apk)
+            } catch (_: Exception) {
+                // Never get stuck reporting Ready for an interrupted/corrupted
+                // cached update. The next check may fetch a fresh verified copy.
+                update.file.delete()
+                ready = null
+                lastTvCheck = null
+                lastTvResult = null
+                return report("error", error = activity.getString(R.string.update_damaged))
+            }
+        }
+        var tvSession: Int? = null
         try {
             val installer = activity.packageManager.packageInstaller
             val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
@@ -222,6 +457,7 @@ class Updater(
                 }
             }
             val id = installer.createSession(params)
+            if (BuildConfig.TV_EDITION) tvSession = id
             UpdatedReceiver.expect(activity, update.version)
             installer.openSession(id).use { session ->
                 session.openWrite("update.apk", 0, update.file.length()).use { out ->
@@ -233,8 +469,10 @@ class Updater(
                     PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 )
                 session.commit(done.intentSender)
+                tvSession = null
             }
         } catch (e: Exception) {
+            tvSession?.let { id -> runCatching { activity.packageManager.packageInstaller.abandonSession(id) } }
             AppLog.w(TAG, "install", e)
             report("error", update.version, activity.getString(R.string.update_install_failed, e.message))
         }
@@ -255,13 +493,16 @@ class Updater(
             put("version", version)
             put("error", error)
         }
-        main.post { send(message) }
+        main.post { if (!BuildConfig.TV_EDITION || !tvReleased) send(message) }
     }
 
     private companion object {
         const val TAG = "updates"
         val INSTALLED = BuildConfig.APPLICATION_ID + ".UPDATE_INSTALLED"
         const val RECHECK_MS = 6 * 60 * 60 * 1000L
+        const val TV_RECHECK_COOLDOWN_MS = 60_000L
+        const val TV_DISK_RESERVE_BYTES = 16L * 1024L * 1024L
+        const val TV_REDIRECT_LIMIT = 5
 
         fun sha256(file: File): String {
             val digest = MessageDigest.getInstance("SHA-256")

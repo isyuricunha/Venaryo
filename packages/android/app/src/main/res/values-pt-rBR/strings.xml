@@ -11,6 +11,9 @@
     <string name="tap_to_open">Toque para abrir</string>
     <string name="update_no_build">Não há uma versão compatível com o processador deste dispositivo</string>
     <string name="update_damaged">O download foi corrompido</string>
+    <string name="update_tv_feed_unavailable">Não foi possível localizar uma atualização estável para TV. Tente novamente mais tarde.</string>
+    <string name="update_tv_no_space">Espaço de armazenamento insuficiente para a atualização da TV.</string>
+    <string name="update_tv_permission">Permita que o Venaryo TV instale aplicativos nas configurações da TV e tente novamente.</string>
     <string name="update_install_failed">Falha na instalação: %1$s</string>
     <string name="update_feed_answered">Falha ao buscar a atualização (código %1$d)</string>
     <string name="download_folder_title">Escolha onde salvar os downloads</string>

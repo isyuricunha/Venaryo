@@ -12,6 +12,9 @@
     <string name="tap_to_open">Tap to open</string>
     <string name="update_no_build">No build for this device\'s processor</string>
     <string name="update_damaged">The download was damaged</string>
+    <string name="update_tv_feed_unavailable">No stable TV update could be found. Try again later.</string>
+    <string name="update_tv_no_space">Not enough free storage for the TV update.</string>
+    <string name="update_tv_permission">Allow Venaryo TV to install apps in your TV settings, then try again.</string>
     <string name="update_install_failed">The install failed: %1$s</string>
     <string name="update_feed_answered">The feed answered %1$d</string>
 
