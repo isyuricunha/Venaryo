@@ -21,7 +21,7 @@ const cooldowns = Cache.getInstance<string, { until: number; strikes: number }>(
 );
 
 export class RateLimitedError extends Error {
-  constructor(retryAfterSeconds: number) {
+  constructor(readonly retryAfterSeconds: number) {
     super(
       `Too Many Requests (retry after ${formatDurationAsText(retryAfterSeconds)})`
     );

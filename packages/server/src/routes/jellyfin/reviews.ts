@@ -12,6 +12,7 @@ import {
   makeRequest,
   parseRetryAfter,
   RateLimitedError,
+  TMDBLookupHttpError,
   readBodyCapped,
   tmdbFor,
   type UserData,
@@ -53,6 +54,16 @@ function scopeFor(user: UserData, source: ReviewQuery['source']) {
         .update(secret)
         .digest('hex')
     : 'server';
+}
+
+function upstreamUnavailable(status: number, retryAfter: string | null) {
+  if (status !== 429 && status !== 503) return undefined;
+  const limited = status === 429;
+  const header = parseRetryAfter(retryAfter);
+  return new ReviewsUnavailable(
+    Math.max(1, Math.min(86400, header ?? (limited ? 60 : 5))),
+    limited || header != null
+  );
 }
 
 async function loadPage(q: ReviewQuery, user: UserData) {
@@ -98,19 +109,20 @@ async function loadPage(q: ReviewQuery, user: UserData) {
     } catch (error) {
       // The shared transport can refuse work during an existing 429 cooldown.
       if (error instanceof RateLimitedError)
-        throw new ReviewsUnavailable(5, true);
+        throw new ReviewsUnavailable(error.retryAfterSeconds, true);
+      if (error instanceof TMDBLookupHttpError) {
+        const retry = upstreamUnavailable(error.status, error.retryAfter);
+        if (retry) throw retry;
+      }
       throw error;
     }
     try {
       if (response.status === 404) return emptyPage();
-      if (response.status === 429 || response.status === 503) {
-        const limited = response.status === 429;
-        const header = parseRetryAfter(response.headers.get('retry-after'));
-        throw new ReviewsUnavailable(
-          Math.max(1, Math.min(86400, header ?? (limited ? 60 : 5))),
-          limited || header != null
-        );
-      }
+      const retry = upstreamUnavailable(
+        response.status,
+        response.headers.get('retry-after')
+      );
+      if (retry) throw retry;
       if (!response.ok) throw new Error('Reviews unavailable');
       const bytes = await readBodyCapped(response, 512 * 1024);
       return parseReviews(
