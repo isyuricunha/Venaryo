@@ -30,6 +30,11 @@ data class AppIdentity(
     val torrents: Boolean,
     /** Usenet releases streamed by the app's own engine. */
     val usenet: Boolean,
+    /** The explicitly installed couch edition, distinct from Mobile on a TV. */
+    val tvEdition: Boolean = false,
+    /** The dedicated edition detected a small (or unknown) RAM budget. */
+    val lowMemory: Boolean = false,
+    val linkScheme: String = "aiostreams",
 )
 
 /**
@@ -104,6 +109,9 @@ class AppBridge(
             version: ${JsonPrimitive(identity.version)},
             platform: 'android',
             tv: ${identity.tv},
+            tvEdition: ${identity.tvEdition},
+            lowMemory: ${identity.lowMemory},
+            linkScheme: ${JsonPrimitive(identity.linkScheme)},
             voice: ${identity.voice},
             pip: ${identity.pip},
             miniPlayer: ${identity.miniPlayer},

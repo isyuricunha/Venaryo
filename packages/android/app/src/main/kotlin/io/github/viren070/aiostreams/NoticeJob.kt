@@ -162,7 +162,7 @@ class NoticeJob : JobService() {
                 active.add(id)
                 val revision = row.getInt("revision")
                 if (seen.optInt(id) >= revision) continue
-                val open = Intent(Intent.ACTION_VIEW, Uri.parse("aiostreams://notices/$id"), context, MainActivity::class.java)
+                val open = Intent(Intent.ACTION_VIEW, Uri.parse("${BuildConfig.LINK_SCHEME}://notices/$id"), context, MainActivity::class.java)
                 val body = row.getString("body")
                 val notice = NotificationCompat.Builder(context, CHANNEL)
                     .setSmallIcon(R.drawable.ic_notice)

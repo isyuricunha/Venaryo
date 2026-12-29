@@ -124,7 +124,11 @@ class WatchNext(context: Context) {
 
     private fun program(entry: Entry, engagedAt: Long): WatchNextProgram {
         // Named in full, so a debug build beside a release one opens itself.
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(entry.link), context, MainActivity::class.java)
+        val link = Uri.parse(entry.link).let {
+            if (BuildConfig.TV_EDITION && it.scheme == "aiostreams") it.buildUpon().scheme(BuildConfig.LINK_SCHEME).build()
+            else it
+        }
+        val intent = Intent(Intent.ACTION_VIEW, link, context, MainActivity::class.java)
         return WatchNextProgram.Builder()
             .setInternalProviderId(entry.id)
             .setWatchNextType(

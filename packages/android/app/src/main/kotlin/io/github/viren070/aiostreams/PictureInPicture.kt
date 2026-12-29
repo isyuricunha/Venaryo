@@ -80,7 +80,7 @@ class PictureInPicture(private val activity: Activity, private val video: View) 
         /** Android 7 had it on TVs only, without the window's shape. */
         @ChecksSdkIntAtLeast(api = Build.VERSION_CODES.O)
         fun supported(context: Context) =
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !BuildConfig.TV_EDITION && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
                 context.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
     }
 }

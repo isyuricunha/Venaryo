@@ -78,12 +78,13 @@ class MainActivity : ComponentActivity() {
     private lateinit var downloads: DownloadChannel
     private lateinit var updater: Updater
     private lateinit var pip: PictureInPicture
-    private lateinit var mini: MiniPlayer
+    private var mini: MiniPlayer? = null
     private lateinit var focus: AudioFocus
     private lateinit var passthrough: Passthrough
     private val youtube = YouTube { message -> runOnUiThread { bridge.send(message) } }
     private lateinit var controller: ListenableFuture<MediaController>
     private val screen = PlayerWindow(this)
+    private val devicePolicy by lazy { readDevicePolicy(this) }
     private val levels by lazy { Levels(this) }
     private val watchNext by lazy { WatchNext(this) }
     private val trustedRoots by lazy { MpvEngine.trustedRoots(this).toByteArray() }
@@ -102,7 +103,7 @@ class MainActivity : ComponentActivity() {
         save?.invoke()
     }
     private val players = ExternalPlayers(this, ::receiveLink)
-    /** `aiostreams://` links, held until the page listens. */
+    /** Shared internal app links, held until the page listens. */
     private val links = ArrayDeque<String>()
     private var noticeGeneration = 0
     private var linksReady = false
@@ -147,7 +148,14 @@ class MainActivity : ComponentActivity() {
             addView(web, MATCH_PARENT, MATCH_PARENT)
             addView(splash, MATCH_PARENT, MATCH_PARENT)
         })
-        mini = MiniPlayer(playback.stage, web, send = { bridge.send(it) }) { playback.subtitlesShown = it }
+        if (BuildConfig.TV_EDITION) {
+            screen.setFullscreen(false)
+            web.isFocusable = true
+            web.isFocusableInTouchMode = true
+            web.requestFocus()
+        } else {
+            mini = MiniPlayer(playback.stage, web, send = { bridge.send(it) }) { playback.subtitlesShown = it }
+        }
 
         val app = WebApp(BuildConfig.WEB_URL.ifEmpty { null })
         app.configure(web, ::chooseFiles, players::open, ::onRendererGone) { path ->
@@ -188,15 +196,18 @@ class MainActivity : ComponentActivity() {
             onTv(),
             voice.available,
             PictureInPicture.supported(this),
-            miniPlayer = true,
+            miniPlayer = !BuildConfig.TV_EDITION,
             gamepadButtons = true,
             hours24 = DateFormat.is24HourFormat(this),
             torrents = true,
             usenet = true,
+            tvEdition = BuildConfig.TV_EDITION,
+            lowMemory = devicePolicy.lowMemory,
+            linkScheme = BuildConfig.LINK_SCHEME,
         )
         bridge = AppBridge(web, app.origins, identity, ::onMessage)
         Engines.send = { json -> runOnUiThread { bridge.send(json) } }
-        Engines.start(this)
+        if (!BuildConfig.TV_EDITION) Engines.start(this)
         updater = Updater(this, ::askForNotifications) { bridge.send(it) }
         pip = PictureInPicture(this, playback.stage)
         focus = AudioFocus(
@@ -316,19 +327,22 @@ class MainActivity : ComponentActivity() {
             "player-engine" -> message["name"]?.jsonPrimitive?.contentOrNull?.let { playback.choose(it, player) }
             "player-retry" -> message["name"]?.jsonPrimitive?.contentOrNull?.let { playback.retry(it, player) }
             "player-frame" -> runOnUiThread {
-                mini.place(message)
-                frameRates.framed = message["frame"] is JsonObject
+                mini?.let {
+                    it.place(message)
+                    frameRates.framed = message["frame"] is JsonObject
+                }
             }
             // A TV would blank to switch modes.
             "player-controls" -> if (!onTv()) {
                 message["shown"]?.jsonPrimitive?.booleanOrNull?.let { runOnUiThread { frameRates.controls(it) } }
             }
             "player-settings" -> {
-                player.setSettings(PlayerProtocol.settings(message))
+                val settings = PlayerProtocol.settings(message)
+                player.setSettings(settings.copy(cacheMb = devicePolicy.cacheMb(settings.cacheMb)))
                 message["frameRate"]?.jsonPrimitive?.booleanOrNull?.let { frameRates.enabled = it }
                 message["tunneling"]?.jsonPrimitive?.booleanOrNull?.let { playback.tunneling = it }
                 message["dolbyVision"]?.jsonPrimitive?.booleanOrNull?.let { playback.dolbyVision = it }
-                message["upscaling"]?.jsonPrimitive?.booleanOrNull?.let { playback.upscaling = it }
+                message["upscaling"]?.jsonPrimitive?.booleanOrNull?.let { playback.upscaling = devicePolicy.upscaling(it) }
                 playback.sound = Sound(
                     dialogueBoost = message["dialogueBoost"]?.jsonPrimitive?.intOrNull ?: 0,
                     nightMode = message["nightMode"]?.jsonPrimitive?.booleanOrNull == true,
@@ -411,6 +425,7 @@ class MainActivity : ComponentActivity() {
     private fun removeSplash() = runOnUiThread {
         splash?.let { (it.parent as? ViewGroup)?.removeView(it) }
         splash = null
+        if (BuildConfig.TV_EDITION && currentFocus == null) web.requestFocus()
     }
 
     /** Into the shared Downloads folder, which needs storage access before Android 10. */
@@ -509,7 +524,11 @@ class MainActivity : ComponentActivity() {
             OpenVideoActivity.requestOf(this, intent)?.let(::play)
             return
         }
-        intent?.data?.takeIf { it.scheme == "aiostreams" }?.let { receiveLink(it.toString()) }
+        intent?.data?.takeIf { it.scheme == BuildConfig.LINK_SCHEME }?.let { uri ->
+            // Only the edition's own external scheme is accepted. The bridge
+            // retains its existing internal app-link protocol.
+            receiveLink(if (BuildConfig.TV_EDITION) uri.buildUpon().scheme("aiostreams").build().toString() else uri.toString())
+        }
     }
 
     private fun play(request: VideoRequest) {
@@ -525,7 +544,7 @@ class MainActivity : ComponentActivity() {
         requests.remove(request.url, request)
         OpenedVideos.leave(request.id, outcome)
         // The asking app shows again, unless another app's video takes over or this one plays on in the mini player.
-        val back = closed && requests.isEmpty() && !mini.framed
+        val back = closed && requests.isEmpty() && mini?.framed != true
         if (back && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) moveTaskToBack(true)
     }
 
@@ -562,7 +581,7 @@ class MainActivity : ComponentActivity() {
         screen.setFullscreen(on)
         bridge.send(buildJsonObject {
             put("type", "fullscreen")
-            put("value", on)
+            put("value", screen.fullscreen)
         })
     }
 
@@ -607,10 +626,10 @@ class MainActivity : ComponentActivity() {
 
     private fun toEngine(type: String, message: JsonObject) =
         (type.startsWith("stream-") || type.startsWith("torrent-") || type.startsWith("engine-")) &&
-        EngineHost.send(message.toString())
+            Engines.dispatch(this, type, message.toString())
 
     /** Kept by the app, as the page's storage goes with the address it loads from. */
-    private fun onTv() =
+    private fun onTv() = BuildConfig.TV_EDITION ||
         getSystemService(UiModeManager::class.java).currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
 
     private fun deviceId(): String {
@@ -652,15 +671,24 @@ class MainActivity : ComponentActivity() {
         if (started) pip.onUserLeaveHint()
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (started && BuildConfig.TV_EDITION && hasFocus) {
+            screen.setFullscreen(screen.fullscreen)
+            if (currentFocus == null) web.requestFocus()
+        }
+    }
+
     override fun dispatchTouchEvent(event: MotionEvent): Boolean =
-        (started && mini.onTouch(event)) || super.dispatchTouchEvent(event)
+        (started && mini?.onTouch(event) == true) || super.dispatchTouchEvent(event)
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean =
         (started && buttons.handle(event)) || super.dispatchKeyEvent(event)
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
-        mini.pictureInPicture(isInPictureInPictureMode)
+        if (!started) return
+        mini?.pictureInPicture(isInPictureInPictureMode)
         bridge.send(buildJsonObject {
             put("type", "pip")
             put("value", isInPictureInPictureMode)

@@ -48,7 +48,8 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
             android:exported="true"
             android:launchMode="singleTask"
-            android:supportsPictureInPicture="true"
+            android:screenOrientation="${appOrientation}"
+            android:supportsPictureInPicture="${appPictureInPicture}"
             android:theme="@style/Theme.AIOStreams.Starting"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
@@ -60,7 +61,7 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="aiostreams" />
+                <data android:scheme="${linkScheme}" />
             </intent-filter>
         </activity>
 

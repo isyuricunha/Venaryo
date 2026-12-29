@@ -14,7 +14,7 @@ val rust = tasks.register<CargoNdkBuild>("buildRust") {
     workspace = native
     sources.from(fileTree(native) { exclude("target/**", "**/*.md") })
     crate = "aiostreams-native-android"
-    abis = shippedAbis
+    abis = project.shippedAbis()
     minSdk = checkNotNull(android.defaultConfig.minSdk)
     ndkVersion = android.ndkVersion
     ndk = androidComponents.sdkComponents.ndkDirectory

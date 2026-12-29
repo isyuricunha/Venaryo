@@ -54,7 +54,7 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
 /** libmpv, drawing into a surface of its own. */
-class MpvEngine(private val context: Context) : Engine {
+class MpvEngine(private val context: Context, forceTv: Boolean = false) : Engine {
     private lateinit var mpv: MPV
     // The page's calls wait on mpv, never the main thread.
     private val calls = Executors.newSingleThreadScheduledExecutor { Thread(it, "mpv-calls") }
@@ -102,7 +102,7 @@ class MpvEngine(private val context: Context) : Engine {
     private val sent = HashSet<SubtitleLine>()
     private var readingAhead: ScheduledFuture<*>? = null
 
-    private val tv = context.getSystemService(UiModeManager::class.java).currentModeType ==
+    private val tv = forceTv || context.getSystemService(UiModeManager::class.java).currentModeType ==
         Configuration.UI_MODE_TYPE_TELEVISION
 
     private val dir = File(context.filesDir, "mpv")

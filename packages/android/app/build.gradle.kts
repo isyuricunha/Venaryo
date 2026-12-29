@@ -1,3 +1,5 @@
+import groovy.json.JsonSlurper
+
 plugins {
     id("aiostreams.android.application")
 }
@@ -28,21 +30,44 @@ val bundleWebApp = tasks.register<BundleWebApp>("bundleWebApp") {
     output.set(layout.buildDirectory.dir("generated/webApp"))
 }
 
+val tvEdition = project.tvEdition()
+val editionAbis = project.shippedAbis()
+val linkScheme = if (tvEdition) "venaryo-tv" else "aiostreams"
+val mobileVersion = providers.fileContents(rootProject.layout.projectDirectory.file("version.txt")).asText.map(String::trim)
+val tvVersion = providers.fileContents(rootProject.layout.projectDirectory.file("../smart-tv/package.json")).asText.map { text ->
+    val manifest = JsonSlurper().parseText(text) as Map<*, *>
+    requireNotNull(manifest["version"] as? String) { "Missing shared TV version" }
+}
+val selectedVersion = providers.gradleProperty("aiostreams.version")
+    .orElse(if (tvEdition) tvVersion else mobileVersion)
+    .get()
+val suppliedVersionCode = providers.gradleProperty("aiostreams.versionCode").map(String::toInt)
+val selectedVersionCode = if (tvEdition) {
+    val expected = tvReleaseVersionCode(selectedVersion)
+    suppliedVersionCode.getOrElse(expected).also {
+        require(it == expected) { "TV versionCode must match the shared stable version" }
+    }
+} else suppliedVersionCode.getOrElse(1)
+
 android {
     namespace = "io.github.viren070.aiostreams"
 
     defaultConfig {
-        applicationId = "io.github.isyuricunha.venaryo"
-        // CI names nightlies and counts builds; release-please keeps version.txt.
-        versionName = providers.gradleProperty("aiostreams.version")
-            .orElse(providers.fileContents(rootProject.layout.projectDirectory.file("version.txt")).asText.map(String::trim))
-            .get()
-        versionCode = providers.gradleProperty("aiostreams.versionCode").map(String::toInt).getOrElse(1)
+        applicationId = if (tvEdition) "io.github.isyuricunha.venaryo.tv" else "io.github.isyuricunha.venaryo"
+        manifestPlaceholders["linkScheme"] = linkScheme
+        manifestPlaceholders["appOrientation"] = if (tvEdition) "landscape" else "unspecified"
+        manifestPlaceholders["appPictureInPicture"] = (!tvEdition).toString()
+        buildConfigField("boolean", "TV_EDITION", tvEdition.toString())
+        buildConfigField("String", "LINK_SCHEME", "\"$linkScheme\"")
+        // Mobile keeps release-please's version.txt and its existing CI overrides.
+        // TV is versioned with the independently published TV release group.
+        versionName = selectedVersion
+        versionCode = selectedVersionCode
         buildConfigField("String", "WEB_URL", "\"\"")
         val feed = providers.gradleProperty("aiostreams.updateFeed")
             .getOrElse("https://github.com/isyuricunha/Venaryo/releases/download")
         buildConfigField("String", "UPDATE_FEED", "\"$feed\"")
-        resValue("string", "app_name", "Venaryo")
+        resValue("string", "app_name", if (tvEdition) "Venaryo TV" else "Venaryo")
         val inspectable = providers.gradleProperty("aiostreams.inspectable").getOrElse("false")
         buildConfigField("boolean", "INSPECTABLE", inspectable)
     }
@@ -52,9 +77,15 @@ android {
         abi {
             isEnable = true
             reset()
-            include(*shippedAbis.toTypedArray())
-            isUniversalApk = false
+            include(*editionAbis.toTypedArray())
+            isUniversalApk = tvEdition
         }
+    }
+
+    // Some prebuilt AARs still carry x86 libraries. The TV universal APK
+    // must contain only the two ARM architectures, not their unused binaries.
+    if (tvEdition) {
+        packaging.jniLibs.excludes += setOf("**/x86/**", "**/x86_64/**")
     }
 
     signingConfigs {
@@ -72,7 +103,7 @@ android {
         debug {
             // Beside a released copy, which a differently signed build can't replace.
             applicationIdSuffix = ".debug"
-            resValue("string", "app_name", "Venaryo Debug")
+            resValue("string", "app_name", if (tvEdition) "Venaryo TV Debug" else "Venaryo Debug")
             val webUrl = providers.gradleProperty("aiostreams.webUrl").getOrElse("")
             buildConfigField("String", "WEB_URL", "\"$webUrl\"")
         }

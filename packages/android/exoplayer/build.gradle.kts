@@ -6,7 +6,7 @@ android {
     namespace = "io.github.viren070.aiostreams.exoplayer"
 
     defaultConfig {
-        ndk.abiFilters += shippedAbis
+        ndk.abiFilters += project.shippedAbis()
     }
 
     externalNativeBuild {

@@ -15,7 +15,8 @@ class PlayerWindow(private val activity: Activity) {
     fun setFullscreen(on: Boolean) {
         val window = activity.window
         val bars = WindowCompat.getInsetsController(window, window.decorView)
-        if (on) {
+        val fill = on || BuildConfig.TV_EDITION
+        if (fill) {
             bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             bars.hide(WindowInsetsCompat.Type.systemBars())
         } else {
@@ -23,8 +24,14 @@ class PlayerWindow(private val activity: Activity) {
         }
         // A tablet plays whichever way up it is held.
         val phone = activity.resources.configuration.smallestScreenWidthDp < 600
-        activity.requestedOrientation =
-            if (on && phone) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        val orientation = when {
+            BuildConfig.TV_EDITION -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            on && phone -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+        if (activity.requestedOrientation != orientation) activity.requestedOrientation = orientation
+        // The TV window is always immersive, but the page's logical player
+        // fullscreen state must still exit normally when the user presses Back.
         fullscreen = on
     }
 

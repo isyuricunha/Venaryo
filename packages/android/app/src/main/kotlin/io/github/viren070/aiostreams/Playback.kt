@@ -115,7 +115,7 @@ class Playback(private val context: Context, private val announce: (engine: Stri
 
     private fun create(name: String): Engine = when (name) {
         EXOPLAYER -> ExoEngine(context).also { it.setTunneling(tunneling) }
-        else -> MpvEngine(context)
+        else -> MpvEngine(context, forceTv = BuildConfig.TV_EDITION)
     }.also {
         it.setDolbyVision(dolbyVision)
         it.setSound(sound)
