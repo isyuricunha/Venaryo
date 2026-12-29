@@ -15,6 +15,22 @@ import { changed, owns } from './scope.mjs';
 // Audit all checked-in Markdown, not merely the known regression examples.
 // New shipped license/manual Markdown must be reviewed and added explicitly;
 // ordinary documentation must never publish any of these products.
+const handoffFixture = '.github/scripts/test-venaryo-discord-app-handoff.py';
+for (const scope of [
+  'server',
+  'server-validation',
+  'container-validation',
+  'desktop',
+  'android',
+]) {
+  assert.equal(
+    owns(scope, handoffFixture),
+    false,
+    'Standalone fixture must not trigger ' + scope
+  );
+}
+assert.equal(owns('release-infrastructure', handoffFixture), true);
+
 const trackedMarkdown = execFileSync(
   'git',
   ['ls-files', '-z', '--', '*.md', '*.mdx'],
@@ -100,6 +116,7 @@ try {
     '.github/workflows/venaryo-macos-capacity.yml',
     '.github/scripts/retry-macos-capacity.py',
     '.github/scripts/test-venaryo-macos-capacity.py',
+    '.github/scripts/test-venaryo-discord-app-handoff.py',
     '.github/workflows/venaryo-product-scope.yml',
     '.github/workflows/venaryo-desktop-auth-check.yml',
     'packages/android/scripts/test-release-feed.py',

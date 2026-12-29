@@ -75,6 +75,7 @@ const releaseInfrastructure = new Set([
   '.github/workflows/venaryo-macos-capacity.yml',
   '.github/scripts/retry-macos-capacity.py',
   '.github/scripts/test-venaryo-macos-capacity.py',
+  '.github/scripts/test-venaryo-discord-app-handoff.py',
   '.github/workflows/venaryo-desktop-auth-check.yml',
   'packages/android/scripts/test-release-feed.py',
   'packages/desktop/scripts/test-release-feed.py',
