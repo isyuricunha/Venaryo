@@ -32,6 +32,13 @@ pub fn claim_instance(data_dir: &Path, link: Option<&str>) -> Option<SingleInsta
         .or_else(|| std::env::var("DESKTOP_STARTUP_ID").ok());
     instance::claim(data_dir, link, startup_id.as_deref())
         .unwrap_or_else(|e| fatal(&format!("Could not initialize the app link handoff: {e}")))
+        .inspect(|instance| {
+            if let Err(e) = &instance.listener {
+                log::warn!(
+                    "cannot listen for browser callbacks: {e}; Quick Connect remains available"
+                );
+            }
+        })
 }
 
 type ProcFn = unsafe extern "C" fn(*const c_char) -> *mut c_void;

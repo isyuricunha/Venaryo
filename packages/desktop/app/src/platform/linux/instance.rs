@@ -5,7 +5,7 @@ use std::fs::{self, File, OpenOptions, Permissions, TryLockError};
 use std::io::{self, ErrorKind, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{FileTypeExt, OpenOptionsExt, PermissionsExt};
-use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::net::{SocketAddr, UnixListener, UnixStream};
 use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -27,7 +27,7 @@ fn valid_startup_id(id: &str) -> bool {
 pub struct Instance {
     // Never share one web storage directory between independent GUI processes.
     _lock: File,
-    pub listener: UnixListener,
+    pub listener: io::Result<UnixListener>,
 }
 
 pub fn claim(
@@ -44,26 +44,23 @@ pub fn claim(
         .open(data_dir.join("instance.lock"))?;
     // The on-disk endpoint remains <profile>/links.sock (also reachable by an
     // older process). Linux sun_path is short; Flatpak/long home paths are not.
-    let directory = File::open(data_dir)?;
-    let path = format!("/proc/self/fd/{}/links.sock", directory.as_raw_fd());
+    let direct = data_dir.join("links.sock");
+    let directory = SocketAddr::from_pathname(&direct)
+        .is_err()
+        .then(|| File::open(data_dir).ok())
+        .flatten();
+    let path = directory.as_ref().map_or(direct, |dir| {
+        std::path::PathBuf::from(format!("/proc/self/fd/{}/links.sock", dir.as_raw_fd()))
+    });
     match lock.try_lock() {
-        Ok(()) => {
-            // Only the lock owner may replace a socket left over after an exit.
-            match fs::symlink_metadata(&path) {
-                Ok(meta) if meta.file_type().is_socket() => fs::remove_file(&path)?,
-                Ok(_) => return Err(io::Error::other("the link endpoint is not a socket")),
-                Err(e) if e.kind() == ErrorKind::NotFound => {}
-                Err(e) => return Err(e),
-            }
-            let listener = UnixListener::bind(&path)?;
-            fs::set_permissions(&path, Permissions::from_mode(0o600))?;
-            Ok(Some(Instance {
-                _lock: lock,
-                listener,
-            }))
-        }
+        Ok(()) => Ok(Some(Instance {
+            _lock: lock,
+            // A filesystem without working Unix sockets must not prevent the
+            // rest of the app (including Quick Connect) from opening.
+            listener: bind(&path),
+        })),
         Err(TryLockError::WouldBlock) => {
-            let path = Path::new(&path);
+            let path = path.as_path();
             if let Some(link) = link {
                 forward(path, link)?;
             }
@@ -77,6 +74,19 @@ pub fn claim(
         }
         Err(TryLockError::Error(e)) => Err(e),
     }
+}
+
+fn bind(path: &Path) -> io::Result<UnixListener> {
+    // Only the lock owner may replace a socket left over after an exit.
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_socket() => fs::remove_file(path)?,
+        Ok(_) => return Err(io::Error::other("the link endpoint is not a socket")),
+        Err(e) if e.kind() == ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    let listener = UnixListener::bind(path)?;
+    fs::set_permissions(path, Permissions::from_mode(0o600))?;
+    Ok(listener)
 }
 
 fn forward(path: &Path, link: &str) -> io::Result<()> {
@@ -169,7 +179,7 @@ mod tests {
         }
         let mut inbox = crate::links::Inbox::default();
         for _ in urls {
-            let s = owner.listener.accept().unwrap().0;
+            let s = owner.listener.as_ref().unwrap().accept().unwrap().0;
             let Some(Activation::Link(url)) = read_activation(s).unwrap() else {
                 panic!()
             };
@@ -193,13 +203,15 @@ mod tests {
         let mut plain = String::new();
         owner
             .listener
+            .as_ref()
+            .unwrap()
             .accept()
             .unwrap()
             .0
             .read_to_string(&mut plain)
             .unwrap();
         assert_eq!(plain, url); // A pre-upgrade receiver still gets the unmodified URL.
-        let e = read_activation(owner.listener.accept().unwrap().0).unwrap();
+        let e = read_activation(owner.listener.as_ref().unwrap().accept().unwrap().0).unwrap();
         assert!(matches!(e, Some(Activation::Focus(id)) if id == "synthetic_Wayland-token"));
         assert!(!valid_startup_id("bad\nvalue"));
         assert!(!valid_startup_id(&"a".repeat(MAX_STARTUP_ID + 1)));
@@ -224,13 +236,15 @@ mod tests {
                 .is_none()
         );
         assert!(
-            matches!(read_activation(owner.listener.accept().unwrap().0).unwrap(),
+            matches!(read_activation(owner.listener.as_ref().unwrap().accept().unwrap().0).unwrap(),
             Some(Activation::Link(url)) if url == "aiostreams://home")
         );
         drop(owner);
         fs::remove_file(&path).unwrap();
         fs::write(&path, b"not a socket").unwrap();
-        assert!(claim(&long, None, None).is_err());
+        let degraded = claim(&long, None, None).unwrap().unwrap();
+        assert!(degraded.listener.is_err());
+        assert!(claim(&long, None, None).unwrap().is_none()); // still single-instance
         assert_eq!(fs::read(&path).unwrap(), b"not a socket");
     }
 

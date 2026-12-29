@@ -238,7 +238,7 @@ pub struct Paths {
 
 pub struct App {
     #[cfg(target_os = "linux")]
-    pub link_listener: std::os::unix::net::UnixListener,
+    pub link_listener: Option<std::os::unix::net::UnixListener>,
     pub args: Args,
     pub web: Option<PathBuf>,
     pub start_url: String,
@@ -352,7 +352,7 @@ fn main() {
     });
     shell::run(App {
         #[cfg(target_os = "linux")]
-        link_listener: _instance.listener,
+        link_listener: _instance.listener.ok(),
         args,
         web,
         start_url,

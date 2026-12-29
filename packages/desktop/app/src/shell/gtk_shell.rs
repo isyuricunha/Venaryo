@@ -516,12 +516,14 @@ pub fn run(app: App) {
     if let Some(link) = args.link.clone() {
         post(UserEvent::Link(link));
     }
-    platform::listen_links(link_listener, |event| {
-        post(match event {
-            platform::Activation::Link(link) => UserEvent::Link(link),
-            platform::Activation::Focus(id) => UserEvent::ActivateWindow(id),
+    if let Some(listener) = link_listener {
+        platform::listen_links(listener, |event| {
+            post(match event {
+                platform::Activation::Link(link) => UserEvent::Link(link),
+                platform::Activation::Focus(id) => UserEvent::ActivateWindow(id),
+            });
         });
-    });
+    }
     window.present();
     webview.load_uri(&start_url);
     main_loop.run();
