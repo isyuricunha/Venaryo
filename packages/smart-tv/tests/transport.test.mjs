@@ -37,7 +37,7 @@ test('bounded redirect and body policy', () => {
     transport.redirect(post, 'https://cdn.invalid/other', 307)
   );
   assert.throws(() =>
-    transport.redirect(req, 'http://source.invalid/file', 301)
+    transport.redirect(simple(), 'http://source.invalid/file', 301)
   );
 });
 

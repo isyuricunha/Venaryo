@@ -1,5 +1,14 @@
 # Changelog
 
+## Venaryo TV 0.1.0 (development)
+
+First independently identified Venaryo packages for LG webOS and Samsung Tizen. The app name, launcher icon, package identities, LG service and TV build now belong to Venaryo. This is a local development version, not a published store release.
+
+### Inherited AIOStreams TV history
+
+The entries below describe the original upstream packages, not previous Venaryo TV release numbers.
+
+
 ## [0.14.1](https://github.com/Viren070/AIOStreams/compare/smart-tv-v0.14.0...smart-tv-v0.14.1) (2026-12-04)
 
 
