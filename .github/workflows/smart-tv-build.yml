@@ -40,7 +40,8 @@ jobs:
         env:
           VENARYO_TV_BUILD: '1'
         run: |
-          export APP_VERSION="$(python3 .github/release/tv-packages.py version webos)"
+          APP_VERSION="$(python3 .github/release/tv-packages.py version webos)"
+          export APP_VERSION
           pnpm -F @aiostreams/web build:standalone
       - name: Exercise TV sign-in and remote focus in a sandboxed browser
         env:
