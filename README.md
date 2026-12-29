@@ -18,6 +18,7 @@
 
 - **Watching on someone else's server?** [Connect and sign in](https://isyuricunha.github.io/Venaryo/docs/getting-started/).
 - **Installing an app?** [Choose a stable Desktop or Android installer](https://isyuricunha.github.io/Venaryo/docs/download/).
+- **Testing on a TV?** [Install Venaryo on LG webOS, Samsung Tizen or Roku OS](https://isyuricunha.github.io/Venaryo/docs/apps/smart-tv/). These platform-specific developer packages are separate from the Android TV app and do not imply a store release.
 - **Running your own instance?** [Install the server](https://isyuricunha.github.io/Venaryo/docs/getting-started/deployment/) and [configure catalogs and sources](https://isyuricunha.github.io/Venaryo/docs/configuration/setup/).
 
 The public site is documentation. The original [screening room demo](demo/README.md) remains in the repository for local use.

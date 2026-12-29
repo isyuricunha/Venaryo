@@ -1,14 +1,68 @@
 ---
-title: TV compatibility
-description: Choose a TV client that matches the operating system on your device.
+title: Smart TV apps
+description: Choose and install a Venaryo test package for LG webOS, Samsung Tizen or Roku OS.
 ---
 
-For Android TV, Google TV and compatible Fire TV devices, use the [Android app](/apps/android#on-a-tv). A television with a different operating system cannot install an Android APK.
+Choose the **device that runs the app**, not the brand on the screen. An Android TV or Google TV box connected to a Samsung or LG television uses the [Android TV app](/apps/android#on-a-tv). Use the guide below to run Venaryo on the TV itself, or on a Roku player.
+
+| Your device | Package | Before you install |
+| --- | --- | --- |
+| LG TV running webOS | `.ipk` | The app targets webOS 23 or later. Turn on Developer Mode and keep its session active. |
+| Samsung TV running Tizen | `.wgt` | The app targets Tizen 7 or later. Sign the package for your TV. |
+| Roku TV, stick or player running Roku OS | `.zip` | Use the development installer. Including Venaryo, only one sideloaded app can be installed at a time. |
+
+These are developer installations on a device you own or have permission to test. They do not require root, a jailbreak or a store listing. The targets above describe what the clients are built for; they do not guarantee compatibility with a particular model. A passing build does not verify remote controls, picture, sound or resume on real hardware.
+
+## Get the right package
+
+For a test build, open **Actions → Venaryo TV packages** in the [Venaryo repository](https://github.com/isyuricunha/Venaryo/actions). Select a successful run for the revision you want, download only the artifact named for your platform and extract the **outer GitHub artifact ZIP** once. Keep the resulting IPK, WGT or Roku ZIP intact. Compare the package's SHA-256 with the `SHA256SUMS` file in the artifact before installation.
+
+A CI artifact is not a store release. For a stable version, use [Venaryo Releases](https://github.com/isyuricunha/Venaryo/releases) **only if a release for that TV platform is listed**. The Android, Desktop and server releases are not TV installers. An AIOStreams package is a separate app, not an update for Venaryo.
+
+### Build from source
+
+If no artifact is available for the revision you need, check out that revision. For LG or Samsung, install the workspace dependencies using the [repository setup](https://github.com/isyuricunha/Venaryo/tree/Venaryo#development). Roku packaging needs Python 3. Run the command for your TV from the repository root:
+
+| Target | Command | Look for |
+| --- | --- | --- |
+| LG webOS | `pnpm -F @venaryo/smart-tv build:webos` | An IPK in `packages/smart-tv/out/` |
+| Samsung Tizen | `pnpm -F @venaryo/smart-tv build:tizen` | `packages/smart-tv/out/Venaryo.wgt`; unsigned unless built with a signing profile |
+| Roku | `python3 packages/roku/tools/package.py` | `packages/roku/out/venaryo-roku.zip` |
 
 ## LG TVs
 
-Venaryo does not publish a webOS installer in its stable Desktop or Android feeds. A compatible Jellyfin client may connect with the [address from your configuration](/apps/jellyfin). The [original AIOStreams TV guide](https://aiostreams.org/apps/smart-tv#lg-tvs) covers upstream's separate client. Its packages and updates are maintained there, not by Venaryo.
+1. Connect a computer and the TV to the same trusted network. Install **Developer Mode** from **Apps** on the TV, sign in with your LG Developer account, enable **Dev Mode Status** and let the TV restart.
+2. On the computer, install the [webOS CLI](https://webostv.developer.lge.com/develop/tools/cli-installation). Register the TV with `ares-setup-device`: use its IP address, port `9922` and user `prisoner`. In the following commands, replace `livingroom` with your device name.
+3. Open **Developer Mode → Key Server** on the TV. On the computer, run `ares-novacom --device livingroom --getkey` and enter the passphrase shown on the TV.
+4. Run `ares-install --device livingroom path/to/venaryo.ipk`, using your actual package path. Open **Venaryo** from the TV's apps.
+
+**If the app disappears:** check **Remain Session** in Developer Mode. Use **Extend** while the TV is online, before the timer runs out. Disabling Developer Mode removes apps installed this way; enable it again and reinstall if needed. [LG's device setup and renewal guide](https://webostv.developer.lge.com/develop/getting-started/developer-mode-app)
 
 ## Samsung TVs
 
-Venaryo's stable releases do not include a Tizen package. Use a [compatible client](/apps/jellyfin), or consult [upstream's Samsung TV instructions](https://aiostreams.org/apps/smart-tv#samsung-tvs) if you specifically want the AIOStreams client. Its supported models and playback limits need not match those of the Venaryo web player.
+1. Install Tizen Studio with the **Samsung TV SDK** and **Samsung Certificate Extension** on your computer. Put the computer and TV on the same trusted network.
+2. Enable Developer Mode under **Apps** on the TV, enter the computer's local IP address and restart the TV. Add the TV's IP address in Tizen Studio **Device Manager** and connect. Samsung's [device guide](https://developer.samsung.com/smarttv/develop/getting-started/using-sdk/tv-device.html) shows the steps for different model years.
+3. In **Certificate Manager**, create a **Samsung** TV certificate profile. Include the target TV's device ID (DUID) in the distributor certificate. Use **Permit to install applications** on the connected TV in Device Manager. Keep the author certificate and its password private and backed up; use the same author certificate for later updates. [Certificate guide](https://developer.samsung.com/smarttv/develop/getting-started/setting-up-sdk/creating-certificates.html)
+4. The CI WGT is **unsigned**. On your computer, extract the WGT's contents into an empty folder so that `config.xml` is at its root. Use the Tizen CLI to create a **new signed WGT** from that folder, and install that file, not the CI download:
+
+```sh
+# Replace MyProfile, the paths and TV name with your own values.
+tizen package -t wgt -s MyProfile -o ./signed -- ./unpacked-widget
+tizen install -n Venaryo.wgt -t MyTV -- ./signed
+```
+
+Use the actual filename printed by `tizen package` if it differs. The device name comes from `sdb devices`. Open **Venaryo** in the TV's apps. If installation is refused, check that the distributor certificate includes this TV and the package was not modified after signing. [Samsung CLI reference](https://developer.samsung.com/smarttv/develop/getting-started/using-sdk/command-line-interface.html)
+
+## Roku
+
+1. Enroll in the Roku developer program. On the remote, press **Home** three times, **Up** twice, then **Right, Left, Right, Left, Right**. Enable the development installer, note the local URL shown on the TV and set a developer password. The Roku will restart.
+2. From a computer on the same trusted network, open that URL. Sign in as `rokudev` with the password you just set. This is the device installer password, not your Venaryo password.
+3. Select **Upload**, choose the **inner Venaryo Roku ZIP** and select **Install**. Do not extract that ZIP or upload GitHub's outer artifact. If another app is already sideloaded, installing Venaryo replaces it. [Roku's developer installation guide](https://developer.roku.com/dev/docs/developer-setup)
+
+The Roku client uses SceneGraph and BrightScript; it does not require the experimental TypeScript SDK. Physical Roku model compatibility has not been certified.
+
+## First playback
+
+Use a viewer account on the server you intend to watch. If you change servers, use the **full player connection address** supplied by the operator, including its path. A documentation URL, Discord invite or Stremio manifest is not a player connection address. See [account access](/apps) and [connection details](/apps/jellyfin).
+
+On the remote, move between titles using the arrows, select with **OK**, and return with **Back**. Try a movie or episode you have permission to play: check picture and sound, switch a subtitle track if available, seek forward, then leave and resume. When reporting a problem, include the TV model, OS version, package version and the step that failed. Leave account details, pairing codes and private stream URLs out of the report.
