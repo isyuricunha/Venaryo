@@ -200,6 +200,8 @@ Quick Connect from another signed-in device is a separate option.
   `./Venaryo.AppImage --venaryo-register-links` for that AppImage, or
   `xdg-mime default io.github.isyuricunha.venaryo.desktop x-scheme-handler/aiostreams`
   for the installed package. Existing choices are not silently overwritten.
+  If a desktop-specific preference still selects another app, choose Venaryo
+  in the desktop's preferred applications or use Quick Connect instead.
 
 ## mpv config
 

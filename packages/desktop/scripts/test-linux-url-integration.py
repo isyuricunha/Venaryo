@@ -97,10 +97,22 @@ def run(root):
     command(env, image)
     assert not entry.exists() and preferred(env) == SYSTEM_ID
     delivery(env, ("gio", "open"))
+    # Higher-priority desktop preferences can survive successful GIO/xdg
+    # setters. The helper must not claim success or rewrite that user's file.
+    override = Path(env["XDG_CONFIG_HOME"]) / "gnome-mimeapps.list"
+    policy = f"[Default Applications]\n{SCHEME}={SYSTEM_ID};\n"
+    override.write_text(policy)
+    result = command(env, image, "--venaryo-register-links", check=False)
+    if preferred(env) == SYSTEM_ID:  # Different XDG implementations may honor the setter.
+        assert result.returncode != 0 and "still prefers" in result.stderr
+    else:
+        assert result.returncode == 0 and preferred(env) == ID
+    assert override.read_text() == policy
+    override.unlink()
     command(env, image, "--venaryo-register-links")
     assert preferred(env) == ID
     delivery(env, ("gio", "open"))
-    print("PASS .deb/Flatpak-style registration, existing default kept, explicit switch")
+    print("PASS existing default, desktop-specific override, explicit switch and delivery")
 
     env, image, entry = fixture(root / "unsafe")
     entry.write_text("[Desktop Entry]\nName=User entry\n")

@@ -30,14 +30,22 @@ stable_image() {
     done
 }
 
+xdg_default() {
+    timeout 2s xdg-mime query default "$scheme" 2>/dev/null
+}
+
+gio_default() {
+    info=$(LC_ALL=C timeout 2s gio mime "$scheme" 2>/dev/null) || return 1
+    printf '%s\n' "$info" | sed -n '1s/^Default application for .*: //p'
+}
+
 # Check both the desktop environment's mapping and GIO (used by GTK browsers).
 # Fail closed on a query error instead of guessing that no other handler exists.
 has_other_default() {
-    default_id=$(timeout 2s xdg-mime query default "$scheme" 2>/dev/null) || return 0
+    default_id=$(xdg_default) || return 0
     case "$default_id" in ''|"$id") ;; *) return 0 ;; esac
     if command -v gio >/dev/null 2>&1; then
-        info=$(LC_ALL=C timeout 2s gio mime "$scheme" 2>/dev/null) || return 0
-        gio_id=$(printf '%s\n' "$info" | sed -n '1s/^Default application for .*: //p')
+        gio_id=$(gio_default) || return 0
         case "$gio_id" in ''|"$id") ;; *) return 0 ;; esac
     fi
     return 1
@@ -81,13 +89,19 @@ register_links() (
     # associate our entry using the user's XDG settings, never a system file.
     if [ "$1" = auto ] && has_other_default; then exit 0; fi
     if command -v gio >/dev/null 2>&1; then
-        current=$(LC_ALL=C timeout 2s gio mime "$scheme" 2>/dev/null) || exit 1
-        gio_id=$(printf '%s\n' "$current" | sed -n '1s/^Default application for .*: //p')
-        [ "$gio_id" != "$id" ] || exit 0
-        timeout 2s gio mime "$scheme" "$id" >/dev/null || exit 1
-    else
-        current=$(timeout 2s xdg-mime query default "$scheme") || exit 1
-        [ "$current" = "$id" ] || timeout 2s xdg-mime default "$id" "$scheme" || exit 1
+        current=$(gio_default) || exit 1
+        [ "$current" = "$id" ] || timeout 2s gio mime "$scheme" "$id" >/dev/null || exit 1
+    fi
+    current=$(xdg_default) || exit 1
+    if [ "$current" != "$id" ]; then
+        [ "$1" != auto ] || [ -z "$current" ] || exit 0
+        timeout 2s xdg-mime default "$id" "$scheme" || exit 1
+    fi
+    # A higher-priority desktop-specific preference can survive a successful
+    # setter. Do not tell the user we own the scheme unless both views agree.
+    [ "$(xdg_default)" = "$id" ] || exit 2
+    if command -v gio >/dev/null 2>&1; then
+        [ "$(gio_default)" = "$id" ] || exit 2
     fi
 )
 
@@ -96,6 +110,10 @@ if [ "$#" = 1 ] && [ "$1" = --venaryo-register-links ]; then
     if register_links explicit; then
         printf '%s\n' 'Registered this Venaryo AppImage for aiostreams:// links.'
     else
+        if [ "$?" = 2 ]; then
+            printf '%s\n' 'The desktop still prefers another handler. Select Venaryo in the desktop settings, or use Quick Connect.' >&2
+            exit 2
+        fi
         printf '%s\n' 'Could not register links. Keep the AppImage in a private, permanent folder and install xdg-utils.' >&2
         exit 1
     fi
