@@ -1,3 +1,4 @@
+import { isAndroidTvEdition } from '@/lib/android-tv';
 import { useFeature } from '@/lib/jellyfin/server-info';
 import { t } from '@lingui/core/macro';
 import { Select } from '@aiostreams/ui/select';
@@ -87,30 +88,34 @@ function HomeCard() {
         value={featuredValue}
         onValueChange={changeFeatured}
       />
-      <Select
-        label={t`Hero`}
-        help={t`Following pins it above the rows and shows the card the pointer, keyboard or remote is on, starting with a featured title, behind the whole page or in its top corner. Touch screens and narrow windows keep it rotating.`}
-        options={[
-          { value: 'rotate', label: t`Rotates through featured titles` },
-          { value: 'follow', label: t`Follows the selected card` },
-          {
-            value: 'corner',
-            label: t`Follows the selected card, in the corner`,
-          },
-        ]}
-        value={heroMode}
-        onValueChange={(value) => setHeroMode(value as HeroMode)}
-      />
-      <Select
-        label={t`Time on each title`}
-        help={t`How long the hero stays on a featured title while it rotates.`}
-        options={HERO_SECONDS.map((s) => ({
-          value: String(s),
-          label: seconds(s),
-        }))}
-        value={String(heroSeconds)}
-        onValueChange={(v) => setHeroSeconds(Number(v))}
-      />
+      {!isAndroidTvEdition() && (
+        <>
+          <Select
+            label={t`Hero`}
+            help={t`Following pins it above the rows and shows the card the pointer, keyboard or remote is on, starting with a featured title, behind the whole page or in its top corner. Touch screens and narrow windows keep it rotating.`}
+            options={[
+              { value: 'rotate', label: t`Rotates through featured titles` },
+              { value: 'follow', label: t`Follows the selected card` },
+              {
+                value: 'corner',
+                label: t`Follows the selected card, in the corner`,
+              },
+            ]}
+            value={heroMode}
+            onValueChange={(value) => setHeroMode(value as HeroMode)}
+          />
+          <Select
+            label={t`Time on each title`}
+            help={t`How long the hero stays on a featured title while it rotates.`}
+            options={HERO_SECONDS.map((s) => ({
+              value: String(s),
+              label: seconds(s),
+            }))}
+            value={String(heroSeconds)}
+            onValueChange={(v) => setHeroSeconds(Number(v))}
+          />
+        </>
+      )}
       <Switch
         side="right"
         label={t`Merge continue watching and next up`}
@@ -201,7 +206,7 @@ export function BrowsingSection() {
           value={combineSearch}
           onValueChange={setCombineSearch}
         />
-        {!touch && (
+        {!touch && !isAndroidTvEdition() && (
           <DeviceOnly>
             <Switch
               side="right"
@@ -215,35 +220,37 @@ export function BrowsingSection() {
           </DeviceOnly>
         )}
       </SettingsCard>
-      <SettingsCard name="trailers" title={t`Trailers`} holds="device">
-        <Combobox
-          multiple
-          label={t`Play by themselves`}
-          help={t`Once you rest on a title for a moment. In the hero, only one you went to.`}
-          placeholder={t`Nowhere`}
-          emptyMessage={t`Nothing matches.`}
-          options={[
-            ...(touch ? [] : [option('cards', t`Cards`)]),
-            option('hero', t`Hero`),
-            option('item', t`Title pages`),
-          ]}
-          value={TRAILER_SPOTS.filter((spot) => trailers[spot])}
-          onValueChange={(value) =>
-            setTrailers(
-              Object.fromEntries(
-                TRAILER_SPOTS.map((spot) => [spot, value.includes(spot)])
-              ) as typeof trailers
-            )
-          }
-        />
-        <Switch
-          side="right"
-          label={t`Sound`}
-          help={t`Off, a trailer still plays with sound once you open it whole.`}
-          value={trailerSound}
-          onValueChange={setTrailerSound}
-        />
-      </SettingsCard>
+      {!isAndroidTvEdition() && (
+        <SettingsCard name="trailers" title={t`Trailers`} holds="device">
+          <Combobox
+            multiple
+            label={t`Play by themselves`}
+            help={t`Once you rest on a title for a moment. In the hero, only one you went to.`}
+            placeholder={t`Nowhere`}
+            emptyMessage={t`Nothing matches.`}
+            options={[
+              ...(touch ? [] : [option('cards', t`Cards`)]),
+              option('hero', t`Hero`),
+              option('item', t`Title pages`),
+            ]}
+            value={TRAILER_SPOTS.filter((spot) => trailers[spot])}
+            onValueChange={(value) =>
+              setTrailers(
+                Object.fromEntries(
+                  TRAILER_SPOTS.map((spot) => [spot, value.includes(spot)])
+                ) as typeof trailers
+              )
+            }
+          />
+          <Switch
+            side="right"
+            label={t`Sound`}
+            help={t`Off, a trailer still plays with sound once you open it whole.`}
+            value={trailerSound}
+            onValueChange={setTrailerSound}
+          />
+        </SettingsCard>
+      )}
       {supported && !layer?.everyone && (
         <SettingsCard name="reviews" title={t`Reviews`} holds="profile">
           <Switch

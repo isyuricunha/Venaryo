@@ -1,4 +1,5 @@
 import { currentHost } from './hosts';
+import { isAndroidTvEdition } from './android-tv';
 import { isTextField } from './input/focus';
 
 /**
@@ -8,6 +9,7 @@ import { isTextField } from './input/focus';
 export function setupTv(): void {
   if (!currentHost().tv) return;
   document.documentElement.dataset.tv = '';
+  if (isAndroidTvEdition()) document.documentElement.dataset.androidTvLite = '';
   document
     .querySelector('meta[name="viewport"]')
     ?.setAttribute('content', 'width=1280, viewport-fit=cover');

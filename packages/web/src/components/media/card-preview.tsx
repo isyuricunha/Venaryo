@@ -1,5 +1,6 @@
 import { t } from '@lingui/core/macro';
 import React from 'react';
+import { isAndroidTvEdition } from '@/lib/android-tv';
 import { createPortal, flushSync } from 'react-dom';
 import { cn } from '@aiostreams/ui/core/styling';
 import { useMediaQuery } from '@aiostreams/ui/hooks/media-query';
@@ -215,7 +216,8 @@ export function CardPreviewHost({ children }: { children: React.ReactNode }) {
   const pointer = useMediaQuery(
     '(min-width: 1024px) and (hover: hover) and (pointer: fine)'
   );
-  const on = enabled && (pointer || !!currentHost().tv);
+  const on =
+    !isAndroidTvEdition() && enabled && (pointer || !!currentHost().tv);
   const [shown, setShown] = React.useState<Shown | null>(null);
   const shownRef = React.useRef(shown);
   shownRef.current = shown;

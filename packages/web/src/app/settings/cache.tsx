@@ -13,12 +13,14 @@ import {
 } from '@/lib/settings';
 import {
   CACHE_CATEGORIES,
+  cacheLimitMb,
   clearCache,
   clearCategory,
   pruneCache,
   usage as cacheUsage,
   type CacheCategory,
 } from '@/lib/cache';
+import { tvPolicy } from '@/lib/android-tv';
 import { SettingsCard, SettingsRow } from './_components/settings-card';
 
 const cacheLabels = (
@@ -115,6 +117,7 @@ export function CacheSection() {
   const [enabled, setEnabled] = useSetting(settings.cache.enabled);
   const [maxStale, setMaxStale] = useSetting(settings.cache.maxStaleDays);
   const [maxSize, setMaxSize] = useSetting(settings.cache.maxSizeMb);
+  const policy = tvPolicy();
   const usage = useCacheUsage();
   const refresh = () => void usage.refetch();
   const total = usage.data
@@ -155,11 +158,13 @@ export function CacheSection() {
                 ? t`Past this, what was used longest ago goes first.`
                 : t`${used} used. Past this, what was used longest ago goes first.`
             }
-            options={CACHE_SIZES_MB.map((mb) => ({
+            options={CACHE_SIZES_MB.filter(
+              (mb) => !policy || mb <= policy.diskCacheMb
+            ).map((mb) => ({
               value: String(mb),
               label: formatBytes(mb * 1_000_000),
             }))}
-            value={String(maxSize)}
+            value={String(policy ? cacheLimitMb() : maxSize)}
             onValueChange={(value) => {
               setMaxSize(Number(value));
               void pruneCache().then(refresh);
@@ -173,7 +178,9 @@ export function CacheSection() {
           title={t`What to save`}
           description={t`Turning one off also clears it.`}
         >
-          {CACHE_CATEGORIES.map((category) => (
+          {CACHE_CATEGORIES.filter(
+            (category) => !policy || category !== 'artwork'
+          ).map((category) => (
             <CacheCategoryRow
               key={category}
               category={category}

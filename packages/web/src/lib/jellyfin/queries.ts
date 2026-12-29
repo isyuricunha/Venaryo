@@ -1,4 +1,5 @@
 import { premiereTime } from '../air-date';
+import { tvPolicy } from '@/lib/android-tv';
 import { t } from '@lingui/core/macro';
 import React from 'react';
 import {
@@ -175,7 +176,10 @@ export interface ItemPagesOptions {
  */
 export function useItemPages(parentId: string, opts: ItemPagesOptions = {}) {
   const { client, user } = useSession();
-  const pageSize = opts.pageSize ?? PAGE;
+  const pageSize = Math.min(
+    opts.pageSize ?? PAGE,
+    tvPolicy()?.pageSize ?? Infinity
+  );
   return useInfiniteQuery({
     queryKey: [
       ...useKey(),
@@ -192,25 +196,31 @@ export function useItemPages(parentId: string, opts: ItemPagesOptions = {}) {
     ],
     meta: { cache: 'home' },
     initialPageParam: 0,
-    queryFn: ({ pageParam }) =>
-      client.get<BaseItemDtoQueryResult>('/Items', {
-        userId: user.Id,
-        ParentId: parentId,
-        StartIndex: pageParam,
-        Limit: pageParam ? pageSize : Math.min(pageSize, FIRST_PAGE),
-        IncludeItemTypes: opts.types,
-        GenreIds: opts.genreId,
-        Genres: opts.genre,
-        Recursive: opts.recursive,
-        Filters: opts.filter ? FILTERS[opts.filter] : undefined,
-        SortBy: opts.sortBy,
-        SortOrder: opts.sortBy
-          ? opts.descending
-            ? 'Descending'
-            : 'Ascending'
-          : undefined,
-        EnableTotalRecordCount: true,
-      }),
+    queryFn: (context) => {
+      const { pageParam } = context;
+      return client.get<BaseItemDtoQueryResult>(
+        '/Items',
+        {
+          userId: user.Id,
+          ParentId: parentId,
+          StartIndex: pageParam,
+          Limit: pageParam ? pageSize : Math.min(pageSize, FIRST_PAGE),
+          IncludeItemTypes: opts.types,
+          GenreIds: opts.genreId,
+          Genres: opts.genre,
+          Recursive: opts.recursive,
+          Filters: opts.filter ? FILTERS[opts.filter] : undefined,
+          SortBy: opts.sortBy,
+          SortOrder: opts.sortBy
+            ? opts.descending
+              ? 'Descending'
+              : 'Ascending'
+            : undefined,
+          EnableTotalRecordCount: true,
+        },
+        tvPolicy() ? context.signal : undefined
+      );
+    },
     getNextPageParam: (last, pages) => {
       const loaded = pages.reduce((n, p) => n + (p.Items?.length ?? 0), 0);
       return last.Items?.length && loaded < (last.TotalRecordCount ?? 0)
@@ -233,22 +243,28 @@ export function useLibraryHeads(views: BaseItemDto[], limit: number) {
     queries: views.map((view) => ({
       queryKey: [...key, 'head', view.Id, limit],
       meta: { cache: 'home' },
-      queryFn: async () => {
+      queryFn: async (context) => {
+        const signal = tvPolicy() ? context.signal : undefined;
         const required = genreRequired && needsGenre(view);
         // A server with the feature flags every library that needs a genre.
         const offered =
           genreRequired && !required
             ? undefined
             : await queryClient.fetchQuery(genres(view.Id!));
-        return client.get<BaseItemDtoQueryResult>('/Items', {
-          userId: user.Id,
-          ParentId: view.Id,
-          IncludeItemTypes: libraryTypes(view),
-          GenreIds: defaultGenre(offered?.Items, required)?.Id,
-          Recursive: true,
-          Limit: limit,
-          ...(stock && { SortBy: NEWEST, SortOrder: 'Descending' }),
-        });
+        if (signal?.aborted) signal.throwIfAborted();
+        return client.get<BaseItemDtoQueryResult>(
+          '/Items',
+          {
+            userId: user.Id,
+            ParentId: view.Id,
+            IncludeItemTypes: libraryTypes(view),
+            GenreIds: defaultGenre(offered?.Items, required)?.Id,
+            Recursive: true,
+            Limit: limit,
+            ...(stock && { SortBy: NEWEST, SortOrder: 'Descending' }),
+          },
+          signal
+        );
       },
       staleTime: 5 * 60_000,
     })),
@@ -643,7 +659,7 @@ export function useShowAhead(
 ) {
   const queryClient = useQueryClient();
   const show = useShowOptions();
-  if (!isShow) return;
+  if (!isShow || tvPolicy()) return;
   const nextUp = show.nextUp(seriesId);
   if (!queryClient.getQueryState(nextUp.queryKey))
     void queryClient.prefetchQuery(nextUp);

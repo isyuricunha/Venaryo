@@ -11,6 +11,7 @@ import { useMediaQuery } from '@aiostreams/ui/hooks/media-query';
 import { useSession } from '@/lib/jellyfin/session';
 import { settings, useSetting } from '@/lib/settings';
 import { currentHost } from '@/lib/hosts';
+import { isAndroidTvEdition } from '@/lib/android-tv';
 import { usePageShown } from '@/lib/page-shown';
 import { useFetchNextUp, useItem } from '@/lib/jellyfin/queries';
 import { focusOn, keyboardFocus, useAction } from '@/lib/input';
@@ -150,7 +151,20 @@ const fadeAll = (all: Layer[]) =>
  * Backdrops stacked as they are shown, each fading in over the ones before,
  * which stay as they are until it is whole, so nothing behind shows through.
  */
-function Backdrops({
+function Backdrops(props: { current: string | undefined; fade?: boolean }) {
+  if (isAndroidTvEdition())
+    return props.current ? (
+      <CachedImage
+        data-ui="hero-backdrop"
+        src={props.current}
+        alt=""
+        className="absolute inset-0 size-full object-cover"
+      />
+    ) : null;
+  return <FadingBackdrops {...props} />;
+}
+
+function FadingBackdrops({
   current,
   fade = true,
 }: {
@@ -699,6 +713,7 @@ export function Hero({
   React.useEffect(() => setIndex(0), [featured.length]);
   React.useEffect(() => {
     if (
+      isAndroidTvEdition() ||
       paused ||
       focused ||
       dragging ||

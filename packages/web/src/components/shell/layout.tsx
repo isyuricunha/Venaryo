@@ -36,6 +36,7 @@ import { useLiveTvShown } from '@/features/live-tv/live-tv';
 import { useCanSwitch } from '@/lib/profiles';
 import { navigate, to } from '@/lib/paths';
 import { currentHost } from '@/lib/hosts';
+import { isAndroidTvEdition } from '@/lib/android-tv';
 import { shellHost } from '@/lib/hosts/shell';
 import { useDiscordBrowsing } from '@/lib/discord';
 import { useServerEvents } from '@/features/remote/server-events';
@@ -99,15 +100,16 @@ export function PageBackground({ router }: { router: AnyRouter }) {
     router,
     select: (s) => s.location.pathname,
   });
-  const shown = pages.includes(artPageOf(pathname));
+  const lite = isAndroidTvEdition();
+  const shown = !lite && pages.includes(artPageOf(pathname));
   const playing = !!usePlayback();
   React.useEffect(() => setWashPaused(playing), [playing]);
   React.useLayoutEffect(() => setWashVisible(shown), [shown]);
   React.useEffect(() => {
     const root = document.documentElement;
-    if (glass && surface !== 'solid') root.dataset.artGlass = surface;
+    if (!lite && glass && surface !== 'solid') root.dataset.artGlass = surface;
     else delete root.dataset.artGlass;
-  }, [glass, surface]);
+  }, [glass, surface, lite]);
   return (
     <div
       aria-hidden
@@ -115,7 +117,9 @@ export function PageBackground({ router }: { router: AnyRouter }) {
       // The tallest the viewport gets: a browser's bars slide away mid-scroll before it grows to match.
       className="page-background pointer-events-none fixed inset-x-0 top-0 -z-10 h-screen bg-[--background]"
     >
-      {pages.length > 0 && <ArtWash className={cn(!shown && 'hidden')} />}
+      {!lite && pages.length > 0 && (
+        <ArtWash className={cn(!shown && 'hidden')} />
+      )}
     </div>
   );
 }

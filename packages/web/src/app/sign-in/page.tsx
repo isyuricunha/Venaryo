@@ -11,6 +11,7 @@ import { cn } from '@aiostreams/ui/core/styling';
 import { LoadingOverlay, LoadingSpinner } from '@aiostreams/ui/loading-spinner';
 import { UserAvatar } from '@/components/user-avatar';
 import { currentHost } from '@/lib/hosts';
+import { isAndroidTvEdition } from '@/lib/android-tv';
 import {
   appClient,
   beginAppSignIn,
@@ -38,7 +39,13 @@ import type {
 // eslint-disable-next-line lingui/no-unlocalized-strings -- the server's word
 const PIN_REQUIRED = 'PIN required';
 
-const packagedTv = () => ['webos', 'tizen'].includes(currentHost().name);
+/* eslint-disable lingui/no-unlocalized-strings -- product wordmarks */
+const TV_WORDMARK = 'Venaryo TV';
+const PRODUCT_WORDMARK = 'Venaryo';
+/* eslint-enable lingui/no-unlocalized-strings */
+
+const packagedTv = () =>
+  isAndroidTvEdition() || ['webos', 'tizen'].includes(currentHost().name);
 
 const isServerBusy = (error: unknown) =>
   error instanceof JellyfinError && error.status === 503;
@@ -133,9 +140,11 @@ export function Screen({
           transition={SPRING}
         >
           <BrandLogo className="mx-auto max-h-16 max-w-[16rem] object-contain" />
-          {name === 'tv-signin' && (
-            // eslint-disable-next-line lingui/no-unlocalized-strings -- product wordmark
-            <span className="tv-signin-wordmark">Venaryo</span>
+          {(name === 'tv-signin' || isAndroidTvEdition()) && (
+            <span className="tv-signin-wordmark">
+              {/* Product wordmarks are not localized. */}
+              {isAndroidTvEdition() ? TV_WORDMARK : PRODUCT_WORDMARK}
+            </span>
           )}
         </motion.div>
         {children}
@@ -715,6 +724,14 @@ export function SignInScreen({
             setManual(true);
           }}
         />
+        {isAndroidTvEdition() && (
+          <p className="mx-auto max-w-xl text-center text-sm text-[--muted]">
+            <Trans>
+              Use the same server and profile to keep your watch history.
+              Settings saved in the other app stay there.
+            </Trans>
+          </p>
+        )}
         <LinkRow
           links={[
             !!onChangeServer && {

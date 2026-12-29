@@ -1,3 +1,5 @@
+import { isAndroidTvEdition } from '@/lib/android-tv';
+
 /**
  * How tightly a keyed scroll follows where it's headed, per second: one press
  * settles in about a quarter of a second. Presses that come while it moves
@@ -62,6 +64,7 @@ export function easeLayers(
   axis: 'X' | 'Y',
   moved: number
 ): void {
+  if (isAndroidTvEdition()) return;
   const layers: HTMLElement[] = [];
   for (
     let el: Element | null = outer;
@@ -69,6 +72,7 @@ export function easeLayers(
     el = el.firstElementChild
   )
     layers.push(el);
+  if (!layers.length) return;
   let state = eased.get(outer);
   if (!state)
     eased.set(outer, (state = { jumps: [], next: 0, at: 0, pace: 0 }));
@@ -204,7 +208,10 @@ export function glideTo(box: Element, left: number, top: number): void {
   ];
   if (!glides.has(box) && to[0] === box.scrollLeft && to[1] === box.scrollTop)
     return;
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (
+    isAndroidTvEdition() ||
+    matchMedia('(prefers-reduced-motion: reduce)').matches
+  ) {
     glides.delete(box);
     box.scrollTo(...to);
     return;

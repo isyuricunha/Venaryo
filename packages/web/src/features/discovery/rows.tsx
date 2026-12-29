@@ -1,4 +1,6 @@
 import { t } from '@lingui/core/macro';
+import { isAndroidTvEdition, tvPolicy } from '@/lib/android-tv';
+import { useNear } from '@/hooks/use-in-view';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { useSession } from '@/lib/jellyfin/session';
 import { useFeature } from '@/lib/jellyfin/server-info';
@@ -27,7 +29,16 @@ type RowProps = {
 };
 
 export function DiscoverRows(props: RowProps) {
-  return useFeature('discovery') ? <Rows {...props} /> : null;
+  const available = useFeature('discovery');
+  const lazy = isAndroidTvEdition() && props.minutes === undefined;
+  const [ref, near] = useNear<HTMLDivElement>('480px', !lazy);
+  if (!available) return null;
+  if (!lazy) return <Rows {...props} />;
+  return (
+    <div ref={ref} className={!near ? 'min-h-24' : undefined}>
+      {near && <Rows {...props} />}
+    </div>
+  );
 }
 
 function Rows({ views, minutes, viewsFailed }: RowProps) {
@@ -92,7 +103,11 @@ function Rows({ views, minutes, viewsFailed }: RowProps) {
   const source = known.find(([item]) => item.Id === recent?.id)?.[0];
   const related = useSimilar(source?.Id ?? '', !!source?.Id);
   const similar = related.data?.Items ?? [];
-  const heads = useLibraryHeads(known.length ? views.slice(0, 4) : [], 36);
+  const policy = tvPolicy();
+  const heads = useLibraryHeads(
+    known.length ? views.slice(0, policy ? 2 : 4) : [],
+    policy ? 20 : 36
+  );
   const candidates = [
     ...similar,
     ...ids.flatMap((id) => lookedUp.get(id) ?? []),

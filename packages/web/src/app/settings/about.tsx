@@ -4,6 +4,7 @@ import { Trans } from '@lingui/react/macro';
 import { Button } from '@aiostreams/ui/button';
 import { Switch } from '@aiostreams/ui/switch';
 import { useSession } from '@/lib/jellyfin/session';
+import { isAndroidTvEdition } from '@/lib/android-tv';
 import { settings, useSetting } from '@/lib/settings';
 import { chooseUsageStats, usageStatsOffered } from '@/lib/usage-stats';
 import { usageStatsText } from '@/components/shell/usage-stats';
@@ -32,11 +33,12 @@ const downloads = [
     'Linux ARM64 · AppImage',
     'venaryo-desktop/venaryo-desktop-linux-arm64.AppImage',
   ],
-  ['Android / TV · ARM64', 'venaryo-android/venaryo-android-arm64-v8a.apk'],
-  ['Android / TV · ARMv7', 'venaryo-android/venaryo-android-armeabi-v7a.apk'],
+  ['Android · ARM64', 'venaryo-android/venaryo-android-arm64-v8a.apk'],
+  ['Android · ARMv7', 'venaryo-android/venaryo-android-armeabi-v7a.apk'],
   ['Android · x86_64', 'venaryo-android/venaryo-android-x86_64.apk'],
 ] as const;
 const tvGuides = [
+  ['Android TV', `${DOCS_URL}/download/#android-tv`],
   ['LG webOS · IPK', `${DOCS_URL}/apps/smart-tv/#lg-tvs`],
   ['Samsung Tizen · WGT', `${DOCS_URL}/apps/smart-tv/#samsung-tvs`],
   ['Roku · ZIP', `${DOCS_URL}/apps/smart-tv/#roku`],
@@ -82,7 +84,11 @@ export function AboutSection() {
     ...(shell
       ? ([
           [
-            shell.platform === 'android' ? t`Android app` : t`Desktop app`,
+            shell.platform === 'android'
+              ? isAndroidTvEdition()
+                ? t`Android TV app`
+                : t`Android app`
+              : t`Desktop app`,
             shell.app,
           ],
           ...(shell.player && !shell.mpv

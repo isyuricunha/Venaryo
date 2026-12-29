@@ -7,6 +7,7 @@ import type {
 import { ConnectionError } from '@/lib/jellyfin/client';
 import { isReachable } from '@/lib/jellyfin/connection';
 import { settings } from '@/lib/settings';
+import { isAndroidTvEdition, tvPolicy } from '@/lib/android-tv';
 import { storage } from '@/lib/storage';
 import type { UserDto } from '@/lib/jellyfin/types';
 import {
@@ -40,16 +41,19 @@ const signedOut = new Set<string>();
 
 export function saving(category: CacheCategory): boolean {
   return (
-    settings.cache.enabled.read() && settings.cache.categories[category].read()
+    !(isAndroidTvEdition() && category === 'artwork') &&
+    settings.cache.enabled.read() &&
+    settings.cache.categories[category].read()
   );
 }
 
 let savedArtwork: Set<string> | null = null;
 
-void savedImageUrls().then(
-  (urls) => (savedArtwork = urls),
-  () => undefined
-);
+if (!isAndroidTvEdition())
+  void savedImageUrls().then(
+    (urls) => (savedArtwork = urls),
+    () => undefined
+  );
 
 /** False only for an image known not to be saved, which then skips the read. */
 export function maybeSaved(url: string): boolean {
@@ -65,7 +69,12 @@ let pruneTimer: ReturnType<typeof setTimeout> | undefined;
 let counted: number | null = null;
 let savedSince = 0;
 
-const maxBytes = () => settings.cache.maxSizeMb.read() * 1_000_000;
+export const cacheLimitMb = () =>
+  Math.min(
+    settings.cache.maxSizeMb.read(),
+    tvPolicy()?.diskCacheMb ?? Infinity
+  );
+const maxBytes = () => cacheLimitMb() * 1_000_000;
 
 export function pruneCache(): Promise<void> {
   const before = savedSince;

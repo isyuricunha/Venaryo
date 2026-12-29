@@ -58,6 +58,7 @@ import { NoCatalogs } from '@/components/media/no-catalogs';
 import { FILL_WINDOW, PAGE_TOP } from '@/components/shell/page';
 import type { BaseItemDto } from '@/lib/jellyfin/types';
 import { currentHost } from '@/lib/hosts';
+import { tvPolicy } from '@/lib/android-tv';
 import { NoticeBanner } from '@/features/notices/inbox';
 
 const HERO_ITEMS = 8;
@@ -121,19 +122,21 @@ export function HomePage() {
     .filter((s) => s.startsWith('view:'))
     .map((s) => s.slice(5));
   const heroViews = viewIds.flatMap((id) => all.find((v) => v.Id === id) ?? []);
-  const heads = useLibraryHeads(heroViews, HERO_ITEMS);
+  const policy = tvPolicy();
+  const heroLimit = policy?.heroItems ?? HERO_ITEMS;
+  const heads = useLibraryHeads(heroViews, heroLimit);
   const headOf = new Map(heroViews.map((view, i) => [view.Id, heads[i]]));
   const { stock, features } = useServerInfo();
   const heroItems = titleCards(
     interleave(
       sources.map((s) =>
         s === 'resume'
-          ? continueItems.slice(0, HERO_ITEMS)
+          ? continueItems.slice(0, heroLimit)
           : s === 'next-up'
-            ? (nextUp.data?.Items ?? []).slice(0, HERO_ITEMS)
+            ? (nextUp.data?.Items ?? []).slice(0, heroLimit)
             : (headOf.get(s.slice(5))?.data?.Items ?? [])
       ),
-      HERO_MAX
+      policy?.heroItems ?? HERO_MAX
     ),
     titleGrouping(!!features.canonicalTitles, !stock)
   ).map(({ item }) => item);
@@ -148,7 +151,7 @@ export function HomePage() {
     '(min-width: 1024px) and (hover: hover) and (pointer: fine)'
   );
   const canFollow = pointer || !!currentHost().tv;
-  const follow = heroMode !== 'rotate' && canFollow;
+  const follow = !policy && heroMode !== 'rotate' && canFollow;
 
   const rows = (
     <>

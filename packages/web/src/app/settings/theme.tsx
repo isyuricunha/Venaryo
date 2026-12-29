@@ -1,3 +1,4 @@
+import { isAndroidTvEdition } from '@/lib/android-tv';
 import React from 'react';
 import { t } from '@lingui/core/macro';
 import { Trans } from '@lingui/react/macro';
@@ -168,45 +169,49 @@ export function ThemeSection() {
           value={background}
           onValueChange={(value) => pick({ accent, background: value })}
         />
-        <Combobox
-          multiple
-          label={t`Background from artwork`}
-          help={t`The artwork of the title you're on, blurred and darkened, behind these pages. The version list shows it with title pages.`}
-          placeholder={t`Nowhere`}
-          emptyMessage={t`Nothing matches.`}
-          options={[
-            { value: 'item', label: t`Title pages` },
-            { value: 'browse', label: t`Home, search and catalogs` },
-            { value: 'other', label: t`Other pages, such as settings` },
-          ].map((o) => ({ ...o, textValue: o.label }))}
-          value={artBackground}
-          onValueChange={(value) => setArtBackground(value as ArtPage[])}
-        />
-      </SettingsCard>
-      <SettingsCard name="glass" title={t`Glass`} holds="device">
-        <Select
-          label={t`Glass surface`}
-          help={t`What the navigation, and glass panels over the artwork, sit on: the app's own colour, or glass that shows the page through it. Liquid glass also bends what's behind the navigation's edges, which costs more on a slow device.`}
-          options={[
-            { value: 'solid', label: t`Solid` },
-            { value: 'frosted', label: t`Frosted glass` },
-            ...(canRefract
-              ? [{ value: 'liquid', label: t`Liquid glass` }]
-              : []),
-          ]}
-          value={surface === 'liquid' && !canRefract ? 'frosted' : surface}
-          onValueChange={(value) => setSurface(value as GlassSurface)}
-        />
-        {artBackground.length > 0 && surface !== 'solid' && (
-          <Switch
-            side="right"
-            label={t`Glass panels`}
-            help={t`Menus, lists, fields and cards over the artwork sit on the glass surface instead of its colour. Slower devices can feel the extra drawing.`}
-            value={artGlass}
-            onValueChange={setArtGlass}
+        {!isAndroidTvEdition() && (
+          <Combobox
+            multiple
+            label={t`Background from artwork`}
+            help={t`The artwork of the title you're on, blurred and darkened, behind these pages. The version list shows it with title pages.`}
+            placeholder={t`Nowhere`}
+            emptyMessage={t`Nothing matches.`}
+            options={[
+              { value: 'item', label: t`Title pages` },
+              { value: 'browse', label: t`Home, search and catalogs` },
+              { value: 'other', label: t`Other pages, such as settings` },
+            ].map((o) => ({ ...o, textValue: o.label }))}
+            value={artBackground}
+            onValueChange={(value) => setArtBackground(value as ArtPage[])}
           />
         )}
       </SettingsCard>
+      {!isAndroidTvEdition() && (
+        <SettingsCard name="glass" title={t`Glass`} holds="device">
+          <Select
+            label={t`Glass surface`}
+            help={t`What the navigation, and glass panels over the artwork, sit on: the app's own colour, or glass that shows the page through it. Liquid glass also bends what's behind the navigation's edges, which costs more on a slow device.`}
+            options={[
+              { value: 'solid', label: t`Solid` },
+              { value: 'frosted', label: t`Frosted glass` },
+              ...(canRefract
+                ? [{ value: 'liquid', label: t`Liquid glass` }]
+                : []),
+            ]}
+            value={surface === 'liquid' && !canRefract ? 'frosted' : surface}
+            onValueChange={(value) => setSurface(value as GlassSurface)}
+          />
+          {artBackground.length > 0 && surface !== 'solid' && (
+            <Switch
+              side="right"
+              label={t`Glass panels`}
+              help={t`Menus, lists, fields and cards over the artwork sit on the glass surface instead of its colour. Slower devices can feel the extra drawing.`}
+              value={artGlass}
+              onValueChange={setArtGlass}
+            />
+          )}
+        </SettingsCard>
+      )}
       <SettingsCard name="css" title="CSS" holds="profile">
         {server.css && (
           <Switch

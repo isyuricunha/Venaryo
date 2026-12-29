@@ -1,3 +1,4 @@
+import { isAndroidTvEdition } from '@/lib/android-tv';
 import { t } from '@lingui/core/macro';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { currentHost } from '@/lib/hosts';
@@ -76,6 +77,7 @@ export const useTrailerPlayback = (url: string | undefined) =>
 export function usePrefetchTrailer() {
   const queryClient = useQueryClient();
   return (url: string | undefined) => {
-    if (url) void queryClient.prefetchQuery(trailerQuery(url));
+    if (url && !isAndroidTvEdition())
+      void queryClient.prefetchQuery(trailerQuery(url));
   };
 }

@@ -224,6 +224,10 @@ interface ShellBridge {
   platform: string;
   /** The Android app on a TV. */
   tv?: boolean;
+  /** Dedicated Android TV APK (not a phone APK running in TV mode). */
+  tvEdition?: boolean;
+  /** The native memory class is low or total RAM is at most 2 GiB. */
+  lowMemory?: boolean;
   /** The Android app on a device with a speech recogniser. */
   voice?: boolean;
   /** The app can play in picture-in-picture: the Android app where the device has it, and the Windows app. */

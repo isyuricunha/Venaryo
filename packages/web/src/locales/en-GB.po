@@ -661,6 +661,10 @@ msgstr "Android app"
 msgid "Android checks for selected unread notices about every 15 minutes. Battery settings may delay delivery."
 msgstr "Android checks for selected unread notices about every 15 minutes. Battery settings may delay delivery."
 
+#: src/app/settings/about.tsx
+msgid "Android TV app"
+msgstr "Android TV app"
+
 #: src/app/settings/player.tsx
 msgid "Android's own player, which uses less battery: the screen shows the video as the device decodes it, at the video's frame rate. Plays video the device can decode. Styled subtitles look as they do in mpv."
 msgstr "Android's own player, which uses less battery: the screen shows the video as the device decodes it, at the video's frame rate. Plays video the device can decode. Styled subtitles look as they do in mpv."
@@ -6886,6 +6890,10 @@ msgstr "Use Quick Connect, or the configuration’s password."
 #: src/app/sign-in/page.tsx
 msgid "Use the configuration’s password."
 msgstr "Use the configuration’s password."
+
+#: src/app/sign-in/page.tsx
+msgid "Use the same server and profile to keep your watch history. Settings saved in the other app stay there."
+msgstr "Use the same server and profile to keep your watch history. Settings saved in the other app stay there."
 
 #: src/app/settings/theme.tsx
 msgid "Use this server's CSS"

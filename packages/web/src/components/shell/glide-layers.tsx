@@ -1,5 +1,6 @@
 import React from 'react';
 import { currentHost } from '@/lib/hosts';
+import { isAndroidTvEdition } from '@/lib/android-tv';
 import { GLIDE_LAYERS } from '@/lib/input/glide';
 
 /** On TVs only. A layer holds anything `position: fixed` inside it to itself. */
@@ -11,7 +12,7 @@ export function GlideLayers({
   name?: string;
   children: React.ReactNode;
 }) {
-  if (!currentHost().tv) return <>{children}</>;
+  if (!currentHost().tv || isAndroidTvEdition()) return <>{children}</>;
   let inner = children;
   for (let i = GLIDE_LAYERS - 1; i >= 0; i--)
     inner = (

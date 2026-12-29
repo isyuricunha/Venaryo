@@ -12,6 +12,7 @@ import { Skeleton } from '@aiostreams/ui/skeleton';
 import { cn } from '@aiostreams/ui/core/styling';
 import { useMediaQuery } from '@aiostreams/ui/hooks/media-query';
 import { currentHost } from '@/lib/hosts';
+import { isAndroidTvEdition, tvPolicy } from '@/lib/android-tv';
 import { scrolled, scrollToStart, startOf } from '@/lib/direction';
 import {
   settings,
@@ -59,7 +60,7 @@ const reducedMotion =
 const CARD_IN = Array.from(
   { length: 20 },
   (_, i) => (el: HTMLElement | null) => {
-    if (!el || !onScreen(el)) return;
+    if (!el || isAndroidTvEdition() || !onScreen(el)) return;
     el.animate(
       reducedMotion?.matches
         ? { opacity: [0, 1] }
@@ -84,21 +85,26 @@ const MARGIN = 12;
  * it has been scrolled, letting go of those left behind.
  */
 function useWindow(count: number, start: number) {
+  const margin = tvPolicy()?.rowMargin ?? MARGIN;
+  const threshold = tvPolicy() ? 16 : WINDOWED;
   const [first] = React.useState<[number, number]>([
-    Math.max(0, start - MARGIN),
-    start + 2 * MARGIN,
+    Math.max(0, start - margin),
+    start + 2 * margin,
   ]);
   const [range, setRange] = React.useState(first);
-  const view = React.useCallback((from: number, to: number) => {
-    setRange((r) => {
-      const short = Math.max(0, from - MARGIN) < r[0] || to + MARGIN > r[1];
-      const long = from - 4 * MARGIN > r[0] || to + 4 * MARGIN < r[1];
-      return short || long
-        ? [Math.max(0, from - 2 * MARGIN), to + 2 * MARGIN]
-        : r;
-    });
-  }, []);
-  if (count <= WINDOWED)
+  const view = React.useCallback(
+    (from: number, to: number) => {
+      setRange((r) => {
+        const short = Math.max(0, from - margin) < r[0] || to + margin > r[1];
+        const long = from - 4 * margin > r[0] || to + 4 * margin < r[1];
+        return short || long
+          ? [Math.max(0, from - 2 * margin), to + 2 * margin]
+          : r;
+      });
+    },
+    [margin]
+  );
+  if (count <= threshold)
     return { drawn: () => true, fades: () => true, onView: view };
   return {
     drawn: (i: number) => i >= range[0] && i < range[1],
@@ -365,7 +371,9 @@ function NativeRow({
           'overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'
       )}
     >
-      {Array.from({ length: GLIDE_LAYERS }).reduceRight<React.ReactNode>(
+      {Array.from({
+        length: isAndroidTvEdition() ? 0 : GLIDE_LAYERS,
+      }).reduceRight<React.ReactNode>(
         (inside, _, i) => (
           <div
             ref={i === 0 ? layer : undefined}

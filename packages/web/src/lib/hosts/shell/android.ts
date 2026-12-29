@@ -1,6 +1,7 @@
 import { t } from '@lingui/core/macro';
 import { toast } from 'sonner';
 import type { Host } from '..';
+import { isAndroidTvEdition } from '@/lib/android-tv';
 import { onSettingsChange, settings, type PlayerEngine } from '@/lib/settings';
 import { backGesture, backPressed } from './back-slide';
 import { appBridge, ask } from './bridge';
@@ -36,7 +37,8 @@ export function setupAndroid(): () => void {
     if (m.type === 'fullscreen') fullscreen = m.value;
     else if (m.type === 'back') backPressed();
     // Android 14 on reports a remote's Back key as a swipe starting.
-    else if (m.type === 'back-gesture' && !bridge.tv) backGesture(m);
+    else if (m.type === 'back-gesture' && !bridge.tv && !isAndroidTvEdition())
+      backGesture(m);
     else if (m.type === 'player-engine') setEngine(m.name);
   });
   // The keyboard opening over a field that already had focus doesn't bring it into view.
@@ -121,7 +123,7 @@ export const androidHost: Host = {
     return bridge?.torrents || bridge?.usenet ? shellStreams : undefined;
   },
   get tv() {
-    return appBridge()?.tv === true;
+    return isAndroidTvEdition() || appBridge()?.tv === true;
   },
   device: () => ({ id: appBridge()?.deviceId, name: appBridge()?.device }),
   player: appEngine,
@@ -130,7 +132,9 @@ export const androidHost: Host = {
   },
   // A TV has little storage and is always online.
   get downloads() {
-    return appBridge()?.tv ? undefined : androidDownloads;
+    return isAndroidTvEdition() || appBridge()?.tv
+      ? undefined
+      : androidDownloads;
   },
   // A phone's keyboard has a microphone of its own.
   get listen() {

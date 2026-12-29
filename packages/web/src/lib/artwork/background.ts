@@ -1,3 +1,4 @@
+import { isAndroidTvEdition } from '@/lib/android-tv';
 import React from 'react';
 import { themeVariables } from '@aiostreams/ui/utils/palette';
 import type { JellyfinClient } from '@/lib/jellyfin/client';
@@ -275,7 +276,9 @@ export function useArtBackground(
   const [pages] = useSetting(settings.theme.artBackground);
   const pageShown = usePageShown();
   const src =
-    pages.length && pageShown && item ? artSrc(client, item) : undefined;
+    !isAndroidTvEdition() && pages.length && pageShown && item
+      ? artSrc(client, item)
+      : undefined;
   const last = React.useRef<string>(undefined);
   React.useEffect(() => {
     const arriving = !last.current;
@@ -296,7 +299,8 @@ export function useArtBackground(
 export function useArtTarget(item: BaseItemDto) {
   const { client } = useSession();
   const [pages] = useSetting(settings.theme.artBackground);
-  const src = pages.length ? artSrc(client, item) : undefined;
+  const src =
+    !isAndroidTvEdition() && pages.length ? artSrc(client, item) : undefined;
   if (!src) return undefined;
   const rest = () => {
     if (!visible || selectedSrc === src || restingOn === src) return;

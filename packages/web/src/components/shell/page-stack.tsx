@@ -1,4 +1,5 @@
 import React from 'react';
+import { isAndroidTvEdition } from '@/lib/android-tv';
 import { motion } from 'motion/react';
 import {
   useRouter,
@@ -82,7 +83,10 @@ function settle(
   const open = next.at(-1)!;
   const home = next.filter((e) => e.pathname === '/' && e !== open).at(-1);
   next = next.filter(
-    (e) => e === open || e === home || e.index >= open.index - KEPT
+    (e) =>
+      e === open ||
+      e === home ||
+      e.index >= open.index - (isAndroidTvEdition() ? 1 : KEPT)
   );
   for (const k of leftAt.keys())
     if (!next.some((e) => e.key === k)) leftAt.delete(k);
@@ -111,7 +115,11 @@ const StackPage = React.memo(function StackPage({
       data-back-y={backTo ? (leftAt.get(entry.key)?.y ?? 0) : undefined}
       data-back-art={backTo ? leftAt.get(entry.key)?.art : undefined}
       {...PAGE_FADE}
-      initial={entry.still || pageOpening() ? false : PAGE_FADE.initial}
+      initial={
+        isAndroidTvEdition() || entry.still || pageOpening()
+          ? false
+          : PAGE_FADE.initial
+      }
       inert={!open}
       className={cn(
         className,

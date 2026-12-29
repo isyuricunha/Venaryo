@@ -1,4 +1,5 @@
 import React from 'react';
+import { isAndroidTvEdition } from '@/lib/android-tv';
 import { cn } from '@aiostreams/ui/core/styling';
 import { ScrollRoot, watch } from '@/hooks/use-in-view';
 
@@ -43,14 +44,20 @@ export function NearCell({
   React.useEffect(() => {
     const el = box.current;
     if (!el) return;
-    return watch(el, root, DRAWN_MARGIN, (entry) => {
-      // Measured only while it holds its content, not an estimate.
-      const h = entry.boundingClientRect.height;
-      if (drawn.current && h > 0) height.current = h;
-      if (entry.isIntersecting) return setShown(true);
-      if (drawn.current && h > 0) setHeld(h);
-      setShown(false);
-    });
+    return watch(
+      el,
+      root,
+      // eslint-disable-next-line lingui/no-unlocalized-strings -- observer margin
+      isAndroidTvEdition() ? '50% 0px' : DRAWN_MARGIN,
+      (entry) => {
+        // Measured only while it holds its content, not an estimate.
+        const h = entry.boundingClientRect.height;
+        if (drawn.current && h > 0) height.current = h;
+        if (entry.isIntersecting) return setShown(true);
+        if (drawn.current && h > 0) setHeld(h);
+        setShown(false);
+      }
+    );
   }, [root, height]);
   const kept = shown ? undefined : held || height.current || undefined;
   return (

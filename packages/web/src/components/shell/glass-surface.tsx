@@ -1,3 +1,4 @@
+import { isAndroidTvEdition } from '@/lib/android-tv';
 import React from 'react';
 import { cn } from '@aiostreams/ui/core/styling';
 import { settings, useSetting } from '@/lib/settings';
@@ -6,6 +7,7 @@ import { settings, useSetting } from '@/lib/settings';
 export const canRefract =
   // TV packages draw controls over native video. Avoid generating refraction maps on their UI thread.
   !__PACKAGED_TV_BUILD__ &&
+  !isAndroidTvEdition() &&
   typeof CSS !== 'undefined' &&
   CSS.supports('backdrop-filter', 'url(#a)') &&
   /Chrome\//.test(navigator.userAgent);
@@ -141,7 +143,8 @@ export function GlassSurface({
   children,
   ...props
 }: React.HTMLAttributes<HTMLDivElement>) {
-  const [look] = useSetting(settings.theme.glassSurface);
+  const [chosen] = useSetting(settings.theme.glassSurface);
+  const look = isAndroidTvEdition() ? 'solid' : chosen;
   const liquid = look === 'liquid' && canRefract;
   const ref = React.useRef<HTMLDivElement>(null);
   const [shape, setShape] = React.useState<Shape>();

@@ -1,4 +1,5 @@
 import React from 'react';
+import { tvPolicy } from '@/lib/android-tv';
 import { titleCards, titleGrouping } from '@/lib/jellyfin/title-cards';
 import { useFeature } from '@/lib/jellyfin/server-info';
 import { Skeleton } from '@aiostreams/ui/skeleton';
@@ -49,7 +50,7 @@ export function MixedGrid({
         {cards.map(({ item: child, alternatives }, i) => (
           <NearCell
             key={child.Id}
-            first={i < FIRST_DRAWN}
+            first={i < (tvPolicy()?.gridFirst ?? FIRST_DRAWN)}
             height={height}
             estimate={landscape ? 'aspect-video' : 'aspect-[2/3]'}
             {...fadeIn(i)}

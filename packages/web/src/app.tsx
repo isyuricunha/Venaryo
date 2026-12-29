@@ -40,6 +40,7 @@ import {
 import { holdRemote, sendRemote } from './lib/remote/commands';
 import { ServersPage } from './app/servers/page';
 import { currentHost } from './lib/hosts';
+import { isAndroidTvEdition } from './lib/android-tv';
 import { isRtl, useVenaryoTitle } from './lib/i18n';
 import { ShellSetup, shellHost, useShellLinks } from './lib/hosts/shell';
 import { stopDeviceNotices } from './lib/hosts/shell/device-notices';
@@ -82,7 +83,7 @@ export default function JellyfinWebApp() {
   return (
     <DirectionProvider dir={rtl ? 'rtl' : 'ltr'}>
       <ThemeProvider attribute="class" defaultTheme="dark" forcedTheme="dark">
-        <MotionConfig reducedMotion="user">
+        <MotionConfig reducedMotion={isAndroidTvEdition() ? 'always' : 'user'}>
           <Toaster
             // It reads its props once.
             key={rtl ? 'rtl' : 'ltr'}

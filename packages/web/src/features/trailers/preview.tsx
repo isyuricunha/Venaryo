@@ -1,5 +1,6 @@
 import { t } from '@lingui/core/macro';
 import React from 'react';
+import { isAndroidTvEdition } from '@/lib/android-tv';
 import { createPortal } from 'react-dom';
 import { useReducedMotion } from 'motion/react';
 import { cn } from '@aiostreams/ui/core/styling';
@@ -118,7 +119,7 @@ function probe(): Probe {
 export function useTrailersAllowed(spot: TrailerSpot): boolean {
   const [on] = useSetting(settings.interface.trailer[spot]);
   const still = useReducedMotion();
-  return on && !still && !saveData() && probe().framed;
+  return !isAndroidTvEdition() && on && !still && !saveData() && probe().framed;
 }
 
 /** Whether trailers may start by themselves in `spot` here and now. */

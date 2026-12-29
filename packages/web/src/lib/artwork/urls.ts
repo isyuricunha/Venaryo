@@ -1,5 +1,6 @@
 import type { JellyfinClient } from '@/lib/jellyfin/client';
 import { currentHost } from '@/lib/hosts';
+import { isAndroidTvEdition, tvPolicy } from '@/lib/android-tv';
 import type { BaseItemDto } from '@/lib/jellyfin/types';
 
 /** `maxWidth` is the widest the image is drawn at, in CSS pixels. */
@@ -18,7 +19,11 @@ function deviceWidth(css: number): number {
   const px = Math.min(css * ratio, screenPx);
   const step = STEPS.find((s) => s >= px) ?? Math.ceil(px);
   // A step can round past the screen, as 1366 does to 1600.
-  return Math.min(step, Math.ceil(screenPx));
+  return Math.min(
+    step,
+    Math.ceil(screenPx),
+    tvPolicy()?.artworkWidth ?? Infinity
+  );
 }
 
 const RESOLUTIONS = [1, 1.25, 1.5, 1.75, 2, 2.5, 3, 3.5, 4];
@@ -50,7 +55,10 @@ function drawn() {
       reported,
       // A TV lays the page out 1280 wide and fits it to its screen, up or down.
       ratio: currentHost().tv
-        ? Math.min(TV_MAX_RATIO, (screen.width * dppx) / innerWidth || dppx)
+        ? Math.min(
+            tvPolicy()?.artworkRatio ?? TV_MAX_RATIO,
+            (screen.width * dppx) / innerWidth || dppx
+          )
         : dppx,
       screenPx: Math.max(screen.width, screen.height) * dppx || Infinity,
     };
@@ -75,8 +83,10 @@ function image(
       : `/Items/${itemId}/Images/${type}`;
   return client.url(path, {
     tag,
-    maxWidth: size.maxWidth && deviceWidth(size.maxWidth),
-    quality: 90,
+    maxWidth: size.maxWidth
+      ? deviceWidth(size.maxWidth)
+      : tvPolicy()?.artworkWidth,
+    quality: tvPolicy()?.artworkQuality ?? 90,
   });
 }
 
@@ -201,12 +211,14 @@ export function logoUrl(
 }
 
 export function backgroundVideoOf(item: BaseItemDto): string | undefined {
+  if (isAndroidTvEdition()) return undefined;
   const url = (item as { aiostreams?: { backgroundVideo?: unknown } })
     .aiostreams?.backgroundVideo;
   return typeof url === 'string' ? url : undefined;
 }
 
 export function animatedPosterOf(item: BaseItemDto): string | undefined {
+  if (isAndroidTvEdition()) return undefined;
   const url = (item as { aiostreams?: { animatedPoster?: unknown } }).aiostreams
     ?.animatedPoster;
   return typeof url === 'string' ? url : undefined;

@@ -1,3 +1,4 @@
+import { isAndroidTvEdition } from '@/lib/android-tv';
 /*
  * Artwork shrunk to its box's device pixels in a worker. Some engines draw an
  * image several times larger than its box without filtering, which breaks thin
@@ -17,6 +18,7 @@ const fits = (entry: Drawn, width: number, height: number) =>
   entry.width >= width && entry.height >= height && entry.width <= width * 1.5;
 
 export const canShrink =
+  !isAndroidTvEdition() &&
   typeof Worker === 'function' &&
   typeof OffscreenCanvas === 'function' &&
   typeof createImageBitmap === 'function';

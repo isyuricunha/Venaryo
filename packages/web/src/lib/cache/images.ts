@@ -1,4 +1,5 @@
 import React from 'react';
+import { isAndroidTvEdition } from '@/lib/android-tv';
 import { imageAccept, noteRead, refused } from '@/lib/artwork/reads';
 import { blobAddress, type BlobAddress } from '@/lib/artwork/shrink';
 import { isReachable } from '@/lib/jellyfin/connection';
@@ -83,7 +84,7 @@ function lookUp(src: string): Lookup {
 function useArtworkSaved(): boolean {
   const [enabled] = useSetting(settings.cache.enabled);
   const [artwork] = useSetting(settings.cache.categories.artwork);
-  return enabled && artwork;
+  return !isAndroidTvEdition() && enabled && artwork;
 }
 
 /**

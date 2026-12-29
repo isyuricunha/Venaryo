@@ -1,3 +1,4 @@
+import { tvPolicy } from '@/lib/android-tv';
 import { HEADER_PRESETS } from '@aiostreams/core/src/utils/http/header-presets';
 import { storage } from '@/lib/storage';
 import { CACHE_CATEGORIES } from '@/lib/cache/store';
@@ -648,7 +649,10 @@ export const settings = {
     shortcuts: deviceLists('aiostreams-web-controls-shortcuts', [
       'aiostreams-web-shortcuts',
     ]),
-    thumbnails: device<boolean>('aiostreams-web-controls-thumbnails', true),
+    thumbnails: device<boolean>(
+      'aiostreams-web-controls-thumbnails',
+      () => !tvPolicy()
+    ),
     timeLeft: device<boolean>('aiostreams-web-controls-time-left', false),
     clock: device<boolean>('aiostreams-web-controls-clock', true),
   },
@@ -867,7 +871,11 @@ export const settings = {
       device<number>('aiostreams-web-cache-max-stale', 7, CACHE_MAX_STALE_DAYS)
     ),
     maxSizeMb: local(
-      device<number>('aiostreams-web-cache-size', 500, CACHE_SIZES_MB)
+      device<number>(
+        'aiostreams-web-cache-size',
+        () => tvPolicy()?.diskCacheMb ?? 500,
+        CACHE_SIZES_MB
+      )
     ),
     categories: record(CACHE_CATEGORIES, (category) =>
       local(device<boolean>(`aiostreams-web-cache-${category}`, true))
