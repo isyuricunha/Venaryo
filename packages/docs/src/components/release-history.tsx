@@ -87,7 +87,7 @@ export function ReleaseHistory({ groups, serverArticles = {} }: Props) {
         </h2>
         <p className="mb-4 text-sm text-fd-muted-foreground">
           Published versions in the GitHub release index. Each product is
-          versioned independently; the three native TV apps share one version.
+          versioned independently; the grouped TV apps share one version.
         </p>
         <div className="grid gap-3 sm:grid-cols-2">
           {groups.map(({ product, releases }) => {

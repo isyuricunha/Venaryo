@@ -3,28 +3,44 @@ title: Android app
 description: Install the correct APK and update it without clearing your profile.
 ---
 
-Choose the APK for [Android phones and tablets](/download/#android) or [Android TV devices](/download/#android-tv). The app requires Android 7.0 (API level 24) or newer.
+Choose the mobile APK for [Android phones and tablets](/download/#android). For a TV or streaming box, use the separate [Android TV edition](/download/#android-tv) described below. Both editions require Android 7.0 (API level 24) or newer, and a compatible system WebView (Chromium 109 or newer, with the app bridge available).
 
 | APK | Typically used by |
 | --- | --- |
 | `arm64-v8a` | Most recent phones and tablets. |
-| `armeabi-v7a` | Devices with a 32-bit ARM operating system, including some TV boxes. |
+| `armeabi-v7a` | Phones and tablets with a 32-bit ARM operating system. |
 | `x86_64` | Supported x86_64 devices and emulators. |
 
 Open the downloaded APK. If Android blocks installation, check that you downloaded it from the Venaryo release, then allow that installer if it matches your device's policy. Launch Venaryo, enter your server address and [sign in](/apps).
 
 ## On a TV
 
-Choose the [Android TV download](/download/#android-tv) for the TV operating system's reported architecture; a device can have a 64-bit chip but run a 32-bit OS. Not every smart TV uses Android. For LG webOS, Samsung Tizen and Roku, use the [native TV packages](/apps/smart-tv). This APK cannot install on Apple TV.
+Use the [dedicated Android TV download](/download/#android-tv) for Android TV, Google TV and compatible ARM TV boxes. This edition is designed for remote navigation, small memory budgets (including 1–2 GB target devices), reduced visual overhead and video playback through the device's native decoders. It targets 720p, 1080p and 4K-capable devices. These are design targets, not promises that every TV or codec will play at those resolutions. Device-specific memory, startup, playback and update behavior require hardware testing.
+
+| TV APK | Choose it when |
+| --- | --- |
+| `arm64-v8a` | The TV operating system runs 64-bit ARM Android. |
+| `armeabi-v7a` | The TV operating system runs 32-bit ARM Android, even on some 64-bit CPUs. |
+| `universal` | The supported ARM device's bitness is uncertain; this larger APK includes both ARM ABIs. |
+
+The dedicated edition does not publish an x86 APK or a Vega OS package. Its application ID is `io.github.isyuricunha.venaryo.tv`, separate from the existing mobile Android app (`io.github.isyuricunha.venaryo`). Existing compatible TV installations of that mobile app can keep using it. Its ARMv7, ARM64 and x86_64 packages, compressed APK.XZ artifacts, signing identity, stable feed and updates are unchanged by the dedicated edition.
+
+**Move to the TV edition safely:** install it alongside the old app, then sign in again and verify your server, profile, progress, playback and update check. Only remove the previous app once you are satisfied. Android cannot migrate local app storage or update another package ID in place. The new app does not copy local passwords, tokens, settings, cache, or downloaded files from the previous app. Set local preferences again. Your server's account, profiles, favorites, history and progress remain on the server. Use the account credentials your operator accepts, or Quick Connect where the server offers it. If no TV APK is present in the published grouped release, keep using your existing compatible app or wait for a verified download; the download page does not guess a package URL.
+
+Not every smart TV uses Android. For LG webOS, Samsung Tizen and Roku, use the [native TV packages](/apps/smart-tv). This APK cannot install on Apple TV.
+
+### TV playback and memory
+
+Prefer Direct Play when the device supports the source's container, tracks and codecs. The TV edition favors the native player and compatible recovery paths; some sources need a supported relay, remux, or server-side audio/video conversion. A resolution label alone does not guarantee hardware decoding, smooth playback or subtitles. A slow or unavailable source may still fail. For playback and recovery details, see [Play, switch and resume](/apps/playback).
 
 ### Amazon Fire TV
 
-Check the device's operating system before choosing a download. Fire TV devices running Android-based **Fire OS** can use compatible Android APKs; Venaryo requires Android API level 24 or later (Fire OS 5, based on API 22, is too old). Choose the ARM or x86 architecture reported by the device. Models running **Vega OS** require a different native package format, and Venaryo does not publish one. Check Amazon's [Fire OS reference](https://developer.amazon.com/docs/fire-tv/fire-os-overview) and [device specifications](https://developer.amazon.com/docs/device-specs/identify-fire-tv-devices) rather than choosing by the product name alone.
+Check the device's operating system before choosing a download. Fire TV devices running Android-based **Fire OS** can use compatible Android APKs; Venaryo requires Android API level 24 or later (Fire OS 5, based on API 22, is too old; newer Fire OS versions are only candidates if their WebView and native decoding support meet the requirements). Choose the matching ARM architecture reported by the device, or the universal ARM APK if the device is known to use ARM but its OS bitness is unclear. Models running **Vega OS** require a different native package format, and Venaryo does not publish one. Check Amazon's [Fire OS reference](https://developer.amazon.com/docs/fire-tv/fire-os-overview) and [device specifications](https://developer.amazon.com/docs/device-specs/identify-fire-tv-devices) rather than choosing by the product name alone.
 
-For a compatible Fire OS device, follow Amazon's official [ADB connection guide](https://developer.amazon.com/docs/fire-tv/connecting-adb-to-device) and [APK installation instructions](https://developer.amazon.com/docs/fire-tv/installing-and-running-your-app). Only install on a device you own or are authorized to configure. Disable debugging when you finish. This is a manual installation, not an Amazon Appstore listing; individual Fire TV models and playback formats have not been certified by Venaryo.
+The universal APK includes ARMv7 and ARM64; it is not a package for Vega OS or x86. For a compatible Fire OS device, follow Amazon's official [ADB connection guide](https://developer.amazon.com/docs/fire-tv/connecting-adb-to-device) and [APK installation instructions](https://developer.amazon.com/docs/fire-tv/installing-and-running-your-app). Only install on a device you own or are authorized to configure. Disable debugging when you finish. This is a manual installation, not an Amazon Appstore listing; individual Fire TV models and playback formats have not been certified by Venaryo.
 
 ## Updates
 
-Open **Settings → Android app → Updates → Check now**. The updater selects the APK for the device and checks its size and SHA-256 against the stable release manifest. Android also verifies the package signing certificate. If an update fails, compare the package and architecture first. Clearing app data will not repair a mismatched signature.
+Open the app's update settings to check for a newer stable release. Mobile Android uses its existing Android feed. The dedicated TV edition uses the grouped Venaryo TV release and its Android TV update manifest, which identify the release, matching TV application ID, architecture, file size and SHA-256. A mobile APK, a package for another ABI or a release without the TV update manifest cannot be used as a TV update. The dedicated app must be signed with its existing Venaryo release key for an in-place update. Android still verifies the package signing certificate and may ask for installation permission or confirmation. If an update fails, compare the package and architecture first. Clearing app data will not repair a mismatched signature.
 
 Venaryo and the upstream AIOStreams APK have different application IDs. Install Venaryo alongside the old app and sign in again; Android won't convert the old package in place.

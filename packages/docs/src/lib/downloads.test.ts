@@ -99,7 +99,7 @@ test('missing or corrupted release metadata never creates download URLs', () => 
   assert.equal(platform(data, 'lg').files[0].href, undefined);
 });
 
-test('Android TV and Android expose the same architecture order, including x86', () => {
+test('a legacy TV release never exposes phone APKs as dedicated TV downloads', () => {
   const data = fixture();
   const phone = platform(data, 'android');
   const tv = platform(data, 'android-tv');
@@ -108,7 +108,38 @@ test('Android TV and Android expose the same architecture order, including x86',
     ['arm64-v8a', 'armeabi-v7a', 'x86_64']
   );
   assert.deepEqual(
-    phone.files.map((file) => file.label),
-    tv.files.map((file) => file.label)
+    tv.files.map((file) => file.label),
+    ['arm64-v8a', 'armeabi-v7a', 'Universal ARM']
   );
+  assert.equal(tv.app, 'tv');
+  assert.equal(tv.release, undefined);
+  assert.ok(tv.files.every((file) => !file.href));
+  assert.equal(tv.checksumHref, undefined);
+});
+
+test('TV APKs and update manifest are bound to the same verified grouped release', () => {
+  const data = fixture();
+  const names = [
+    'venaryo-android-tv-arm64-v8a-1.0.0.apk',
+    'venaryo-android-tv-armeabi-v7a-1.0.0.apk',
+    'venaryo-android-tv-universal-1.0.0.apk',
+    'android-tv-update.json',
+  ];
+  const assets = data.latest.tv.assets;
+  for (const name of names) {
+    assets[name] = `${ALL_RELEASES}/download/${data.latest.tv.tag}/${name}`;
+  }
+  const tv = platform(data, 'android-tv');
+  assert.equal(tv.release?.tag, data.latest.tv.tag);
+  assert.deepEqual(
+    tv.files.map((file) => file.href),
+    names.slice(0, 3).map((name) => assets[name])
+  );
+  assert.equal(tv.checksumHref, assets.SHA256SUMS);
+  delete assets['android-tv-update.json'];
+  assert.ok(platform(data, 'android-tv').files.every((file) => !file.href));
+  assets['android-tv-update.json'] =
+    `${ALL_RELEASES}/download/${data.latest.tv.tag}/android-tv-update.json`;
+  assets[names[0]] = 'https://example.invalid/arm64.apk';
+  assert.ok(platform(data, 'android-tv').files.every((file) => !file.href));
 });

@@ -147,6 +147,18 @@ export function buildDownloads(snapshot: unknown): DownloadOption[] {
   const tvRelease = releaseInfo(tv);
   const tvVersion = tv?.version ?? '';
   const checksumHref = asset(tv, 'SHA256SUMS');
+  const tvAndroidNames = ['arm64-v8a', 'armeabi-v7a', 'universal'].map(
+    (abi) => `venaryo-android-tv-${abi}-${tvVersion}.apk`
+  );
+  // Older grouped TV releases include only LG, Samsung and Roku. Do not
+  // substitute a phone APK or advertise the Android TV edition until its
+  // entire release and updater manifest are recorded in the snapshot.
+  const androidTvRelease =
+    checksumHref &&
+    asset(tv, 'android-tv-update.json') &&
+    tvAndroidNames.every((name) => asset(tv, name))
+      ? tv
+      : undefined;
   const androidGuide = {
     label: 'Android installation guide',
     href: '/apps/android',
@@ -268,21 +280,38 @@ export function buildDownloads(snapshot: unknown): DownloadOption[] {
     },
     {
       platform: 'android-tv',
-      name: 'Android TV and Fire TV',
+      name: 'Android TV, TV Box and Fire TV',
       category: 'tv',
-      app: 'android',
-      release: androidRelease,
-      requirement: 'Compatible Android TV, Google TV and Fire TV devices',
+      app: 'tv',
+      release: releaseInfo(androidTvRelease),
+      requirement:
+        'Android 7+ on ARM; compatible Android-based Fire OS, not Vega OS',
       files: [
-        androidFile('arm64-v8a', '64-bit ARM operating system'),
-        androidFile('armeabi-v7a', '32-bit ARM operating system'),
-        androidFile('x86_64', '64-bit x86 operating system'),
+        file(
+          androidTvRelease,
+          tvAndroidNames[0],
+          'arm64-v8a',
+          '64-bit ARM operating system'
+        ),
+        file(
+          androidTvRelease,
+          tvAndroidNames[1],
+          'armeabi-v7a',
+          '32-bit ARM operating system'
+        ),
+        file(
+          androidTvRelease,
+          tvAndroidNames[2],
+          'Universal ARM',
+          'Includes both ARM architectures'
+        ),
       ],
       notes: [
-        'Choose the architecture of the TV operating system, not just its CPU or TV brand. Transfer the APK to the TV or use a compatible installer.',
+        'Dedicated remote-friendly TV edition with its own app identity and TV update channel. Choose the TV operating system’s architecture, not just its CPU. Universal includes ARMv7 and ARM64, not x86 or Vega OS.',
       ],
       caveat:
-        'Some older or low-powered TVs may have limited playback performance.',
+        'Designed for low-powered ARM TV devices; actual memory, resolutions, codecs and playback performance depend on the hardware.',
+      checksumHref: androidTvRelease ? checksumHref : undefined,
       guide: {
         label: 'Android TV installation guide',
         href: '/apps/android#on-a-tv',

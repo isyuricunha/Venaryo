@@ -1,12 +1,13 @@
 ---
 title: Smart TV apps
-description: Choose and install a Venaryo developer package for LG webOS, Samsung Tizen or Roku OS.
+description: Choose the right TV package for Android TV, LG webOS, Samsung Tizen or Roku OS.
 ---
 
-Choose the **device that runs the app**, not the brand on the screen. An Android TV or Google TV box connected to a Samsung or LG television uses the [Android TV app](/apps/android#on-a-tv). An Amazon Fire TV device running compatible Android-based Fire OS also uses the [Android guide](/apps/android#amazon-fire-tv), not these packages. Use the guide below to run Venaryo on the TV itself, or on a Roku player.
+Choose the **device that runs the app**, not the brand on the screen. An Android TV or Google TV box connected to a Samsung or LG television uses the [dedicated Android TV edition](/apps/android#on-a-tv). An Amazon Fire TV device running compatible Android-based Fire OS also uses those ARM APKs (see the [Fire TV guide](/apps/android#amazon-fire-tv)); Vega OS does not. Use the guide below to run Venaryo on the TV itself, or on a Roku player.
 
 | Your device | Package | Before you install |
 | --- | --- | --- |
+| Android TV, Google TV, ARM TV Box or compatible Fire OS | Dedicated `.apk` | Android API 24+, ARMv7/ARM64, compatible WebView and permission to install. See the [Android TV installation guide](/apps/android#on-a-tv). |
 | LG TV running webOS | `.ipk` | The app targets webOS 23 or later. Turn on Developer Mode and keep its session active. |
 | Samsung TV running Tizen | `.wgt` | The app targets Tizen 7 or later. Sign the package for your TV. |
 | Roku TV, stick or player running Roku OS | `.zip` | Update Roku OS before testing. Use the development installer, which supports one sideloaded app at a time. |
@@ -17,15 +18,16 @@ These are developer installations on a device you own or have permission to test
 
 ### Stable TV releases
 
-Choose your package on the [Venaryo download page](/download). Each published **Venaryo TV** release groups the three native packages under one stable tag, `venaryo-tv-vX.Y.Z`. The download page links to the exact published assets; the [release history](/changelog) links to the corresponding release notes.
+Choose your package on the [Venaryo download page](/download). New published **Venaryo TV** releases group the dedicated Android TV APKs and the three other native packages under one stable tag, `venaryo-tv-vX.Y.Z`. Older releases include LG, Samsung and Roku only. The download page links to the exact published assets; the [release history](/changelog) links to the corresponding release notes.
 
 | Device | Release asset |
 | --- | --- |
+| [Android TV](/download/#android-tv) | `venaryo-android-tv-arm64-v8a-X.Y.Z.apk`, `venaryo-android-tv-armeabi-v7a-X.Y.Z.apk`, or `venaryo-android-tv-universal-X.Y.Z.apk` |
 | [LG webOS](/download/#lg) | `venaryo-webos-X.Y.Z.ipk` |
 | [Samsung Tizen](/download/#samsung) | `venaryo-tizen-X.Y.Z-unsigned.wgt` |
 | [Roku OS](/download/#roku) | `venaryo-roku-X.Y.Z.zip` |
 
-Check the package's SHA-256 against the release's `SHA256SUMS`. Samsung's asset still needs your TV-specific signature. Leave the Roku ZIP intact. TV versions are independent of server, Android and Desktop versions; there is no rolling TV update feed or app-store listing.
+Check the package's SHA-256 against the release's `SHA256SUMS`. Samsung's asset still needs your TV-specific signature. Leave the Roku ZIP intact. TV versions are independent of server, mobile Android and Desktop versions. The dedicated Android TV APK has its own stable updater using the grouped release's `android-tv-update.json`; LG, Samsung and Roku continue to use their device-specific manual installation process. There is no TV store listing.
 
 ### Test builds
 

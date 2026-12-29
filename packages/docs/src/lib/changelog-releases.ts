@@ -16,13 +16,13 @@ export const RELEASE_PRODUCTS = [
   {
     id: 'android',
     title: 'Venaryo Android',
-    platform: 'Android phones, tablets and TV',
+    platform: 'Android phones and tablets',
     anchor: 'android-releases',
   },
   {
     id: 'tv',
     title: 'Venaryo TV',
-    platform: 'LG webOS, Samsung Tizen and Roku',
+    platform: 'Android TV, LG webOS, Samsung Tizen and Roku',
     anchor: 'tv-releases',
   },
 ] as const;

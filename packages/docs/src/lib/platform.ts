@@ -55,6 +55,8 @@ async function architecture(): Promise<'arm64' | 'arm32' | 'x64' | undefined> {
 
 async function detect(): Promise<Detected | null> {
   const ua = navigator.userAgent;
+  // Vega OS uses a different native package format, not an Android APK.
+  if (/Vega\s*OS/i.test(ua)) return null;
   if (/Web0S|webOS/i.test(ua)) return { platform: 'lg', file: 0 };
   if (/Tizen/i.test(ua)) return { platform: 'samsung', file: 0 };
   if (/Roku/i.test(ua)) return { platform: 'roku', file: 0 };
@@ -71,7 +73,13 @@ async function detect(): Promise<Detected | null> {
     return {
       platform,
       file:
-        arch === 'arm64' ? 0 : arch === 'arm32' ? 1 : arch === 'x64' ? 2 : null,
+        arch === 'arm64'
+          ? 0
+          : arch === 'arm32'
+            ? 1
+            : arch === 'x64' && platform === 'android'
+              ? 2
+              : null,
     };
   }
   // iPadOS reports itself as a Mac.

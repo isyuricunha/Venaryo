@@ -7,7 +7,7 @@ import { canonical, sharedOpenGraph } from '@/lib/site';
 export const metadata: Metadata = {
   title: 'Download Venaryo',
   description:
-    'Stable Venaryo packages for Windows, macOS, Linux, Android, LG webOS, Samsung Tizen, and Roku.',
+    'Stable Venaryo packages for Windows, macOS, Linux, Android, Android TV, LG webOS, Samsung Tizen, and Roku.',
   alternates: { canonical: canonical('/download') },
   openGraph: { ...sharedOpenGraph, url: canonical('/download') },
 };
@@ -46,10 +46,11 @@ export default function DownloadPage() {
       <section className="mt-8 border-t border-fd-border pt-6">
         <h2 className="text-lg font-semibold">Keep your app up to date</h2>
         <p className="mt-2 text-sm leading-relaxed text-fd-muted-foreground">
-          Desktop and Android installers use independent stable update feeds. On
-          LG, Samsung or Roku, download a newer compatible TV package and follow
-          your device installation guide. The server, Desktop, Android and TV
-          version numbers are independent.
+          Desktop and mobile Android installers use independent stable update
+          feeds. The dedicated Android TV edition checks the grouped TV release
+          channel. For LG, Samsung or Roku, install a newer compatible TV
+          package manually. Server, Desktop, mobile Android and grouped TV
+          versions are independent.
         </p>
         <p className="mt-3 text-sm">
           <a
