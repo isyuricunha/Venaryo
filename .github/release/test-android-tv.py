@@ -44,10 +44,14 @@ class AndroidTV(unittest.TestCase):
                 self.apk(path, abis)
                 with patch.object(tv.subprocess, "check_output", side_effect=[badging, signer]):
                     self.assertEqual(tv.verify_apk(path, abi, version), "a"*64)
+            # New AAPT2 versions corrected the field label to minSdkVersion.
+            with patch.object(tv.subprocess, "check_output", side_effect=[badging.replace("sdkVersion", "minSdkVersion"), signer]):
+                self.assertEqual(tv.verify_apk(path, "universal", version), "a"*64)
             for invalid in [badging.replace(".venaryo.tv", ".venaryo"), badging.replace("16777218", "1"),
                             badging.replace("1.0.1", "1.0.2"), badging.replace("sdkVersion:'24'", "sdkVersion:'25'"),
                             badging.replace("targetSdkVersion:'36'", "targetSdkVersion:'35'"), badging.replace("leanback-launchable-activity", "launchable-activity"),
-                            badging.replace("feature-not-required", "feature"), badging.replace("Venaryo TV", "Venaryo")]:
+                            badging.replace("feature-not-required", "feature"), badging + " uses-feature: name='android.hardware.touchscreen'\n",
+                            badging + "application-debuggable\n", badging.replace("Venaryo TV", "Venaryo")]:
                 with patch.object(tv.subprocess, "check_output", side_effect=[invalid, signer]), self.assertRaises(ValueError):
                     tv.verify_apk(path, "universal", version)
             with patch.object(tv.subprocess, "check_output", side_effect=[badging, ""]):

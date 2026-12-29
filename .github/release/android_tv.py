@@ -61,12 +61,16 @@ def verify_apk(path, abi, version):
     badging = subprocess.check_output([tool("aapt2"), "dump", "badging", path], text=True, timeout=90)
     package = re.findall(r"^package: name='([^']+)' versionCode='([^']+)' versionName='([^']+)'", badging, re.M)
     require(package == [(PACKAGE_ID, str(version_code(version)), version)], "Wrong Android TV APK identity/version")
-    require(re.findall(r"^sdkVersion:'([^']+)'$", badging, re.M) == ["24"] and
+    require(re.findall(r"^(?:minSdkVersion|sdkVersion):'([^']+)'$", badging, re.M) == ["24"] and
             re.findall(r"^targetSdkVersion:'([^']+)'$", badging, re.M) == ["36"],
             "Wrong Android TV minimum or target SDK")
     require(re.findall(r"^application-label:'([^']+)'", badging, re.M) == ["Venaryo TV"], "Wrong Android TV label")
     require(re.search(r"^leanback-launchable-activity:", badging, re.M), "Missing Android TV launcher")
-    require(not re.search(r"^uses-feature: name='android.hardware.touchscreen'", badging, re.M), "TV must not require touchscreen")
+    require(re.search(r"^[ \t]*uses-feature-not-required: name='android.hardware.touchscreen'", badging, re.M) and
+            not re.search(r"^[ \t]*uses-feature: name='android.hardware.touchscreen'", badging, re.M),
+            "TV must explicitly not require touchscreen")
+    require(not re.search(r"^(?:application-debuggable|testOnly='[1-9][0-9]*')$", badging, re.M),
+            "Android TV release must not be debuggable or test-only")
     with ZipFile(path) as archive:
         paths = archive.namelist()
         require(len(paths) == len(set(paths)) and archive.testzip() is None, "Invalid Android TV ZIP")
