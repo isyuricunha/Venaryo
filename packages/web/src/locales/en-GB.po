@@ -219,6 +219,10 @@ msgstr "{packCount, plural, one {# pack} other {# packs}}"
 msgid "{packs} and {own}"
 msgstr "{packs} and {own}"
 
+#: src/features/reviews/reviews.tsx
+msgid "{provider} is unavailable."
+msgstr "{provider} is unavailable."
+
 #: src/app/settings/player.tsx
 msgid "{r}×"
 msgstr "{r}×"
@@ -609,6 +613,10 @@ msgstr "All on"
 msgid "All playlists"
 msgstr "All playlists"
 
+#: src/features/reviews/reviews.tsx
+msgid "All sources"
+msgstr "All sources"
+
 #: src/lib/downloads/index.ts
 msgid "Already downloaded or on the way"
 msgstr "Already downloaded or on the way"
@@ -669,6 +677,10 @@ msgstr "Anime upscaling: off"
 #: src/features/player/keys.ts
 msgid "Anime upscaling: on"
 msgstr "Anime upscaling: on"
+
+#: src/features/reviews/reviews.tsx
+msgid "Anonymous"
+msgstr "Anonymous"
 
 #: src/features/party/not-in-party.tsx
 msgid "Another relay"
@@ -1018,6 +1030,10 @@ msgstr "Can’t reach the server"
 msgid "Cancel"
 msgstr "Cancel"
 
+#: src/features/reviews/reviews.tsx
+msgid "Cancel translation"
+msgstr "Cancel translation"
+
 #: src/app/settings/browsing.tsx
 msgid "Cards"
 msgstr "Cards"
@@ -1150,6 +1166,10 @@ msgstr "Choose a server"
 #: src/components/media/item-menu.tsx
 msgid "Choose a version"
 msgstr "Choose a version"
+
+#: src/components/media/cinema-notice.tsx
+msgid "Cinema"
+msgstr "Cinema"
 
 #: src/app/search/page.tsx
 #: src/app/settings/cache.tsx
@@ -1302,6 +1322,10 @@ msgstr "Connections"
 #: src/features/versions/version-list.tsx
 msgid "Consulted {completed} of {total} addons"
 msgstr "Consulted {completed} of {total} addons"
+
+#: src/features/reviews/reviews.tsx
+msgid "Contains spoilers"
+msgstr "Contains spoilers"
 
 #: src/app.tsx
 #: src/app/sign-in/page.tsx
@@ -1753,6 +1777,10 @@ msgstr "Died {date}"
 msgid "Died {date} (aged {age})"
 msgstr "Died {date} (aged {age})"
 
+#: src/components/media/cinema-notice.tsx
+msgid "Digital release expected on {date}."
+msgstr "Digital release expected on {date}."
+
 #: src/components/media/people.tsx
 msgid "Director"
 msgstr "Director"
@@ -2119,6 +2147,10 @@ msgstr "Favourite"
 msgid "Favourites"
 msgstr "Favourites"
 
+#: src/features/reviews/reviews.tsx
+msgid "Featured"
+msgstr "Featured"
+
 #: src/app/settings/browsing.tsx
 msgid "Featured on home"
 msgstr "Featured on home"
@@ -2427,6 +2459,7 @@ msgid "Hidden, channels also leave search and favourites."
 msgstr "Hidden, channels also leave search and favourites."
 
 #: src/features/player/next-episode.tsx
+#: src/features/reviews/reviews.tsx
 msgid "Hide"
 msgstr "Hide"
 
@@ -2880,6 +2913,10 @@ msgstr "Loading devices…"
 msgid "Loading notices…"
 msgstr "Loading notices…"
 
+#: src/features/reviews/reviews.tsx
+msgid "Loading reviews…"
+msgstr "Loading reviews…"
+
 #: src/app/discover/following.tsx
 #: src/app/discover/recommendations.tsx
 #: src/app/settings/_components/version-settings.tsx
@@ -2917,6 +2954,10 @@ msgstr "Lost the connection to {relay}. Reconnecting… Your player carries on, 
 #: src/lib/input/actions.ts
 msgid "Lower subtitles"
 msgstr "Lower subtitles"
+
+#: src/features/reviews/reviews.tsx
+msgid "Machine translation"
+msgstr "Machine translation"
 
 #: src/app/settings/player.tsx
 msgid "macOS draws the video, using less power, and shows Dolby Vision itself. Shaders and mpv's picture options do not apply."
@@ -3065,6 +3106,10 @@ msgstr "More can be sent once the party is back."
 msgid "More dialogue boost"
 msgstr "More dialogue boost"
 
+#: src/features/reviews/reviews.tsx
+msgid "More from {provider}"
+msgstr "More from {provider}"
+
 #: src/components/media/hero.tsx
 msgid "More info"
 msgstr "More info"
@@ -3200,6 +3245,10 @@ msgstr "New playlist"
 msgid "Newest first"
 msgstr "Newest first"
 
+#: src/features/reviews/reviews.tsx
+msgid "Newest loaded"
+msgstr "Newest loaded"
+
 #: src/app/discover/following.tsx
 #: src/app/search/search-results.tsx
 #: src/app/settings/_components/device-sessions.tsx
@@ -3290,6 +3339,10 @@ msgstr "No details for this title"
 msgid "No device is waiting with that code."
 msgstr "No device is waiting with that code."
 
+#: src/components/media/cinema-notice.tsx
+msgid "No digital or physical release date is listed."
+msgstr "No digital or physical release date is listed."
+
 #: src/lib/downloads/index.ts
 msgid "No download source succeeded after 12 attempts"
 msgstr "No download source succeeded after 12 attempts"
@@ -3362,6 +3415,10 @@ msgstr "No playlists yet. Make one here, or add a title to one from its menu."
 #: src/features/discovery/rows.tsx
 msgid "No recommendations yet."
 msgstr "No recommendations yet."
+
+#: src/features/reviews/reviews.tsx
+msgid "No reviews found."
+msgstr "No reviews found."
 
 #: src/lib/jellyfin/servers.ts
 msgid "No server answered at that address."
@@ -3670,6 +3727,10 @@ msgstr "One network only"
 msgid "Only {names} files can be added"
 msgstr "Only {names} files can be added"
 
+#: src/app/settings/browsing.tsx
+msgid "Only fetch public reviews when you open them on a movie or series page."
+msgstr "Only fetch public reviews when you open them on a movie or series page."
+
 #: src/app/settings/subtitles.tsx
 msgid "Only forced"
 msgstr "Only forced"
@@ -3972,6 +4033,10 @@ msgstr "People"
 #: src/features/party/in-party.tsx
 msgid "People and invite"
 msgstr "People and invite"
+
+#: src/components/media/cinema-notice.tsx
+msgid "Physical release expected on {date}."
+msgstr "Physical release expected on {date}."
 
 #: src/lib/i18n.ts
 msgid "Pick a colour"
@@ -4504,6 +4569,14 @@ msgstr "React with {emoji}"
 msgid "Reactions"
 msgstr "Reactions"
 
+#: src/features/reviews/reviews.tsx
+msgid "Read less"
+msgstr "Read less"
+
+#: src/features/reviews/reviews.tsx
+msgid "Read more"
+msgstr "Read more"
+
 #: src/lib/streams/index.ts
 msgid "Read-ahead"
 msgstr "Read-ahead"
@@ -4531,6 +4604,10 @@ msgstr "Recent"
 #: src/app/search/page.tsx
 msgid "Recent searches"
 msgstr "Recent searches"
+
+#: src/components/media/cinema-notice.tsx
+msgid "Recent theatrical release"
+msgstr "Recent theatrical release"
 
 #: src/features/party/party-layer.tsx
 msgid "Reconnecting to the party…"
@@ -4776,6 +4853,19 @@ msgstr "Retimed and synced automatically"
 #: src/lib/i18n.ts
 msgid "Retry"
 msgstr "Retry"
+
+#: src/features/reviews/reviews.tsx
+msgid "Reveal"
+msgstr "Reveal"
+
+#: src/app/settings/browsing.tsx
+#: src/features/reviews/reviews.tsx
+msgid "Reviews"
+msgstr "Reviews"
+
+#: src/features/reviews/reviews.tsx
+msgid "Reviews may contain spoilers."
+msgstr "Reviews may contain spoilers."
 
 #: src/features/remote/remote-sheet.tsx
 #: src/lib/input/keys.ts
@@ -5139,13 +5229,25 @@ msgstr "Show messages over the video"
 msgid "Show more notices"
 msgstr "Show more notices"
 
+#: src/features/reviews/reviews.tsx
+msgid "Show more reviews"
+msgstr "Show more reviews"
+
 #: src/app/servers/page.tsx
 msgid "Show on the profile picker"
 msgstr "Show on the profile picker"
 
+#: src/features/reviews/reviews.tsx
+msgid "Show original"
+msgstr "Show original"
+
 #: src/app/settings/playback.tsx
 msgid "Show reactions over the video"
 msgstr "Show reactions over the video"
+
+#: src/app/settings/browsing.tsx
+msgid "Show reviews"
+msgstr "Show reviews"
 
 #: src/app/settings/cache.tsx
 msgid "Show saved pages for up to"
@@ -5432,6 +5534,10 @@ msgstr "Solid"
 msgid "Some followed titles could not be loaded."
 msgstr "Some followed titles could not be loaded."
 
+#: src/components/media/cinema-notice.tsx
+msgid "Some versions may have lower picture or sound quality. Release dates vary by country."
+msgstr "Some versions may have lower picture or sound quality. Release dates vary by country."
+
 #: src/lib/party/actions.ts
 #: src/lib/party/party.ts
 msgid "Someone"
@@ -5447,6 +5553,7 @@ msgstr "Something this device cannot read"
 
 #: src/app/search/search-results.tsx
 #: src/components/media/sort-picker.tsx
+#: src/features/reviews/reviews.tsx
 msgid "Sort by"
 msgstr "Sort by"
 
@@ -5457,6 +5564,7 @@ msgid "Sound"
 msgstr "Sound"
 
 #: src/app/history/page.tsx
+#: src/features/reviews/reviews.tsx
 msgid "Source"
 msgstr "Source"
 
@@ -6516,6 +6624,32 @@ msgstr "Trailer"
 msgid "Trailers"
 msgstr "Trailers"
 
+#: src/features/reviews/reviews.tsx
+msgid "Translate"
+msgstr "Translate"
+
+#: src/app/settings/browsing.tsx
+#: src/features/reviews/reviews.tsx
+msgid "Translate reviews automatically"
+msgstr "Translate reviews automatically"
+
+#: src/features/reviews/reviews.tsx
+msgid "Translating…"
+msgstr "Translating…"
+
+#: src/features/reviews/reviews.tsx
+msgid "Translation matches the original."
+msgstr "Translation matches the original."
+
+#: src/app/settings/browsing.tsx
+#: src/features/reviews/reviews.tsx
+msgid "Translation sends public review text to Google Translate."
+msgstr "Translation sends public review text to Google Translate."
+
+#: src/features/reviews/reviews.tsx
+msgid "Translation unavailable. Showing the original."
+msgstr "Translation unavailable. Showing the original."
+
 #: src/features/discovery/rows.tsx
 msgid "Trending on this server"
 msgstr "Trending on this server"
@@ -6536,6 +6670,7 @@ msgstr "Troubleshooting"
 #: src/features/discovery/interests.tsx
 #: src/features/notices/inbox.tsx
 #: src/features/party/not-in-party.tsx
+#: src/features/reviews/reviews.tsx
 #: src/features/versions/version-list.tsx
 #: src/lib/playback/failover.ts
 #: src/lib/playback/transcoding.ts
@@ -7319,131 +7454,3 @@ msgstr "Your watch history and totals."
 #: src/lib/playback/links.ts
 msgid "YouTube video"
 msgstr "YouTube video"
-
-#: src/components/media/cinema-notice.tsx
-msgid "Cinema"
-msgstr "Cinema"
-
-#: src/components/media/cinema-notice.tsx
-msgid "Digital release expected on {date}."
-msgstr "Digital release expected on {date}."
-
-#: src/components/media/cinema-notice.tsx
-msgid "Physical release expected on {date}."
-msgstr "Physical release expected on {date}."
-
-#: src/features/reviews/reviews.tsx
-msgid "Reviews"
-msgstr "Reviews"
-
-#: src/app/settings/browsing.tsx
-msgid "Show reviews"
-msgstr "Show reviews"
-
-#: src/app/settings/browsing.tsx
-msgid "Only fetch public reviews when you open them on a movie or series page."
-msgstr "Only fetch public reviews when you open them on a movie or series page."
-
-#: src/features/reviews/reviews.tsx
-msgid "Translate reviews automatically"
-msgstr "Translate reviews automatically"
-
-#: src/features/reviews/reviews.tsx
-msgid "Translation sends public review text to Google Translate."
-msgstr "Translation sends public review text to Google Translate."
-
-#: src/features/reviews/reviews.tsx
-msgid "Reviews may contain spoilers."
-msgstr "Reviews may contain spoilers."
-
-#: src/features/reviews/reviews.tsx
-msgid "No reviews found."
-msgstr "No reviews found."
-
-#: src/features/reviews/reviews.tsx
-msgid "Loading reviews…"
-msgstr "Loading reviews…"
-
-#: src/features/reviews/reviews.tsx
-msgid "Contains spoilers"
-msgstr "Contains spoilers"
-
-#: src/features/reviews/reviews.tsx
-msgid "Reveal"
-msgstr "Reveal"
-
-#: src/features/reviews/reviews.tsx
-msgid "Anonymous"
-msgstr "Anonymous"
-
-#: src/features/reviews/reviews.tsx
-msgid "Translating…"
-msgstr "Translating…"
-
-#: src/features/reviews/reviews.tsx
-msgid "Show original"
-msgstr "Show original"
-
-#: src/features/reviews/reviews.tsx
-msgid "Translate"
-msgstr "Translate"
-
-#: src/features/reviews/reviews.tsx
-msgid "Read less"
-msgstr "Read less"
-
-#: src/features/reviews/reviews.tsx
-msgid "Read more"
-msgstr "Read more"
-
-#: src/features/reviews/reviews.tsx
-msgid "All sources"
-msgstr "All sources"
-
-#: src/features/reviews/reviews.tsx
-msgid "Featured"
-msgstr "Featured"
-
-#: src/features/reviews/reviews.tsx
-msgid "{provider} is unavailable."
-msgstr "{provider} is unavailable."
-
-#: src/features/reviews/reviews.tsx
-msgid "More from {provider}"
-msgstr "More from {provider}"
-
-#: src/components/media/cinema-notice.tsx
-msgid "Recent theatrical release"
-msgstr "Recent theatrical release"
-
-#: src/components/media/cinema-notice.tsx
-msgid "Some versions may have lower picture or sound quality. Release dates vary by country."
-msgstr "Some versions may have lower picture or sound quality. Release dates vary by country."
-
-#: src/components/media/cinema-notice.tsx
-msgid "No digital or physical release date is listed."
-msgstr "No digital or physical release date is listed."
-
-#: src/features/reviews/reviews.tsx
-msgid "Newest loaded"
-msgstr "Newest loaded"
-
-#: src/features/reviews/reviews.tsx
-msgid "Show more reviews"
-msgstr "Show more reviews"
-
-#: src/features/reviews/reviews.tsx
-msgid "Translation unavailable. Showing the original."
-msgstr "Translation unavailable. Showing the original."
-
-#: src/features/reviews/reviews.tsx
-msgid "Translation matches the original."
-msgstr "Translation matches the original."
-
-#: src/features/reviews/reviews.tsx
-msgid "Machine translation"
-msgstr "Machine translation"
-
-#: src/features/reviews/reviews.tsx
-msgid "Cancel translation"
-msgstr "Cancel translation"
