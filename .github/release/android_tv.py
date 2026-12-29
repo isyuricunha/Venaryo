@@ -17,6 +17,7 @@ PACKAGE_ID = "io.github.isyuricunha.venaryo.tv"
 FEED = "android-tv-update.json"
 HASH = re.compile("[a-f0-9]{64}")
 MAX_CODE = 2_100_000_000
+MAX_APK_BYTES = 250 * 1024 * 1024
 
 
 def require(condition, message):
@@ -56,10 +57,13 @@ def tool(name):
 
 
 def verify_apk(path, abi, version):
-    require(path.is_file() and not path.is_symlink() and path.stat().st_size > 0, "Missing APK")
+    require(path.is_file() and not path.is_symlink() and 0 < path.stat().st_size <= MAX_APK_BYTES, "Missing or oversized APK")
     badging = subprocess.check_output([tool("aapt2"), "dump", "badging", path], text=True, timeout=90)
     package = re.findall(r"^package: name='([^']+)' versionCode='([^']+)' versionName='([^']+)'", badging, re.M)
     require(package == [(PACKAGE_ID, str(version_code(version)), version)], "Wrong Android TV APK identity/version")
+    require(re.findall(r"^sdkVersion:'([^']+)'$", badging, re.M) == ["24"] and
+            re.findall(r"^targetSdkVersion:'([^']+)'$", badging, re.M) == ["36"],
+            "Wrong Android TV minimum or target SDK")
     require(re.findall(r"^application-label:'([^']+)'", badging, re.M) == ["Venaryo TV"], "Wrong Android TV label")
     require(re.search(r"^leanback-launchable-activity:", badging, re.M), "Missing Android TV launcher")
     require(not re.search(r"^uses-feature: name='android.hardware.touchscreen'", badging, re.M), "TV must not require touchscreen")
@@ -95,7 +99,7 @@ def validate_manifest(data, version):
     for abi, entry in data["apks"].items():
         require(type(entry) is dict and set(entry) == {"name", "sha256", "size"}
                 and entry["name"] == filename(abi, version) and isinstance(entry["sha256"], str)
-                and HASH.fullmatch(entry["sha256"]) and type(entry["size"]) is int and entry["size"] > 0,
+                and HASH.fullmatch(entry["sha256"]) and type(entry["size"]) is int and 0 < entry["size"] <= MAX_APK_BYTES,
                 "Invalid Android TV feed asset")
     return data
 
@@ -105,7 +109,8 @@ def stage(version, source, destination):
     destination.mkdir(parents=True, exist_ok=False)
     for abi in ABIS:
         path = source / f"app-{abi}-release.apk"
-        require(path.is_file() and not path.is_symlink(), "Missing signed Android TV build output")
+        require(path.is_file() and not path.is_symlink() and 0 < path.stat().st_size <= MAX_APK_BYTES,
+                "Missing signed Android TV build output or APK exceeds size cap")
         shutil.copyfile(path, destination / filename(abi, version))
     manifest = manifest_for(version, destination)
     (destination / FEED).write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")

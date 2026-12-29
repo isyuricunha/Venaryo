@@ -36,7 +36,7 @@ class AndroidTV(unittest.TestCase):
         version = "1.0.1"
         path = self.root / "fixture.apk"
         badging = ("package: name='io.github.isyuricunha.venaryo.tv' versionCode='16777218' versionName='1.0.1'\n"
-                   "application-label:'Venaryo TV'\nleanback-launchable-activity: name='Activity'\n"
+                   "sdkVersion:'24'\ntargetSdkVersion:'36'\napplication-label:'Venaryo TV'\nleanback-launchable-activity: name='Activity'\n"
                    "uses-feature-not-required: name='android.hardware.touchscreen'\n")
         signer = "Signer #1 certificate SHA-256 digest: " + "a"*64 + "\n"
         with patch.object(tv, "tool", side_effect=lambda name: name):
@@ -45,7 +45,8 @@ class AndroidTV(unittest.TestCase):
                 with patch.object(tv.subprocess, "check_output", side_effect=[badging, signer]):
                     self.assertEqual(tv.verify_apk(path, abi, version), "a"*64)
             for invalid in [badging.replace(".venaryo.tv", ".venaryo"), badging.replace("16777218", "1"),
-                            badging.replace("1.0.1", "1.0.2"), badging.replace("leanback-launchable-activity", "launchable-activity"),
+                            badging.replace("1.0.1", "1.0.2"), badging.replace("sdkVersion:'24'", "sdkVersion:'25'"),
+                            badging.replace("targetSdkVersion:'36'", "targetSdkVersion:'35'"), badging.replace("leanback-launchable-activity", "launchable-activity"),
                             badging.replace("feature-not-required", "feature"), badging.replace("Venaryo TV", "Venaryo")]:
                 with patch.object(tv.subprocess, "check_output", side_effect=[invalid, signer]), self.assertRaises(ValueError):
                     tv.verify_apk(path, "universal", version)
@@ -70,6 +71,10 @@ class AndroidTV(unittest.TestCase):
             original = feed.read_text()
             data = json.loads(original)
             data["apks"].pop("universal")
+            with self.assertRaises(ValueError):
+                tv.validate_manifest(data, version)
+            data = json.loads(original)
+            data["apks"]["arm64-v8a"]["size"] = tv.MAX_APK_BYTES + 1
             with self.assertRaises(ValueError):
                 tv.validate_manifest(data, version)
             data = json.loads(original)

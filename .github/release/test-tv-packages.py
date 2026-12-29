@@ -155,7 +155,7 @@ class Packages(unittest.TestCase):
                                           "draft": True, "prerelease": False, "id": 13, "assets": []})
             elif endpoint == "releases/13":
                 self.assertIn("draft=false", args)
-                release().update(draft=False, html_url="fixture://release")
+                release().update(draft=False, html_url="fixture://release", published_at="2026-12-29T08:00:00Z")
             else:
                 raise AssertionError(endpoint)
             return copy.deepcopy(release())
@@ -167,7 +167,7 @@ class Packages(unittest.TestCase):
                 self.assertNotIn(name, [a["name"] for a in release()["assets"]])
                 state["uploads"].append(name)
                 digest, size = expected[name]
-                release()["assets"].append({"name": name, "size": size, "digest": digest, "state": "uploaded"})
+                release()["assets"].append({"name": name, "size": size, "digest": digest, "state": "uploaded", "browser_download_url": tv.download_url(tag, name)})
             return ""
         env = dict(GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF="refs/heads/Venaryo", GITHUB_REPOSITORY=tv.REPO,
                    GITHUB_REPOSITORY_ID="1486835197", GITHUB_SHA=sha, GITHUB_RUN_ID="22")
@@ -290,6 +290,13 @@ class Packages(unittest.TestCase):
         releases = {tv.semver(V): previous}
         with patch.object(tv.subprocess, "check_output", return_value=old):
             tv.validate_signer_continuity(v, releases, destination)
+        apk_asset = next(asset for asset in previous["assets"] if asset["name"].endswith(".apk"))
+        url = apk_asset["browser_download_url"]
+        apk_asset["browser_download_url"] = "https://example.invalid/untrusted"
+        with patch.object(tv.subprocess, "check_output", return_value=old):
+            with self.assertRaisesRegex(ValueError, "APK metadata"):
+                tv.validate_signer_continuity(v, releases, destination)
+        apk_asset["browser_download_url"] = url
         with patch.object(tv.subprocess, "check_output", return_value=old + b" "):
             with self.assertRaisesRegex(ValueError, "checksum"):
                 tv.validate_signer_continuity(v, releases, destination)

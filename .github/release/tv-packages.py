@@ -358,18 +358,24 @@ def group_assets(version, directory, destination):
     return {f.name: ("sha256:" + digest(f), f.stat().st_size) for f in destination.iterdir()}
 
 
+def download_url(tag, name):
+    return f"https://github.com/{REPO}/releases/download/{tag}/{name}"
+
+
 def check_release(release, version, sha, expected, complete):
     identity(release, version, sha)
     require(len(artifact_marker(release)[1]) == len(PLATFORMS), "Missing current Android TV provenance")
     require(re.findall(r"<!-- venaryo-tv-packages:sha256:([0-9a-f]{64}) -->", release["body"])
             == [expected["SHA256SUMS"][0].removeprefix("sha256:")],
             "Conflicting original package checksums; nothing will be overwritten")
+    require(release["draft"] or bool(release.get("published_at")), "Missing TV release publication timestamp")
     public = expected.keys() - {"SHA256SUMS"}
     present = set()
     for asset in release["assets"]:
         name = asset["name"]
         require(name not in present and name in public and asset.get("state") == "uploaded"
-                and (asset.get("digest"), asset.get("size")) == expected[name],
+                and (asset.get("digest"), asset.get("size")) == expected[name]
+                and asset.get("browser_download_url") == download_url(release["tag_name"], name),
                 "Conflicting or unverifiable uploaded asset; nothing will be overwritten")
         present.add(name)
     missing = sorted(public - present)
@@ -443,7 +449,8 @@ def validate_signer_continuity(version, releases, directory):
         if not found:
             require(len(artifact_marker(release)[1]) == 3, "Prior Android TV release lost its feed")
             continue  # Genuine historical three-platform release
-        require(len(found) == 1 and found[0]["state"] == "uploaded" and
+        require(bool(release.get("published_at")) and len(found) == 1 and found[0]["state"] == "uploaded" and
+                found[0].get("browser_download_url") == download_url(release["tag_name"], android_tv.FEED) and
                 type(found[0]["size"]) is int and 0 < found[0]["size"] <= 16384,
                 "Invalid prior Android TV feed asset")
         raw = subprocess.check_output(["gh", "release", "download", release["tag_name"],
@@ -451,6 +458,12 @@ def validate_signer_continuity(version, releases, directory):
         require(("sha256:" + hashlib.sha256(raw).hexdigest(), len(raw)) ==
                 (found[0].get("digest"), found[0]["size"]), "Prior Android TV feed checksum mismatch")
         old = android_tv.validate_manifest(json.loads(raw), text_version(key))
+        for entry in old["apks"].values():
+            previous_apk = [asset for asset in release["assets"] if asset["name"] == entry["name"]]
+            require(len(previous_apk) == 1 and previous_apk[0].get("state") == "uploaded" and
+                    previous_apk[0].get("browser_download_url") == download_url(release["tag_name"], entry["name"]) and
+                    (previous_apk[0].get("digest"), previous_apk[0].get("size")) ==
+                    ("sha256:" + entry["sha256"], entry["size"]), "Prior Android TV feed disagrees with APK metadata")
         require(old["signerSha256"] == current["signerSha256"] and old["versionCode"] < current["versionCode"],
                 "Android TV signing certificate or versionCode continuity failed")
         return
