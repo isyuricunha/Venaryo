@@ -19,7 +19,7 @@ pnpm -F @venaryo/smart-tv build:tizen
 node --test packages/smart-tv/tests/*.test.mjs
 ```
 
-The two commands compile the standalone web client with the TV build profile. For CI, compile the web client once with `VENARYO_TV_BUILD=1` and `APP_VERSION` set to the TV package version, then run `node packages/smart-tv/scripts/build.mjs webos` and `node packages/smart-tv/scripts/build.mjs tizen`. Outputs are under `packages/smart-tv/out/`. The stable package version is defined in this directory's `package.json`. This project does not depend on the upstream AIOStreams release feed.
+The two commands compile the standalone web client with the TV build profile. The grouped TV release uses one stable version for the LG, Samsung and Roku artifacts. For CI or a manual versioned build, export `VENARYO_TV_VERSION=x.y.z` and compile the web client once with `VENARYO_TV_BUILD=1` and `APP_VERSION` set to that same version, then run `node packages/smart-tv/scripts/build.mjs webos` and `node packages/smart-tv/scripts/build.mjs tizen` with the version override still set. This updates both the native LG app and its bundled service, as well as the Samsung manifest. Without an override, local builds use the version in this directory's `package.json`. Outputs are under `packages/smart-tv/out/`. This project does not depend on the upstream AIOStreams release feed.
 
 ## Install on a development TV
 

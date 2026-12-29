@@ -1,5 +1,5 @@
 # Venaryo for smart TVs
 
-Use the LG IPK on webOS or the Samsung WGT on Tizen. They are different packages and are not interchangeable. A Samsung development TV requires a widget signed for that device; the CI widget is unsigned. Neither package includes account credentials.
+One stable Venaryo TV release contains three packages: the LG IPK for webOS, the unsigned Samsung WGT for Tizen, and the Roku ZIP for development installation. They share the release version but are not interchangeable. A Samsung development TV requires a widget signed for that device; the CI widget is unsigned. None of the packages contains account credentials.
 
-[Build and installation guide](https://github.com/isyuricunha/Venaryo/blob/Venaryo/packages/smart-tv/README.md)
+[Build and installation guide](https://isyuricunha.github.io/Venaryo/docs/apps/smart-tv/)

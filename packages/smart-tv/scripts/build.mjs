@@ -1,4 +1,4 @@
-// The manifests carry no version; package.json's is written in.
+// Use the shared release version when supplied, or the local package default.
 import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
@@ -15,11 +15,16 @@ import { createRequire } from 'node:module';
 import { dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { zipSync } from 'fflate';
+import { resolveTvVersion } from './version.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const platform = process.argv[2];
-const { version } = JSON.parse(
+const { version: defaultVersion } = JSON.parse(
   readFileSync(join(root, 'package.json'), 'utf8')
+);
+const version = resolveTvVersion(
+  defaultVersion,
+  process.env.VENARYO_TV_VERSION
 );
 const out = join(root, 'out');
 
@@ -38,8 +43,6 @@ if (
   process.argv.slice(3).some((arg) => arg !== '--build-web')
 )
   throw new Error('Usage: node scripts/build.mjs <webos|tizen> [--build-web]');
-if (!/^\d+\.\d+\.\d+$/.test(version))
-  throw new Error('Invalid TV package version');
 if (process.argv.includes('--build-web')) {
   const options = {
     env: { ...process.env, APP_VERSION: version, VENARYO_TV_BUILD: '1' },
@@ -158,6 +161,12 @@ if (platform === 'webos') {
   const svc = join(out, 'lg-service');
   rmSync(svc, { recursive: true, force: true });
   cpSync(join(root, 'webos-service'), svc, { recursive: true });
+  const servicePackage = join(svc, 'package.json');
+  const service = JSON.parse(readFileSync(servicePackage, 'utf8'));
+  writeFileSync(
+    servicePackage,
+    JSON.stringify({ ...service, version }, null, 2)
+  );
   readableTree(svc);
   run(process.execPath, [
     join(cli, 'bin/ares-package.js'),
