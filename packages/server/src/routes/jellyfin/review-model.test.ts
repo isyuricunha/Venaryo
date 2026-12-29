@@ -57,6 +57,7 @@ it('converts AniList scores and dates and detects inline spoilers', () => {
           nodes: [
             {
               id: 2,
+              private: false,
               body: '~!secret!~',
               score: 85,
               createdAt: 12,
@@ -121,7 +122,14 @@ it('separates AniList missing media from failed GraphQL data and keeps a real ze
         reviews: {
           pageInfo: { hasNextPage: false },
           nodes: [
-            { id: 2, body: 'A review', score: 0, createdAt: 1e100, user: null },
+            {
+              id: 2,
+              private: false,
+              body: 'A review',
+              score: 0,
+              createdAt: 1e100,
+              user: null,
+            },
           ],
         },
       },
@@ -160,6 +168,9 @@ it('drops unpublished AniList reviews and distinguishes a missing title from nes
           nodes: [
             { ...row, private: true },
             { ...row, id: 2, private: false },
+            { ...row, id: 3, private: null },
+            { ...row, id: 4 },
+            { ...row, id: 5, private: 'false' },
           ],
         },
       },

@@ -55,9 +55,9 @@ export function animeReviewRequest(id: string, page: number) {
 
 const anilist = z.object({
   id,
-  // This is an anonymous query. Ignore any explicitly unpublished review
-  // before returning it or admitting a translation/cache write.
-  private: z.literal(false).nullish(),
+  // Only an explicitly public review can enter the feed/cache/translator.
+  // A malformed or missing privacy status is not proof of publication.
+  private: z.literal(false),
   user: z.object({ name: z.string() }).nullish(),
   body,
   createdAt: z.number(),
