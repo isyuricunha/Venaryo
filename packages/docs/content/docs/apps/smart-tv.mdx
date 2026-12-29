@@ -9,7 +9,7 @@ Choose the **device that runs the app**, not the brand on the screen. An Android
 | --- | --- | --- |
 | LG TV running webOS | `.ipk` | The app targets webOS 23 or later. Turn on Developer Mode and keep its session active. |
 | Samsung TV running Tizen | `.wgt` | The app targets Tizen 7 or later. Sign the package for your TV. |
-| Roku TV, stick or player running Roku OS | `.zip` | Use the development installer. Including Venaryo, only one sideloaded app can be installed at a time. |
+| Roku TV, stick or player running Roku OS | `.zip` | Update Roku OS before testing. Use the development installer, which supports one sideloaded app at a time. |
 
 These are developer installations on a device you own or have permission to test. They do not require root, a jailbreak or a store listing. The targets above describe what the clients are built for; they do not guarantee compatibility with a particular model. A passing build does not verify remote controls, picture, sound or resume on real hardware.
 
@@ -63,6 +63,14 @@ The Roku client uses SceneGraph and BrightScript; it does not require the experi
 
 ## First playback
 
-Use a viewer account on the server you intend to watch. If you change servers, use the **full player connection address** supplied by the operator, including its path. A documentation URL, Discord invite or Stremio manifest is not a player connection address. See [account access](/apps) and [connection details](/apps/jellyfin).
+Use a viewer account on the server you intend to watch. If you change servers, use the **full player connection address** supplied by the operator, including its path. Prefer HTTPS; Roku requires it. A documentation URL, Discord invite or Stremio manifest is not a player connection address. See [account access](/apps) and [connection details](/apps/jellyfin).
+
+You can sign in with the account credentials your server accepts, or use Quick Connect (**Conexão rápida** on LG/Samsung, **Entrar com código** on Roku). Open the access-code approval screen on a phone or computer already signed in to the same server and confirm the short code shown on the TV. Users with Discord accounts can use that pairing method on Roku, which does not embed a Discord login page.
+
+### Playback compatibility
+
+The TVs have different media engines. A stream that plays in a desktop browser may not play natively on a TV, and the installed TV client does not inherit the browser's authenticated media cookies. Browser-only media grants (including private `/af/` media), provider-specific request headers and formats or codecs unsupported by the device can limit playback. Roku only tries compatible direct sources; it does not perform browser-based mediation. It considers up to six distinct versions of the same title in server order. If another version may differ from the version already in progress, Roku asks whether to resume at the saved point or start that version from the beginning.
+
+Keep the server's media-access protection enabled. Try another compatible version of the same title if available; do not work around a failed source by disabling authentication.
 
 On the remote, move between titles using the arrows, select with **OK**, and return with **Back**. Try a movie or episode you have permission to play: check picture and sound, switch a subtitle track if available, seek forward, then leave and resume. When reporting a problem, include the TV model, OS version, package version and the step that failed. Leave account details, pairing codes and private stream URLs out of the report.
