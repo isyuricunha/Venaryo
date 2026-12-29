@@ -1,3 +1,4 @@
+import { reviewTranslator, translationOptions } from './review-translation.js';
 import { Router } from 'express';
 import {
   Cache,
@@ -111,6 +112,36 @@ router.get(
       res.json(await loadPage(query.data, ctx.userData));
     } catch {
       res.status(503).json({ Message: 'Reviews unavailable' });
+    }
+  })
+);
+const translateReview = reviewTranslator(
+  Cache.getInstance<string, string>('review-translations-v1', 10000, 'sql')
+);
+
+// The client can select a review but cannot supply arbitrary text to Google.
+router.post(
+  '/Translation',
+  jf(async (req, res, ctx) => {
+    res.set('Cache-Control', 'private, no-store');
+    const query = reviewQuery.safeParse(req.query);
+    const options = translationOptions.safeParse(req.body);
+    if (!query.success || !options.success) {
+      res.sendStatus(400);
+      return;
+    }
+    try {
+      const page = await loadPage(query.data, ctx.userData);
+      const review = page.items.find(
+        (item) => item.revision === options.data.revision
+      );
+      if (!review) {
+        res.sendStatus(404);
+        return;
+      }
+      res.json({ text: await translateReview(review.text, options.data) });
+    } catch {
+      res.status(503).json({ Message: 'Translation unavailable' });
     }
   })
 );
