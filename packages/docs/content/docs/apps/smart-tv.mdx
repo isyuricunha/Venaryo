@@ -1,6 +1,6 @@
 ---
 title: Smart TV apps
-description: Choose and install a Venaryo test package for LG webOS, Samsung Tizen or Roku OS.
+description: Choose and install a Venaryo developer package for LG webOS, Samsung Tizen or Roku OS.
 ---
 
 Choose the **device that runs the app**, not the brand on the screen. An Android TV or Google TV box connected to a Samsung or LG television uses the [Android TV app](/apps/android#on-a-tv). Use the guide below to run Venaryo on the TV itself, or on a Roku player.
@@ -15,19 +15,33 @@ These are developer installations on a device you own or have permission to test
 
 ## Get the right package
 
-For a test build, open **Actions → Venaryo TV packages** in the [Venaryo repository](https://github.com/isyuricunha/Venaryo/actions). Select a successful run for the revision you want, download only the artifact named for your platform and extract the **outer GitHub artifact ZIP** once. Keep the resulting IPK, WGT or Roku ZIP intact. Compare the package's SHA-256 with the `SHA256SUMS` file in the artifact before installation.
+### Stable TV releases
 
-A CI artifact is not a store release. For a stable version, use [Venaryo Releases](https://github.com/isyuricunha/Venaryo/releases) **only if a release for that TV platform is listed**. The Android, Desktop and server releases are not TV installers. An AIOStreams package is a separate app, not an update for Venaryo.
+Choose a published **Venaryo TV** release from [GitHub Releases](https://github.com/isyuricunha/Venaryo/releases). All three native TV apps share one stable version and one tag of the form `venaryo-tv-vX.Y.Z`. When that release is available, download the asset for your device directly (substituting the published version for `X.Y.Z`):
+
+| Device | Release asset |
+| --- | --- |
+| LG webOS | `venaryo-webos-X.Y.Z.ipk` |
+| Samsung Tizen | `venaryo-tizen-X.Y.Z-unsigned.wgt` |
+| Roku OS | `venaryo-roku-X.Y.Z.zip` |
+
+Check the package's SHA-256 against the release's `SHA256SUMS`. Samsung's asset still needs your TV-specific signature. Leave the Roku ZIP intact. TV versions are independent of server, Android and Desktop versions; there is no rolling TV update feed or app-store listing.
+
+### Test builds
+
+Until a TV release is listed, or when you need to test a particular development revision, open **Actions → Venaryo TV packages** in the [Venaryo repository](https://github.com/isyuricunha/Venaryo/actions). Select a successful run, download the artifact for your platform and extract the **outer GitHub artifact ZIP** once. Keep the resulting native file intact and verify its checksum. Test artifacts are not stable releases and expire after the retention period. An AIOStreams package is a different app, not an update for Venaryo.
 
 ### Build from source
 
-If no artifact is available for the revision you need, check out that revision. For LG or Samsung, install the workspace dependencies using the [repository setup](https://github.com/isyuricunha/Venaryo/tree/Venaryo#development). Roku packaging needs Python 3. Run the command for your TV from the repository root:
+If no artifact is available for the revision you need, check out that revision. For LG or Samsung, install the workspace dependencies using the [repository setup](https://github.com/isyuricunha/Venaryo/tree/Venaryo#development). LG and Roku packaging also need Python 3 (the LG packager uses `py -3` on Windows). Run the command for your TV from the repository root:
 
 | Target | Command | Look for |
 | --- | --- | --- |
 | LG webOS | `pnpm -F @venaryo/smart-tv build:webos` | An IPK in `packages/smart-tv/out/` |
 | Samsung Tizen | `pnpm -F @venaryo/smart-tv build:tizen` | `packages/smart-tv/out/Venaryo.wgt`; unsigned unless built with a signing profile |
 | Roku | `python3 packages/roku/tools/package.py` | `packages/roku/out/venaryo-roku.zip` |
+
+Set `VENARYO_TV_VERSION` to the same stable version before building each package if you need a specific shared TV version. Without it, the build uses the version declared in the checked-out source.
 
 ## LG TVs
 
@@ -57,7 +71,7 @@ Use the actual filename printed by `tizen package` if it differs. The device nam
 
 1. Enroll in the Roku developer program. On the remote, press **Home** three times, **Up** twice, then **Right, Left, Right, Left, Right**. Enable the development installer, note the local URL shown on the TV and set a developer password. The Roku will restart.
 2. From a computer on the same trusted network, open that URL. Sign in as `rokudev` with the password you just set. This is the device installer password, not your Venaryo password.
-3. Select **Upload**, choose the **inner Venaryo Roku ZIP** and select **Install**. Do not extract that ZIP or upload GitHub's outer artifact. If another app is already sideloaded, installing Venaryo replaces it. [Roku's developer installation guide](https://developer.roku.com/dev/docs/developer-setup)
+3. Select **Upload**, choose the **Venaryo Roku ZIP** and select **Install**. Do not extract the native ZIP or upload GitHub's outer test-artifact archive. If another app is already sideloaded, installing Venaryo replaces it. [Roku's developer installation guide](https://developer.roku.com/dev/docs/developer-setup)
 
 The Roku client uses SceneGraph and BrightScript; it does not require the experimental TypeScript SDK. Physical Roku model compatibility has not been certified.
 
