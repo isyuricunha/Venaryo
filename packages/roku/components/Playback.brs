@@ -4,16 +4,20 @@ sub beginPlayback()
     id = safeId(m.screen.item.Id)
     if id = "" then return
     showRows("Preparando reprodução",[actionRow("back","Cancelar")],"Procurando uma versão compatível com sua TV…")
+    clearPlaybackContext()
     m.itemId = id
+    m.playOwner = m.userId
+    m.playBase = m.base
     m.bookmark = 0#
     if record(m.screen.item.UserData) then m.bookmark = timeSeconds(m.screen.item.UserData.PlaybackPositionTicks)
     callApi("playback","/Items/" + id + "/PlaybackInfo","POST",{UserId:m.userId,IsPlayback:true,SkipSubtitles:true})
 end sub
 
 sub playbackReady(value as dynamic)
+    if not ownsPlayback() then return
     m.candidates = playableSources(value,m.base,m.itemId,m.token)
     if m.candidates.count() = 0
-        failed("Nenhuma versão compatível foi oferecida para este título.")
+        failed("Nenhuma versão compatível foi oferecida para este título.","playback")
         return
     end if
     m.playSession = safeId(value.PlaySessionId)
@@ -36,7 +40,7 @@ sub nextCandidate()
     m.active++
     if m.active >= m.candidates.count()
         m.candidates = []
-        failed("As versões compatíveis não abriram. Volte ou tente este título novamente.")
+        failed("As versões compatíveis não abriram. Volte ou tente este título novamente.","playback")
         return
     end if
     item = m.candidates[m.active]
@@ -129,12 +133,65 @@ sub playEvent(path as string)
     postEvent(path,{ItemId:m.itemId, MediaSourceId:item.id, PlaySessionId:m.playSession, PositionTicks:currentSec * 10000000#, IsPaused:(m.video.state = "paused"), PlayMethod:"DirectPlay"})
 end sub
 
-sub closePlayback(done as boolean)
-    if m.video <> invalid and m.started then playEvent("/Sessions/Playing/Stopped")
+function ownsPlayback() as boolean
+    if m.token = "" or m.playOwner <> m.userId or m.playBase <> m.base or m.itemId = "" then return false
+    if m.screen.kind <> "details" or not record(m.screen.item) then return false
+    return safeId(m.screen.item.Id) = m.itemId
+end function
+
+sub clearPlaybackContext()
     detachVideo()
     m.candidates = []
+    m.bookmark = 0#
+    m.itemId = ""
+    m.playOwner = ""
+    m.playBase = ""
+    m.playSession = ""
+    m.active = -1
+    m.started = false
+    m.bufferTicks = 0
+    m.lastPosition = -1#
+end sub
+
+' Never carry queued progress or playback state across an account/server boundary.
+' An explicit logout request may finish for its original token only.
+sub clearAccountContext()
+    clearPlaybackContext()
+    outgoing = []
+    for each pending in m.events
+        if pending.path = "/Sessions/Logout" then outgoing.push(pending)
+    end for
+    m.events = outgoing
+    if m.telemetry <> invalid
+        j = m.telemetry.job
+        if not record(j) or j.path <> "/Sessions/Logout"
+            m.telemetry.unobserveField("reply")
+            m.telemetry.control = "STOP"
+            m.telemetry = invalid
+        end if
+    end if
+    if m.keyboard <> invalid
+        d = m.keyboard
+        m.keyboard = invalid
+        d.unobserveField("wasClosed")
+        d.unobserveField("buttonSelected")
+        d.close = true
+    end if
+    m.nextText = invalid
+    m.loginName = ""
+    m.switchTo = invalid
+    m.keyboardMode = ""
+end sub
+
+sub closePlayback(done as boolean)
+    owned = ownsPlayback()
+    if owned and m.video <> invalid and m.started then playEvent("/Sessions/Playing/Stopped")
     if done then m.bookmark = 0
-    if record(m.screen.item) and record(m.screen.item.UserData) then m.screen.item.UserData.PlaybackPositionTicks = m.bookmark * 10000000#
+    if owned
+        if not record(m.screen.item.UserData) then m.screen.item.UserData = {}
+        m.screen.item.UserData.PlaybackPositionTicks = m.bookmark * 10000000#
+    end if
+    clearPlaybackContext()
     render()
 end sub
 
@@ -160,11 +217,8 @@ end sub
 
 sub sendEvent()
     if m.telemetry <> invalid or m.events.count() = 0 then return
-    task = CreateObject("roSGNode","VenaryoApiTask")
-    task.job = m.events.shift()
-    task.observeField("reply","eventSent")
-    m.telemetry = task
-    task.control = "RUN"
+    m.telemetry = observedApiTask(m.events.shift(),"eventSent")
+    m.telemetry.control = "RUN"
 end sub
 
 sub eventSent(e as object)

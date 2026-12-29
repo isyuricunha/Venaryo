@@ -38,6 +38,7 @@ sub bootstrap()
     m.request = invalid
     m.telemetry = invalid
     m.keyboardMode = ""
+    m.nextText = invalid
     m.screen = {kind:"login", index:0}
     saved = invalid
     if txt(state.session) <> "" then saved = parseJson(state.session)
@@ -114,11 +115,9 @@ end sub
 
 sub callApi(op as string, path as string, method = "GET" as string, body = invalid as dynamic)
     stopRequest()
-    task = CreateObject("roSGNode","VenaryoApiTask")
-    task.job = {seq:m.seq, op:op, base:m.base, path:path, method:method, body:body, token:m.token, device:m.device, version:m.ver}
-    task.observeField("reply","received")
-    m.request = task
-    task.control = "RUN"
+    job = {seq:m.seq, op:op, base:m.base, path:path, method:method, body:body, token:m.token, device:m.device, version:m.ver}
+    m.request = observedApiTask(job,"received")
+    m.request.control = "RUN"
 end sub
 
 sub resetCode()
@@ -212,11 +211,14 @@ sub selected(e as object)
         backScreen()
     else if k = "retry"
         render()
+    else if k = "retryPlay"
+        if ownsPlayback() then beginPlayback()
     else if k = "quick"
         openScreen({kind:"quick"})
     else if k = "name" or k = "server" or k = "search"
         promptText(k)
     else if k = "logout"
+        clearAccountContext()
         if m.token <> "" then postEvent("/Sessions/Logout",{})
         forgetSession()
     else if k = "views"
@@ -259,6 +261,7 @@ sub selected(e as object)
 end sub
 
 sub forgetSession()
+    clearAccountContext()
     stopRequest()
     resetCode()
     m.top.persist = {server:m.base, session:""}
@@ -294,6 +297,7 @@ sub promptText(mode as string)
     d.buttons = ["Continuar","Cancelar"]
     d.observeField("buttonSelected","keyboardButton")
     d.observeField("wasClosed","keyboardClosed")
+    m.nextText = invalid
     m.keyboard = d
     m.keyboardMode = mode
     m.top.dialog = d
@@ -302,28 +306,32 @@ end sub
 sub keyboardClosed(e as object)
     if m.keyboard = invalid then return
     if not e.getRoSGNode().isSameNode(m.keyboard) then return
-    if e.getData() = true
-        m.keyboard = invalid
-        m.keyboardMode = ""
+    ' wasClosed is an event with no boolean payload; Back also triggers it.
+    submitted = m.nextText
+    m.nextText = invalid
+    m.keyboard = invalid
+    m.keyboardMode = ""
+    m.menu.setFocus(true)
+    if record(submitted)
+        applyText(submitted.mode,submitted.value)
+    else
         m.loginName = ""
-        m.menu.setFocus(true)
     end if
 end sub
 
 sub keyboardButton(e as object)
+    if m.keyboard = invalid then return
     d = e.getRoSGNode()
-    mode = m.keyboardMode
-    v = d.text
-    d.unobserveField("wasClosed")
+    if not d.isSameNode(m.keyboard) then return
+    m.nextText = invalid
+    if e.getData() = 0 and len(d.text) <= 512 then m.nextText = {mode:m.keyboardMode,value:d.text}
     d.unobserveField("buttonSelected")
+    ' Wait for actual dismissal before showing the next dialog; native keyboards
+    ' can close asynchronously and an older close must never dismiss a newer one.
     d.close = true
-    m.keyboard = invalid
-    m.keyboardMode = ""
-    m.menu.setFocus(true)
-    if e.getData() <> 0 or len(v) > 512
-        m.loginName = ""
-        return
-    end if
+end sub
+
+sub applyText(mode as string,v as string)
     if mode = "server"
         addr = cleanServer(v)
         if addr = ""
@@ -373,6 +381,7 @@ sub acceptAuth(v as dynamic)
         failed("O servidor não retornou uma sessão válida.")
         return
     end if
+    clearAccountContext()
     resetCode()
     m.token = v.AccessToken
     m.userId = v.User.Id
@@ -383,9 +392,11 @@ sub acceptAuth(v as dynamic)
     render()
 end sub
 
-sub failed(msg as string)
+sub failed(msg as string, op = "" as string)
     resetCode()
-    if m.screen.kind = "restore"
+    if op = "playback" and ownsPlayback()
+        showRows("Não foi possível reproduzir", [actionRow("retryPlay","Tentar novamente"),actionRow("finishRecovery","Voltar ao título")],msg)
+    else if m.screen.kind = "restore"
         showRows("Servidor indisponível", [actionRow("retry","Reconectar"),actionRow("logout","Esquecer esta sessão")],msg)
     else
         showRows("Não foi possível continuar", [actionRow("retry","Tentar novamente"),actionRow("back","Voltar")],msg)
@@ -409,7 +420,7 @@ sub received(e as object)
             if result.status = 401 or result.status = 403 then msg = "Acesso recusado. Confira sua conta ou o PIN do perfil."
             if op = "initCode" and result.status = 403 then msg = "O acesso rápido está desativado. Entre com usuário e senha."
             if op = "profiles" or result.status = 404 then msg = "Este recurso não está disponível neste servidor."
-            failed(msg)
+            failed(msg,op)
         end if
         return
     end if

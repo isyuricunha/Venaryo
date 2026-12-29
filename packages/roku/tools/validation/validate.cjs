@@ -11,4 +11,4 @@ function run(bin, args, signal) {
 }
 run('bsc', ['--project', 'bsconfig.json']);
 run('brs', ['--root', 'tests', 'components/Domain.brs', 'tests/DomainSpec.brs'], 'VENARYO_ROKU_FIXTURES_OK');
-run('brs', ['--root', 'tests', 'components/Domain.brs', 'components/VenaryoScene.brs', 'components/Playback.brs', 'tests/FlowSpec.brs'], 'VENARYO_ROKU_FLOWS_OK');
+run('brs', ['--root', 'tests', 'components/Domain.brs', 'components/VenaryoScene.brs', 'components/Playback.brs', 'tests/TaskRecorder.brs', 'tests/FlowSpec.brs'], 'VENARYO_ROKU_FLOWS_OK');

@@ -4,6 +4,7 @@
   <script type="text/brightscript" uri="pkg:/components/Domain.brs"/>
   <script type="text/brightscript" uri="pkg:/components/VenaryoScene.brs"/>
   <script type="text/brightscript" uri="pkg:/components/Playback.brs"/>
+  <script type="text/brightscript" uri="pkg:/components/TaskDispatch.brs"/>
   <children>
     <Rectangle width="1280" height="720" color="0x0A1117FF"/>
     <Rectangle translation="[52,42]" width="1176" height="3" color="0x509781FF"/>

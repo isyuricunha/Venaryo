@@ -69,16 +69,20 @@ sub Main()
     resetCode()
     expect(m.codeSecret = "" and m.poll.control = "stop","back/cancel ends pending pairing")
     ' In Roku's native API Video.position is invalid before its first sample.
-    m.screen = {kind:"details",index:0,item:{Id:"m0",Name:"Fixture",Type:"Movie",UserData:{}}}
+    m.screen = {kind:"details",index:0,item:{Id:"m0",Name:"Fixture",Type:"Movie"}}
     m.candidates = [{id:"s1",live:false},{id:"s2",live:false}]
     m.active = 0
     m.itemId = "m0"
+    m.playOwner = m.userId
+    m.playBase = m.base
     m.started = true
     m.bookmark = 63
     m.playSession = "fixture-play"
     m.device = "fixture-device"
     m.ver = "0.1.0"
-    m.telemetry = {}
+    m.telemetry = {unobserveField:function(field as string) as boolean
+        return true
+    end function}
     m.bufferTicks = 0
     m.lastPosition = -1
     m.top.removeChild = function(node as object) as boolean
@@ -105,9 +109,62 @@ sub Main()
     tickVideo()
     expect(m.video = invalid and m.rows[0].key = "confirmResume","second unavailable sample offers safe fallback")
     expect(m.bookmark = 65 and m.lastPosition = 65,"stop with unavailable sample does not erase progress")
+    expect(m.screen.item.UserData = invalid,"this title had no progress record yet")
     closePlayback(false)
     expect(m.screen.item.UserData.PlaybackPositionTicks = 650000000,"leaving preserves actual position")
     received(payloadEvent({seq:m.seq,op:"list",status:401,value:invalid}))
     expect(m.token = "" and m.screen.kind = "login" and m.top.persist.session = "","401 clears local session")
+    ' A 503 during PlaybackInfo gets a real, scoped playback retry action.
+    acceptAuth({AccessToken:"viewer-A",User:{Id:"aaa",Name:"A"}})
+    m.screen = {kind:"details",index:0,item:{Id:"movie-a",Name:"Film A",Type:"Movie"}}
+    m.playOwner = m.userId
+    m.playBase = m.base
+    m.itemId = "movie-a"
+    received(payloadEvent({seq:m.seq,op:"playback",status:503,value:invalid}))
+    expect(m.rows[0].key = "retryPlay" and ownsPlayback(),"playback failure does not offer a no-op redraw")
+    previousSeq = m.seq
+    selected(payloadEvent(0))
+    j = m.request.job
+    expect(m.seq = previousSeq + 1 and j.op = "playback" and j.path = "/Items/movie-a/PlaybackInfo" and j.method = "POST" and j.body.UserId = "aaa" and m.request.control = "RUN","one click resubmits exactly one request for current viewer and item")
+    m.bookmark = 60
+    m.candidates = [{id:"sa",live:false}]
+    m.active = 0
+    m.playSession = "session-a"
+    m.events = [{path:"/Sessions/Playing/Progress"}]
+    m.telemetry = {job:{token:m.token,base:m.base,path:"/Sessions/Playing/Progress"},isSameNode:function(other as object) as boolean
+        return true
+    end function}
+    ack = {node:m.telemetry,getRoSGNode:function() as object
+        return m.node
+    end function,getData:function() as object
+        return {status:401}
+    end function}
+    eventSent(ack)
+    expect(m.token = "" and m.candidates.count() = 0 and m.bookmark = 0 and m.playSession = "" and m.itemId = "" and m.events.count() = 0,"beacon rejection clears all account-scoped media state")
+    acceptAuth({AccessToken:"viewer-B",User:{Id:"bbb",Name:"B"}})
+    openScreen({kind:"details",item:{Id:"movie-b",Name:"Film B",Type:"Movie",UserData:{PlaybackPositionTicks:90}}})
+    bTitle = m.screen.item
+    expect(not ownsPlayback(),"other viewer/title cannot inherit old session")
+    expect(onKeyEvent("back",true) and m.screen.kind = "home" and bTitle.UserData.PlaybackPositionTicks = 90,"Back returns to B home without applying A bookmark")
+    forgetSession()
+    m.keyboardMode = "server"
+    m.keyboard = {text:"https://second.example.test/jellyfin",isSameNode:function(other as object) as boolean
+        return true
+    end function,unobserveField:function(field as string) as boolean
+        return true
+    end function}
+    msg = {node:m.keyboard,getData:function() as integer
+        return 0
+    end function,getRoSGNode:function() as object
+        return m.node
+    end function}
+    keyboardButton(msg)
+    expect(m.base <> m.keyboard.text and m.keyboard.close = true,"wait for native dialog dismissal before applying")
+    keyboardClosed(msg)
+    expect(m.base = "https://second.example.test/jellyfin" and m.nextText = invalid and m.keyboard = invalid,"dialog dismissed without relying on its event payload")
+    m.keyboard = msg.node
+    m.loginName = "temporary"
+    keyboardClosed(msg)
+    expect(m.loginName = "" and m.keyboard = invalid,"system Back clears pending sign-in and releases focus")
     print "VENARYO_ROKU_FLOWS_OK"
 end sub
