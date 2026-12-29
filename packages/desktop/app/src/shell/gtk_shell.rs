@@ -193,6 +193,11 @@ impl Shell {
                     self.emit(Outbound::Link { url: link });
                 }
             }
+            UserEvent::ActivateWindow(id) => {
+                // Present with the browser launcher's token on Wayland/X11.
+                self.window.set_startup_id(&id);
+                self.window.present();
+            }
             UserEvent::LinksReady => {
                 let ready = self.links.borrow_mut().ready();
                 for link in ready {
@@ -253,6 +258,7 @@ fn placement_of(window: &gtk4::Window) -> Placement {
 
 pub fn run(app: App) {
     let App {
+        link_listener,
         args,
         web,
         start_url,
@@ -510,7 +516,12 @@ pub fn run(app: App) {
     if let Some(link) = args.link.clone() {
         post(UserEvent::Link(link));
     }
-    platform::listen_links(&data_dir, |link| post(UserEvent::Link(link)));
+    platform::listen_links(link_listener, |event| {
+        post(match event {
+            platform::Activation::Link(link) => UserEvent::Link(link),
+            platform::Activation::Focus(id) => UserEvent::ActivateWindow(id),
+        });
+    });
     window.present();
     webview.load_uri(&start_url);
     main_loop.run();

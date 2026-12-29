@@ -45,6 +45,8 @@ pub enum UserEvent {
     #[cfg(target_os = "macos")]
     FullscreenLeft,
     Link(String),
+    #[cfg(target_os = "linux")]
+    ActivateWindow(String),
     LinksReady,
     ChoosePlayer(external::Kind),
     ChooseDownloadFolder,
@@ -235,6 +237,8 @@ pub struct Paths {
 }
 
 pub struct App {
+    #[cfg(target_os = "linux")]
+    pub link_listener: std::os::unix::net::UnixListener,
     pub args: Args,
     pub web: Option<PathBuf>,
     pub start_url: String,
@@ -309,7 +313,7 @@ fn main() {
     log::info!("starting {}", about());
     let args = args();
     let Some(_instance) = platform::claim_instance(&data_dir, args.link.as_deref()) else {
-        log::info!("already running; brought its window forward");
+        log::info!("another instance is already running");
         return;
     };
     platform::check_super_resolution();
@@ -347,6 +351,8 @@ fn main() {
         torrents: data_dir.join("torrents"),
     });
     shell::run(App {
+        #[cfg(target_os = "linux")]
+        link_listener: _instance.listener,
         args,
         web,
         start_url,

@@ -3,7 +3,7 @@
 
 pub const SCHEME: &str = "aiostreams";
 
-const MAX_LEN: usize = 8192;
+pub(crate) const MAX_LEN: usize = 8192;
 
 pub fn accept(raw: &str) -> Option<String> {
     let raw = raw.trim();

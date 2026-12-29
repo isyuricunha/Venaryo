@@ -1,7 +1,5 @@
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int, c_void};
-use std::io::{Read, Write};
-use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -23,53 +21,17 @@ pub const PLATFORM: &str = "linux";
 pub const PIP: bool = false;
 pub const WEB_DATA_DIR: &str = "WebKit";
 
-/// Held for as long as the app runs.
-pub struct SingleInstance(#[allow(dead_code)] Option<std::fs::File>);
+mod instance;
+pub use instance::{Activation, Instance as SingleInstance, listen as listen_links};
 
-/// One copy per data folder, whose web storage two copies cannot share: a
-/// second launch hands its link over and gets None.
+/// Fail visibly rather than report success when a browser callback was lost.
 pub fn claim_instance(data_dir: &Path, link: Option<&str>) -> Option<SingleInstance> {
-    let _ = std::fs::create_dir_all(data_dir);
-    let Ok(file) = std::fs::File::create(data_dir.join("instance.lock")) else {
-        return Some(SingleInstance(None));
-    };
-    let claimed = file.try_lock().ok().map(|()| SingleInstance(Some(file)));
-    if claimed.is_none()
-        && let Some(link) = link
-    {
-        match UnixStream::connect(links_socket(data_dir)) {
-            Ok(mut stream) => {
-                let _ = stream.write_all(link.as_bytes());
-            }
-            Err(e) => log::warn!("links: could not reach the running copy: {e}"),
-        }
-    }
-    claimed
-}
-
-fn links_socket(data_dir: &Path) -> PathBuf {
-    data_dir.join("links.sock")
-}
-
-pub fn listen_links(data_dir: &Path, deliver: impl Fn(String) + Send + 'static) {
-    let path = links_socket(data_dir);
-    // Left by a copy that crashed: the instance lock says no other copy runs.
-    let _ = std::fs::remove_file(&path);
-    let listener = match UnixListener::bind(&path) {
-        Ok(listener) => listener,
-        Err(e) => return log::warn!("links: could not listen: {e}"),
-    };
-    std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-            let mut text = String::new();
-            if (&stream).take(16 * 1024).read_to_string(&mut text).is_ok()
-                && let Some(link) = crate::links::accept(&text)
-            {
-                deliver(link);
-            }
-        }
-    });
+    let startup_id = std::env::var("XDG_ACTIVATION_TOKEN")
+        .ok()
+        .filter(|id| !id.is_empty())
+        .or_else(|| std::env::var("DESKTOP_STARTUP_ID").ok());
+    instance::claim(data_dir, link, startup_id.as_deref())
+        .unwrap_or_else(|e| fatal(&format!("Could not initialize the app link handoff: {e}")))
 }
 
 type ProcFn = unsafe extern "C" fn(*const c_char) -> *mut c_void;
@@ -653,7 +615,7 @@ pub fn keep_awake(on: bool) {
 
 pub fn open_external(url: &str) {
     if let Err(e) = std::process::Command::new("xdg-open").arg(url).spawn() {
-        log::warn!("xdg-open {url}: {e}");
+        log::warn!("could not start xdg-open: {e}");
     }
 }
 

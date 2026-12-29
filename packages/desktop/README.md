@@ -135,6 +135,13 @@ logs why. `linux/aur/PKGBUILD` is a template that repackages the .deb for Arch: 
 release attaches it with its version and checksums filled in, and its `.SRCINFO`, as
 `venaryo-desktop-bin.tar.gz`.
 
+To check the browser's return path without a Discord account, run
+`dbus-run-session -- xvfb-run -a python3 scripts/test-linux-callback.py /absolute/path/to/venaryo-desktop`.
+The test uses its own temporary MIME association and profile, submits a callback
+at launch, a second during startup and a third after the page is ready, and
+checks that all three reach a single WebKit page exactly once. It tests the
+native handoff, not the live provider or the desktop's foreground policy.
+
 ### macOS
 
 Needs Rust and the Xcode command line tools.
