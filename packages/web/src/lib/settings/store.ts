@@ -86,6 +86,7 @@ function forget(was: Was<unknown>[]) {
  */
 const SYNCED_KEYS = new Set<string>();
 const DEVICE_KEYS = new Set<string>();
+const PROFILE_OPT_INS = new Set<string>();
 
 /** Everyone's document holds a device setting's default under this key. */
 const deviceDefaultKey = (key: string) => `d:${key}`;
@@ -103,6 +104,8 @@ const PREFS_ID = 'aiostreams-web';
 /** Set on every save, so preferences reset to their defaults still count as saved. */
 const SAVED_MARK = 'saved';
 const cacheKey = (userId: string) => `aiostreams-web-prefs:${userId}`;
+const optInCacheKey = (base: string, userId: string) =>
+  `venaryo-profile-opt-ins:${JSON.stringify([base, userId])}`;
 const movedKey = (userId: string) => `aiostreams-web-prefs-moved:${userId}`;
 let current: Synced = {};
 let everyoneDoc: Synced = {};
@@ -157,7 +160,17 @@ function fromDevice(): Synced {
 
 function publish(next: Synced) {
   current = next;
-  if (session) storage.set(cacheKey(session.userId), next);
+  if (session) {
+    storage.set(cacheKey(session.userId), next);
+    storage.set(
+      optInCacheKey(session.client.base, session.userId),
+      Object.fromEntries(
+        [...PROFILE_OPT_INS]
+          .filter((key) => next[key] === '1')
+          .map((key) => [key, '1'])
+      )
+    );
+  }
   announce();
 }
 
@@ -201,6 +214,13 @@ export function syncPreferences(
     )
   );
   current = { ...older, ...(storage.get<Synced>(cacheKey(userId)) ?? {}) };
+  // The legacy device cache is keyed only by user ID (not by server).
+  // Never bootstrap an external-service opt-in from an unverified cache.
+  const verified = storage.get<Synced>(optInCacheKey(client.base, userId));
+  for (const key of PROFILE_OPT_INS) {
+    if (verified?.[key] === '1') current[key] = '1';
+    else delete current[key];
+  }
   everyoneDoc = everyoneId
     ? (storage.get<Synced>(cacheKey(everyoneId)) ?? {})
     : {};
@@ -352,6 +372,19 @@ export function synced<T>(
           ? undefined
           : (raw ?? (inherited === undefined ? undefined : BUILT_IN))
       );
+    },
+  };
+}
+
+/** An explicit per-profile choice, never inherited from the server-wide defaults. */
+export function profileOptIn(key: string): Setting<boolean> {
+  SYNCED_KEYS.add(key);
+  PROFILE_OPT_INS.add(key);
+  return {
+    kind: 'synced',
+    read: (layer = live) => !layer.everyone && layer.own()[key] === '1',
+    write(value, layer = live) {
+      if (!layer.everyone) layer.set(key, value ? '1' : undefined);
     },
   };
 }

@@ -1,7 +1,12 @@
 /* eslint-disable lingui/no-unlocalized-strings -- synthetic setting layers */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { syncedFlag, type Layer } from './store.js';
+import {
+  profileOptIn,
+  syncedFlag,
+  syncPreferences,
+  type Layer,
+} from './store.js';
 const key = 'autoPlayFirst';
 const setting = syncedFlag(key, true, [], false);
 function fixture(own?: string, inherited?: string): Layer {
@@ -29,4 +34,71 @@ test('unconfigured playback defaults to auto without overriding explicit opt-out
   assert.equal(layer.own()[key], '1');
   setting.write(false, layer);
   assert.equal(setting.read(layer), false);
+});
+
+test('a profile must explicitly opt in; admin defaults do not submit any review for translation', () => {
+  const saved: Record<string, string> = {};
+  const layer = {
+    own: () => saved,
+    inherited: () => ({ testOptIn: '1' }),
+    everyone: false,
+    set(k: string, v: string | undefined) {
+      if (v === undefined) delete saved[k];
+      else saved[k] = v;
+    },
+  };
+  const setting = profileOptIn('testOptIn');
+  assert.equal(setting.read(layer), false);
+  setting.write(true, layer);
+  assert.equal(setting.read(layer), true);
+  assert.equal(setting.read({ ...layer, everyone: true }), false);
+  setting.write(false, layer);
+  assert.equal(setting.read(layer), false);
+});
+test('the same user ID on a different server never bootstraps an external opt-in', async () => {
+  const values = new Map<string, string>();
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (k: string) => values.get(k) ?? null,
+      setItem: (k: string, v: string) => values.set(k, v),
+      removeItem: (k: string) => values.delete(k),
+    },
+  });
+  try {
+    const setting = profileOptIn('fixtureExternalOptIn');
+    const clientA = {
+      base: 'https://a.example',
+      get: async () => ({
+        CustomPrefs: { saved: '1', fixtureExternalOptIn: '1' },
+      }),
+      post: async () => ({}),
+    };
+    const clientB = {
+      base: 'https://b.example',
+      get: async () => ({ CustomPrefs: { saved: '1' } }),
+      post: async () => ({}),
+    };
+    const go = (c: typeof clientA | typeof clientB) =>
+      syncPreferences(
+        c as unknown as Parameters<typeof syncPreferences>[0],
+        'same'
+      );
+    const leaveA = go(clientA);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(setting.read(), true);
+    leaveA();
+    const leaveB = go(clientB);
+    assert.equal(setting.read(), false);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(setting.read(), false);
+    leaveB();
+    const returnA = go(clientA);
+    assert.equal(setting.read(), true);
+    returnA();
+  } finally {
+    if (before) Object.defineProperty(globalThis, 'localStorage', before);
+    else Reflect.deleteProperty(globalThis, 'localStorage');
+  }
 });

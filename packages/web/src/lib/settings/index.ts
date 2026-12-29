@@ -11,6 +11,7 @@ import {
   group,
   local,
   record,
+  profileOptIn,
   synced,
   syncedChoice,
   syncedColor,
@@ -438,8 +439,8 @@ export const settings = {
         return lines.length ? lines.join(',') : 'none';
       }
     ),
-    reviews: syncedFlag('titleReviews'),
-    translateReviews: syncedFlag('translateReviews'),
+    reviews: profileOptIn('titleReviews'),
+    translateReviews: profileOptIn('translateReviews'),
     mergeNextUp: syncedFlag('mergeNextUp'),
     combineSearch: syncedFlag('combineSearch', true, [], false),
     blurSpoilers: syncedFlag('blurSpoilers'),

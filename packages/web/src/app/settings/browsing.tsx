@@ -9,6 +9,7 @@ import { currentHost } from '@/lib/hosts';
 import {
   settings,
   useSetting,
+  useSettingsLayer,
   MAX_FEATURED,
   HERO_SECONDS,
   TRAILER_SPOTS,
@@ -136,6 +137,7 @@ function HomeCard() {
 
 export function BrowsingSection() {
   const supported = useFeature('reviews');
+  const layer = useSettingsLayer();
   const [reviews, setReviews] = useSetting(settings.interface.reviews);
   const [translate, setTranslate] = useSetting(
     settings.interface.translateReviews
@@ -242,7 +244,7 @@ export function BrowsingSection() {
           onValueChange={setTrailerSound}
         />
       </SettingsCard>
-      {supported && (
+      {supported && !layer?.everyone && (
         <SettingsCard name="reviews" title={t`Reviews`} holds="profile">
           <Switch
             side="right"
