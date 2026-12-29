@@ -11,8 +11,10 @@ const base = z.object({ kind: z.enum(['movie', 'series']), page });
 export const reviewQuery = z.discriminatedUnion('source', [
   base.extend({ source: z.literal('tmdb'), id: z.union([numeric, imdb]) }),
   base.extend({ source: z.literal('trakt'), id: z.union([numeric, imdb]) }),
-  base.extend({ source: z.literal('mal'), id: numeric }),
-  base.extend({ source: z.literal('anilist'), id: numeric }),
+  base.extend({
+    source: z.literal('anilist'),
+    id: z.string().regex(/^(?:mal:)?[1-9]\d{0,8}$/),
+  }),
 ]);
 export type ReviewQuery = z.infer<typeof reviewQuery>;
 export type ReviewSource = ReviewQuery['source'];
@@ -29,14 +31,26 @@ const tmdb = z.object({
   created_at: z.string(),
   author_details: z.object({ rating: score }).nullish(),
 });
-const mal = z.object({
-  mal_id: id,
-  user: z.object({ username: z.string() }),
-  review: z.string(),
-  date: z.string(),
-  score,
-  is_spoiler: z.boolean().nullish(),
-});
+const animeQuery = `query Reviews($id: Int, $idMal: Int, $page: Int!) {
+  Media(id: $id, idMal: $idMal, type: ANIME) {
+    reviews(page: $page, perPage: 10, sort: RATING_DESC) {
+      pageInfo { hasNextPage }
+      nodes { id score createdAt body(asHtml: false) user { name } }
+    }
+  }
+}`;
+
+// Keep the namespace in the page cache key. The same number can identify two
+// different works. Send only the matching filter to AniList.
+export function animeReviewRequest(id: string, page: number) {
+  return {
+    query: animeQuery,
+    variables: id.startsWith('mal:')
+      ? { idMal: Number(id.slice(4)), page }
+      : { id: Number(id), page },
+  };
+}
+
 const anilist = z.object({
   id,
   user: z.object({ name: z.string() }).nullish(),
@@ -116,27 +130,6 @@ export function parseReviews(q: ReviewQuery, raw: unknown, lastPage = 1) {
           r.content,
           r.created_at,
           r.author_details?.rating
-        )
-      );
-      break;
-    }
-    case 'mal': {
-      const page = z
-        .object({
-          data: list,
-          pagination: z.object({ has_next_page: z.boolean() }),
-        })
-        .parse(raw);
-      more = page.pagination.has_next_page;
-      items = rows(mal, page.data, (r) =>
-        review(
-          'mal',
-          r.mal_id,
-          r.user.username,
-          r.review,
-          r.date,
-          r.score,
-          r.is_spoiler === true
         )
       );
       break;

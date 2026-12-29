@@ -4,7 +4,6 @@ export const names = {
   tmdb: 'TMDB',
   // eslint-disable-next-line lingui/no-unlocalized-strings -- provider name
   trakt: 'Trakt',
-  mal: 'MyAnimeList',
   anilist: 'AniList',
 };
 export type Source = keyof typeof names;
@@ -44,8 +43,8 @@ export function reviewTargets(
       ? season.ProviderIds
       : null;
   const anime = selected?.MyAnimeList || selected?.AniList ? selected : ids;
-  add('mal', numeric(anime.MyAnimeList));
-  add('anilist', numeric(anime.AniList));
+  const mal = numeric(anime.MyAnimeList);
+  add('anilist', numeric(anime.AniList) ?? (mal ? `mal:${mal}` : undefined));
   return result;
 }
 

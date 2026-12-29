@@ -21,7 +21,6 @@ test('only looks up supported titles and enabled providers by their own IDs', ()
   assert.deepEqual(reviewTargets({ ...item, Type: 'Episode' }, true), []);
   assert.deepEqual(reviewTargets({ ...item, Type: 'Movie' }, false), [
     { kind: 'movie', source: 'tmdb', id: '10' },
-    { kind: 'movie', source: 'mal', id: '22' },
     { kind: 'movie', source: 'anilist', id: '30' },
   ]);
   assert.equal(reviewTargets({ ...item, Type: 'Movie' }, true)[1]?.id, '29');
@@ -43,9 +42,25 @@ test('selected anime season supersedes general anime IDs only for the right seri
   assert.deepEqual(reviewTargets(item, false, season), [
     { kind: 'series', source: 'anilist', id: '56' },
   ]);
-  assert.equal(
-    reviewTargets(item, false, { ...season, SeriesId: 'other' }).length,
-    2
+  assert.deepEqual(
+    reviewTargets(item, false, { ...season, SeriesId: 'other' }),
+    [{ kind: 'series', source: 'anilist', id: '40' }]
+  );
+  assert.deepEqual(
+    reviewTargets(item, false, {
+      SeriesId: 's',
+      ProviderIds: { MyAnimeList: '52991' },
+    }),
+    [{ kind: 'series', source: 'anilist', id: 'mal:52991' }]
+  );
+});
+test('MAL-only films use AniList even if the native ID is invalid', () => {
+  assert.deepEqual(
+    reviewTargets(
+      { Type: 'Movie', ProviderIds: { MyAnimeList: '32281', AniList: '0' } },
+      false
+    ),
+    [{ kind: 'movie', source: 'anilist', id: 'mal:32281' }]
   );
 });
 test('deduplicates across pages but not sources, retains the origin page for translations', () => {
@@ -60,7 +75,7 @@ test('deduplicates across pages but not sources, retains the origin page for tra
     revision: '1',
   };
   const b: Review = { ...a, id: '8', timestamp: 30 };
-  const c: Review = { ...a, source: 'mal', timestamp: 20 };
+  const c: Review = { ...a, source: 'anilist', timestamp: 20 };
   const pages = [
     { items: [a, b], more: true },
     { items: [a], more: false },

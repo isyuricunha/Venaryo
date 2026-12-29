@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import {
+  animeReviewRequest,
   parseReviews,
   reviewQuery,
   type ReviewSource,
@@ -13,7 +14,10 @@ it('limits title identifiers and pagination to known review providers', () => {
     { page: '51' },
     { source: 'other' },
     { kind: 'episode' },
-    { source: 'mal', id: 'tt1234567' },
+    { source: 'mal', id: '123' },
+    { source: 'anilist', id: 'mal:0' },
+    { source: 'anilist', id: 'mal:abc' },
+    { source: 'tmdb', id: 'mal:123' },
   ]) {
     expect(
       reviewQuery.safeParse({
@@ -67,22 +71,19 @@ it('converts AniList scores and dates and detects inline spoilers', () => {
     { text: 'secret', spoiler: true, rating: 8.5, timestamp: 12000 },
   ]);
 });
-it('keeps MyAnimeList spoiler flags and disallows a missing provider response', () => {
-  expect(
-    parseReviews(q('mal'), {
-      pagination: { has_next_page: false },
-      data: [
-        {
-          mal_id: 2,
-          review: 'review',
-          date: '2026-02-01',
-          is_spoiler: true,
-          user: { username: 'N' },
-        },
-      ],
-    }).items[0]?.spoiler
-  ).toBe(true);
-  expect(() => parseReviews(q('mal'), {})).toThrow();
+it('uses exactly one AniList filter and keeps MAL and native cache keys distinct', () => {
+  const direct = q('anilist');
+  const mapped = reviewQuery.parse({ ...direct, id: 'mal:1', page: '2' });
+  expect(mapped.id).not.toBe(direct.id);
+  expect(animeReviewRequest(mapped.id, mapped.page).variables).toEqual({
+    idMal: 1,
+    page: 2,
+  });
+  expect(animeReviewRequest(direct.id, direct.page).variables).toEqual({
+    id: 1,
+    page: 1,
+  });
+  expect(() => parseReviews(mapped, {})).toThrow();
 });
 it('handles unrated TMDB reviews and invalidates translations after edits', () => {
   const read = (content: string) =>

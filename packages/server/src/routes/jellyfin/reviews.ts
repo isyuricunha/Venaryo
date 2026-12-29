@@ -9,16 +9,13 @@ import {
   type UserData,
 } from '@aiostreams/core';
 import { jf } from './context.js';
-import { parseReviews, reviewQuery, type ReviewQuery } from './review-model.js';
+import {
+  animeReviewRequest,
+  parseReviews,
+  reviewQuery,
+  type ReviewQuery,
+} from './review-model.js';
 
-const animeQuery = `query Reviews($id: Int!, $page: Int!) {
-  Media(id: $id, type: ANIME) {
-    reviews(page: $page, perPage: 10, sort: RATING_DESC) {
-      pageInfo { hasNextPage }
-      nodes { id score createdAt body(asHtml: false) user { name } }
-    }
-  }
-}`;
 type Page = ReturnType<typeof parseReviews>;
 const pages = Cache.getInstance<string, Page>(
   'title-reviews-v1',
@@ -46,27 +43,19 @@ async function fetchPage(q: ReviewQuery, user: UserData): Promise<Page> {
           timeout,
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            query: animeQuery,
-            variables: { id: Number(id), page },
-          }),
+          body: JSON.stringify(animeReviewRequest(id, page)),
         })
-      : source === 'mal'
-        ? await makeRequest(
-            `https://api.jikan.moe/v4/anime/${id}/reviews?page=${page}&spoilers=true`,
-            { timeout }
-          )
-        : await makeRequest(
-            `https://api.trakt.tv/${kind === 'movie' ? 'movies' : 'shows'}/${id}/comments/likes?page=${page}&limit=50`,
-            {
-              timeout,
-              headers: {
-                'trakt-api-key': clientId!,
-                'trakt-api-version': '2',
-                'Content-Type': 'application/json',
-              },
-            }
-          );
+      : await makeRequest(
+          `https://api.trakt.tv/${kind === 'movie' ? 'movies' : 'shows'}/${id}/comments/likes?page=${page}&limit=50`,
+          {
+            timeout,
+            headers: {
+              'trakt-api-key': clientId!,
+              'trakt-api-version': '2',
+              'Content-Type': 'application/json',
+            },
+          }
+        );
   if (response.status === 404) return { items: [], more: false };
   if (!response.ok) throw new Error('Reviews unavailable');
   return parseReviews(
