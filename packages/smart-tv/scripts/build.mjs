@@ -167,6 +167,16 @@ if (platform === 'webos') {
     out,
     '--no-minify',
   ]);
+  const { id } = JSON.parse(readFileSync(join(stage, 'appinfo.json'), 'utf8'));
+  const ipk = join(out, `${id}_${version}_all.ipk`);
+  // Normalize only the unsigned SDK output so repeating a release build
+  // with the same inputs does not conflict with immutable release assets.
+  const python = process.platform === 'win32' ? 'py' : 'python3';
+  run(python, [
+    ...(process.platform === 'win32' ? ['-3'] : []),
+    join(root, 'scripts/normalize_ipk.py'),
+    ipk,
+  ]);
 } else if (platform === 'tizen') {
   const stage = stageApp(
     'config.xml',

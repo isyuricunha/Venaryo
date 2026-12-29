@@ -11,7 +11,7 @@ A package build is not store publication, device certification, or proof of code
 
 ## Build
 
-From the repository root, install the locked dependencies as usual, then choose a target:
+From the repository root, install the locked dependencies as usual, then choose a target. LG packaging also requires Python 3 (use the `py -3` launcher on Windows) to normalize the unsigned official SDK package for repeatable release builds.
 
 ```sh
 pnpm -F @venaryo/smart-tv build:webos
