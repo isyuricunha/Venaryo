@@ -2,12 +2,14 @@
 """Stage native TV binaries, then explicitly publish one stable immutable release."""
 import argparse
 import hashlib
+import io
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 from xml.etree import ElementTree
 from zipfile import ZipFile
@@ -76,18 +78,40 @@ def verify_binary(platform, version, binary):
         metadata = subprocess.check_output(["dpkg-deb", "--field", binary, "Package", "Version"], text=True)
         require(metadata.splitlines() == ["Package: io.github.isyuricunha.venaryo", f"Version: {version}"],
                 "Wrong webOS package identity or version")
+        data_member, = [member for member in members if member.startswith("data.tar")]
+        app = "io.github.isyuricunha.venaryo"
+        service = app + ".service"
+        with tarfile.open(fileobj=io.BytesIO(subprocess.check_output(["ar", "p", binary, data_member])), mode="r:*") as archive:
+            def manifest(path):
+                matching = [m for m in archive.getmembers() if m.name.removeprefix("./") == path]
+                require(len(matching) == 1 and matching[0].isfile() and matching[0].size <= 128*1024,
+                        "Missing, duplicate, or oversized webOS native manifest")
+                return json.load(archive.extractfile(matching[0]))
+            appinfo = manifest(f"usr/palm/applications/{app}/appinfo.json")
+            packageinfo = manifest(f"usr/palm/packages/{app}/packageinfo.json")
+            serviceinfo = manifest(f"usr/palm/services/{service}/package.json")
+            require(appinfo.get("id") == app and appinfo.get("version") == version and
+                    packageinfo.get("id") == packageinfo.get("app") == app and packageinfo.get("version") == version and
+                    service in packageinfo.get("services", []) and serviceinfo.get("name") == service and
+                    serviceinfo.get("version") == version, "LG application, service, and package version/identity disagree")
         return
     with ZipFile(binary) as z:
         names = z.namelist()
         require(len(names) == len(set(names)), "Duplicate ZIP entries")
         require(z.testzip() is None, "Damaged ZIP package")
         if platform == "roku":
-            require(roku_version(z.read("manifest").decode()) == version, "Wrong Roku version")
+            manifest = z.read("manifest").decode()
+            require(roku_version(manifest) == version and re.findall(r"^title=([^\r\n]+)\r?$", manifest, re.MULTILINE) == ["Venaryo"],
+                    "Wrong Roku identity or version")
             require("source/main.brs" in names, "Missing Roku entry point")
         else:
             widget = ElementTree.fromstring(z.read("config.xml"))
+            application = widget.find("{http://tizen.org/ns/widgets}application")
             require(widget.tag == "{http://www.w3.org/ns/widgets}widget" and
-                    widget.attrib.get("version") == version and "index.html" in names, "Invalid Tizen widget/version")
+                    widget.attrib.get("id") == "https://github.com/isyuricunha/Venaryo" and
+                    widget.attrib.get("version") == version and "index.html" in names and
+                    application is not None and application.attrib.get("id") == "VenaryoTV1.Venaryo" and
+                    application.attrib.get("package") == "VenaryoTV1", "Invalid Tizen widget/identity/version")
             require(not any(re.fullmatch(r"(author-signature|signature\d+)\.xml", n) for n in names),
                     "Public CI only stages unsigned Samsung development packages")
 
@@ -342,12 +366,13 @@ def select_artifacts(version, candidates, root=ROOT):
 
 def release_notes(version):
     webos, tizen, roku = (filenames(p, version)[1] for p in PLATFORMS)
+    download = f"https://github.com/{REPO}/releases/download/{PREFIX}{version}"
     return f"""# Venaryo TV {version}
 
 Three TV packages with one version, for developer-mode installation. These are not store submissions or certifications.
 
 ## LG webOS
-1. Download the IPK: `{webos}`.
+1. Download the IPK: [`{webos}`]({download}/{webos}).
 2. Install LG's Developer Mode app on your TV, sign in with an LG developer account and enable the developer session.
 3. Connect from a computer on the same network using [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop) or the official [webOS TV CLI](https://webostv.developer.lge.com/develop/tools/cli-installation), then install the IPK.
 4. Renew the developer session before it expires; installed development apps may be removed on expiry.
@@ -355,19 +380,19 @@ Three TV packages with one version, for developer-mode installation. These are n
 [Official developer-mode guide](https://webostv.developer.lge.com/develop/getting-started/developer-mode-app)
 
 ## Samsung Tizen
-1. Download the unsigned WGT: `{tizen}`. It needs your own TV-specific certificate; downloading it alone is not sufficient.
+1. Download the unsigned WGT: [`{tizen}`]({download}/{tizen}). It needs your own TV-specific certificate; downloading it alone is not sufficient.
 2. Enable Developer Mode and connect the TV to your computer. Use Samsung's Tizen Studio and Certificate Manager to create the Samsung certificate profile including your TV's DUID.
 3. Sign and install the WGT using that profile, following the [official TV device guide](https://developer.samsung.com/smarttv/develop/getting-started/using-sdk/tv-device.html).
 
 [Samsung certificate guide](https://developer.samsung.com/smarttv/develop/getting-started/setting-up-sdk/creating-certificates.html)
 
 ## Roku
-1. Download `{roku}` without extracting it.
-2. Enable the TV's development mode following Roku's [official sideloading guide](https://developer.roku.com/docs/developer-program/getting-started/developer-setup.md).
+1. Download [`{roku}`]({download}/{roku}) without extracting it.
+2. Enable the TV's development mode following Roku's [official sideloading guide](https://developer.roku.com/dev/docs/developer-setup).
 3. Open the Roku's local IP address in a browser on the same network; authenticate to the Development Application Installer, upload the ZIP and install. Roku allows one sideloaded development app at a time.
 
 ## Verify and sign in
-Each package uses the same version {version}. Check `SHA256SUMS` before installation (on Linux/macOS: `sha256sum -c SHA256SUMS` if available, or `shasum -a 256 -c SHA256SUMS`). Use your own Venaryo server and account. Read the [complete installation and compatibility guide](https://isyuricunha.github.io/Venaryo/docs/apps/smart-tv/). Physical TV certification and store approval are not claimed.
+Each package uses the same version {version}. Check [`SHA256SUMS`]({download}/SHA256SUMS) before installation (on Linux/macOS: `sha256sum -c SHA256SUMS` if available, or `shasum -a 256 -c SHA256SUMS`). Use your own Venaryo server and account. Read the [complete installation and compatibility guide](https://isyuricunha.github.io/Venaryo/docs/apps/smart-tv/). Physical TV certification and store approval are not claimed.
 """
 
 

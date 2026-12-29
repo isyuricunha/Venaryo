@@ -39,6 +39,17 @@ class Packages(unittest.TestCase):
                 (build / "control").write_text(
                     f"Package: io.github.isyuricunha.venaryo\nVersion: {V}\nArchitecture: all\n"
                     "Maintainer: Venaryo <fixture@example.invalid>\nDescription: Test fixture\n")
+                app="io.github.isyuricunha.venaryo"
+                service=app+".service"
+                manifests={
+                    f"usr/palm/applications/{app}/appinfo.json": {"id":app, "version":V},
+                    f"usr/palm/packages/{app}/packageinfo.json": {"id":app, "app":app, "version":V, "services":[service]},
+                    f"usr/palm/services/{service}/package.json": {"name":service, "version":V},
+                }
+                for name, data in manifests.items():
+                    meta=build.parent/name
+                    meta.parent.mkdir(parents=True, exist_ok=True)
+                    meta.write_text(json.dumps(data))
                 subprocess.run(["dpkg-deb", "--build", "--root-owner-group", "-Zgzip", build.parent, path],
                                stdout=subprocess.DEVNULL, check=True)
             else:
@@ -47,7 +58,7 @@ class Packages(unittest.TestCase):
                         z.writestr("manifest", MANIFEST)
                         z.writestr("source/main.brs", "sub Main()\nend sub\n")
                     else:
-                        z.writestr("config.xml", '<widget xmlns="http://www.w3.org/ns/widgets" version="0.1.0"/>')
+                        z.writestr("config.xml", '<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="https://github.com/isyuricunha/Venaryo" version="0.1.0"><tizen:application id="VenaryoTV1.Venaryo" package="VenaryoTV1"/></widget>')
                         z.writestr("index.html", "<!doctype html>")
         subprocess.run(["git", "init", "-q", self.root], check=True)
         subprocess.run(["git", "-C", self.root, "-c", "user.name=Test", "-c", "user.email=t@example.invalid",
