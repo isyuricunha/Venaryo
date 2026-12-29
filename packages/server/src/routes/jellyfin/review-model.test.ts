@@ -136,3 +136,52 @@ it('refuses invalid page envelopes without caching them as empty pages', () => {
   ).toThrow();
   expect(() => parseReviews(q('trakt'), Array.from({ length: 51 }))).toThrow();
 });
+
+it('drops unpublished AniList reviews and distinguishes a missing title from nested GraphQL errors', () => {
+  const query = q('anilist');
+  expect(animeReviewRequest('1', 1).query).toContain('private');
+  const result = (error: unknown) => ({
+    data: { Media: null },
+    errors: [error],
+  });
+  expect(parseReviews(query, result({ status: 404, path: ['Media'] }))).toEqual(
+    { items: [], more: false }
+  );
+  expect(() =>
+    parseReviews(query, result({ status: 404, path: ['Media', 'reviews'] }))
+  ).toThrow();
+  expect(() => parseReviews(query, result({ status: 403 }))).toThrow();
+  const row = { id: 1, body: 'Text', createdAt: 1 };
+  const page = parseReviews(query, {
+    data: {
+      Media: {
+        reviews: {
+          pageInfo: { hasNextPage: false },
+          nodes: [
+            { ...row, private: true },
+            { ...row, id: 2, private: false },
+          ],
+        },
+      },
+    },
+  });
+  expect(page.items.map((r) => r.id)).toEqual(['2']);
+});
+
+it('uses the modern Trakt author rating when the legacy value is absent, and skips an oversized sibling', () => {
+  const row = {
+    id: 1,
+    created_at: '2026-01-01',
+    review: true,
+    spoiler: false,
+    comment: 'Sample',
+    user: { username: 'Name' },
+    user_stats: { rating: 7 },
+  };
+  const parsed = parseReviews(q('trakt'), [
+    { ...row, id: 2, comment: 'x'.repeat(65537) },
+    row,
+  ]);
+  expect(parsed.items).toHaveLength(1);
+  expect(parsed.items[0]).toMatchObject({ id: '1', rating: 7 });
+});

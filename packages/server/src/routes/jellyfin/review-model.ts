@@ -37,7 +37,7 @@ const animeQuery = `query Reviews($id: Int, $idMal: Int, $page: Int!) {
   Media(id: $id, idMal: $idMal, type: ANIME) {
     reviews(page: $page, perPage: 10, sort: RATING_DESC) {
       pageInfo { hasNextPage }
-      nodes { id score createdAt body(asHtml: false) user { name } }
+      nodes { id private score createdAt body(asHtml: false) user { name } }
     }
   }
 }`;
@@ -55,6 +55,9 @@ export function animeReviewRequest(id: string, page: number) {
 
 const anilist = z.object({
   id,
+  // This is an anonymous query. Ignore any explicitly unpublished review
+  // before returning it or admitting a translation/cache write.
+  private: z.literal(false).nullish(),
   user: z.object({ name: z.string() }).nullish(),
   body,
   createdAt: z.number(),
@@ -68,6 +71,7 @@ const trakt = z.object({
   spoiler: z.boolean(),
   created_at: z.string(),
   user_rating: score,
+  user_stats: z.object({ rating: score }).nullish(),
 });
 
 function review(
@@ -141,7 +145,14 @@ export function parseReviews(q: ReviewQuery, raw: unknown, lastPage = 1) {
       const response = z
         .object({
           // GraphQL can report an error inside a successful HTTP response.
-          errors: z.array(z.unknown()).max(0).optional(),
+          errors: z
+            .array(
+              z.object({
+                status: z.number().optional(),
+                path: z.array(z.union([z.string(), z.number()])).optional(),
+              })
+            )
+            .optional(),
           data: z.object({
             Media: z
               .object({
@@ -154,6 +165,20 @@ export function parseReviews(q: ReviewQuery, raw: unknown, lastPage = 1) {
           }),
         })
         .parse(raw);
+      if (response.errors?.length) {
+        // Some GraphQL gateways preserve HTTP 200 for a missing title.
+        // Partial data, auth failures and missing nested fields are not an
+        // authoritative empty page and must never be cached as one.
+        const missing =
+          !response.data.Media &&
+          response.errors.every(
+            (error) =>
+              error.status === 404 &&
+              (!error.path ||
+                (error.path.length === 1 && error.path[0] === 'Media'))
+          );
+        if (!missing) throw new Error('AniList review query failed');
+      }
       if (!response.data.Media) return { items: [], more: false };
       const page = response.data.Media.reviews;
       more = page.pageInfo.hasNextPage;
@@ -178,7 +203,7 @@ export function parseReviews(q: ReviewQuery, raw: unknown, lastPage = 1) {
           r.user.username,
           r.comment,
           r.created_at,
-          r.user_rating,
+          r.user_rating ?? r.user_stats?.rating,
           r.spoiler
         )
       );
