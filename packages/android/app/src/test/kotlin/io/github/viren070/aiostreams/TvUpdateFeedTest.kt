@@ -160,6 +160,8 @@ class TvUpdateFeedTest {
         val malformed = listOf(
             JsonObject(good - "published_at"),
             JsonObject(good + ("published_at" to JsonPrimitive("2026-02-30T10:00:00Z"))),
+            JsonObject(good + ("assets" to JsonArray(assets.drop(1)))),
+            JsonObject(good + ("assets" to JsonArray(listOf(assets[1])))),
             JsonObject(good + ("assets" to JsonArray(assets.dropLast(1)))),
             JsonObject(good + ("assets" to JsonArray(assets + assets.first()))),
             alteredAsset(0, "state", JsonPrimitive("starter")),

@@ -97,7 +97,7 @@ internal object TvUpdateFeed {
         return "https://api.github.com/repos/isyuricunha/Venaryo/releases?per_page=$PAGE_SIZE&page=$page"
     }
 
-    /** A release can predate Android TV support; skip it unless it includes our update manifest. */
+    /** Only genuinely native-only historical groups may omit the Android TV manifest. */
     fun page(raw: String): Page {
         val entries = Json.parseToJsonElement(raw).jsonArray
         require(entries.size <= PAGE_SIZE)
@@ -113,7 +113,10 @@ internal object TvUpdateFeed {
                 ?: return@mapNotNull null
             if (tag != release.tag || release.version.major < 1) return@mapNotNull null
             val assets = obj["assets"]?.jsonArray ?: return@mapNotNull null
-            if (assets.none { it.jsonObject["name"]?.jsonPrimitive?.content == MANIFEST_NAME }) {
+            if (assets.none {
+                    val name = it.jsonObject["name"]?.jsonPrimitive?.content.orEmpty()
+                    name == MANIFEST_NAME || (name.startsWith("venaryo-android-tv-") && name.endsWith(".apk"))
+                }) {
                 return@mapNotNull null
             }
             release to obj
