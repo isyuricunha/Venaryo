@@ -52,6 +52,7 @@ const MAX_ACTIVE = 2;
 const MAX_WAITING = 96;
 const BATCH_MS = 25;
 const DEADLINE_MS = 20_000;
+const OUTAGE_MS = 30_000;
 
 type Request = (ids: string[], signal: AbortSignal) => Promise<unknown>;
 type Ticket = {
@@ -128,6 +129,14 @@ export class CinemaBatch {
     }, BATCH_MS);
   }
 
+  private pauseAfterOutage(tickets: Ticket[]) {
+    // Navigation is local cancellation, not evidence of a failing service.
+    if (tickets.every(({ signal }) => signal.aborted)) return;
+    this.retryAt = Date.now() + OUTAGE_MS;
+    for (const ticket of this.queued) ticket.settle();
+    this.queued.clear();
+  }
+
   private async run(tickets: Ticket[], ids: string[]) {
     const controller = new AbortController();
     const cancelUnused = () => {
@@ -138,23 +147,26 @@ export class CinemaBatch {
     const timeout = setTimeout(() => controller.abort(), DEADLINE_MS);
     try {
       const result = await this.request(ids, controller.signal);
+      let conclusive = false;
       for (const ticket of tickets) {
         const value =
           result &&
           typeof result === 'object' &&
+          !Array.isArray(result) &&
           Object.prototype.hasOwnProperty.call(result, ticket.id)
             ? (result as Record<string, unknown>)[ticket.id]
             : undefined;
-        ticket.settle(parseNotice(value));
+        const notice = parseNotice(value);
+        // A confirmed negative is conclusive too; preserve partial good answers.
+        if (notice !== undefined) conclusive = true;
+        ticket.settle(notice);
       }
+      // The server omits inconclusive IDs, so HTTP 200 with no valid keys
+      // can signal the same outage as a transport error.
+      if (!conclusive) this.pauseAfterOutage(tickets);
     } catch {
-      // A transport outage isn't a negative result for every title. Drop the rest
-      // of the queue instead of making dozens more failing requests as people scroll.
-      if (!tickets.every(({ signal }) => signal.aborted)) {
-        this.retryAt = Date.now() + 30_000;
-        for (const ticket of this.queued) ticket.settle();
-        this.queued.clear();
-      }
+      // Don't turn one outage into dozens of failing poster requests.
+      this.pauseAfterOutage(tickets);
       for (const ticket of tickets) ticket.settle();
     } finally {
       clearTimeout(timeout);

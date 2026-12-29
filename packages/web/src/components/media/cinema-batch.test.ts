@@ -196,3 +196,83 @@ test('an unresponsive provider cannot occupy a batch slot indefinitely', async (
   await failed;
   assert.ok(received?.aborted);
 });
+
+for (const [label, answer] of [
+  ['omitted', {}],
+  ['malformed', { 1: { until: -1 }, 9: false }],
+  ['array', [active]],
+] as const) {
+  test(`an entirely ${label} HTTP 200 batch pauses the queue and can recover`, async (t) => {
+    t.mock.timers.enable({
+      apis: ['setTimeout', 'Date'],
+      now: new Date('2026-12-29'),
+    });
+    let calls = 0;
+    let recovered = false;
+    const queue = new CinemaBatch(async (ids) => {
+      calls++;
+      return recovered
+        ? Object.fromEntries(ids.map((id) => [id, active]))
+        : answer;
+    });
+    const failed = Promise.allSettled(
+      Array.from({ length: 48 }, (_, i) =>
+        queue.lookup(String(i + 1), signal())
+      )
+    );
+    t.mock.timers.tick(25);
+    assert.ok((await failed).every((r) => r.status === 'rejected'));
+    assert.equal(calls, 2);
+    await assert.rejects(queue.lookup('1', signal()));
+    t.mock.timers.tick(29_999);
+    await assert.rejects(queue.lookup('1', signal()));
+    assert.equal(calls, 2);
+    recovered = true;
+    t.mock.timers.tick(1);
+    const resumed = queue.lookup('1', signal());
+    t.mock.timers.tick(25);
+    assert.deepEqual(await resumed, active);
+    assert.equal(calls, 3);
+  });
+}
+
+test('a confirmed negative or positive reply keeps partial successes and does not open the breaker', async () => {
+  const calls: string[][] = [];
+  const queue = new CinemaBatch(async (ids) => {
+    calls.push(ids);
+    return calls.length === 1 ? { a: null, b: active } : { c: active };
+  });
+  const first = await Promise.allSettled(
+    ['a', 'b', 'c'].map((id) => queue.lookup(id, signal()))
+  );
+  assert.deepEqual(first.slice(0, 2), [
+    { status: 'fulfilled', value: null },
+    { status: 'fulfilled', value: active },
+  ]);
+  assert.equal(first[2]?.status, 'rejected');
+  assert.deepEqual(await queue.lookup('c', signal()), active);
+  assert.equal(calls.length, 2);
+});
+
+test('a late valid response from the other batch survives an inconclusive response', async () => {
+  let calls = 0;
+  const first = Promise.withResolvers<unknown>();
+  const second = Promise.withResolvers<unknown>();
+  const started = Promise.withResolvers<void>();
+  const queue = new CinemaBatch(async () => {
+    if (++calls === 1) return first.promise;
+    started.resolve();
+    return second.promise;
+  });
+  const results = Promise.allSettled(
+    Array.from({ length: 24 }, (_, i) => queue.lookup(String(i + 1), signal()))
+  );
+  await started.promise;
+  first.resolve({});
+  second.resolve({ '9': active, '10': null });
+  const settled = await results;
+  assert.deepEqual(settled[8], { status: 'fulfilled', value: active });
+  assert.deepEqual(settled[9], { status: 'fulfilled', value: null });
+  assert.equal(settled.filter((r) => r.status === 'rejected').length, 22);
+  assert.equal(calls, 2);
+});
