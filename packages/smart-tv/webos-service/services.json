@@ -1,9 +1,9 @@
 {
-  "id": "io.github.viren070.aiostreams.service",
-  "description": "Fetches byte ranges for the AIOStreams app",
+  "id": "io.github.isyuricunha.venaryo.service",
+  "description": "Scoped media reads for the Venaryo TV app",
   "services": [
     {
-      "name": "io.github.viren070.aiostreams.service"
+      "name": "io.github.isyuricunha.venaryo.service"
     }
   ]
 }

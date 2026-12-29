@@ -1,5 +1,5 @@
 /** Packaged from `packages/smart-tv/webos-service`. */
-const SERVICE = 'luna://io.github.viren070.aiostreams.service/fetch';
+const SERVICE = 'luna://io.github.isyuricunha.venaryo.service/fetch';
 
 interface PalmServiceBridge {
   onservicecallback: ((message: string) => void) | null;
@@ -46,8 +46,20 @@ export function serviceFetch(
   url: string,
   init: { method?: string; headers: Record<string, string>; body?: string }
 ): Promise<Response> {
+  // The native bridge strips origin-specific headers on redirects. The browser
+  // cannot reproduce that policy for custom headers, so do not redirect those.
+  const pageFetch = () =>
+    fetch(url, {
+      ...init,
+      credentials: 'omit',
+      redirect:
+        (init.method && init.method !== 'GET') ||
+        Object.keys(init.headers).some((key) => key.toLowerCase() !== 'range')
+          ? 'error'
+          : 'follow',
+    });
   const Bridge = window.PalmServiceBridge;
-  if (missing || !Bridge) return fetch(url, init);
+  if (missing || !Bridge) return pageFetch();
   return new Promise((resolve, reject) => {
     const bridge = new Bridge();
     let body: ReadableStreamDefaultController<Uint8Array> | null = null;
@@ -77,7 +89,7 @@ export function serviceFetch(
         if (started) return body?.error(error);
         if (answer.fetchFailed) return reject(error);
         missing = true;
-        return fetch(url, init).then(resolve, reject);
+        return pageFetch().then(resolve, reject);
       }
       if (!started) {
         started = true;

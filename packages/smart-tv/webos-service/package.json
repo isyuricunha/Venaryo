@@ -1,7 +1,7 @@
 {
-  "name": "io.github.viren070.aiostreams.service",
-  "description": "Fetches byte ranges for the AIOStreams app",
-  "version": "1.0.0",
+  "name": "io.github.isyuricunha.venaryo.service",
+  "description": "Scoped media reads for the Venaryo TV app",
+  "version": "0.1.0",
   "main": "service.js",
   "private": true
 }

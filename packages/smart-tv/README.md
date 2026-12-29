@@ -1,83 +1,52 @@
-# AIOStreams TV apps
+# Venaryo for LG and Samsung TVs
 
-This is the inherited AIOStreams client project. Its application and package identifiers remain unchanged for compatibility. Upstream client builds are not Venaryo server releases; see the [Venaryo README](../../README.md) to install the server.
+These are **installed TV clients**, not a link to Venaryo in a browser. The package contains the Venaryo interface, its remote-control navigation, and the platform integration. LG uses the TV's media element and a small companion Luna service for auxiliary byte reads. Samsung uses AVPlay. Both use the same Venaryo server and account model as the other apps; they do not include accounts, credentials or media.
 
+| TV | Developer package | Target |
+| --- | --- | --- |
+| LG webOS | `io.github.isyuricunha.venaryo_<version>_all.ipk` | webOS 23 or newer |
+| Samsung Tizen | `Venaryo.wgt` | Tizen 7.0 or newer; sign for the target TV |
 
-The AIOStreams app (`packages/web`) packaged for LG (webOS) and Samsung (Tizen) TVs. Each
-package holds the web app's standalone build, which picks its own server, plus the platform's
-manifest and icons, and `boot.js`, which runs first. The TV loads the files from the package. LG
-TVs play through the page's `<video>` element, Samsung TVs through Samsung's own player (AVPlay),
-drawn beneath the page. The web app finds out which TV it's on from what the TV injects
-(`window.webOSSystem` or `window.tizen`); see `src/lib/hosts/webos/` and `tizen/` there.
-
-The webOS package also carries a small JS service (`webos-service/`). It fetches for the page what
-CORS keeps from it: a video's own subtitle tracks and fonts from hosts that send no CORS headers,
-and trailers from YouTube's player API. It only moves bytes; the page decides what they mean
-(`web/src/lib/hosts/webos/service.ts`). Samsung's packaged app may read any host itself.
-
-Expect 2023 or newer TVs (webOS 23, Tizen 7). Older engines lack CSS the app uses, but the packages
-install on them anyway: `boot.js` says the TV is too old and offers to try. It also shows what
-stopped the app starting, as a TV has no console.
+A package build is not store publication, device certification, or proof of codec support. Firmware, hardware generation and media format matter. The apps open the Venaryo login on their first run; a self-hosted installation can be selected from the server chooser. Do not put passwords, pairing codes or certificates into a build.
 
 ## Build
 
+From the repository root, install the locked dependencies as usual, then choose a target:
+
 ```sh
-pnpm -F @aiostreams/smart-tv build:webos   # out/io.github.viren070.aiostreams_<version>_all.ipk
-pnpm -F @aiostreams/smart-tv build:tizen   # out/AIOStreams.wgt
+pnpm -F @venaryo/smart-tv build:webos
+pnpm -F @venaryo/smart-tv build:tizen
+node --test packages/smart-tv/tests/*.test.mjs
 ```
 
-Both build the web app first. The version comes from `package.json` and is written into the
-manifest (`webos/appinfo.json`, `tizen/config.xml`), which carries none itself.
+The two commands compile the standalone web client with the TV build profile. For CI, compile the web client once with `VENARYO_TV_BUILD=1` and `APP_VERSION` set to the TV package version, then run `node packages/smart-tv/scripts/build.mjs webos` and `node packages/smart-tv/scripts/build.mjs tizen`. Outputs are under `packages/smart-tv/out/`. The stable package version is defined in this directory's `package.json`. This project does not depend on the upstream AIOStreams release feed.
 
-The `.wgt` is unsigned. A Samsung TV only installs a package signed for that TV, so whatever
-installs it signs it first (below). With `TIZEN_PROFILE` set to a Tizen Studio security profile,
-the build signs it with that profile instead, through Tizen Studio's `tizen` command.
+## Install on a development TV
 
-## Releases
-
-release-please releases this package on its own (`smart-tv-v*` tags, `chore(smart-tv): release` pull
-requests), and the TV Release workflow attaches `aiostreams-webos-<version>.ipk` and
-`aiostreams-tizen-<version>.wgt` to each release. Like the desktop app, page changes reach the
-changelog through the `chore(smart-tv): update the web app` pull request that moves `web-app.lock`
-forward. The TV Check workflow builds both packages when anything here changes; run it by hand to
-get them as artifacts of the run.
-
-Each release also refreshes the rolling `smart-tv` release, which holds the newest packages as
-`aiostreams-webos.ipk` and `aiostreams-tizen.wgt` (its notes come from `feed-release.md`), and the
-`smart-tv-feed` branch, whose one file is the Homebrew Channel repository for the webOS package.
-
-## Install
-
-### webOS
-
-1. Install **Developer Mode** from the LG Content Store, sign in with an LG account and turn it on.
-   It shows the TV's IP address and a passphrase. The session runs out after a while; extend it in
-   the same app.
-2. Install the `.ipk` with [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop), or
-   with the CLI this package already depends on:
+**LG.** Put the computer and TV on the same trusted network. Install **Developer Mode** from the LG Content Store, sign in, enable developer mode, restart if prompted, and enable **Key Server**. On the computer add the TV, request its key using the passphrase displayed by the app, then install and launch:
 
 ```sh
 cd packages/smart-tv
-pnpm exec ares-setup-device   # add the TV: IP, port 9922, the passphrase
-pnpm exec ares-install --device <name> out/io.github.viren070.aiostreams_<version>_all.ipk
+pnpm exec ares-setup-device
+pnpm exec ares-novacom --device YOUR_TV --getkey
+pnpm exec ares-install --device YOUR_TV out/io.github.isyuricunha.venaryo_0.1.0_all.ipk
+pnpm exec ares-launch --device YOUR_TV io.github.isyuricunha.venaryo
 ```
 
-With the [Homebrew Channel](https://github.com/webosbrew/webos-homebrew-channel) on the TV, add
-`https://raw.githubusercontent.com/Viren070/AIOStreams/smart-tv-feed/apps.json` as a repository in its
-settings instead: the app then installs and updates from the channel.
+Replace the alias and filename with your own. Check and extend the session **before** it expires; LG may remove developer apps when developer mode expires. [LG's official device setup](https://webostv.developer.lge.com/develop/getting-started/developer-mode-app)
 
-### Tizen
-
-A Samsung TV in developer mode installs a `.wgt` only when it is signed with a Samsung certificate
-that lists that TV's device ID (DUID), so releases ship it unsigned.
-
-- **Apps2Samsung** does all of it: pick **Custom WGT File** in its release list and choose the
-  `.wgt`. It signs the app with a certificate made from your Samsung account for that TV.
-- **Tizen Studio**: in Certificate Manager, create a Samsung certificate with the TV's DUID, and use
-  that profile as `TIZEN_PROFILE`. Then turn on developer mode on the TV (Apps, type `12345`, enter
-  the computer's IP) and run:
+**Samsung.** Enable Developer Mode on the TV, enter your computer's IP, restart and pair it in the Tizen Studio Device Manager. In Samsung Certificate Manager create a TV profile containing that device's DUID and enable **Permit to install applications** if required. The build output is unsigned by default; uploading that file alone will **not** install it. On Linux or macOS with Tizen Studio on the PATH:
 
 ```sh
-sdb connect <tv-ip>
-tizen install -n out/AIOStreams.wgt -t <device-name>   # name from `sdb devices`
+TIZEN_PROFILE=YourSamsungProfile pnpm -F @venaryo/smart-tv build:tizen
+cd packages/smart-tv/out
+tizen install -n Venaryo.wgt -t YOUR_TV
 ```
+
+On Windows, build unsigned, then run the official Tizen CLI in a local terminal: `tizen package -t wgt -s YourSamsungProfile -o SIGNED_OUTPUT -- packages/smart-tv/out/tizen`. Install the resulting signed widget by its actual filename. Keep both private signing keys off Git and CI. Retain your author certificate for future updates. [Samsung TV device testing](https://developer.samsung.com/smarttv/develop/getting-started/using-sdk/tv-device.html) · [Samsung certificates](https://developer.samsung.com/smarttv/develop/getting-started/setting-up-sdk/creating-certificates.html)
+
+## Smoke test
+
+From a clean install, navigate with arrows, OK and Back. Pair a test account, select a profile and play a known compatible, authorized video. Check seeking, subtitles, stopping, resuming, leaving the app and reopening it, and sign out. Repeat on each target OS before claiming physical-TV compatibility. LG's developer session and Samsung's signing profile are local-device prerequisites, not app settings.
+
+The packages follow Venaryo's own identity and independently versioned TV build. They do not replace or migrate the original AIOStreams app. The packaging and player integrations were adapted from [Viren070/AIOStreams](https://github.com/Viren070/AIOStreams); upstream licensing and notices are preserved. The launcher mark uses Venaryo's existing desktop artwork.

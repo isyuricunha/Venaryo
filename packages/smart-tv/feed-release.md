@@ -1,9 +1,5 @@
-The latest AIOStreams TV apps. See the [smart TV guide](https://aiostreams.org/apps/smart-tv) for how to install them.
+# Venaryo for smart TVs
 
-### LG (webOS)
+Use the LG IPK on webOS or the Samsung WGT on Tizen. They are different packages and are not interchangeable. A Samsung development TV requires a widget signed for that device; the CI widget is unsigned. Neither package includes account credentials.
 
-[aiostreams-webos.ipk](@BASE@/aiostreams-webos.ipk), for Developer Mode. With the Homebrew Channel, add `@REPOSITORY@` as a repository in its settings instead: the app then installs and updates from the TV.
-
-### Samsung (Tizen)
-
-[aiostreams-tizen.wgt](@BASE@/aiostreams-tizen.wgt), unsigned: the installer signs it for your TV.
+[Build and installation guide](https://github.com/isyuricunha/Venaryo/blob/Venaryo/packages/smart-tv/README.md)

@@ -1,11 +1,14 @@
 // The manifests carry no version; package.json's is written in.
 import { spawnSync } from 'node:child_process';
 import {
+  chmodSync,
   cpSync,
+  existsSync,
+  lstatSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -27,14 +30,58 @@ function run(command, args, options = {}) {
     ...options,
   });
   if (error) throw error;
-  if (status !== 0) process.exit(status ?? 1);
+  if (status !== 0) throw new Error(command + ' did not complete successfully');
+}
+
+if (
+  !['webos', 'tizen'].includes(platform) ||
+  process.argv.slice(3).some((arg) => arg !== '--build-web')
+)
+  throw new Error('Usage: node scripts/build.mjs <webos|tizen> [--build-web]');
+if (!/^\d+\.\d+\.\d+$/.test(version))
+  throw new Error('Invalid TV package version');
+if (process.argv.includes('--build-web')) {
+  const options = {
+    env: { ...process.env, APP_VERSION: version, VENARYO_TV_BUILD: '1' },
+  };
+  if (process.platform === 'win32') {
+    // This command is static; no user input is interpolated into a shell.
+    run(
+      'cmd.exe',
+      ['/d', '/c', 'pnpm -F @aiostreams/web build:standalone'],
+      options
+    );
+  } else {
+    run('pnpm', ['-F', '@aiostreams/web', 'build:standalone'], options);
+  }
+}
+
+function readableTree(directory) {
+  // The TV may run the app and Luna service under different identities.
+  chmodSync(directory, 0o755);
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const file = join(directory, entry.name);
+    if (entry.isDirectory()) readableTree(file);
+    else if (entry.isFile()) chmodSync(file, 0o644);
+    else throw new Error('Unexpected non-regular TV payload entry');
+  }
 }
 
 function stageApp(manifest, withVersion, scripts = []) {
   const stage = join(out, platform);
+  if (!existsSync(join(root, '../web/dist-standalone/index.html'))) {
+    throw new Error(
+      'Missing standalone client; use build:webos or build:tizen to compile it first.'
+    );
+  }
   rmSync(stage, { recursive: true, force: true });
   cpSync(join(root, '../web/dist-standalone'), stage, {
     recursive: true,
+    filter(source) {
+      if (lstatSync(source).isSymbolicLink())
+        throw new Error('TV payload must not contain symlinks');
+      return !source.endsWith('.map');
+    },
   });
   cpSync(join(root, platform), stage, { recursive: true });
   cpSync(join(root, 'boot.js'), join(stage, 'boot.js'));
@@ -44,31 +91,60 @@ function stageApp(manifest, withVersion, scripts = []) {
   const tags = ['boot.js', ...scripts].map(
     (src) => `<script src="${src}"></script>`
   );
+  const html = readFileSync(index, 'utf8');
+  if (!/<head(?:\s[^>]*)?>/i.test(html) || html.includes('src="boot.js"')) {
+    throw new Error(
+      'Unexpected entry point: could not insert the native TV bootstrap'
+    );
+  }
   writeFileSync(
     index,
-    readFileSync(index, 'utf8').replace('<head>', `<head>${tags.join('')}`)
+    html.replace(/<head(?:\s[^>]*)?>/i, (head) => head + tags.join(''))
   );
+  readableTree(stage);
   return stage;
 }
 
 function sign(stage, profile) {
-  // The CLI resolves relative paths against its own folder. On Windows it is a
-  // batch file, so it runs in a shell, which needs the paths quoted.
-  const shell = process.platform === 'win32';
-  const path = (p) => (shell ? `"${p}"` : p);
-  const args = ['package', '-t', 'wgt', '-s', profile, '-o', path(out)];
-  run('tizen', [...args, '--', path(stage)], { shell });
+  if (process.platform === 'win32') {
+    throw new Error(
+      'On Windows, build unsigned and sign out/tizen with Tizen Studio.'
+    );
+  }
+  const result = mkdtempSync(join(out, 'signed-'));
+  try {
+    run('tizen', [
+      'package',
+      '-t',
+      'wgt',
+      '-s',
+      profile,
+      '-o',
+      result,
+      '--',
+      stage,
+    ]);
+    const widgets = readdirSync(result).filter((name) => name.endsWith('.wgt'));
+    if (widgets.length !== 1)
+      throw new Error('Expected exactly one signed Tizen widget');
+    cpSync(join(result, widgets[0]), join(out, 'Venaryo.wgt'));
+  } finally {
+    rmSync(result, { recursive: true, force: true });
+  }
 }
 
 // Installers sign it for each TV with that TV's own certificate.
 function writeUnsigned(stage, file) {
   const files = {};
-  for (const name of readdirSync(stage, { recursive: true })) {
+  for (const name of readdirSync(stage, { recursive: true }).sort()) {
     const path = join(stage, name);
-    if (statSync(path).isFile())
+    if (lstatSync(path).isFile())
       files[name.split(sep).join('/')] = readFileSync(path);
   }
-  writeFileSync(file, zipSync(files));
+  writeFileSync(
+    file,
+    zipSync(files, { level: 6, mtime: new Date(2000, 0, 1) })
+  );
 }
 
 if (platform === 'webos') {
@@ -79,10 +155,14 @@ if (platform === 'webos') {
   const cli = dirname(
     createRequire(import.meta.url).resolve('@webos-tools/cli/package.json')
   );
+  const svc = join(out, 'lg-service');
+  rmSync(svc, { recursive: true, force: true });
+  cpSync(join(root, 'webos-service'), svc, { recursive: true });
+  readableTree(svc);
   run(process.execPath, [
     join(cli, 'bin/ares-package.js'),
     stage,
-    join(root, 'webos-service'),
+    svc,
     '--outdir',
     out,
     '--no-minify',
@@ -95,7 +175,7 @@ if (platform === 'webos') {
   );
   const profile = process.env.TIZEN_PROFILE;
   if (profile) sign(stage, profile);
-  else writeUnsigned(stage, join(out, 'AIOStreams.wgt'));
+  else writeUnsigned(stage, join(out, 'Venaryo.wgt'));
 } else {
   console.error('Usage: node scripts/build.mjs <webos|tizen>');
   process.exit(1);

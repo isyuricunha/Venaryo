@@ -2,6 +2,10 @@
 // the app, and shows what stopped the app starting, as a TV has no console.
 (function () {
   var agent = navigator.userAgent;
+  var portuguese = /^pt(?:-|$)/i.test(navigator.language || '');
+  function label(en, pt) {
+    return portuguese ? pt : en;
+  }
   var chrome = /Chrome\/(\d+)/.exec(agent);
   var tizen = /Tizen (\d+)/.exec(agent);
   var old = chrome ? +chrome[1] < 94 : tizen ? +tizen[1] < 7 : false;
@@ -16,8 +20,8 @@
 
   function exit() {
     var webos = window.webOSSystem || window.PalmSystem;
-    if (webos) webos.platformBack();
-    else if (window.tizen)
+    if (webos && typeof webos.platformBack === 'function') webos.platformBack();
+    else if (window.tizen && window.tizen.application)
       window.tizen.application.getCurrentApplication().exit();
   }
 
@@ -29,14 +33,24 @@
   function show(title, text, actions) {
     close();
     overlay = document.createElement('div');
+    overlay.setAttribute('role', 'alertdialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-labelledby', 'venaryo-tv-dialog');
+    overlay.setAttribute('aria-describedby', 'venaryo-tv-detail');
     overlay.style.cssText =
       'position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147483647;' +
       'display:flex;flex-direction:column;align-items:center;justify-content:center;' +
-      'padding:64px;background:#070707;color:#fff;font:28px/1.5 sans-serif;text-align:center';
-    var heading = document.createElement('div');
+      'padding:64px;background:#09090b;color:#fff;font:28px/1.5 sans-serif;text-align:center';
+    var brand = document.createElement('div');
+    brand.textContent = 'VENARYO';
+    brand.style.cssText =
+      'font-size:22px;font-weight:700;letter-spacing:.2em;color:#ef9d70;margin-bottom:28px';
+    var heading = document.createElement('h1');
+    heading.id = 'venaryo-tv-dialog';
     heading.style.cssText = 'font-size:44px;font-weight:700;margin-bottom:24px';
     heading.textContent = title;
     var body = document.createElement('div');
+    body.id = 'venaryo-tv-detail';
     body.style.cssText =
       'max-width:1200px;margin-bottom:40px;color:#bbb;white-space:pre-wrap;word-break:break-word';
     body.textContent = text;
@@ -58,6 +72,7 @@
       };
       row.appendChild(button);
     }
+    overlay.appendChild(brand);
     overlay.appendChild(heading);
     overlay.appendChild(body);
     overlay.appendChild(row);
@@ -66,21 +81,28 @@
   }
 
   function showFailure() {
-    show('The app could not start', failure, [
+    show(
+      label('Venaryo could not start', 'O Venaryo não conseguiu abrir'),
+      label(
+        'Try again. If this keeps happening, check for a newer TV package.',
+        'Tente de novo. Se continuar, confira se há uma versão mais recente do app para sua TV.'
+      ),
       [
-        'Retry',
-        function () {
-          location.reload();
-        },
-      ],
-      ['Exit', exit],
-    ]);
+        [
+          label('Try again', 'Tentar de novo'),
+          function () {
+            location.reload();
+          },
+        ],
+        [label('Exit', 'Sair'), exit],
+      ]
+    );
   }
 
-  function fail(text) {
+  function fail() {
     if (failure || started()) return;
-    failure = text;
-    // A slip the app recovers from leaves it running.
+    failure = true;
+    // A recovered startup must not show an error. Never display raw URLs/tokens.
     setTimeout(function () {
       if (!started() && !overlay) showFailure();
     }, 3000);
@@ -90,22 +112,15 @@
     'error',
     function (e) {
       var el = e.target;
-      if (el && (el.tagName === 'SCRIPT' || el.tagName === 'LINK'))
-        fail('Could not load ' + (el.src || el.href));
-      else if (e.message)
-        fail(
-          e.message +
-            (e.filename
-              ? '\n' + e.filename + ':' + e.lineno + ':' + e.colno
-              : '')
-        );
+      if (
+        (el && (el.tagName === 'SCRIPT' || el.tagName === 'LINK')) ||
+        e.message
+      )
+        fail();
     },
     true
   );
-  window.addEventListener('unhandledrejection', function (e) {
-    var reason = e.reason;
-    fail(String((reason && (reason.stack || reason.message)) || reason));
-  });
+  window.addEventListener('unhandledrejection', fail);
 
   // The app doesn't see keys while this is up.
   window.addEventListener(
@@ -136,17 +151,23 @@
   if (old)
     document.addEventListener('DOMContentLoaded', function () {
       show(
-        'This TV is too old for this app',
-        'The app needs a TV from 2023 or newer. It may still work here, with problems.',
+        label(
+          'This TV may not support Venaryo',
+          'Esta TV pode não ser compatível com o Venaryo'
+        ),
+        label(
+          'This package targets webOS 23 and Tizen 7 or later. Playback and controls may not work on older TVs.',
+          'Este pacote foi pensado para webOS 23 e Tizen 7 ou mais recentes. Em TVs anteriores, o vídeo ou os controles podem não funcionar.'
+        ),
         [
           [
-            'Try anyway',
+            label('Try anyway', 'Abrir mesmo assim'),
             function () {
               close();
               if (failure && !started()) showFailure();
             },
           ],
-          ['Exit', exit],
+          [label('Exit', 'Sair'), exit],
         ]
       );
     });
