@@ -81,6 +81,8 @@ const releaseInfrastructure = new Set([
   'packages/desktop/scripts/test-release-feed.py',
   'packages/desktop/scripts/test-release-publication.py',
   'packages/desktop/scripts/test-discord-macos.py',
+  'packages/desktop/scripts/test-linux-callback.py',
+  'packages/desktop/scripts/test-linux-url-integration.py',
 ]);
 
 // Rsbuild embeds the web workspace in both native apps. UI components,

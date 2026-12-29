@@ -12,25 +12,44 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { changed, owns } from './scope.mjs';
 
+const infrastructureFixtures = [
+  '.github/scripts/test-venaryo-discord-app-handoff.py',
+  'packages/desktop/scripts/test-linux-callback.py',
+  'packages/desktop/scripts/test-linux-url-integration.py',
+];
+for (const fixture of infrastructureFixtures) {
+  for (const scope of [
+    'server',
+    'server-validation',
+    'container-validation',
+    'desktop',
+    'android',
+  ]) {
+    assert.equal(
+      owns(scope, fixture),
+      false,
+      'Regression fixture must not trigger ' + scope
+    );
+  }
+  assert.equal(owns('release-infrastructure', fixture), true);
+}
+for (const shipped of [
+  'packages/desktop/core/src/uri.rs',
+  'packages/desktop/app/src/main.rs',
+  'packages/desktop/scripts/make-app-linux.sh',
+  'packages/desktop/linux/venaryo.desktop',
+]) {
+  assert.equal(
+    owns('desktop', shipped),
+    true,
+    'Shipped native change must trigger desktop: ' + shipped
+  );
+  assert.equal(owns('release-infrastructure', shipped), false);
+}
+
 // Audit all checked-in Markdown, not merely the known regression examples.
 // New shipped license/manual Markdown must be reviewed and added explicitly;
 // ordinary documentation must never publish any of these products.
-const handoffFixture = '.github/scripts/test-venaryo-discord-app-handoff.py';
-for (const scope of [
-  'server',
-  'server-validation',
-  'container-validation',
-  'desktop',
-  'android',
-]) {
-  assert.equal(
-    owns(scope, handoffFixture),
-    false,
-    'Standalone fixture must not trigger ' + scope
-  );
-}
-assert.equal(owns('release-infrastructure', handoffFixture), true);
-
 const trackedMarkdown = execFileSync(
   'git',
   ['ls-files', '-z', '--', '*.md', '*.mdx'],
@@ -122,6 +141,8 @@ try {
     'packages/android/scripts/test-release-feed.py',
     'packages/desktop/scripts/test-release-publication.py',
     'packages/desktop/scripts/test-discord-macos.py',
+    'packages/desktop/scripts/test-linux-callback.py',
+    'packages/desktop/scripts/test-linux-url-integration.py',
   ]) {
     write(file);
     after = commit();
