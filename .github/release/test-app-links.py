@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Check shared installer URLs against the two app release note contracts."""
+"""Check installer URLs, native identities, and the generated product release catalog."""
+import json
 import re
 import unittest
 from pathlib import Path
@@ -155,17 +156,87 @@ class AppLinks(unittest.TestCase):
         self.assertIn("{RELEASES}/venaryo-desktop/", desktop)
         android = source("packages/android/app/build.gradle.kts")
         self.assertIn("https://github.com/isyuricunha/Venaryo/releases/download", android)
-        self.assertIn('applicationId = "io.github.isyuricunha.venaryo"', android)
-        updater = source("packages/android/app/src/main/kotlin/io/github/viren070/aiostreams/Updater.kt")
+        self.assertRegex(
+            android,
+            r'applicationId\s*=\s*if \(tvEdition\) "io\.github\.isyuricunha\.venaryo\.tv"'
+            r'\s*else "io\.github\.isyuricunha\.venaryo"',
+        )
+        self.assertIn('buildConfigField("boolean", "TV_EDITION", tvEdition.toString())', android)
+        native = "packages/android/app/src/main/kotlin/io/github/viren070/aiostreams/"
+        updater = source(native + "Updater.kt")
+        tv_feed = source(native + "TvUpdateFeed.kt")
+        self.assertRegex(updater, r"if \(BuildConfig\.TV_EDITION\) \{\s*checkTv\(\)\s*return@execute")
         self.assertIn("venaryo-android$suffix", updater)
         self.assertIn("${BuildConfig.UPDATE_FEED}/$archive/$name", updater)
+        self.assertIn('PACKAGE_ID = "io.github.isyuricunha.venaryo.tv"', tv_feed)
+        self.assertIn('MANIFEST_NAME = "android-tv-update.json"', tv_feed)
+        self.assertIn('https://github.com/isyuricunha/Venaryo/releases/download', tv_feed)
+        self.assertIn('"venaryo-tv-v$version"', tv_feed)
 
     def test_docs_list_only_published_formats(self):
         docs = source("packages/docs/src/lib/downloads.ts")
-        for product in ("desktop", "android"):
-            links = set(re.findall(rf"{product}\('(venaryo-[^']+)'\)", docs))
-            self.assertTrue(links)
-            self.assertLessEqual(links, aliases(product))
+        # The export now reads a verified, immutable per-product snapshot.
+        # Check its actual installer contract against the independent feed notes,
+        # not the obsolete literal URL calls on the documentation page.
+        snapshot = json.loads(source("packages/docs/src/lib/releases.generated.json"))
+        self.assertEqual(snapshot["schemaVersion"], 1)
+        self.assertEqual(set(snapshot["latest"]), {"server", "desktop", "android", "tv"})
+        supported = {
+            "desktop": {"venaryo-desktop-" + name for name in
+                        re.findall(r"desktopFile\(\s*'([^']+)'", docs)},
+            "android": {"venaryo-android-" + abi + ".apk" for abi in
+                        re.findall(r"androidFile\(\s*'([^']+)'", docs)},
+        }
+        base = "https://github.com/isyuricunha/Venaryo/releases"
+        for product, names in supported.items():
+            with self.subTest(product=product):
+                release = snapshot["latest"][product]
+                tag, version = release["tag"], release["version"]
+                self.assertRegex(version, r"^[0-9]+\.[0-9]+\.[0-9]+$")
+                self.assertRegex(
+                    tag, rf"^(venaryo-v[0-9]+\.[0-9]+\.[0-9]+\.[0-9]{{14}}-|venaryo-)"
+                         rf"{product}-v{re.escape(version)}$",
+                )
+                self.assertEqual(release["url"], f"{base}/tag/{tag}")
+                self.assertEqual(names, aliases(product))
+                self.assertEqual(set(release["assets"]), names)
+                self.assertEqual(
+                    release["assets"],
+                    {name: f"{base}/download/{tag}/{name}" for name in names},
+                )
+        tv = snapshot["latest"]["tv"]
+        tv_version = tv["version"]
+        self.assertRegex(tv_version, r"^[0-9]+\.[0-9]+\.[0-9]+$")
+        self.assertEqual(tv["tag"], f"venaryo-tv-v{tv_version}")
+        self.assertEqual(tv["url"], f"{base}/tag/{tv['tag']}")
+        tv_names = {
+            f"venaryo-webos-{tv_version}.ipk",
+            f"venaryo-tizen-{tv_version}-unsigned.wgt",
+            f"venaryo-roku-{tv_version}.zip",
+        }
+        if tuple(map(int, tv_version.split("."))) > (1, 0, 0):
+            tv_names.update(
+                f"venaryo-android-tv-{abi}-{tv_version}.apk"
+                for abi in ("arm64-v8a", "armeabi-v7a", "universal")
+            )
+            tv_names.add("android-tv-update.json")
+            self.assertNotIn("SHA256SUMS", tv["assets"])
+        elif "SHA256SUMS" in tv["assets"]:
+            tv_names.add("SHA256SUMS")  # Historical public assets remain available.
+        self.assertEqual(
+            tv["assets"],
+            {name: f"{base}/download/{tv['tag']}/{name}" for name in tv_names},
+        )
+        for product, release in snapshot["latest"].items():
+            with self.subTest(history=product):
+                history = snapshot["history"][product]
+                newest = max(history, key=lambda item: tuple(map(int, item["version"].split("."))))
+                self.assertEqual(release["tag"], newest["tag"])
+                self.assertEqual(release["version"], newest["version"])
+        page = source("packages/docs/src/app/(home)/download/page.tsx")
+        self.assertIn("import snapshot from '@/lib/releases.generated.json'", page)
+        self.assertIn("buildDownloads(snapshot)", page)
+        self.assertIn("release.assets[name] === url ? url : undefined", docs)
         self.assertNotIn("aiostreams-android-", docs)
         self.assertNotIn("aiostreams-desktop-", docs)
         self.assertNotRegex(docs, r"[.]flatpak['\"]")
