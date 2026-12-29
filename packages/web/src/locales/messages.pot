@@ -4502,6 +4502,7 @@ msgstr ""
 
 #: src/app/settings/account.tsx
 #: src/app/sign-in/page.tsx
+#: src/components/tv/sign-in.tsx
 msgid "Quick Connect"
 msgstr ""
 
@@ -5342,6 +5343,7 @@ msgid "Sign another device in as you, with the code it shows."
 msgstr ""
 
 #: src/app/sign-in/page.tsx
+#: src/components/tv/sign-in.tsx
 msgid "Sign in"
 msgstr ""
 
