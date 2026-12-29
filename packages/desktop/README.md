@@ -183,7 +183,23 @@ macOS `AIOSTREAMS_VIDEO_OUTPUT` (`mpv`, `system` or `compatibility`) overrides t
 
 Encode each value once, with `encodeURIComponent`. The Windows installer registers the scheme (a
 portable copy does not), the macOS bundle through its `Info.plist`, and the .deb and the Flatpak
-through their desktop entry.
+through their desktop entry. On Linux, Discord sign-in also hands a one-time
+code back through this scheme. Allow your browser to open Venaryo when prompted.
+Quick Connect from another signed-in device is a separate option.
+
+- **Debian/Ubuntu:** install the `.deb` with APT. Its desktop entry is indexed
+  by `desktop-file-utils`, and passes the callback URI to `venaryo-desktop`.
+- **AppImage:** keep the executable in a permanent, user-controlled directory
+  (for example, `~/Applications/`). Open it normally once. It advertises a
+  per-user callback handler only if no other app already handles
+  `aiostreams://`. Neither root access nor a desktop-integration daemon is
+  needed. Temporary/shared locations and executables writable by other users
+  are not registered. After moving the image, open it again from the new path.
+- **Multiple installations:** check `xdg-mime query default x-scheme-handler/aiostreams`.
+  If a different app owns the scheme and you want to change it, run
+  `./Venaryo.AppImage --venaryo-register-links` for that AppImage, or
+  `xdg-mime default io.github.isyuricunha.venaryo.desktop x-scheme-handler/aiostreams`
+  for the installed package. Existing choices are not silently overwritten.
 
 ## mpv config
 

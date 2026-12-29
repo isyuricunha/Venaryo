@@ -553,7 +553,7 @@ jobs:
       - name: Smoke test
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xvfb xauth
+          sudo apt-get install -y --no-install-recommends dbus-daemon desktop-file-utils libglib2.0-bin xdg-utils xvfb xauth
           ./packages/desktop/scripts/smoke-linux.sh "releases/venaryo-desktop-$CHANNEL.AppImage"
 
       - name: Verify feed and installer aliases

@@ -84,7 +84,7 @@ Version: $version
 Architecture: $(dpkg --print-architecture)
 Maintainer: Viren070 <viren070@protonmail.com>
 Installed-Size: $(du -sk --exclude=DEBIAN "$root" | cut -f1)
-Depends: $depends, ca-certificates
+Depends: $depends, ca-certificates, desktop-file-utils, xdg-utils
 Section: video
 Priority: optional
 Homepage: https://github.com/isyuricunha/Venaryo

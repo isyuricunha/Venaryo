@@ -21,3 +21,21 @@ done
 for line in "mpv option" "panicked"; do
   if grep -q "$line" "$log"; then echo "'$line' in the log" && exit 1; fi
 done
+
+# A manual launch is not proof that the browser can return to a packaged app.
+# The AppImage test uses both real desktop dispatchers in an isolated home.
+case "${1:-}" in
+  *.AppImage)
+    dbus-run-session -- xvfb-run -a python3 \
+      "$(dirname "$0")/test-linux-url-integration.py" "$1" || exit 1
+    ;;
+  venaryo-desktop)
+    # APT's desktop-file-utils trigger must have indexed the installed entry.
+    if dpkg-query -W venaryo-desktop >/dev/null 2>&1; then
+      grep -E '^x-scheme-handler/aiostreams=.*io\.github\.isyuricunha\.venaryo\.desktop;' \
+        /usr/share/applications/mimeinfo.cache >/dev/null || {
+        echo "The installed .deb did not register its callback handler" >&2; exit 1;
+      }
+    fi
+    ;;
+esac

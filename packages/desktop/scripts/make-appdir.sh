@@ -54,6 +54,6 @@ LIBVA_DRIVERS_PATH=${LIBVA_DRIVERS_PATH}:/usr/lib/x86_64-linux-gnu/dri:/usr/lib/
 GBM_BACKENDS_PATH=/lib/x86_64-linux-gnu/gbm:/lib/aarch64-linux-gnu/gbm:/lib64/gbm:/lib/gbm
 LIBGL_DRIVERS_PATH=/usr/lib/x86_64-linux-gnu/dri:/usr/lib/aarch64-linux-gnu/dri:/usr/lib64/dri:/usr/lib/dri:/lib/x86_64-linux-gnu/dri:/lib/aarch64-linux-gnu/dri:/lib64/dri:/lib/dri
 EOF
-ln -s usr/AppRun "$out/AppRun"
+install -m755 "$desktop/linux/appimage-launch.sh" "$out/AppRun"
 cp "$APPDIR/$id.desktop" "$APPDIR/$id.png" "$APPDIR/.DirIcon" "$out/"
 chown -R "$(stat -c %u:%g "$desktop")" "$out" "$desktop/target"
