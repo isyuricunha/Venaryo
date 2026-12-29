@@ -261,14 +261,29 @@ class Updater(
         var partial: File? = null
         try {
             check(activity.packageName == TvUpdateFeed.PACKAGE_ID)
-            // Releases are returned newest first. Scan bounded pages of actual
-            // release metadata, never /releases/latest (that is the server feed).
-            // The TV release publisher makes versions monotonically increasing.
+            // Scan bounded pages of actual release metadata for the independent
+            // TV group first. The TV release publisher makes versions monotonic.
             var published: TvUpdateFeed.PublishedRelease? = null
             for (number in 1..TvUpdateFeed.MAX_PAGES) {
                 val page = TvUpdateFeed.page(tvText(TvUpdateFeed.apiPage(number), TvUpdateFeed.MAX_METADATA_BYTES, true))
                 published = page.newest
                 if (published != null || page.count < TvUpdateFeed.PAGE_SIZE) break
+            }
+            if (published == null) {
+                // Other product releases may push the TV group beyond the scan.
+                // The existing cross-product index can locate its exact tag,
+                // but only the separately fetched stable TV release can prove
+                // its assets. Never treat the server's latest as an update.
+                val locator = TvUpdateFeed.indexRelease(
+                    tvText(TvUpdateFeed.INDEX_URL, TvUpdateFeed.MAX_METADATA_BYTES, true),
+                )
+                val installedVersion = requireNotNull(TvUpdateFeed.version(BuildConfig.VERSION_NAME))
+                if (locator != null && locator.version >= installedVersion) {
+                    published = TvUpdateFeed.taggedRelease(
+                        tvText(TvUpdateFeed.apiTag(locator), TvUpdateFeed.MAX_METADATA_BYTES, true),
+                        locator,
+                    )
+                }
             }
             if (published == null) return done("error", activity.getString(R.string.update_tv_feed_unavailable))
             val release = published.release

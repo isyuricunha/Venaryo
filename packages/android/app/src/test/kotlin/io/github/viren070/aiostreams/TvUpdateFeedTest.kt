@@ -59,6 +59,27 @@ class TvUpdateFeedTest {
         ))
     }
 
+    private fun indexBody(r: TvUpdateFeed.Release = release): String = """
+        <!-- venaryo-downloads:start -->
+        ### Latest downloads
+
+        | Product | Version | Published (UTC) |
+        | --- | --- | --- |
+        | [Venaryo](https://github.com/isyuricunha/Venaryo/releases/tag/venaryo-v1.28.0) | **1.28.0** | 2026-12-29 07:43 |
+        | [Venaryo TV](https://github.com/isyuricunha/Venaryo/releases/tag/${r.tag}) | **${r.version}** | 2026-12-29 07:43 |
+
+        <!-- venaryo-downloads:end -->
+
+        Original notes
+    """.trimIndent()
+
+    private fun indexMetadata(body: String = indexBody()): JsonObject = JsonObject(mapOf(
+        "tag_name" to JsonPrimitive("venaryo-v1.28.0"),
+        "draft" to JsonPrimitive(false),
+        "prerelease" to JsonPrimitive(false),
+        "body" to JsonPrimitive(body),
+    ))
+
     private fun published(raw: String = manifest().toString()) =
         requireNotNull(TvUpdateFeed.page(JsonArray(listOf(releaseMetadata(raw))).toString()).newest)
 
@@ -87,6 +108,49 @@ class TvUpdateFeedTest {
         assertEquals("https://github.com/isyuricunha/Venaryo/releases/download/venaryo-tv-v1.2.3/android-tv-update.json", page.newest.release.manifestUrl)
         assertNull(TvUpdateFeed.page("[]").newest)
         assertTrue(TvUpdateFeed.apiPage(1).startsWith("https://api.github.com/repos/isyuricunha/Venaryo/releases?"))
+    }
+
+    @Test fun boundedIndexLookupAcceptsOnlyCanonicalTvLocator() {
+        val body = indexBody()
+        val row = body.lines().single { "| [Venaryo TV]" in it }
+        val good = indexMetadata()
+        assertEquals(release, TvUpdateFeed.indexRelease(good.toString()))
+        assertEquals("https://api.github.com/repos/isyuricunha/Venaryo/releases/latest", TvUpdateFeed.INDEX_URL)
+        assertEquals("https://api.github.com/repos/isyuricunha/Venaryo/releases/tags/venaryo-tv-v1.2.3", TvUpdateFeed.apiTag(release))
+        val malformed = listOf(
+            body.replace("<!-- venaryo-downloads:start -->\n", ""),
+            body.replace("<!-- venaryo-downloads:end -->", ""),
+            "Original notes\n$body",
+            body.replace(row, "$row\n$row"),
+            body.replace(row, "$row\n<!-- venaryo-downloads:end -->extra"),
+            body.replace(row, "") + "\n$row",
+            body.replace("https://github.com/isyuricunha/Venaryo/releases/tag/venaryo-tv", "https://evil.invalid/releases/tag/venaryo-tv"),
+            body.replace("venaryo-tv-v1.2.3", "venaryo-android-v1.2.3"),
+            body.replace("**1.2.3**", "**1.2.4**"),
+            body.replace("1.2.3", "1.2.03"),
+            body.replace("venaryo-tv-v1.2.3", "venaryo-tv-v1.2.3?query=1"),
+        )
+        for (invalid in malformed) assertNull(TvUpdateFeed.indexRelease(indexMetadata(invalid).toString()))
+        assertNull(TvUpdateFeed.indexRelease(JsonObject(good - "body").toString()))
+        assertNull(TvUpdateFeed.indexRelease(JsonObject(good + ("draft" to JsonPrimitive(true))).toString()))
+        assertNull(TvUpdateFeed.indexRelease(JsonObject(good + ("prerelease" to JsonPrimitive(true))).toString()))
+    }
+
+    @Test fun indexedTagIsVerifiedAgainstActualStableCompleteTvMetadata() {
+        val good = releaseMetadata()
+        val assets = good.getValue("assets").jsonArray
+        assertEquals(release, TvUpdateFeed.taggedRelease(good.toString(), release)!!.release)
+        rejected {
+            TvUpdateFeed.taggedRelease(good.toString(), TvUpdateFeed.Release(TvUpdateFeed.Version(1, 2, 4)))
+        }
+        rejected {
+            TvUpdateFeed.taggedRelease(JsonObject(good + ("assets" to JsonArray(assets.drop(4)))).toString(), release)
+        }
+        assertNull(TvUpdateFeed.taggedRelease(JsonObject(good + ("prerelease" to JsonPrimitive(true))).toString(), release))
+        val legacy = TvUpdateFeed.Release(TvUpdateFeed.Version(1, 0, 0))
+        val nativeOnly = JsonObject(releaseMetadata(r = legacy) + ("assets" to JsonArray(assets.drop(4))))
+        assertEquals(legacy, TvUpdateFeed.indexRelease(indexMetadata(indexBody(legacy)).toString()))
+        assertNull(TvUpdateFeed.taggedRelease(nativeOnly.toString(), legacy))
     }
 
     @Test fun pickDevicePreferredArmsAndExactImmutableNames() {

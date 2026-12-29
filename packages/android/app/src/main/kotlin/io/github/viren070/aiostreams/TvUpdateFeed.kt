@@ -6,6 +6,7 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonArray
@@ -23,6 +24,11 @@ internal object TvUpdateFeed {
     const val MAX_MANIFEST_BYTES = 65536L
     const val MAX_APK_BYTES = 250L * 1024L * 1024L
     private const val RELEASES = "https://github.com/isyuricunha/Venaryo/releases/download"
+    private const val API_RELEASES = "https://api.github.com/repos/isyuricunha/Venaryo/releases"
+    private const val RELEASE_TAGS = "https://github.com/isyuricunha/Venaryo/releases/tag"
+    private const val INDEX_START = "<!-- venaryo-downloads:start -->"
+    private const val INDEX_END = "<!-- venaryo-downloads:end -->"
+    const val INDEX_URL = "$API_RELEASES/latest"
     private val assetHosts = setOf(
         "github.com", "release-assets.githubusercontent.com",
         "objects.githubusercontent.com", "github-releases.githubusercontent.com",
@@ -94,24 +100,73 @@ internal object TvUpdateFeed {
 
     fun apiPage(page: Int): String {
         require(page in 1..MAX_PAGES)
-        return "https://api.github.com/repos/isyuricunha/Venaryo/releases?per_page=$PAGE_SIZE&page=$page"
+        return "$API_RELEASES?per_page=$PAGE_SIZE&page=$page"
     }
 
+    private fun releaseFromTag(tag: String): Release? =
+        version(tag.removePrefix("venaryo-tv-v"))?.let(::Release)?.takeIf {
+            it.tag == tag && it.version.major >= 1
+        }
+
+    fun apiTag(release: Release): String {
+        require(releaseFromTag(release.tag) == release)
+        return "$API_RELEASES/tags/${release.tag}"
+    }
+
+    /**
+     * The existing release-index job writes a canonical download table into
+     * latest product release notes. It is only a locator if the independent TV
+     * scan finds no eligible release. No version or APK proof comes from it.
+     */
+    fun indexRelease(raw: String): Release? {
+        val obj = Json.parseToJsonElement(raw).jsonObject
+        if (!stable(obj)) return null
+        val body = obj["body"]?.jsonPrimitive?.takeIf { it.isString }?.content ?: return null
+        val endMarker = "\n$INDEX_END\n"
+        val end = body.indexOf(endMarker)
+        if (!body.startsWith("$INDEX_START\n") || end <= INDEX_START.length ||
+            body.lastIndexOf(INDEX_START) != 0 ||
+            body.indexOf(INDEX_END) != end + 1 || body.lastIndexOf(INDEX_END) != end + 1
+        ) return null
+        val lines = body.substring(INDEX_START.length + 1, end).lines()
+        val header = listOf(
+            "### Latest downloads", "",
+            "| Product | Version | Published (UTC) |", "| --- | --- | --- |",
+        )
+        if (lines.take(header.size) != header || lines.lastOrNull() != "") return null
+        val row = lines.drop(header.size).dropLast(1).filter { "Venaryo TV" in it }.singleOrNull()
+            ?: return null
+        val match = Regex(
+            """\| \[Venaryo TV\]\(${Regex.escape(RELEASE_TAGS)}/(venaryo-tv-v[0-9]+\.[0-9]+\.[0-9]+)\) \| \*\*([0-9]+\.[0-9]+\.[0-9]+)\*\* \| [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} \|""",
+        ).matchEntire(row) ?: return null
+        val release = releaseFromTag(match.groupValues[1]) ?: return null
+        return release.takeIf { it.version.toString() == match.groupValues[2] }
+    }
+
+    /** Fetching by the selected tag must return that exact eligible stable group. */
+    fun taggedRelease(raw: String, requested: Release): PublishedRelease? {
+        val obj = Json.parseToJsonElement(raw).jsonObject
+        require(obj.string("tag_name") == requested.tag)
+        return select(listOf(obj)).newest
+    }
+
+    private fun stable(obj: JsonObject): Boolean =
+        obj["draft"]?.jsonPrimitive?.booleanOrNull == false &&
+            obj["prerelease"]?.jsonPrimitive?.booleanOrNull == false &&
+            obj["draft"]?.jsonPrimitive?.isString == false &&
+            obj["prerelease"]?.jsonPrimitive?.isString == false
+
     /** Only genuinely native-only historical groups may omit the Android TV manifest. */
-    fun page(raw: String): Page {
-        val entries = Json.parseToJsonElement(raw).jsonArray
+    fun page(raw: String): Page = select(Json.parseToJsonElement(raw).jsonArray)
+
+    private fun select(entries: List<JsonElement>): Page {
         require(entries.size <= PAGE_SIZE)
         val candidates = entries.mapNotNull { element ->
             val obj = element.jsonObject
-            if (obj["draft"]?.jsonPrimitive?.booleanOrNull != false ||
-                obj["prerelease"]?.jsonPrimitive?.booleanOrNull != false ||
-                obj["draft"]?.jsonPrimitive?.isString == true ||
-                obj["prerelease"]?.jsonPrimitive?.isString == true
-            ) return@mapNotNull null
-            val tag = obj["tag_name"]?.jsonPrimitive?.content ?: return@mapNotNull null
-            val release = version(tag.removePrefix("venaryo-tv-v"))?.let(::Release)
+            if (!stable(obj)) return@mapNotNull null
+            val tag = obj["tag_name"]?.jsonPrimitive?.takeIf { it.isString }?.content
                 ?: return@mapNotNull null
-            if (tag != release.tag || release.version.major < 1) return@mapNotNull null
+            val release = releaseFromTag(tag) ?: return@mapNotNull null
             // Only the published native-only 1.0.0 generation can be skipped.
             // A newer group with no Android assets is still an eligible group:
             // selecting it below makes missing metadata fail closed rather than
