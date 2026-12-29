@@ -113,6 +113,8 @@ let session: {
   client: JellyfinClient;
   userId: string;
   everyoneId?: string;
+  /** Explicit choices since this session began cannot be overwritten by its initial GET. */
+  changedOptIns: Set<string>;
 } | null = null;
 let generation = 0;
 
@@ -206,7 +208,8 @@ export function syncPreferences(
   everyoneId?: string
 ): () => void {
   const mine = ++generation;
-  session = { client, userId, everyoneId };
+  const changedOptIns = new Set<string>();
+  session = { client, userId, everyoneId, changedOptIns };
   const folded = storage.get<unknown>(movedKey(userId));
   const older = Object.fromEntries(
     Object.entries(fromDevice()).filter(
@@ -242,7 +245,14 @@ export function syncPreferences(
       }
       if (remote.CustomPrefs?.[SAVED_MARK]) {
         const theirs = known(remote.CustomPrefs);
-        publish({ ...older, ...theirs });
+        const next = { ...older, ...theirs };
+        // Even removal of an opt-in is a choice. A GET sent before the user
+        // changed it must never restore permission to send review text.
+        for (const key of changedOptIns) {
+          if (current[key] === '1') next[key] = '1';
+          else delete next[key];
+        }
+        publish(next);
         if (Object.keys(older).some((key) => !(key in theirs))) push(current);
       } else if (Object.keys(current).length) push(current);
       else announce();
@@ -323,6 +333,7 @@ function flushPush() {
 }
 
 function update(key: string, value: string | undefined) {
+  if (PROFILE_OPT_INS.has(key)) session?.changedOptIns.add(key);
   const was = moved.get(key)?.was;
   if (was) forget(was);
   const next = { ...current };

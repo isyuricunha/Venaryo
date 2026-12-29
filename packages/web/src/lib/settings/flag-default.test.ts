@@ -102,3 +102,69 @@ test('the same user ID on a different server never bootstraps an external opt-in
     else Reflect.deleteProperty(globalThis, 'localStorage');
   }
 });
+
+test('a stale initial preference GET cannot restore an explicitly withdrawn opt-in or erase a new opt-in', async () => {
+  const values = new Map<string, string>();
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (k: string) => values.get(k) ?? null,
+      setItem: (k: string, v: string) => values.set(k, v),
+      removeItem: (k: string) => values.delete(k),
+    },
+  });
+  const setting = profileOptIn('fixtureReviewTranslation');
+  const reviews = profileOptIn('fixtureReviews');
+  let answer!: (value: { CustomPrefs: Record<string, string> }) => void;
+  let posted!: (prefs: Record<string, string>) => void;
+  const reply = new Promise<{ CustomPrefs: Record<string, string> }>(
+    (resolve) => {
+      answer = resolve;
+    }
+  );
+  const saved = new Promise<Record<string, string>>((resolve) => {
+    posted = resolve;
+  });
+  const client = {
+    base: 'https://lagging.example',
+    get: () => reply,
+    post: async (
+      _path: string,
+      body: { CustomPrefs: Record<string, string> }
+    ) => posted(body.CustomPrefs),
+  };
+  values.set(
+    'venaryo-profile-opt-ins:' + JSON.stringify([client.base, 'profile']),
+    JSON.stringify({ fixtureReviewTranslation: '1' })
+  );
+  const leave = syncPreferences(
+    client as unknown as Parameters<typeof syncPreferences>[0],
+    'profile'
+  );
+  try {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(setting.read(), true);
+    assert.equal(reviews.read(), false);
+    setting.write(false);
+    reviews.write(true);
+    // Delay the initial response until after our explicit changes are saved.
+    assert.deepEqual(await saved, { fixtureReviews: '1', saved: '1' });
+    answer({ CustomPrefs: { saved: '1', fixtureReviewTranslation: '1' } });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(setting.read(), false);
+    assert.equal(reviews.read(), true);
+    assert.deepEqual(
+      JSON.parse(
+        values.get(
+          'venaryo-profile-opt-ins:' + JSON.stringify([client.base, 'profile'])
+        )!
+      ),
+      { fixtureReviews: '1' }
+    );
+  } finally {
+    leave();
+    if (before) Object.defineProperty(globalThis, 'localStorage', before);
+    else Reflect.deleteProperty(globalThis, 'localStorage');
+  }
+});
