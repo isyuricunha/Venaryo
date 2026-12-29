@@ -48,7 +48,7 @@ jobs:
         run: node --test packages/smart-tv/tests/*.test.mjs
       - name: Validate TV playback-session and authentication contracts
         working-directory: packages/web
-        run: node --import tsx --test src/lib/hosts/tizen/avplay-session.test.ts src/lib/jellyfin/app-auth.test.ts src/lib/jellyfin/password-login.test.ts
+        run: node --import tsx --test licenses-plugin.test.ts src/lib/hosts/tizen/avplay-session.test.ts src/lib/jellyfin/app-auth.test.ts src/lib/jellyfin/password-login.test.ts
       - name: Build the TV payload once for both packagers
         env:
           VENARYO_TV_BUILD: '1'

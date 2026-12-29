@@ -72,6 +72,7 @@ for (const file of [
 ])
   ownership(file, allWeb);
 ownership('packages/web/scripts/smart-tv-signin.mjs', ['webos', 'tizen']);
+ownership('packages/web/licenses-plugin.test.ts', ['webos', 'tizen']);
 ownership('packages/web/src/lib/hosts/tizen/avplay-session.test.ts', ['tizen']);
 ownership('packages/web/src/lib/hosts/webos/service.test.ts', ['webos']);
 ownership('demo/package-lock.json', ['webos', 'tizen']);

@@ -293,6 +293,7 @@ function tvOwns(scope, file) {
     sharedWebSource(file) ||
     [
       'packages/web/scripts/smart-tv-signin.mjs',
+      'packages/web/licenses-plugin.test.ts',
       'packages/web/src/lib/jellyfin/app-auth.test.ts',
       'packages/web/src/lib/jellyfin/password-login.test.ts',
       'demo/package.json',
