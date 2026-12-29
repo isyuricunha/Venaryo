@@ -1,4 +1,4 @@
-﻿import { Headers } from 'undici';
+﻿import { Headers, type Response } from 'undici';
 import {
   appConfig,
   Cache,
@@ -10,8 +10,47 @@ import { deduplicateTitles, Metadata, MetadataTitle } from './utils.js';
 import { iso31661ToIso6391 } from '../utils/languages.js';
 import { normaliseCountryCode } from '../utils/countries.js';
 import { z } from 'zod';
+import { readBodyCapped } from '../utils/http/safe-fetch.js';
 
 export type TMDBIdType = 'imdb_id' | 'tmdb_id' | 'tvdb_id';
+
+/** Preserve an upstream's retry instructions when resolving a public title ID. */
+export class TMDBLookupHttpError extends Error {
+  constructor(
+    public readonly status: number,
+    public readonly retryAfter: string | null,
+    statusText: string
+  ) {
+    super(`${status} - ${statusText}`);
+    this.name = 'TMDBLookupHttpError';
+  }
+}
+
+// The lookup feed includes full movie/show records; release dates may cover
+// hundreds of entries worldwide. Bound decompressed bytes before parsing.
+const FIND_RESPONSE_LIMIT = 512 * 1024;
+const RELEASE_DATES_RESPONSE_LIMIT = 1024 * 1024;
+
+async function readLookupJson(
+  response: Response,
+  maxBytes: number
+): Promise<unknown> {
+  try {
+    if (!response.ok) {
+      throw new TMDBLookupHttpError(
+        response.status,
+        response.headers.get('retry-after'),
+        response.statusText
+      );
+    }
+    const body = await readBodyCapped(response, maxBytes);
+    return JSON.parse(new TextDecoder().decode(body));
+  } finally {
+    // An oversized declared length or error status can fail before a reader
+    // is opened. Always release that unused body as well.
+    await response.body?.cancel().catch(() => {});
+  }
+}
 
 // interface ExternalId {
 //   type: ExternalIdType;
@@ -384,11 +423,9 @@ export class TMDBMetadata {
       headers: this.getHeaders(),
     });
 
-    if (!response.ok) {
-      throw new Error(`${response.status} - ${response.statusText}`);
-    }
-
-    const data = FindResultsSchema.parse(await response.json());
+    const data = FindResultsSchema.parse(
+      await readLookupJson(response, FIND_RESPONSE_LIMIT)
+    );
     const results =
       parsedId.mediaType === 'movie' ? data.movie_results : data.tv_results;
     const meta = results[0];
@@ -693,11 +730,9 @@ export class TMDBMetadata {
       timeout: 5000,
       headers: this.getHeaders(),
     });
-    if (!response.ok) {
-      throw new Error(`Failed to fetch release dates: ${response.statusText}`);
-    }
-    const json = await response.json();
-    const data = ReleaseDatesResponseSchema.parse(json);
+    const data = ReleaseDatesResponseSchema.parse(
+      await readLookupJson(response, RELEASE_DATES_RESPONSE_LIMIT)
+    );
     if (data.id !== tmdbId) throw new Error('TMDB returned a different movie');
     return data.results.flatMap((result) => result.release_dates);
   }

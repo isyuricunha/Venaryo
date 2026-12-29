@@ -59,6 +59,7 @@ export { MEDIA_INFO_PROBE_PATHS } from './config/schema/media-info.js';
 export { sharedRows, type SharedRow } from './media-info/remote.js';
 export { SceneMappingDataset } from './metadata/scene-mappings.js';
 export { IdMappingDataset } from './metadata/id-mappings.js';
+export { TMDBLookupHttpError } from './metadata/tmdb.js';
 export {
   TorBoxSearchAddon,
   GDriveAddon,

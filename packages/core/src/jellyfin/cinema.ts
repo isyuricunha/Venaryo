@@ -20,7 +20,7 @@ const schedules = Cache.getInstance<string, CinemaSchedule>(
   4096,
   'memory'
 );
-const aliases = Cache.getInstance<string, string>(
+const aliases = Cache.getInstance<string, string | null>(
   'cinema-aliases',
   4096,
   'memory'
@@ -49,11 +49,18 @@ async function movieId(tmdb: TMDBMetadata, id: string) {
   }).tmdbId;
   if (mapped) return String(mapped);
   const cached = await aliases.get(id);
-  if (cached !== undefined) return cached;
+  if (cached !== undefined) return cached ?? undefined;
   return loadOnce(pendingIds, id, async () => {
     const parsed = IdParser.parse(id, 'movie');
     if (!parsed) return undefined;
-    const canonical = await tmdb.convertToTmdbId(parsed);
+    const canonical = await tmdb.findTmdbId(parsed);
+    if (canonical === undefined) {
+      // A valid empty lookup need not hit TMDB again on every card mount.
+      // Keep it inconclusive on the wire and expire it quickly; new mappings
+      // may appear later. Actual upstream errors never populate this cache.
+      await aliases.set(id, null, 300);
+      return undefined;
+    }
     if (!idPattern.test(canonical)) return undefined;
     await aliases.set(id, canonical, 12 * 3600);
     return canonical;
