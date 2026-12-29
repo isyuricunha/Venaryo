@@ -1514,6 +1514,10 @@ msgstr "Não foi possível salvar a fila de downloads"
 msgid "Could not save your read status. Try again."
 msgstr "Não foi possível marcar como lido. Tente novamente."
 
+#: src/app/sign-in/page.tsx
+msgid "Could not start Discord sign-in on this device. Try another sign-in method."
+msgstr "Não foi possível iniciar o login pelo Discord neste dispositivo. Tente outra forma de entrar."
+
 #: src/features/party/not-in-party.tsx
 msgid "Could not start a party"
 msgstr "Não foi possível iniciar uma sessão em grupo"
@@ -5317,7 +5321,7 @@ msgstr "Sessão encerrada com sucesso"
 
 #: src/app.tsx
 msgid "Signing in from the browser did not finish"
-msgstr ""
+msgstr "Não foi possível concluir o login pelo navegador."
 
 #: src/app/settings/subtitles.tsx
 #: src/lib/playback/controller.ts
@@ -6109,7 +6113,7 @@ msgstr "O servidor está ocupado. Tente de novo em instantes."
 
 #: src/app.tsx
 msgid "The sign-in link has expired. Try again."
-msgstr ""
+msgstr "O link de login expirou. Tente novamente."
 
 #: src/lib/downloads/index.ts
 msgid "The source denied access (HTTP 403)"

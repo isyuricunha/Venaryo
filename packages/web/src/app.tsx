@@ -45,7 +45,11 @@ import { ShellSetup, shellHost, useShellLinks } from './lib/hosts/shell';
 import { stopDeviceNotices } from './lib/hosts/shell/device-notices';
 import { parseAppLink } from './lib/app-links';
 import { saveCredentials } from './lib/jellyfin/credentials';
-import { clearAppVerifier, takeAppVerifier } from './lib/jellyfin/app-auth';
+import {
+  appServerOrigin,
+  clearAppVerifier,
+  takeAppVerifier,
+} from './lib/jellyfin/app-auth';
 import { playInPlace } from './lib/playback/session';
 import { party } from './lib/party/party';
 import { toast } from 'sonner';
@@ -216,6 +220,8 @@ function Standalone() {
             `${link.server.replace(/\/+$/, '')}/api/v1/auth/app/exchange`,
             {
               method: 'POST',
+              credentials: 'omit',
+              redirect: 'error',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ code: link.code, verifier }),
             }
@@ -232,6 +238,17 @@ function Standalone() {
           };
           // The base the token was issued for, so the credentials are found again.
           const target = result.base || result.server || link.server;
+          if (
+            appServerOrigin(target) !== appServerOrigin(link.server) ||
+            typeof result.token !== 'string' ||
+            !result.token ||
+            typeof result.userId !== 'string' ||
+            !result.userId ||
+            typeof result.serverId !== 'string' ||
+            !result.serverId
+          )
+            throw new Error('Invalid app sign-in result');
+          if (!clearAppVerifier(link.server, verifier)) return;
           const base = target;
           // The sign-in names the server the token belongs to, so enter that one
           // rather than offering to add it.
@@ -247,7 +264,6 @@ function Standalone() {
             userId: result.userId,
             discordAlias: result.alias ?? link.alias,
           });
-          clearAppVerifier();
           return choose(server);
         } catch {
           toast.error(t`Signing in from the browser did not finish`);

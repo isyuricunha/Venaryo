@@ -10,7 +10,12 @@ import { PasswordInput } from '@aiostreams/ui/password-input';
 import { cn } from '@aiostreams/ui/core/styling';
 import { LoadingOverlay, LoadingSpinner } from '@aiostreams/ui/loading-spinner';
 import { UserAvatar } from '@/components/user-avatar';
-import { beginAppSignIn } from '@/lib/jellyfin/app-auth';
+import { currentHost } from '@/lib/hosts';
+import {
+  appClient,
+  beginAppSignIn,
+  discordSignInUrl,
+} from '@/lib/jellyfin/app-auth';
 import { BrandLogo } from '@/components/brand-logo';
 import {
   ConnectionError,
@@ -255,30 +260,38 @@ export function SignInPage({
   const [busy, setBusy] = React.useState(false);
   // Set once the server has taken the password and wants a PIN as well.
   const [pin, setPin] = React.useState<string | null>(null);
-  // The Discord sign-in goes to the server, not to this page's own origin,
-  // and an app adds the PKCE challenge its link will answer.
-  const [discordHref, setDiscordHref] = React.useState<string | null>(null);
-  React.useEffect(() => {
-    let alive = true;
-    void (async () => {
-      const handoff = await beginAppSignIn(base);
-      if (!alive) return;
-      const origin = new URL(base, window.location.href).origin;
-      const params = new URLSearchParams({
-        next: window.location.pathname,
-      });
-      if (handoff) {
-        params.set('client', handoff.client);
-        params.set('code_challenge', handoff.challenge);
-      }
-      setDiscordHref(
-        `${origin}/api/v1/auth/discord/start?${params.toString()}`
+  const discordAttempt = React.useRef<AbortController | null>(null);
+  React.useEffect(
+    () => () => {
+      discordAttempt.current?.abort();
+      discordAttempt.current = null;
+    },
+    [base]
+  );
+  const nativeClient = appClient(currentHost().name);
+  const discordButtonClass =
+    'flex w-full items-center justify-center gap-2 rounded-full border border-[--muted] px-4 py-2 text-sm';
+  const startDiscord = async () => {
+    if (!nativeClient || discordAttempt.current) return;
+    const attempt = new AbortController();
+    discordAttempt.current = attempt;
+    try {
+      const url = await beginAppSignIn(
+        base,
+        window.location.pathname,
+        nativeClient,
+        attempt.signal
       );
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [base]);
+      if (url && !attempt.signal.aborted) window.location.assign(url);
+    } catch {
+      if (!attempt.signal.aborted)
+        setError(
+          t`Could not start Discord sign-in on this device. Try another sign-in method.`
+        );
+    } finally {
+      if (discordAttempt.current === attempt) discordAttempt.current = null;
+    }
+  };
   const [scope, shake] = useShake<HTMLFormElement>();
 
   const submit = async (e: React.FormEvent) => {
@@ -379,16 +392,25 @@ export function SignInPage({
           >
             <Trans>Sign in</Trans>
           </Button>
-          {/* Discord sign-in, only when the server enables it. The callback
-              lands back on this address with the token in the fragment. */}
           {info.features.discordSignIn ? (
-            <a
-              href={discordHref ?? undefined}
-              data-ui="discord-sign-in"
-              className="flex w-full items-center justify-center gap-2 rounded-full border border-[--muted] px-4 py-2 text-sm"
-            >
-              <Trans>Sign in with Discord</Trans>
-            </a>
+            nativeClient ? (
+              <button
+                type="button"
+                onClick={() => void startDiscord()}
+                data-ui="discord-sign-in"
+                className={discordButtonClass}
+              >
+                <Trans>Sign in with Discord</Trans>
+              </button>
+            ) : (
+              <a
+                href={discordSignInUrl(base, window.location.pathname)}
+                data-ui="discord-sign-in"
+                className={discordButtonClass}
+              >
+                <Trans>Sign in with Discord</Trans>
+              </a>
+            )
           ) : null}
           <LinkRow
             links={[

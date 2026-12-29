@@ -1,33 +1,18 @@
-import { currentHost } from '@/lib/hosts';
-import { storage } from '@/lib/storage';
+import { storage } from '../storage';
 
-/*
- * Discord sign-in from a bundled app.
- *
- * The app's interface runs from a local origin, so the browser sign-in can
- * never leave a cookie here. The callback hands back a one-time code through
- * `aiostreams://`, and the code only redeems with the verifier kept below:
- * the verifier never leaves this device, so another app claiming the scheme
- * cannot use the code it intercepts (RFC 8252 §8.1, RFC 7636).
- */
+/** The bundled app's interface has no access to the system browser's cookie. */
+export type AppClient = 'android' | 'desktop';
 
 const KEY = 'aiostreams-app-auth';
-
-/** A sign-in is short; a verifier kept longer only waits to be replayed. */
 const TTL_MS = 10 * 60_000;
 
 interface Pending {
   verifier: string;
-  challenge: string;
   base: string;
   at: number;
 }
 
-/** The bundled app this page runs in, if any. */
-export function appClient(): 'android' | 'desktop' | null {
-  // The host a native player brings is named after it, not after the app, so
-  // match the family rather than one exact name.
-  const name = currentHost().name;
+export function appClient(name: string): AppClient | null {
   if (name.startsWith('android')) return 'android';
   if (name.includes('desktop')) return 'desktop';
   return null;
@@ -39,53 +24,88 @@ function base64url(bytes: Uint8Array): string {
   return btoa(text).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-function origin(url: string): string {
+export function appServerOrigin(address: string): string | null {
   try {
-    return new URL(url).origin;
+    const url = new URL(address);
+    return (url.protocol === 'https:' || url.protocol === 'http:') &&
+      !url.username &&
+      !url.password
+      ? url.origin
+      : null;
   } catch {
-    return url.replace(/\/+$/, '');
+    return null;
   }
+}
+
+export function discordSignInUrl(
+  base: string,
+  next: string,
+  handoff?: { client: AppClient; challenge: string }
+): string {
+  const origin = appServerOrigin(base);
+  if (!origin) throw new Error('Invalid sign-in server');
+  const url = new URL('/api/v1/auth/discord/start', origin);
+  url.searchParams.set('next', next);
+  if (handoff) {
+    url.searchParams.set('client', handoff.client);
+    url.searchParams.set('code_challenge', handoff.challenge);
+  }
+  return url.href;
 }
 
 /**
- * Registers the verifier for a sign-in that finishes in the browser, and
- * returns what the server needs: which app, and the S256 challenge.
+ * Called only for an explicit sign-in. Merely rendering the login screen on
+ * cold start must not replace the verifier for a callback already in flight.
+ * The system browser only receives its S256 challenge (RFC 7636).
  */
 export async function beginAppSignIn(
-  base: string
-): Promise<{ client: 'android' | 'desktop'; challenge: string } | null> {
-  const client = appClient();
-  if (!client || !globalThis.crypto?.subtle) return null;
-  const bytes = crypto.getRandomValues(new Uint8Array(32));
-  const verifier = base64url(bytes);
-  const digest = await crypto.subtle.digest(
+  base: string,
+  next: string,
+  client: AppClient,
+  signal: AbortSignal
+): Promise<string | null> {
+  const origin = appServerOrigin(base);
+  const api = globalThis.crypto;
+  if (!origin || !api?.subtle) throw new Error('App sign-in unavailable');
+  const verifier = base64url(api.getRandomValues(new Uint8Array(32)));
+  const digest = await api.subtle.digest(
     'SHA-256',
     new TextEncoder().encode(verifier)
   );
-  const challenge = base64url(new Uint8Array(digest));
+  // A server change or an unmount before preparation finished cancels this click.
+  if (signal.aborted) return null;
+  const url = discordSignInUrl(origin, next, {
+    client,
+    challenge: base64url(new Uint8Array(digest)),
+  });
   storage.set(KEY, {
     verifier,
-    challenge,
-    base: origin(base),
+    base: origin,
     at: Date.now(),
   } satisfies Pending);
-  return { client, challenge };
+  // Storage may be denied by the WebView. Never send the user to the browser
+  // if our own app cannot finish the exchange on return.
+  if (takeAppVerifier(origin) !== verifier)
+    throw new Error('App sign-in unavailable');
+  return url;
 }
 
-/** The verifier for the sign-in this link answers, if it is still fresh. */
+/** The verifier for this origin only, until the user starts over or it expires. */
 export function takeAppVerifier(server: string): string | null {
   const pending = storage.get<Pending>(KEY);
   if (!pending || typeof pending.verifier !== 'string') return null;
-  if (pending.base !== origin(server)) return null;
-  if (!(Date.now() - pending.at < TTL_MS)) {
+  if (pending.base !== appServerOrigin(server)) return null;
+  const age = Date.now() - pending.at;
+  if (!(age >= 0 && age < TTL_MS)) {
     storage.remove(KEY);
     return null;
   }
-  // Kept until the exchange succeeds: a failed attempt must not burn it.
   return pending.verifier;
 }
 
-/** Forgets the verifier once the exchange has succeeded. */
-export function clearAppVerifier(): void {
+/** Never consume a different attempt that started during a slower exchange. */
+export function clearAppVerifier(server: string, verifier: string): boolean {
+  if (takeAppVerifier(server) !== verifier) return false;
   storage.remove(KEY);
+  return true;
 }
