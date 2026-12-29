@@ -3,7 +3,7 @@ name: Venaryo release index
 on:
   # Publications using GITHUB_TOKEN do not trigger a release event.
   workflow_run:
-    workflows: [Venaryo release, Android Release, Desktop Release]
+    workflows: [Venaryo release, Android Release, Desktop Release, Venaryo TV Release]
     types: [completed]
   release:
     types: [published]

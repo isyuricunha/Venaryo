@@ -302,7 +302,27 @@ function tvOwns(scope, file) {
   );
 }
 
+// Only inputs shipped in the grouped TV release may allocate a new version.
+function tvReleaseOwns(file) {
+  if (
+    releaseInfrastructure.has(file) ||
+    documentationOnly(file) ||
+    /\.mdx?$/i.test(file) ||
+    typedTestOnly(file)
+  )
+    return false;
+  if (/^packages\/roku\//.test(file))
+    return !/^packages\/roku\/(?:tests|tools\/validation)\//.test(file);
+  if (/^packages\/smart-tv\//.test(file))
+    return (
+      !/^packages\/smart-tv\/tests\//.test(file) &&
+      file !== 'packages/smart-tv/web-app.lock'
+    );
+  return sharedWebSource(file);
+}
+
 export function owns(scope, file) {
+  if (scope === 'tv-release') return tvReleaseOwns(file);
   if (['webos', 'tizen', 'roku'].includes(scope)) return tvOwns(scope, file);
   if (
     ![
@@ -621,6 +641,7 @@ export function changed(scope, before, after, cwd) {
       'android',
       'webos',
       'tizen',
+      'tv-release',
     ].includes(scope)
   )
     files = files.filter(
@@ -629,7 +650,7 @@ export function changed(scope, before, after, cwd) {
         !sourceCatalogMetadataOnly(file, before, after, cwd)
     );
   if (
-    ['webos', 'tizen'].includes(scope) &&
+    ['webos', 'tizen', 'tv-release'].includes(scope) &&
     sharedDependencyChange(files, before, after, cwd, 'tv')
   )
     return true;

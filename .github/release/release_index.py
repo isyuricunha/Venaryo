@@ -11,6 +11,7 @@ PRODUCTS = {
     "desktop": "Venaryo Desktop",
     "android": "Venaryo Android",
 }
+TV_TAG = re.compile(r"venaryo-tv-v([0-9]+\.[0-9]+\.[0-9]+)")
 TAG = re.compile(
     r"(?:venaryo-(?=android-v0\.1\.25$)|venaryo-v[0-9]+\.[0-9]+\.[0-9]+\.[0-9]{14}-(?=desktop|android))?"
     r"(venaryo|desktop|android)-v([0-9]+\.[0-9]+\.[0-9]+)"
@@ -32,19 +33,20 @@ def changes(releases):
     stable = []
     for release in releases:
         match = TAG.fullmatch(release["tag_name"])
+        tv = TV_TAG.fullmatch(release["tag_name"])
         if (
-            match
+            (match or tv)
             and not release["draft"]
             and not release["prerelease"]
             and release["published_at"]
         ):
-            stable.append((release, *match.groups()))
+            stable.append((release, *(match.groups() if match else ("tv", tv[1]))))
 
     stable.sort(key=lambda row: (row[0]["published_at"], row[0]["id"]), reverse=True)
     latest = {}
     for release, product, version in stable:
         latest.setdefault(product, (release, version))
-    if latest.keys() != PRODUCTS.keys():
+    if not PRODUCTS.keys() <= latest.keys():
         raise ValueError("Missing a stable product release")
 
     lines = [
@@ -57,7 +59,8 @@ def changes(releases):
     for product, (release, version) in latest.items():
         url = f"https://github.com/{REPO}/releases/tag/{release['tag_name']}"
         date = release["published_at"][:16].replace("T", " ")
-        lines.append(f"| [{PRODUCTS[product]}]({url}) | **{version}** | {date} |")
+        label = (PRODUCTS | {"tv": "Venaryo TV"})[product]
+        lines.append(f"| [{label}]({url}) | **{version}** | {date} |")
     block = "\n".join([*lines, "", END, "", ""])
 
     for release, product, _ in stable:

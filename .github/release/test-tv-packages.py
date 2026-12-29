@@ -67,7 +67,7 @@ class Packages(unittest.TestCase):
         self.assertEqual(names, {"venaryo-webos-0.1.0.ipk", "venaryo-tizen-0.1.0-unsigned.wgt", "venaryo-roku-0.1.0.zip"})
 
     def test_invalid_versions_and_raw_manifests(self):
-        for bad in ["01.1.0", "1.2", "1.0.0-beta", "1.0.0+foo", "1.0.0\n", "1.1.٣", "v1.0.0", True]:
+        for bad in ["256.0.0", "0.256.0", "0.0.65536", "01.1.0", "1.2", "1.0.0-beta", "1.0.0+foo", "1.0.0\n", "1.1.٣", "v1.0.0", True]:
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 tv.semver(bad)
         for bad in [MANIFEST + "major_version=3\n", MANIFEST.replace("0\n", "0 \n", 1), MANIFEST.replace("build_version=", "other=")]:
@@ -101,9 +101,11 @@ class Packages(unittest.TestCase):
 
     def fake(self):
         folder = self.root / "upload"
-        expected = tv.stage("roku", folder, self.root)
-        sha, tag = self.sha, "venaryo-roku-v" + V
-        state = {"tip": sha, "refs": {}, "releases": [], "writes": [], "uploads": [], "expected": expected}
+        for platform in tv.PLATFORMS:
+            tv.stage(platform, folder / platform, self.root)
+        expected = tv.group_assets(V, folder, self.root / "expected")
+        sha, tag = self.sha, tv.PREFIX + V
+        state = {"tip": sha, "ancestor": True, "refs": {}, "releases": [], "writes": [], "uploads": [], "expected": expected}
         def release():
             return state["releases"][0]
         def api(endpoint, *args):
@@ -111,6 +113,8 @@ class Packages(unittest.TestCase):
                 return [{"ref": "refs/tags/" + name, "object": {"sha": commit, "type": "commit"}} for name, commit in state["refs"].items()]
             if endpoint == "git/ref/heads/Venaryo":
                 return {"object": {"sha": state["tip"]}}
+            if endpoint.startswith("compare/"):
+                return {"status": "ahead" if state["ancestor"] else "diverged", "merge_base_commit": {"sha": sha if state["ancestor"] else "2"*40}}
             if endpoint.startswith("releases?"):
                 self.assertEqual(args, ("--paginate", "--slurp"))
                 other = {"tag_name": "venaryo-v1.2.3"}
@@ -128,7 +132,7 @@ class Packages(unittest.TestCase):
             if endpoint == "releases":
                 self.assertFalse(state["releases"])
                 self.assertIn("draft=true", args)
-                state["releases"].append({"tag_name": tag, "target_commitish": sha, "name": "Venaryo for Roku " + V,
+                state["releases"].append({"tag_name": tag, "target_commitish": sha, "name": "Venaryo TV " + V,
                                           "body": next(a[5:] for a in args if a.startswith("body=")),
                                           "draft": True, "prerelease": False, "id": 13, "assets": []})
             elif endpoint == "releases/13":
@@ -148,27 +152,37 @@ class Packages(unittest.TestCase):
                 release()["assets"].append({"name": name, "size": size, "digest": digest, "state": "uploaded"})
             return ""
         env = dict(GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF="refs/heads/Venaryo", GITHUB_REPOSITORY=tv.REPO,
-                   GITHUB_REPOSITORY_ID="1486835197", GITHUB_SHA=sha, GITHUB_RUN_ID="22", TV_ARTIFACT_ID="33")
-        def publish(**overrides):
+                   GITHUB_REPOSITORY_ID="1486835197", GITHUB_SHA=sha, GITHUB_RUN_ID="22")
+        counter = 0
+        def publish(ids=("33","34","35"), **overrides):
+            nonlocal counter
+            counter += 1
             with patch.dict(os.environ, {**env, **overrides}), patch.object(tv, "api", api), patch.object(tv, "gh", gh):
-                tv.publish("roku", V, folder, self.root)
-        def select(candidate="44", **overrides):
+                tv.publish(V, folder, self.root / f"promoted-{counter}", ids, self.root)
+        def select(ids=("44","45","46"), **overrides):
             with patch.dict(os.environ, {**env, **overrides}), patch.object(tv, "api", api), patch.object(tv, "gh", gh):
-                return tv.select_artifact("roku", V, candidate, self.root)
-        return state, publish, select
+                return tv.select_artifacts(V, ids, self.root)
+        def plan(changes, before="1"*40, **overrides):
+            with patch.dict(os.environ, {**env, **overrides}), patch.object(tv, "api", api), patch.object(tv, "changed", side_effect=lambda scope,*a: scope in changes):
+                return tv.plan(before, self.root)
+        return state, publish, select, plan, folder
 
-    def test_publish_and_idempotent_no_writes(self):
-        state, publish, _ = self.fake()
+    def test_publish_one_release_four_assets_and_idempotent_no_writes(self):
+        state, publish, _, _, _ = self.fake()
+        publish(GITHUB_EVENT_NAME="push")
+        self.assertEqual((len(state["writes"]), len(state["uploads"])), (3, 4))
+        release = state["releases"][0]
+        self.assertFalse(release["draft"])
+        self.assertEqual(set(state["uploads"]), set(state["expected"]))
+        for text in ["LG webOS", "Samsung Tizen", "Roku", "SHA256SUMS", "DUID", "unsigned", "0.1.0"]:
+            self.assertIn(text, release["body"])
         publish()
-        self.assertEqual((len(state["writes"]), len(state["uploads"])), (3, 2))
-        self.assertFalse(state["releases"][0]["draft"])
-        publish()
-        self.assertEqual((len(state["writes"]), len(state["uploads"])), (3, 2))
+        self.assertEqual((len(state["writes"]), len(state["uploads"])), (3, 4))
 
-    def test_retry_selects_original_artifact_and_other_run_must_match_reserved_hash(self):
-        state, publish, select = self.fake()
-        self.assertEqual(select(), "44")
-        for bad in ("", "0", "1,2", "bad"):
+    def test_retry_uses_original_group_ids_and_reserved_hash(self):
+        state, publish, select, _, _ = self.fake()
+        self.assertEqual(select(), ("44","45","46"))
+        for bad in [("", "1", "2"), ("1","1","2"), ("0","1","2"), ("1,2","3","4"), ("a","1","2")]:
             with self.assertRaises(ValueError):
                 select(bad)
         self.assertEqual(state["writes"], [])
@@ -177,58 +191,90 @@ class Packages(unittest.TestCase):
         release["draft"] = True
         release["assets"] = []
         count = len(state["writes"])
-        self.assertEqual(select(), "33")
-        self.assertEqual(select("999", GITHUB_RUN_ID="555"), "999")
-        with self.assertRaisesRegex(ValueError, "original artifact"):
-            publish(TV_ARTIFACT_ID="44")
+        self.assertEqual(select(), ("33","34","35"))
+        self.assertEqual(select(GITHUB_RUN_ID="555"), ("44","45","46"))
+        with self.assertRaisesRegex(ValueError, "original artifact set"):
+            publish(ids=("44","45","46"))
         self.assertEqual(len(state["writes"]), count)
         saved = release["body"]
-        release["body"] = saved.replace(tv.package_marker(state["expected"]), "<!-- venaryo-tv-package:sha256:bad -->")
-        # A newly dispatched run may rebuild the same version, but even if
-        # no asset made it to the draft, it must match the original bytes.
-        with self.assertRaisesRegex(ValueError, "original package checksum"):
-            publish(GITHUB_RUN_ID="555", TV_ARTIFACT_ID="999")
+        release["body"] = saved.replace(tv.package_marker(state["expected"]), "<!-- venaryo-tv-packages:sha256:" + "0"*64 + " -->")
+        with self.assertRaisesRegex(ValueError, "original package checksums"):
+            publish(ids=("44","45","46"), GITHUB_RUN_ID="555")
         self.assertEqual(len(state["writes"]), count)
         release["body"] = saved
-        publish(GITHUB_RUN_ID="555", TV_ARTIFACT_ID="999")
+        publish(ids=("44","45","46"), GITHUB_RUN_ID="555")
         self.assertFalse(release["draft"])
-        self.assertEqual(select("999"), "33")
+        self.assertEqual(select(), ("33","34","35"))
 
-    def test_stale_branch_collision_downgrade_wrong_workflow(self):
-        state, publish, _ = self.fake()
-        for change in [{"GITHUB_EVENT_NAME": "push"}, {"GITHUB_REF": "refs/heads/main"}, {"GITHUB_REPOSITORY_ID": "1"},
+    def test_ancestry_collision_and_wrong_workflow(self):
+        state, publish, _, _, _ = self.fake()
+        for change in [{"GITHUB_EVENT_NAME": "pull_request"}, {"GITHUB_REF": "refs/heads/main"}, {"GITHUB_REPOSITORY_ID": "1"},
                        {"GITHUB_SHA": "1"*40}, {"GITHUB_REPOSITORY": "other/repo"}]:
             with self.subTest(change=change), self.assertRaises(ValueError):
                 publish(**change)
         state["tip"] = "1"*40
-        with self.assertRaisesRegex(ValueError, "Branch advanced"):
+        state["ancestor"] = False
+        with self.assertRaisesRegex(ValueError, "branch history"):
             publish()
-        state["tip"] = self.sha
-        state["refs"]["venaryo-roku-v0.1.0"] = "2"*40
-        with self.assertRaisesRegex(ValueError, "different commit"):
+        state["ancestor"] = True
+        state["refs"][tv.PREFIX + V] = "2"*40
+        with self.assertRaisesRegex(ValueError, "Unfinished TV reservation"):
             publish()
-        state["refs"] = {"venaryo-roku-v0.2.0": self.sha}
-        with self.assertRaisesRegex(ValueError, "newer"):
+        state["refs"] = {tv.PREFIX + "0.2.0": self.sha}
+        with self.assertRaisesRegex(ValueError, "version changed"):
             publish()
         self.assertEqual(state["writes"], [])
+        state["refs"] = {}
+        publish()  # a docs-only branch advance is not a competing release
 
-    def test_resume_only_own_draft_and_never_overwrite(self):
-        state, publish, _ = self.fake()
+    def test_missing_package_tampering_and_partial_draft(self):
+        state, publish, _, _, folder = self.fake()
+        missing = folder / "roku"
+        moved = self.root / "reserved-roku"
+        missing.rename(moved)
+        with self.assertRaisesRegex(ValueError, "three TV platforms"):
+            publish()
+        self.assertFalse(state["writes"])
+        moved.rename(missing)
         publish()
         release = state["releases"][0]
         release["draft"] = True
-        missing = release["assets"].pop()
+        removed = release["assets"].pop()
         state["uploads"].clear()
         publish()
-        self.assertEqual(state["uploads"], [missing["name"]])
+        self.assertEqual(state["uploads"], [removed["name"]])
         count = len(state["writes"])
         release["assets"][0]["digest"] = "sha256:bad"
         with self.assertRaisesRegex(ValueError, "Conflicting"):
             publish()
         state["releases"].append(copy.deepcopy(release))
-        with self.assertRaisesRegex(ValueError, "Multiple"):
+        with self.assertRaisesRegex(ValueError, "Duplicate"):
             publish()
         self.assertEqual(len(state["writes"]), count)
+
+    def test_plan_initial_and_low_risk_push_no_release(self):
+        state, _, _, plan, _ = self.fake()
+        before=self.sha
+        self.assertIsNone(plan(set(), before, GITHUB_EVENT_NAME="push"))
+        self.assertEqual(plan({"roku"}, before, GITHUB_EVENT_NAME="push"), V)  # initial validation repair
+        self.assertEqual(plan({"tv-release","roku"}, before, GITHUB_EVENT_NAME="push"), V)
+        self.assertEqual(plan(set(), before), V)  # deliberate first recovery
+        self.assertEqual(state["writes"], [])
+
+    def test_monotonic_group_version_and_net_validation_repair(self):
+        state, publish, _, _, _ = self.fake()
+        publish()
+        sha2 = self.sha
+        subprocess.run(["git","-C",self.root,"-c","user.name=Test","-c","user.email=t@example.invalid",
+                        "commit","--allow-empty","-qm","next"],check=True)
+        next_sha = subprocess.check_output(["git","-C",self.root,"rev-parse","HEAD"],text=True).strip()
+        release = state["releases"][0]
+        with patch.object(tv, "refs", return_value={(0,1,0):sha2}), patch.object(tv, "existing", return_value={(0,1,0):release}):
+            version,_,_ = tv.version_state(next_sha,self.root)
+            self.assertEqual(version,"0.1.1")
+            release["draft"]=True
+            with self.assertRaisesRegex(ValueError,"Unfinished"):
+                tv.version_state(next_sha,self.root)
 
 
 if __name__ == "__main__":

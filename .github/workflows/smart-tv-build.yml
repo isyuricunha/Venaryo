@@ -12,6 +12,10 @@ on:
       roku:
         type: boolean
         default: false
+      version:
+        description: Shared stable release version (empty for independent checks)
+        type: string
+        default: ''
     outputs:
       webos-artifact-id:
         description: Immutable LG webOS artifact from the successful packaging job
@@ -49,6 +53,15 @@ jobs:
       - name: Validate TV playback-session and authentication contracts
         working-directory: packages/web
         run: node --import tsx --test licenses-plugin.test.ts src/lib/hosts/tizen/avplay-session.test.ts src/lib/jellyfin/app-auth.test.ts src/lib/jellyfin/password-login.test.ts
+      - name: Use the allocated release version when publishing
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$VERSION" ]]; then
+            test "$(VENARYO_TV_VERSION="$VERSION" python3 .github/release/tv-packages.py version webos)" = "$VERSION"
+            echo "VENARYO_TV_VERSION=$VERSION" >> "$GITHUB_ENV"
+          fi
       - name: Build the TV payload once for both packagers
         env:
           VENARYO_TV_BUILD: '1'
@@ -108,10 +121,15 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - name: Validate BrightScript, SceneGraph and native package
+        env:
+          VERSION: ${{ inputs.version }}
         run: |
           npm ci --prefix packages/roku/tools/validation --ignore-scripts --no-audit --no-fund
           npm test --prefix packages/roku/tools/validation
           python3 -B -m unittest discover -s packages/roku/tests -p 'test_*.py'
+          if [[ -n "$VERSION" ]]; then
+            export VENARYO_TV_VERSION="$VERSION"
+          fi
           python3 -B packages/roku/tools/package.py
           python3 .github/release/tv-packages.py stage roku tv-artifacts/roku
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

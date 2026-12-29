@@ -1,101 +1,108 @@
-name: Venaryo TV stable release
+name: Venaryo TV Release
 
-# Only a maintainer's explicit versioned request can publish; checks, server
-# releases, normal pushes and store submissions have no path to this job.
 on:
+  push:
+    branches: [Venaryo]
   workflow_dispatch:
-    inputs:
-      platform:
-        type: choice
-        required: true
-        description: Publish one TV platform
-        options: [webos, tizen, roku]
-      version:
-        type: string
-        required: true
-        description: Exact stable version already declared in the platform source
 
 permissions:
   contents: read
 
+# Allocate one shared version and retain that slot across all builds and promotion.
 concurrency:
-  group: venaryo-tv-stable-${{ inputs.platform }}
+  group: venaryo-tv-release
   queue: max
 
 jobs:
-  preflight:
+  plan:
     if: >-
       github.repository == 'isyuricunha/Venaryo' && github.repository_id == '1486835197' &&
       github.ref == 'refs/heads/Venaryo'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          fetch-depth: 0
           persist-credentials: false
-      - name: Validate requested version and publishing gates
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci --prefix .github/release --ignore-scripts --no-audit --no-fund
+      - name: Verify grouped release and artifact guards
+        run: |
+          python3 -B .github/release/test-tv-packages.py
+          node .github/release/test-tv-routing.mjs
+      - name: Select eligible TV content and one stable version
+        id: plan
         env:
-          PLATFORM: ${{ inputs.platform }}
-          VERSION: ${{ inputs.version }}
+          BEFORE: ${{ github.event.before || '' }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$(python3 .github/release/tv-packages.py version "$PLATFORM")" = "$VERSION"
-          python3 -B .github/release/test-tv-packages.py
+          version="$(python3 .github/release/tv-packages.py plan "$BEFORE")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
   build:
-    needs: preflight
+    needs: plan
+    if: needs.plan.outputs.version != ''
     uses: ./.github/workflows/smart-tv-build.yml
     with:
-      webos: ${{ inputs.platform == 'webos' }}
-      tizen: ${{ inputs.platform == 'tizen' }}
-      roku: ${{ inputs.platform == 'roku' }}
+      webos: true
+      tizen: true
+      roku: true
+      version: ${{ needs.plan.outputs.version }}
+
   publish:
-    needs: build
+    needs: [plan, build]
+    if: needs.plan.outputs.version != ''
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          fetch-depth: 0
           persist-credentials: false
-      - name: Select exactly the selected platform's immutable build artifact
-        id: artifact
+      - id: immutable
+        name: Select the exact three immutable archives, preserving prior run attempts
         env:
-          PLATFORM: ${{ inputs.platform }}
+          VERSION: ${{ needs.plan.outputs.version }}
           WEBOS_ID: ${{ needs.build.outputs.webos-artifact-id }}
           TIZEN_ID: ${{ needs.build.outputs.tizen-artifact-id }}
           ROKU_ID: ${{ needs.build.outputs.roku-artifact-id }}
-        run: |
-          set -euo pipefail
-          case "$PLATFORM" in
-            webos) id="$WEBOS_ID" ;;
-            tizen) id="$TIZEN_ID" ;;
-            roku) id="$ROKU_ID" ;;
-            *) exit 1 ;;
-          esac
-          [[ "$id" =~ ^[1-9][0-9]*$ ]]
-          echo "id=$id" >> "$GITHUB_OUTPUT"
-      - id: immutable
-        name: Resume the original artifact within the same run
-        env:
-          PLATFORM: ${{ inputs.platform }}
-          VERSION: ${{ inputs.version }}
-          CANDIDATE_ID: ${{ steps.artifact.outputs.id }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          id="$(python3 .github/release/tv-packages.py select-artifact "$PLATFORM" "$VERSION" "$CANDIDATE_ID")"
-          [[ "$id" =~ ^[1-9][0-9]*$ ]]
-          echo "id=$id" >> "$GITHUB_OUTPUT"
+          ids="$(python3 .github/release/tv-packages.py select-artifacts "$VERSION" "$WEBOS_ID" "$TIZEN_ID" "$ROKU_ID")"
+          read -r webos tizen roku <<< "$ids"
+          [[ "$webos" =~ ^[1-9][0-9]*$ && "$tizen" =~ ^[1-9][0-9]*$ && "$roku" =~ ^[1-9][0-9]*$ ]]
+          [[ "$webos" != "$tizen" && "$webos" != "$roku" && "$tizen" != "$roku" ]]
+          printf 'webos=%s\ntizen=%s\nroku=%s\n' "$webos" "$tizen" "$roku" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          artifact-ids: ${{ steps.immutable.outputs.id }}
+          artifact-ids: ${{ steps.immutable.outputs.webos }}
           digest-mismatch: error
-          path: tv-release
-      - name: Publish an immutable, platform-scoped stable release
+          path: tv-release/webos
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ steps.immutable.outputs.tizen }}
+          digest-mismatch: error
+          path: tv-release/tizen
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ steps.immutable.outputs.roku }}
+          digest-mismatch: error
+          path: tv-release/roku
+      - name: Promote one stable release after all three native builds pass
         env:
-          PLATFORM: ${{ inputs.platform }}
-          VERSION: ${{ inputs.version }}
-          TV_ARTIFACT_ID: ${{ steps.immutable.outputs.id }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          WEBOS_ID: ${{ steps.immutable.outputs.webos }}
+          TIZEN_ID: ${{ steps.immutable.outputs.tizen }}
+          ROKU_ID: ${{ steps.immutable.outputs.roku }}
           GH_TOKEN: ${{ github.token }}
-        run: python3 .github/release/tv-packages.py publish "$PLATFORM" "$VERSION" tv-release
+        run: python3 .github/release/tv-packages.py publish "$VERSION" tv-release tv-published "$WEBOS_ID" "$TIZEN_ID" "$ROKU_ID"

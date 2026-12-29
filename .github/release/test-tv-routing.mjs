@@ -174,7 +174,10 @@ assert.equal(check.on.push.paths, undefined);
 assert.equal(check.permissions.contents, 'read');
 assert.equal(build.permissions.contents, 'read');
 assert.deepEqual(Object.keys(build.on), ['workflow_call']);
-assert.deepEqual(Object.keys(build.on.workflow_call.inputs), tv);
+assert.deepEqual(Object.keys(build.on.workflow_call.inputs), [
+  ...tv,
+  'version',
+]);
 assert.equal(check.jobs.build.uses, './.github/workflows/smart-tv-build.yml');
 assert.equal(check.jobs.build.needs, 'scope');
 for (const platform of tv) {
@@ -233,90 +236,82 @@ for (const job of [check.jobs.scope, ...Object.values(build.jobs)]) {
     )
   );
 }
-assert.deepEqual(Object.keys(release.on), ['workflow_dispatch']);
-assert.deepEqual(release.on.workflow_dispatch.inputs.platform.options, tv);
+assert.deepEqual(Object.keys(release.on).sort(), ['push', 'workflow_dispatch']);
+assert.deepEqual(release.on.push.branches, ['Venaryo']);
 assert.equal(release.permissions.contents, 'read');
-assert.equal(
-  release.concurrency.group,
-  'venaryo-tv-stable-' + '$' + '{{ inputs.platform }}'
-);
+assert.equal(release.concurrency.group, 'venaryo-tv-release');
 assert.equal(release.concurrency.queue, 'max');
-assert.match(
-  release.jobs.preflight.if,
-  /github\.repository_id == '1486835197'/
-);
-assert.match(
-  release.jobs.preflight.if,
-  /github\.ref == 'refs\/heads\/Venaryo'/
-);
-assert.equal(release.jobs.build.needs, 'preflight');
+assert.match(release.jobs.plan.if, /github\.repository_id == '1486835197'/);
+assert.match(release.jobs.plan.if, /github\.ref == 'refs\/heads\/Venaryo'/);
+assert.equal(release.jobs.build.needs, 'plan');
 assert.equal(release.jobs.build.uses, check.jobs.build.uses);
-assert.equal(release.jobs.publish.needs, 'build');
+assert.deepEqual(release.jobs.build.with, {
+  webos: true,
+  tizen: true,
+  roku: true,
+  version: '$' + '{{ needs.plan.outputs.version }}',
+});
+assert.deepEqual(release.jobs.publish.needs, ['plan', 'build']);
+assert.equal(release.jobs.build.if, "needs.plan.outputs.version != ''");
+assert.equal(release.jobs.publish.if, "needs.plan.outputs.version != ''");
 assert.deepEqual(release.jobs.publish.permissions, { contents: 'write' });
-const download = release.jobs.publish.steps.find((s) =>
+assert.equal(release.jobs.plan.permissions, undefined);
+const downloads = release.jobs.publish.steps.filter((s) =>
   s.uses?.startsWith('actions/download-artifact@')
 );
-assert.equal(download.with.name, undefined);
-assert.equal(
-  download.with['artifact-ids'],
-  '$' + '{{ steps.immutable.outputs.id }}'
-);
-assert.equal(download.with['digest-mismatch'], 'error');
+assert.equal(downloads.length, 3);
 const immutable = release.jobs.publish.steps.find((s) => s.id === 'immutable');
-assert.equal(
-  immutable.env.CANDIDATE_ID,
-  '$' + '{{ steps.artifact.outputs.id }}'
-);
-assert.ok(immutable.run.includes('tv-packages.py select-artifact'));
-assert.equal(
-  release.jobs.publish.steps.at(-1).env.TV_ARTIFACT_ID,
-  '$' + '{{ steps.immutable.outputs.id }}'
-);
-const select = release.jobs.publish.steps.find((s) => s.id === 'artifact');
-const fixture = mkdtempSync(path.join(tmpdir(), 'venaryo-tv-select-'));
-try {
-  for (const [index, platform] of tv.entries()) {
-    assert.equal(
-      select.env[platform.toUpperCase() + '_ID'],
-      '$' + '{{ needs.build.outputs.' + platform + '-artifact-id }}'
-    );
-    const output = path.join(fixture, platform + '.out');
-    const env = {
-      ...process.env,
-      PLATFORM: platform,
-      GITHUB_OUTPUT: output,
-      WEBOS_ID: '101',
-      TIZEN_ID: '102',
-      ROKU_ID: '103',
-    };
-    execFileSync('bash', ['-c', select.run], { env });
-    assert.equal(readFileSync(output, 'utf8'), 'id=' + (101 + index) + '\n');
-    for (const malformed of ['', '0', '1,2', 'other']) {
-      assert.throws(() =>
-        execFileSync('bash', ['-c', select.run], {
-          env: { ...env, [platform.toUpperCase() + '_ID']: malformed },
-          stdio: 'pipe',
-        })
-      );
-    }
-  }
-} finally {
-  rmSync(fixture, { recursive: true, force: true });
+assert.ok(immutable.run.includes('tv-packages.py select-artifacts'));
+for (const platform of tv) {
+  const download = downloads.find(
+    (s) => s.with.path === 'tv-release/' + platform
+  );
+  assert.equal(download.with.name, undefined);
+  assert.equal(
+    download.with['artifact-ids'],
+    '$' + '{{ steps.immutable.outputs.' + platform + ' }}'
+  );
+  assert.equal(download.with['digest-mismatch'], 'error');
+  assert.equal(download.with['run-id'], undefined);
+  assert.equal(download.with['github-token'], undefined);
+  assert.equal(
+    immutable.env[platform.toUpperCase() + '_ID'],
+    '$' + '{{ needs.build.outputs.' + platform + '-artifact-id }}'
+  );
+  assert.equal(
+    release.jobs.publish.steps.at(-1).env[platform.toUpperCase() + '_ID'],
+    '$' + '{{ steps.immutable.outputs.' + platform + ' }}'
+  );
 }
-assert.equal(download.with['run-id'], undefined);
-assert.equal(download.with['github-token'], undefined);
 assert.ok(
   release.jobs.publish.steps
     .at(-1)
-    .run.includes('tv-packages.py publish "$PLATFORM" "$VERSION"')
+    .run.includes('tv-packages.py publish "$VERSION" tv-release tv-published')
 );
-assert.ok(
-  Object.values(release.jobs.build.with).every((s) =>
-    s.includes('inputs.platform ==')
-  )
-);
+for (const file of [
+  'packages/smart-tv/tizen/config.xml',
+  'packages/smart-tv/scripts/build.mjs',
+  'packages/roku/components/Domain.brs',
+  'packages/roku/tools/package.py',
+  'packages/web/src/components/tv/sign-in.tsx',
+  'packages/web/src/app/settings/about.tsx',
+])
+  assert.ok(owns('tv-release', file), file);
+for (const file of [
+  'packages/roku/tools/validation/validate.cjs',
+  'packages/roku/tests/Spec.brs',
+  'packages/smart-tv/tests/package.test.mjs',
+  'packages/web/licenses-plugin.test.ts',
+  'packages/web/scripts/smart-tv-signin.mjs',
+  'packages/smart-tv/web-app.lock',
+  'packages/server/src/main.ts',
+  'packages/android/app/src/main/AndroidManifest.xml',
+  '.github/workflows/smart-tv-release.yml',
+  'packages/docs/content/docs/apps/smart-tv.mdx',
+])
+  assert.equal(owns('tv-release', file), false, file);
 console.log(
-  'Independent TV workflow graph, stable release isolation and ' +
+  'Grouped TV build/release graph, validation-only isolation, and ' +
     cases +
     ' native/shared git-scope scenarios passed.'
 );

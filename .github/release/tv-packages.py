@@ -27,7 +27,10 @@ def require(condition, message):
 def semver(value):
     require(isinstance(value, str) and re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", value, re.ASCII),
             "Expected an exact stable MAJOR.MINOR.PATCH version")
-    return tuple(map(int, value.split(".")))
+    version = tuple(map(int, value.split(".")))
+    require(all(n <= max_n for n, max_n in zip(version, (255, 255, 65535))),
+            "TV version exceeds the common LG/Samsung/Roku version limits")
+    return version
 
 
 def roku_version(manifest):
@@ -41,8 +44,11 @@ def roku_version(manifest):
     return version
 
 
-def source_version(platform, root):
+def source_version(platform, root, override=True):
     require(platform in PLATFORMS, "Invalid TV platform")
+    if override and (version := os.getenv("VENARYO_TV_VERSION")) is not None:
+        semver(version)
+        return version
     if platform == "roku":
         return roku_version((root / "packages/roku/manifest").read_text())
     version = json.loads((root / "packages/smart-tv/package.json").read_text())["version"]
@@ -115,46 +121,198 @@ def stage(platform, directory, root=ROOT):
 
 
 def gh(*args):
-    return subprocess.check_output(["gh", *map(str, args)], text=True, timeout=75)
+    return subprocess.check_output(["gh", *map(str, args)], text=True, timeout=90)
 
 
 def api(endpoint, *args):
-    return json.loads(gh("api", *args, f"repos/{REPO}/{endpoint}"))
+    return json.loads(gh("api", "--hostname", "github.com", *args, f"repos/{REPO}/{endpoint}"))
 
 
-def existing(tag):
-    # Listing includes the token owner's drafts. Distinguish a genuinely
-    # absent release from any HTTP/auth/network failure; never create blind.
-    # gh CLI rejects --slurp together with --jq; retain the complete paginated
-    # JSON and match the exact tag locally, including duplicates on other pages.
+PREFIX = "venaryo-tv-v"
+
+
+def release_context(root):
+    require(os.getenv("GITHUB_EVENT_NAME") in {"push", "workflow_dispatch"} and os.getenv("GITHUB_REF") == "refs/heads/Venaryo"
+            and os.getenv("GITHUB_REPOSITORY") == REPO and os.getenv("GITHUB_REPOSITORY_ID") == "1486835197",
+            "Only a trusted push or explicit recovery on the canonical Venaryo branch can release TV packages")
+    sha = os.environ["GITHUB_SHA"]
+    require(re.fullmatch("[0-9a-f]{40}", sha) and
+            subprocess.check_output(["git", "-C", root, "rev-parse", "HEAD"], text=True).strip() == sha,
+            "The checked-out commit does not match the workflow commit")
+    tip = api("git/ref/heads/Venaryo")["object"]["sha"]
+    require(re.fullmatch("[0-9a-f]{40}", tip), "Invalid branch tip")
+    if tip != sha:
+        # A documentation-only successor must not abort an otherwise valid
+        # build. An unrelated/re-written branch must never be published.
+        comparison = api(f"compare/{sha}...{tip}")
+        require(comparison.get("merge_base_commit", {}).get("sha") == sha and
+                comparison.get("status") in {"ahead", "identical"},
+                "Candidate is not in the current protected branch history")
+    return sha
+
+
+def refs():
+    ref_prefix = "refs/tags/" + PREFIX
+    result = {}
+    for row in api(f"git/matching-refs/tags/{PREFIX}"):
+        name = row["ref"]
+        require(name.startswith(ref_prefix), "Unexpected TV tag prefix")
+        version = name[len(ref_prefix):]
+        key = semver(version)
+        target = row["object"]
+        require(key not in result and target["type"] == "commit" and re.fullmatch("[0-9a-f]{40}", target["sha"]),
+                "Conflicting or malformed grouped TV reservation")
+        result[key] = target["sha"]
+    return result
+
+
+def existing():
     pages = api("releases?per_page=100", "--paginate", "--slurp")
     require(isinstance(pages, list) and all(isinstance(page, list) for page in pages),
             "Unexpected release-list response")
-    return [release for page in pages for release in page if release["tag_name"] == tag]
+    result = {}
+    for page in pages:
+        for release in page:
+            tag = release["tag_name"]
+            if not tag.startswith(PREFIX):
+                continue
+            key = semver(tag[len(PREFIX):])
+            require(key not in result and type(release.get("draft")) is bool and release.get("prerelease") is False,
+                    "Duplicate, prerelease or conflicting grouped TV release")
+            result[key] = release
+    return result
 
 
-def identity(release, tag, sha, title):
-    require(release.get("tag_name") == tag and f"<!-- venaryo-tv-source:{sha} -->" in (release.get("body") or "")
-            and release.get("prerelease") is False and release.get("name") == title
-            and isinstance(release.get("draft"), bool), "Refusing a conflicting release")
+def text_version(version):
+    return ".".join(map(str, version))
+
+
+def version_state(sha, root):
+    tags, releases = refs(), existing()
+    require(set(releases) <= set(tags), "Grouped TV release has no matching immutable tag")
+    for version, release in releases.items():
+        identity(release, text_version(version), tags[version])
+        artifact_marker(release)
+    same = [version for version, commit in tags.items() if commit == sha]
+    require(len(same) <= 1, "Candidate has multiple reserved grouped TV versions")
+    if tags and same:
+        require(same[0] == max(tags), "A newer grouped TV version already exists")
+    # Do not pile up drafts. Each reservation is recoverable on its own SHA.
+    for version, commit in tags.items():
+        if version not in releases or releases[version]["draft"]:
+            require(commit == sha, f"Unfinished TV reservation {PREFIX}{text_version(version)}; rerun its original release")
+    if same:
+        return text_version(same[0]), tags, releases
+    if tags:
+        latest = max(tags)
+        merge = subprocess.run(["git", "-C", root, "merge-base", "--is-ancestor", tags[latest], sha])
+        require(merge.returncode == 0, "A newer or diverged TV commit is already tagged")
+        version = text_version((latest[0], latest[1], latest[2] + 1))
+    else:
+        source = {source_version(p, root, override=False) for p in PLATFORMS}
+        require(len(source) == 1, "Native TV package minimum versions disagree")
+        version, = source
+    semver(version)
+    return version, tags, releases
+
+
+def changed(scope, base, sha, root):
+    result = subprocess.check_output(
+        ["node", root / ".github/release/scope.mjs", scope, base, sha], cwd=root, text=True).strip()
+    require(result in {"eligible=true", "eligible=false"}, "Unexpected release classification")
+    return result == "eligible=true"
+
+
+def plan(before, root=ROOT):
+    sha = release_context(root)
+    manual = os.getenv("GITHUB_EVENT_NAME") == "workflow_dispatch"
+    if not manual:
+        require(re.fullmatch("[0-9a-f]{40}", before), "Invalid push range")
+        if before == "0"*40:
+            exact, validation, activation = True, True, True
+        else:
+            exact = changed("tv-release", before, sha, root)
+            validation = any(changed(p, before, sha, root) for p in PLATFORMS)
+            # This exact path activates the first grouped release; later edits
+            # to release orchestration alone must never mint another version.
+            activation = subprocess.check_output(
+                ["git", "-C", root, "diff", "--name-only", before, sha, "--", ".github/workflows/smart-tv-release.yml"],
+                text=True).strip() == ".github/workflows/smart-tv-release.yml"
+        if not (exact or validation or activation):
+            return None
+    version, tags, releases = version_state(sha, root)
+    key = semver(version)
+    if key in tags:
+        return version  # Only the same SHA can reuse its immutable reservation.
+    if not tags:
+        # The initial activation may have failed before any tag was created.
+        # A TV validation/build repair retries that one first version; docs and
+        # unrelated product pushes were already excluded above.
+        return version
+    latest = max(tags)
+    net = changed("tv-release", tags[latest], sha, root)
+    return version if net else None
+
+
+def id_value(value):
+    require(re.fullmatch(r"[1-9][0-9]*", value or "", re.ASCII), "Missing or invalid workflow artifact/run ID")
+    return value
+
+
+def group_ids(ids):
+    require(len(ids) == len(PLATFORMS), "Expected three immutable TV artifact IDs")
+    selected = tuple(id_value(value) for value in ids)
+    require(len(set(selected)) == len(PLATFORMS), "Duplicate artifact ID across TV packages")
+    return selected
+
+
+def title(version):
+    return f"Venaryo TV {version}"
+
+
+def identity(release, version, sha):
+    require(release.get("tag_name") == PREFIX + version and release.get("name") == title(version)
+            and re.findall(r"<!-- venaryo-tv-source:([0-9a-f]{40}) -->", release.get("body") or "") == [sha]
+            and release.get("prerelease") is False and type(release.get("draft")) is bool,
+            "Refusing a conflicting grouped TV release")
 
 
 def artifact_marker(release):
-    matches = re.findall(r"<!-- venaryo-tv-artifact:([1-9][0-9]*):([1-9][0-9]*) -->", release.get("body") or "")
-    require(len(matches) == 1, "Missing or ambiguous immutable artifact provenance")
-    return matches[0]
+    matches = re.findall(r"<!-- venaryo-tv-artifacts:([1-9][0-9]*):([1-9][0-9]*),([1-9][0-9]*),([1-9][0-9]*) -->",
+                         release.get("body") or "")
+    require(len(matches) == 1, "Missing or ambiguous grouped immutable artifact provenance")
+    run, *ids = matches[0]
+    return run, group_ids(ids)
 
 
 def package_marker(expected):
-    name, = (name for name in expected if name != "SHA256SUMS")
-    return f"<!-- venaryo-tv-package:{expected[name][0]} -->"
+    return f"<!-- venaryo-tv-packages:{expected['SHA256SUMS'][0]} -->"
 
 
-def check_release(release, tag, sha, title, expected, complete):
-    identity(release, tag, sha, title)
+def group_assets(version, directory, destination):
+    require(set(p.name for p in directory.iterdir()) == set(PLATFORMS) and not directory.is_symlink(),
+            "Expected one artifact directory for each of the three TV platforms")
+    destination.mkdir(parents=True, exist_ok=False)
+    lines = []
+    for platform in PLATFORMS:
+        folder = directory / platform
+        expected = assets(platform, version, folder)
+        name = filenames(platform, version)[1]
+        package = destination / name
+        shutil.copyfile(folder / name, package)
+        require(("sha256:" + digest(package), package.stat().st_size) == expected[name],
+                "Native package changed during release staging")
+        lines.append(f"{digest(package)}  {name}\n")
+    (destination / "SHA256SUMS").write_text("".join(sorted(lines)))
+    return {f.name: ("sha256:" + digest(f), f.stat().st_size) for f in destination.iterdir()}
+
+
+def check_release(release, version, sha, expected, complete):
+    identity(release, version, sha)
     artifact_marker(release)
-    require(package_marker(expected) in release["body"],
-            "Conflicting original package checksum; nothing will be overwritten")
+    require(re.findall(r"<!-- venaryo-tv-packages:sha256:([0-9a-f]{64}) -->", release["body"])
+            == [expected["SHA256SUMS"][0].removeprefix("sha256:")],
+            "Conflicting original package checksums; nothing will be overwritten")
     present = set()
     for asset in release["assets"]:
         name = asset["name"]
@@ -163,132 +321,124 @@ def check_release(release, tag, sha, title, expected, complete):
                 "Conflicting or unverifiable uploaded asset; nothing will be overwritten")
         present.add(name)
     missing = sorted(expected.keys() - present)
-    require(not complete or not missing, "Published release has missing assets")
+    require(not complete or not missing, "Published TV release has missing assets")
     return missing
 
 
-def check_refs(platform, version, sha):
-    prefix = "refs/tags/venaryo-" + platform + "-v"
-    tag_present = False
-    for ref in api(f"git/matching-refs/tags/venaryo-{platform}-v"):
-        name = ref["ref"]
-        require(name.startswith(prefix), "Unexpected tag prefix")
-        suffix = name[len(prefix):]
-        require(semver(suffix) <= semver(version), "A newer stable release/tag already exists")
-        if suffix == version:
-            require(ref["object"]["type"] == "commit" and ref["object"]["sha"] == sha,
-                    "Tag is already reserved for a different commit")
-            tag_present = True
-    return tag_present
-
-
-def release_context(platform, version, root):
-    require(os.getenv("GITHUB_EVENT_NAME") == "workflow_dispatch" and os.getenv("GITHUB_REF") == "refs/heads/Venaryo"
-            and os.getenv("GITHUB_REPOSITORY") == REPO and os.getenv("GITHUB_REPOSITORY_ID") == "1486835197",
-            "Only a manually dispatched release from the canonical Venaryo branch is supported")
-    sha = os.environ["GITHUB_SHA"]
-    require(re.fullmatch("[0-9a-f]{40}", sha) and
-            subprocess.check_output(["git", "-C", root, "rev-parse", "HEAD"], text=True).strip() == sha,
-            "The checked-out commit does not match the workflow commit")
-    require(source_version(platform, root) == version, "Requested version differs from source")
-    tag = f"venaryo-{platform}-v{version}"
-    title = f"Venaryo for {LABELS[platform]} {version}"
-    return sha, tag, title
-
-
-def id_value(value):
-    require(re.fullmatch(r"[1-9][0-9]*", value or "", re.ASCII), "Missing or invalid workflow artifact/run ID")
-    return value
-
-
-def select_artifact(platform, version, candidate, root=ROOT):
-    # Same-run retries select the original immutable build, including a full
-    # rerun that generated another archive. A different run cannot select
-    # earlier artifacts; its rebuilt package must match the reserved hash.
-    sha, tag, title = release_context(platform, version, root)
-    run = id_value(os.environ.get("GITHUB_RUN_ID"))
-    candidate = id_value(candidate)
-    tag_present = check_refs(platform, version, sha)
-    releases = existing(tag)
-    require(len(releases) <= 1, "Multiple releases have the same tag")
-    if not releases:
-        return candidate
-    require(tag_present, "Existing release has no matching immutable tag")
-    release = releases[0]
-    identity(release, tag, sha, title)
-    original_run, original_artifact = artifact_marker(release)
-    return original_artifact if original_run == run else candidate
-
-
-def publish(platform, version, directory, root=ROOT):
-    sha, tag, title = release_context(platform, version, root)
-    expected = assets(platform, version, directory)
-    run = id_value(os.environ.get("GITHUB_RUN_ID"))
-    artifact = id_value(os.environ.get("TV_ARTIFACT_ID"))
-    url = f"https://isyuricunha.github.io/Venaryo/docs/apps/smart-tv/#{GUIDES[platform]}"
-    body = f"[Installation guide]({url}). Developer-mode package, not a TV store submission."
-    if platform == "tizen":
-        body += " The WGT is unsigned. Sign it with your personal Samsung TV certificate before installation."
-    # The REST API can normalize target_commitish for an existing tag. Bind to
-    # the verified Git reference and an explicit provenance marker instead.
-    body += f"\n\n<!-- venaryo-tv-source:{sha} -->\n<!-- venaryo-tv-artifact:{run}:{artifact} -->\n"
-    body += package_marker(expected)
-    tag_present = check_refs(platform, version, sha)
-    releases = existing(tag)
-    require(len(releases) <= 1, "Multiple releases have the same tag")
-    release = releases[0] if releases else None
+def select_artifacts(version, candidates, root=ROOT):
+    sha = release_context(root)
+    run = id_value(os.getenv("GITHUB_RUN_ID"))
+    candidates = group_ids(candidates)
+    chosen, tags, releases = version_state(sha, root)
+    require(chosen == version, "Allocated version changed after building")
+    release = releases.get(semver(version))
     if release:
-        require(tag_present, "Existing release has no matching immutable tag")
-        missing = check_release(release, tag, sha, title, expected, complete=not release["draft"])
-        original_run, original_artifact = artifact_marker(release)
-        require(original_run != run or original_artifact == artifact,
-                "Only the original artifact may resume this run")
+        identity(release, version, sha)
+        original_run, original_ids = artifact_marker(release)
+        if original_run == run:
+            return original_ids
+    return candidates
+
+
+def release_notes(version):
+    webos, tizen, roku = (filenames(p, version)[1] for p in PLATFORMS)
+    return f"""# Venaryo TV {version}
+
+Three TV packages with one version, for developer-mode installation. These are not store submissions or certifications.
+
+## LG webOS
+1. Download the IPK: `{webos}`.
+2. Install LG's Developer Mode app on your TV, sign in with an LG developer account and enable the developer session.
+3. Connect from a computer on the same network using [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop) or the official [webOS TV CLI](https://webostv.developer.lge.com/develop/tools/cli-installation), then install the IPK.
+4. Renew the developer session before it expires; installed development apps may be removed on expiry.
+
+[Official developer-mode guide](https://webostv.developer.lge.com/develop/getting-started/developer-mode-app)
+
+## Samsung Tizen
+1. Download the unsigned WGT: `{tizen}`. It needs your own TV-specific certificate; downloading it alone is not sufficient.
+2. Enable Developer Mode and connect the TV to your computer. Use Samsung's Tizen Studio and Certificate Manager to create the Samsung certificate profile including your TV's DUID.
+3. Sign and install the WGT using that profile, following the [official TV device guide](https://developer.samsung.com/smarttv/develop/getting-started/using-sdk/tv-device.html).
+
+[Samsung certificate guide](https://developer.samsung.com/smarttv/develop/getting-started/setting-up-sdk/creating-certificates.html)
+
+## Roku
+1. Download `{roku}` without extracting it.
+2. Enable the TV's development mode following Roku's [official sideloading guide](https://developer.roku.com/docs/developer-program/getting-started/developer-setup.md).
+3. Open the Roku's local IP address in a browser on the same network; authenticate to the Development Application Installer, upload the ZIP and install. Roku allows one sideloaded development app at a time.
+
+## Verify and sign in
+Each package uses the same version {version}. Check `SHA256SUMS` before installation (on Linux/macOS: `sha256sum -c SHA256SUMS` if available, or `shasum -a 256 -c SHA256SUMS`). Use your own Venaryo server and account. Read the [complete installation and compatibility guide](https://isyuricunha.github.io/Venaryo/docs/apps/smart-tv/). Physical TV certification and store approval are not claimed.
+"""
+
+
+def publish(version, directory, destination, ids, root=ROOT):
+    sha = release_context(root)
+    chosen, tags, releases = version_state(sha, root)
+    require(chosen == version, "Allocated version changed after building")
+    key = semver(version)
+    expected = group_assets(version, directory, destination)
+    run = id_value(os.getenv("GITHUB_RUN_ID"))
+    ids = group_ids(ids)
+    tag = PREFIX + version
+    body = release_notes(version) + f"\n<!-- venaryo-tv-source:{sha} -->\n<!-- venaryo-tv-artifacts:{run}:{','.join(ids)} -->\n" + package_marker(expected)
+    release = releases.get(key)
+    if release:
+        missing = check_release(release, version, sha, expected, complete=not release["draft"])
+        original_run, original_ids = artifact_marker(release)
+        require(original_run != run or original_ids == ids, "Only the original artifact set may resume this run")
         if not release["draft"]:
             print(f"Verified existing {tag}; no writes.")
             return
-    require(api("git/ref/heads/Venaryo")["object"]["sha"] == sha, "Branch advanced; dispatch the current revision")
-    if not tag_present:
+    if key not in tags:
         api("git/refs", "-X", "POST", "-f", "ref=refs/tags/" + tag, "-f", "sha=" + sha)
     if not release:
         release = api("releases", "-X", "POST", "-f", "tag_name=" + tag, "-f", "target_commitish=" + sha,
-                      "-f", "name=" + title, "-f", "body=" + body, "-F", "draft=true", "-F", "prerelease=false",
+                      "-f", "name=" + title(version), "-f", "body=" + body, "-F", "draft=true", "-F", "prerelease=false",
                       "-f", "make_latest=false")
         require(release["draft"], "Expected a draft release")
-        missing = check_release(release, tag, sha, title, expected, complete=False)
+        missing = check_release(release, version, sha, expected, complete=False)
     if missing:
-        gh("release", "upload", tag, *(directory / name for name in missing), "--repo", REPO)
+        gh("release", "upload", tag, *(destination / name for name in missing), "--repo", REPO)
     endpoint = f"releases/{int(release['id'])}"
     ready = api(endpoint)
-    check_release(ready, tag, sha, title, expected, complete=True)
-    require(ready["draft"] and check_refs(platform, version, sha)
-            and api("git/ref/heads/Venaryo")["object"]["sha"] == sha, "Release inputs changed during staging")
+    check_release(ready, version, sha, expected, complete=True)
+    current, current_tags, current_releases = version_state(release_context(root), root)
+    require(ready["draft"] and current == version and current_tags.get(key) == sha
+            and current_releases[key]["id"] == ready["id"], "Grouped release inputs changed during staging")
     published = api(endpoint, "-X", "PATCH", "-F", "draft=false", "-F", "prerelease=false", "-f", "make_latest=false")
-    check_release(published, tag, sha, title, expected, complete=True)
-    require(not published["draft"], "Stable release was not published")
+    check_release(published, version, sha, expected, complete=True)
+    require(not published["draft"], "Grouped stable release was not published")
     print(published["html_url"])
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
-    for action in ("version", "stage", "select-artifact", "publish"):
+    for action in ("version", "stage"):
         command = sub.add_parser(action)
         command.add_argument("platform", choices=PLATFORMS)
-        if action in ("publish", "select-artifact"):
-            command.add_argument("version")
-        if action == "select-artifact":
-            command.add_argument("candidate")
-        if action in ("stage", "publish"):
+        if action == "stage":
             command.add_argument("directory", type=Path)
+    sub.add_parser("plan").add_argument("before")
+    select = sub.add_parser("select-artifacts")
+    select.add_argument("version")
+    select.add_argument("ids", nargs=3)
+    pub = sub.add_parser("publish")
+    pub.add_argument("version")
+    pub.add_argument("directory", type=Path)
+    pub.add_argument("destination", type=Path)
+    pub.add_argument("ids", nargs=3)
     args = parser.parse_args()
     if args.action == "version":
         print(source_version(args.platform, ROOT))
     elif args.action == "stage":
         stage(args.platform, args.directory)
-    elif args.action == "select-artifact":
-        print(select_artifact(args.platform, args.version, args.candidate))
+    elif args.action == "plan":
+        print(plan(args.before) or "")
+    elif args.action == "select-artifacts":
+        print(" ".join(select_artifacts(args.version, args.ids)))
     else:
-        publish(args.platform, args.version, args.directory)
+        publish(args.version, args.directory, args.destination, args.ids)
 
 
 if __name__ == "__main__":

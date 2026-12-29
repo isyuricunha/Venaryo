@@ -64,6 +64,20 @@ class ReleaseIndex(unittest.TestCase):
         self.rows.append(item(51, "venaryo-v1.19.0.20261226175100-android-v0.1.26"))
         self.assertEqual([r["id"] for r, _ in changes(self.rows)], [51, 49, 14])
 
+    def test_grouped_tv_optional_and_stable_only(self):
+        self.rows.extend([item(52,"venaryo-tv-v0.1.0"), item(53,"venaryo-tv-v0.1.1"), item(54,"venaryo-tv-v0.1.2-beta")])
+        draft=item(55,"venaryo-tv-v0.1.2")
+        draft["draft"]=True
+        self.rows.append(draft)
+        updates=list(changes(self.rows))
+        self.assertEqual([r["id"] for r,_ in updates],[53,44,16,14])
+        for row, body in updates:
+            self.assertIn("[Venaryo TV]",body)
+            self.assertIn("/tag/venaryo-tv-v0.1.1",body)
+            self.assertNotIn("/tag/venaryo-tv-v0.1.2",body)
+            row["body"]=body
+        self.assertEqual(list(changes(self.rows)),[])
+
     def test_incomplete(self):
         with self.assertRaises(ValueError):
             list(changes(self.rows[:2]))
