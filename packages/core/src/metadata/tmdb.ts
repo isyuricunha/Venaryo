@@ -648,6 +648,24 @@ export class TMDBMetadata {
     }
   }
 
+  public async getReviews(
+    kind: 'movie' | 'series',
+    id: number,
+    page: number
+  ): Promise<unknown> {
+    const url = new URL(
+      API_BASE_URL + `/${kind === 'movie' ? 'movie' : 'tv'}/${id}/reviews`
+    );
+    this.addSearchParams(url);
+    url.searchParams.set('page', String(page));
+    const response = await makeRequest(url.toString(), {
+      timeout: 6000,
+      headers: this.getHeaders(),
+    });
+    if (!response.ok) throw new Error('TMDB reviews unavailable');
+    return response.json();
+  }
+
   public async getReleaseDates(tmdbId: number): Promise<ReleaseDate[]> {
     const url = new URL(API_BASE_URL + `/movie/${tmdbId}/release_dates`);
     this.addSearchParams(url);

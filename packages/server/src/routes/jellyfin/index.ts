@@ -22,6 +22,7 @@ import usersRouter from './users.js';
 import quickConnectRouter from './quickconnect.js';
 import segmentsRouter from './segments.js';
 import noticesRouter from './notices.js';
+import reviewsRouter from './reviews.js';
 import viewerSessionsRouter from './viewer-sessions.js';
 import stubsRouter from './stubs.js';
 import liveTvRouter from './livetv.js';
@@ -239,6 +240,7 @@ export function createJellyfinRouter(): Router {
       res.json(Object.fromEntries(notices));
     })
   );
+  router.use('/Venaryo/Reviews', reviewsRouter);
   router.use('/Venaryo/Notices', noticesRouter);
   router.use('/Venaryo/Sessions', viewerSessionsRouter);
   router.use(webRouter);

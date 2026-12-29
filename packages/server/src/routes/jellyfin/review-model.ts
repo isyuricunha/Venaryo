@@ -1,0 +1,185 @@
+import { createHash } from 'node:crypto';
+import { z } from 'zod';
+
+const numeric = z.string().regex(/^[1-9]\d{0,8}$/);
+const imdb = z.string().regex(/^tt\d{7,10}$/);
+const page = z
+  .string()
+  .regex(/^(?:[1-9]|[1-4]\d|50)$/)
+  .transform(Number);
+const base = z.object({ kind: z.enum(['movie', 'series']), page });
+export const reviewQuery = z.discriminatedUnion('source', [
+  base.extend({ source: z.literal('tmdb'), id: z.union([numeric, imdb]) }),
+  base.extend({ source: z.literal('trakt'), id: z.union([numeric, imdb]) }),
+  base.extend({ source: z.literal('mal'), id: numeric }),
+  base.extend({ source: z.literal('anilist'), id: numeric }),
+]);
+export type ReviewQuery = z.infer<typeof reviewQuery>;
+export type ReviewSource = ReviewQuery['source'];
+
+const id = z.union([
+  z.number().int().positive(),
+  z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/),
+]);
+const score = z.number().min(0).max(10).nullish();
+const tmdb = z.object({
+  id,
+  author: z.string(),
+  content: z.string(),
+  created_at: z.string(),
+  author_details: z.object({ rating: score }).nullish(),
+});
+const mal = z.object({
+  mal_id: id,
+  user: z.object({ username: z.string() }),
+  review: z.string(),
+  date: z.string(),
+  score,
+  is_spoiler: z.boolean().nullish(),
+});
+const anilist = z.object({
+  id,
+  user: z.object({ name: z.string() }).nullish(),
+  body: z.string(),
+  createdAt: z.number(),
+  score: z.number().min(0).max(100).nullish(),
+});
+const trakt = z.object({
+  id,
+  user: z.object({ username: z.string() }),
+  comment: z.string(),
+  review: z.literal(true),
+  spoiler: z.boolean(),
+  created_at: z.string(),
+  user_rating: score,
+});
+
+function review(
+  source: ReviewSource,
+  id: string | number,
+  author: string,
+  raw: string,
+  at: string | number,
+  rating?: number | null,
+  marked = false
+) {
+  const spoiler =
+    marked || /\[spoiler\b|~!|>!|\|\||<spoiler\b|class=["']spoiler/i.test(raw);
+  // Remote text is never rendered as HTML. Remove common formatting and image embeds.
+  const text = raw
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/?[a-z][^>\n]{0,500}>/gi, '')
+    .replace(/!?\[([^\]\n]{0,300})\]\(https?:\/\/[^)\n]{1,2048}\)/gi, '$1')
+    .replace(/\[\/?spoiler\]|~!|!~|\*\*|__/gi, '')
+    .trim();
+  const timestamp = typeof at === 'number' ? at * 1000 : Date.parse(at);
+  return {
+    source,
+    id: String(id),
+    author: author.slice(0, 100),
+    text,
+    spoiler,
+    timestamp: Number.isFinite(timestamp) ? timestamp : 0,
+    rating: rating ?? null,
+    revision: createHash('sha256').update(text).digest('hex'),
+  };
+}
+
+function rows<T>(
+  schema: z.ZodType<T>,
+  data: unknown[],
+  convert: (row: T) => ReturnType<typeof review>
+) {
+  return data.flatMap((raw) => {
+    const parsed = schema.safeParse(raw);
+    if (!parsed.success) return [];
+    const item = convert(parsed.data);
+    return item.text ? [item] : [];
+  });
+}
+
+const list = z.array(z.unknown());
+export function parseReviews(q: ReviewQuery, raw: unknown, lastPage = 1) {
+  let items: ReturnType<typeof review>[];
+  let more = false;
+  switch (q.source) {
+    case 'tmdb': {
+      const page = z
+        .object({ results: list, total_pages: z.number() })
+        .parse(raw);
+      more = page.total_pages > q.page;
+      items = rows(tmdb, page.results, (r) =>
+        review(
+          'tmdb',
+          r.id,
+          r.author,
+          r.content,
+          r.created_at,
+          r.author_details?.rating
+        )
+      );
+      break;
+    }
+    case 'mal': {
+      const page = z
+        .object({
+          data: list,
+          pagination: z.object({ has_next_page: z.boolean() }),
+        })
+        .parse(raw);
+      more = page.pagination.has_next_page;
+      items = rows(mal, page.data, (r) =>
+        review(
+          'mal',
+          r.mal_id,
+          r.user.username,
+          r.review,
+          r.date,
+          r.score,
+          r.is_spoiler === true
+        )
+      );
+      break;
+    }
+    case 'anilist': {
+      const page = z
+        .object({
+          data: z.object({
+            Media: z.object({
+              reviews: z.object({
+                nodes: list,
+                pageInfo: z.object({ hasNextPage: z.boolean() }),
+              }),
+            }),
+          }),
+        })
+        .parse(raw).data.Media.reviews;
+      more = page.pageInfo.hasNextPage;
+      items = rows(anilist, page.nodes, (r) =>
+        review(
+          'anilist',
+          r.id,
+          r.user?.name ?? '',
+          r.body,
+          r.createdAt,
+          r.score ? r.score / 10 : null
+        )
+      );
+      break;
+    }
+    case 'trakt':
+      more = lastPage > q.page;
+      items = rows(trakt, list.parse(raw), (r) =>
+        review(
+          'trakt',
+          r.id,
+          r.user.username,
+          r.comment,
+          r.created_at,
+          r.user_rating,
+          r.spoiler
+        )
+      );
+  }
+  return { items, more: more && q.page < 50 };
+}
