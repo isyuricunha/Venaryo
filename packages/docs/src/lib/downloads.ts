@@ -1,10 +1,6 @@
-const RELEASES = 'https://github.com/isyuricunha/Venaryo/releases';
-const UPSTREAM_TV_RELEASES = 'https://github.com/Viren070/AIOStreams/releases';
+export const ALL_RELEASES = 'https://github.com/isyuricunha/Venaryo/releases';
 
-export const releaseUrl = (tag: string) => `${RELEASES}/tag/${tag}`;
-const asset = (tag: string, name: string) =>
-  `${RELEASES}/download/${tag}/${name}`;
-
+type Product = 'desktop' | 'android' | 'tv';
 export type Platform =
   | 'windows'
   | 'mac'
@@ -13,241 +9,362 @@ export type Platform =
   | 'android-tv'
   | 'lg'
   | 'samsung'
+  | 'roku'
   | 'browser'
   | 'apple';
-
 export type Category = 'computer' | 'mobile' | 'tv' | 'web';
+
+export interface PublishedRelease {
+  version: string;
+  tag: string;
+  url: string;
+  publishedAt: string;
+}
+
+interface Release extends PublishedRelease {
+  assets: Record<string, unknown>;
+}
 
 export interface DownloadFile {
   label: string;
-  /** Who it's for. */
-  detail?: string;
-  href: string;
-  /** The Downloader app's code for this file. */
-  code?: string;
+  detail: string;
+  kind: 'installer' | 'portable' | 'native';
+  href?: string;
+}
+
+export function downloadLabel(file: DownloadFile): string {
+  return file.label.startsWith('Download ')
+    ? file.label
+    : 'Download ' + file.label;
 }
 
 export interface DownloadOption {
   platform: Platform;
   name: string;
   category: Category;
-  /** Which app's release it comes from. */
-  app?: 'desktop' | 'android' | 'smart-tv';
+  app?: Product;
+  release?: PublishedRelease;
   requirement: string;
   files: DownloadFile[];
   notes: string[];
   caveat?: string;
   guide: { label: string; href: string };
-  beta?: boolean;
+  checksumHref?: string;
 }
 
 export const CATEGORIES: Array<{ id: Category; name: string }> = [
   { id: 'computer', name: 'Computers' },
   { id: 'mobile', name: 'Phones and tablets' },
-  { id: 'tv', name: 'TVs' },
+  { id: 'tv', name: 'TVs and streaming devices' },
   { id: 'web', name: 'Anywhere else' },
 ];
 
-const desktop = (name: string) => asset('venaryo-desktop', name);
-const android = (name: string) => asset('venaryo-android', name);
-const smartTv = (name: string) =>
-  `${UPSTREAM_TV_RELEASES}/download/smart-tv/${name}`;
+const object = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value);
 
-export const DOWNLOADS: DownloadOption[] = [
-  {
-    platform: 'windows',
-    name: 'Windows',
-    category: 'computer',
-    app: 'desktop',
-    requirement: 'Windows 10 or 11',
-    files: [
-      {
-        label: 'Intel or AMD (x64)',
-        detail: 'Most PCs',
-        href: desktop('venaryo-desktop-win-x64.exe'),
-      },
-      {
-        label: 'ARM64',
-        detail: 'Snapdragon and other Arm PCs',
-        href: desktop('venaryo-desktop-win-arm64.exe'),
-      },
-      {
-        label: 'Portable',
-        detail: 'No install',
-        href: desktop('venaryo-desktop-win-x64.zip'),
-      },
-      {
-        label: 'Arm portable',
-        href: desktop('venaryo-desktop-win-arm64.zip'),
-      },
-    ],
-    notes: [
-      'Arm builds are for Snapdragon and other Arm PCs. The portable copy keeps everything in a folder beside it.',
-    ],
-    guide: { label: 'Desktop app', href: '/apps/desktop' },
-  },
-  {
-    platform: 'mac',
-    name: 'macOS',
-    category: 'computer',
-    app: 'desktop',
-    requirement: 'macOS 11 or later',
-    files: [
-      {
-        label: 'Apple silicon',
-        detail: 'M1 or later',
-        href: desktop('venaryo-desktop-osx-arm64.pkg'),
-      },
-      {
-        label: 'Intel',
-        detail: 'Intel Macs',
-        href: desktop('venaryo-desktop-osx-x64.pkg'),
-      },
-      {
-        label: 'Apple silicon .zip',
-        href: desktop('venaryo-desktop-osx-arm64.zip'),
-      },
-      {
-        label: 'Intel .zip',
-        href: desktop('venaryo-desktop-osx-x64.zip'),
-      },
-    ],
-    notes: [
-      'Not signed by Apple yet: the first time, press Open Anyway in System Settings → Privacy & Security.',
-    ],
-    guide: { label: 'Desktop app', href: '/apps/desktop' },
-  },
-  {
-    platform: 'linux',
-    name: 'Linux',
-    category: 'computer',
-    app: 'desktop',
-    requirement: 'Any distribution',
-    files: [
-      {
-        label: 'AppImage',
-        detail: 'Most PCs',
-        href: desktop('venaryo-desktop-linux-x64.AppImage'),
-      },
-      {
-        label: 'Arm AppImage',
-        href: desktop('venaryo-desktop-linux-arm64.AppImage'),
-      },
-      {
-        label: '.deb',
-        detail: 'Ubuntu 24.04, Debian 13 and later',
-        href: desktop('venaryo-desktop-linux-x64.deb'),
-      },
-      {
-        label: 'Arm .deb',
-        href: desktop('venaryo-desktop-linux-arm64.deb'),
-      },
-    ],
-    notes: [
-      'The AppImage runs on any distribution and updates itself: make it executable, then open it.',
-      'Install the .deb with sudo apt install ./ and the file name; Flatpak is not currently published.',
-    ],
-    guide: { label: 'Desktop app', href: '/apps/desktop' },
-  },
-  {
-    platform: 'android',
-    name: 'Android',
-    category: 'mobile',
-    app: 'android',
-    requirement: 'Android 7.0 or later, WebView 109 or later',
-    files: [
-      {
-        label: 'arm64-v8a',
-        detail: 'Most phones and tablets',
-        href: android('venaryo-android-arm64-v8a.apk'),
-      },
-      {
-        label: 'armeabi-v7a',
-        detail: 'Older phones',
-        href: android('venaryo-android-armeabi-v7a.apk'),
-      },
-      {
-        label: 'x86_64',
-        detail: 'Emulators',
-        href: android('venaryo-android-x86_64.apk'),
-      },
-    ],
-    notes: ['Not sure? Take arm64-v8a. Use the APK link directly.'],
-    guide: { label: 'Android app', href: '/apps/android' },
-  },
-  {
-    platform: 'apple',
-    name: 'iPhone and iPad',
-    category: 'mobile',
-    requirement: 'In Safari, or a Jellyfin app such as Infuse or Swiftfin',
-    files: [],
-    notes: [
-      'Every configuration is also a media server, so Jellyfin apps sign in to it.',
-    ],
-    guide: { label: 'Jellyfin apps', href: '/apps/jellyfin' },
-  },
-  {
-    platform: 'android-tv',
-    name: 'Android TV and Fire TV',
-    category: 'tv',
-    app: 'android',
-    requirement: 'Google TV, Fire TV and the NVIDIA Shield too',
-    files: [
-      {
-        label: 'armeabi-v7a',
-        detail: 'Fire TV sticks and most TV boxes',
-        href: android('venaryo-android-armeabi-v7a.apk'),
-      },
-      {
-        label: 'arm64-v8a',
-        detail: 'NVIDIA Shield',
-        href: android('venaryo-android-arm64-v8a.apk'),
-      },
-    ],
-    notes: [
-      'armeabi-v7a for Fire TV sticks and most TV boxes, arm64-v8a for the NVIDIA Shield.',
-      'Open the APK URL in Downloader, or transfer it from your phone.',
-    ],
-    caveat: 'May not run smoothly on some older or low-end TVs and sticks.',
-    guide: { label: 'Installing on a TV', href: '/apps/android#on-a-tv' },
-  },
-  {
-    platform: 'lg',
-    name: 'LG TVs',
-    category: 'tv',
-    app: 'smart-tv',
-    beta: true,
-    requirement: 'webOS, with Developer Mode or the Homebrew Channel',
-    files: [{ label: 'Download .ipk', href: smartTv('aiostreams-webos.ipk') }],
-    notes: [
-      'Installed with webOS Dev Manager, or from the Homebrew Channel, which keeps it updated.',
-    ],
-    caveat: 'May not run smoothly on some older or low-end TVs.',
-    guide: { label: 'Install steps', href: '/apps/smart-tv#lg-tvs' },
-  },
-  {
-    platform: 'samsung',
-    name: 'Samsung TVs',
-    category: 'tv',
-    app: 'smart-tv',
-    beta: true,
-    requirement: 'Tizen, signed for your TV as it installs',
-    files: [{ label: 'Download .wgt', href: smartTv('aiostreams-tizen.wgt') }],
-    notes: ['Installed with Apps2Samsung or Tizen Studio.'],
-    caveat: 'May not run smoothly on some older or low-end TVs.',
-    guide: { label: 'Install steps', href: '/apps/smart-tv#samsung-tvs' },
-  },
-  {
-    platform: 'browser',
-    name: 'Any browser',
-    category: 'web',
-    requirement: 'Nothing to install',
-    files: [],
-    notes: [
-      'Press Open in browser under AIOStreams app → Setup, or open web.aiostreams.org. Its WebGPU engine plays HEVC, Dolby Vision and surround sound.',
-    ],
-    guide: { label: 'Using a browser', href: '/apps#in-a-browser' },
-  },
-];
+/** A release from the Pages snapshot, not a guessed or rolling tag. */
+function published(product: Product, value: unknown): Release | undefined {
+  if (!object(value) || !object(value.assets)) return undefined;
+  const { version, tag, url, publishedAt } = value;
+  if (
+    typeof version !== 'string' ||
+    !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version) ||
+    typeof tag !== 'string' ||
+    typeof publishedAt !== 'string' ||
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(publishedAt) ||
+    url !== `${ALL_RELEASES}/tag/${tag}`
+  )
+    return undefined;
+  // Native TV releases use a dedicated shared version, while immutable mobile
+  // and desktop archives also have an ordered server version/timestamp prefix.
+  const suffix = `-${product}-v${version}`;
+  if (
+    tag !== `venaryo-${product}-v${version}` &&
+    (product === 'tv' ||
+      !tag.endsWith(suffix) ||
+      !/^venaryo-v\d+\.\d+\.\d+\.\d{14}$/.test(tag.slice(0, -suffix.length)))
+  )
+    return undefined;
+  return { version, tag, url, publishedAt, assets: value.assets };
+}
 
-export const ALL_RELEASES = RELEASES;
+function releaseFor(product: Product, data: unknown): Release | undefined {
+  return object(data) && data.schemaVersion === 1 && object(data.latest)
+    ? published(product, data.latest[product])
+    : undefined;
+}
+
+/** Reject an absent asset and a URL not belonging to its verified release. */
+function asset(release: Release | undefined, name: string): string | undefined {
+  if (!release) return undefined;
+  const url = `${ALL_RELEASES}/download/${release.tag}/${name}`;
+  return release.assets[name] === url ? url : undefined;
+}
+
+function releaseInfo(
+  release: Release | undefined
+): PublishedRelease | undefined {
+  if (!release) return undefined;
+  const { version, tag, url, publishedAt } = release;
+  return { version, tag, url, publishedAt };
+}
+
+function file(
+  release: Release | undefined,
+  name: string,
+  label: string,
+  detail: string,
+  kind: DownloadFile['kind'] = 'installer'
+): DownloadFile {
+  return { label, detail, kind, href: asset(release, name) };
+}
+
+/** Project just the platform data on the server, leaving release history out of client JS. */
+export function buildDownloads(snapshot: unknown): DownloadOption[] {
+  const desktop = releaseFor('desktop', snapshot);
+  const android = releaseFor('android', snapshot);
+  const tv = releaseFor('tv', snapshot);
+
+  function desktopFile(
+    name: string,
+    label: string,
+    detail: string,
+    kind?: DownloadFile['kind']
+  ) {
+    return file(desktop, `venaryo-desktop-${name}`, label, detail, kind);
+  }
+
+  function androidFile(abi: string, detail: string): DownloadFile {
+    return file(android, `venaryo-android-${abi}.apk`, abi, detail);
+  }
+
+  function tvFile(name: string, label: string, detail: string): DownloadFile {
+    return file(tv, name, label, detail, 'native');
+  }
+
+  const desktopRelease = releaseInfo(desktop);
+  const androidRelease = releaseInfo(android);
+  const tvRelease = releaseInfo(tv);
+  const tvVersion = tv?.version ?? '';
+  const checksumHref = asset(tv, 'SHA256SUMS');
+  const androidGuide = {
+    label: 'Android installation guide',
+    href: '/apps/android',
+  };
+  const desktopGuide = {
+    label: 'Desktop installation guide',
+    href: '/apps/desktop',
+  };
+
+  return [
+    {
+      platform: 'windows',
+      name: 'Windows',
+      category: 'computer',
+      app: 'desktop',
+      release: desktopRelease,
+      requirement: 'Windows 10 or 11',
+      files: [
+        desktopFile('win-x64.exe', 'x64 installer', 'Intel or AMD PCs'),
+        desktopFile(
+          'win-arm64.exe',
+          'ARM64 installer',
+          'Snapdragon and other Arm PCs'
+        ),
+        desktopFile(
+          'win-x64.zip',
+          'x64 portable ZIP',
+          'No installation',
+          'portable'
+        ),
+        desktopFile(
+          'win-arm64.zip',
+          'ARM64 portable ZIP',
+          'No installation',
+          'portable'
+        ),
+      ],
+      notes: [
+        'Prefer the installer for Discord sign-in. The portable ZIP does not register the browser return link.',
+      ],
+      guide: desktopGuide,
+    },
+    {
+      platform: 'mac',
+      name: 'macOS',
+      category: 'computer',
+      app: 'desktop',
+      release: desktopRelease,
+      requirement: 'Apple silicon or Intel Macs',
+      files: [
+        desktopFile(
+          'osx-arm64.pkg',
+          'Apple silicon installer',
+          'Macs with an Apple chip'
+        ),
+        desktopFile('osx-x64.pkg', 'Intel installer', 'Intel Macs'),
+        desktopFile(
+          'osx-arm64.zip',
+          'Apple silicon ZIP',
+          'Portable archive',
+          'portable'
+        ),
+        desktopFile('osx-x64.zip', 'Intel ZIP', 'Portable archive', 'portable'),
+      ],
+      notes: [
+        'Check About This Mac for your chip type. Follow the release instructions and your Mac’s security policy.',
+      ],
+      guide: desktopGuide,
+    },
+    {
+      platform: 'linux',
+      name: 'Linux',
+      category: 'computer',
+      app: 'desktop',
+      release: desktopRelease,
+      requirement: '64-bit x64 or ARM64 Linux',
+      files: [
+        desktopFile('linux-x64.AppImage', 'x64 AppImage', 'Intel or AMD PCs'),
+        desktopFile('linux-arm64.AppImage', 'ARM64 AppImage', 'Arm computers'),
+        desktopFile('linux-x64.deb', 'x64 Debian package', 'Debian and Ubuntu'),
+        desktopFile(
+          'linux-arm64.deb',
+          'ARM64 Debian package',
+          'Debian and Ubuntu on Arm'
+        ),
+      ],
+      notes: [
+        'Make an AppImage executable before opening it; it uses the Desktop update feed. Install newer Debian packages over the existing installation.',
+      ],
+      guide: desktopGuide,
+    },
+    {
+      platform: 'android',
+      name: 'Android',
+      category: 'mobile',
+      app: 'android',
+      release: androidRelease,
+      requirement: 'Compatible Android phones and tablets',
+      files: [
+        androidFile('arm64-v8a', '64-bit ARM operating system'),
+        androidFile('armeabi-v7a', '32-bit ARM operating system'),
+        androidFile('x86_64', '64-bit x86 devices or emulators'),
+      ],
+      notes: [
+        'Most recent phones use arm64-v8a. Choose the APK matching your device’s operating system.',
+      ],
+      guide: androidGuide,
+    },
+    {
+      platform: 'apple',
+      name: 'iPhone and iPad',
+      category: 'mobile',
+      requirement: 'Safari or a compatible Jellyfin client',
+      files: [],
+      notes: [
+        'Open the address of your own Venaryo server in a browser, or use its supported Jellyfin connection. There is no native iOS installer.',
+      ],
+      guide: { label: 'Connect a Jellyfin app', href: '/apps/jellyfin' },
+    },
+    {
+      platform: 'android-tv',
+      name: 'Android TV and Fire TV',
+      category: 'tv',
+      app: 'android',
+      release: androidRelease,
+      requirement: 'Compatible Android TV, Google TV and Fire TV devices',
+      files: [
+        androidFile('arm64-v8a', '64-bit ARM operating system'),
+        androidFile('armeabi-v7a', '32-bit ARM operating system'),
+        androidFile('x86_64', '64-bit x86 operating system'),
+      ],
+      notes: [
+        'Choose the architecture of the TV operating system, not just its CPU or TV brand. Transfer the APK to the TV or use a compatible installer.',
+      ],
+      caveat:
+        'Some older or low-powered TVs may have limited playback performance.',
+      guide: {
+        label: 'Android TV installation guide',
+        href: '/apps/android#on-a-tv',
+      },
+    },
+    {
+      platform: 'lg',
+      name: 'LG webOS',
+      category: 'tv',
+      app: 'tv',
+      release: tvRelease,
+      requirement: 'Targets webOS 23 or later',
+      files: [
+        tvFile(
+          `venaryo-webos-${tvVersion}.ipk`,
+          'Download IPK',
+          'Native LG package'
+        ),
+      ],
+      notes: [
+        'Install with Developer Mode and the webOS CLI. Keep Developer Mode active to retain sideloaded apps.',
+      ],
+      caveat: 'Physical TV model compatibility has not been certified.',
+      guide: { label: 'LG installation guide', href: '/apps/smart-tv#lg-tvs' },
+      checksumHref,
+    },
+    {
+      platform: 'samsung',
+      name: 'Samsung Tizen',
+      category: 'tv',
+      app: 'tv',
+      release: tvRelease,
+      requirement: 'Targets Tizen 7 or later',
+      files: [
+        tvFile(
+          `venaryo-tizen-${tvVersion}-unsigned.wgt`,
+          'Download WGT',
+          'Unsigned native Samsung package'
+        ),
+      ],
+      notes: [
+        'Use Tizen Studio to sign the widget for your TV, then install the signed package.',
+      ],
+      caveat:
+        'An unsigned WGT cannot be installed as-is. Physical TV model compatibility has not been certified.',
+      guide: {
+        label: 'Samsung installation guide',
+        href: '/apps/smart-tv#samsung-tvs',
+      },
+      checksumHref,
+    },
+    {
+      platform: 'roku',
+      name: 'Roku',
+      category: 'tv',
+      app: 'tv',
+      release: tvRelease,
+      requirement: 'Roku TV, stick or streaming player in Developer Mode',
+      files: [
+        tvFile(
+          `venaryo-roku-${tvVersion}.zip`,
+          'Download Roku ZIP',
+          'Native Roku package'
+        ),
+      ],
+      notes: [
+        'Upload the ZIP intact through the Roku development installer. Only one sideloaded app can be installed at a time.',
+      ],
+      caveat: 'Physical Roku model compatibility has not been certified.',
+      guide: { label: 'Roku installation guide', href: '/apps/smart-tv#roku' },
+      checksumHref,
+    },
+    {
+      platform: 'browser',
+      name: 'Any browser',
+      category: 'web',
+      requirement: 'Nothing to install',
+      files: [],
+      notes: [
+        'Open the web player address provided by your Venaryo server operator. No separate public web player is required.',
+      ],
+      guide: { label: 'Connect in a browser', href: '/apps#in-a-browser' },
+    },
+  ];
+}

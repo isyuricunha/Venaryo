@@ -20,29 +20,36 @@ export const PLATFORM_ICONS: Record<Platform, IconType> = {
   'android-tv': LuTvMinimalPlay,
   lg: LuTv,
   samsung: LuTv,
+  roku: LuTvMinimalPlay,
   browser: FaGlobe,
   apple: FaApple,
 };
 
 export interface Detected {
   platform: Platform;
-  /** Index into the platform's files of the one to offer first. */
-  file: number;
+  /** Index of a likely compatible file; null means the user must choose. */
+  file: number | null;
 }
 
 interface HighEntropyNavigator extends Navigator {
   userAgentData?: {
-    getHighEntropyValues(hints: string[]): Promise<{ architecture?: string }>;
+    getHighEntropyValues(hints: string[]): Promise<{
+      architecture?: string;
+      bitness?: string;
+    }>;
   };
 }
 
-async function architecture(): Promise<string | undefined> {
+async function architecture(): Promise<'arm64' | 'arm32' | 'x64' | undefined> {
   const data = (navigator as HighEntropyNavigator).userAgentData;
-  if (!data) return undefined;
+  if (!data) return;
   try {
-    return (await data.getHighEntropyValues(['architecture'])).architecture;
+    const bits = await data.getHighEntropyValues(['architecture', 'bitness']);
+    if (bits.architecture === 'arm' && bits.bitness === '64') return 'arm64';
+    if (bits.architecture === 'arm' && bits.bitness === '32') return 'arm32';
+    if (bits.architecture === 'x86' && bits.bitness === '64') return 'x64';
   } catch {
-    return undefined;
+    // Some browsers do not expose this information. Offer the platform list.
   }
 }
 
@@ -50,29 +57,51 @@ async function detect(): Promise<Detected | null> {
   const ua = navigator.userAgent;
   if (/Web0S|webOS/i.test(ua)) return { platform: 'lg', file: 0 };
   if (/Tizen/i.test(ua)) return { platform: 'samsung', file: 0 };
-  if (/AFT[A-Z]|Android TV|GoogleTV|BRAVIA|SHIELD/i.test(ua))
-    return { platform: 'android-tv', file: /SHIELD/i.test(ua) ? 1 : 0 };
-  if (/Android/i.test(ua)) return { platform: 'android', file: 0 };
+  if (/Roku/i.test(ua)) return { platform: 'roku', file: 0 };
+  if (
+    /AFT[A-Z]|Android TV|GoogleTV|BRAVIA|SHIELD/i.test(ua) ||
+    /Android/i.test(ua)
+  ) {
+    const platform = /AFT[A-Z]|Android TV|GoogleTV|BRAVIA|SHIELD/i.test(ua)
+      ? 'android-tv'
+      : 'android';
+    const arch = await architecture();
+    // The television CPU may be 64-bit while its installed OS is 32-bit.
+    // Prefer a choice of APKs whenever the browser cannot report bitness.
+    return {
+      platform,
+      file:
+        arch === 'arm64' ? 0 : arch === 'arm32' ? 1 : arch === 'x64' ? 2 : null,
+    };
+  }
   // iPadOS reports itself as a Mac.
   if (
     /iPhone|iPad|iPod/i.test(ua) ||
     (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1)
   )
-    return { platform: 'apple', file: 0 };
-  if (/Windows/i.test(ua))
+    return { platform: 'apple', file: null };
+  if (/Windows/i.test(ua)) {
+    const arch = await architecture();
     return {
       platform: 'windows',
-      file: (await architecture()) === 'arm' ? 1 : 0,
+      file: arch === 'arm64' ? 1 : arch === 'x64' ? 0 : null,
     };
-  // Safari doesn't report the architecture, so Apple silicon is the default.
-  if (/Macintosh|Mac OS X/i.test(ua))
-    return { platform: 'mac', file: (await architecture()) === 'x86' ? 1 : 0 };
-  if (/CrOS/i.test(ua)) return null;
-  if (/Linux|X11/i.test(ua))
+  }
+  if (/Macintosh|Mac OS X/i.test(ua)) {
+    const arch = await architecture();
+    return {
+      platform: 'mac',
+      file: arch === 'arm64' ? 0 : arch === 'x64' ? 1 : null,
+    };
+  }
+  if (/CrOS/i.test(ua)) return { platform: 'browser', file: null };
+  if (/Linux|X11/i.test(ua)) {
+    const arch = await architecture();
     return {
       platform: 'linux',
-      file: (await architecture()) === 'arm' ? 1 : 0,
+      file: arch === 'arm64' ? 1 : arch === 'x64' ? 0 : null,
     };
+  }
   return null;
 }
 

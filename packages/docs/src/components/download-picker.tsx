@@ -1,134 +1,120 @@
 'use client';
 
-import Image from 'next/image';
 import Link from 'next/link';
 import { FaArrowDown, FaArrowRight, FaDownload } from 'react-icons/fa6';
 import { LuInfo } from 'react-icons/lu';
-import type { AppVersions } from '@/lib/app-versions';
 import {
+  ALL_RELEASES,
   CATEGORIES,
-  DOWNLOADS,
+  downloadLabel,
   type DownloadFile,
   type DownloadOption,
 } from '@/lib/downloads';
-import { PLATFORM_ICONS, usePlatform, type Detected } from '@/lib/platform';
+import { PLATFORM_ICONS, usePlatform } from '@/lib/platform';
 import { cn } from '@/lib/cn';
 
-const versionOf = (
-  option: DownloadOption | undefined,
-  versions: AppVersions
-) => (option?.app ? versions[option.app] : undefined);
+const focus = 'focus-visible:outline-2 focus-visible:outline-offset-4';
+const primaryButton =
+  'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-fd-foreground px-4 py-2.5 text-sm font-semibold text-fd-background hover:bg-fd-foreground/85 ' +
+  focus;
+const textLink =
+  'inline-flex min-h-8 items-center gap-1.5 break-words text-sm font-medium underline decoration-fd-border underline-offset-4 hover:decoration-current ' +
+  focus;
 
-export function DownloadPicker({ versions }: { versions: AppVersions }) {
+/** All links are present in the exported HTML; detection is an enhancement. */
+export function DownloadPicker({ options }: { options: DownloadOption[] }) {
   const { detected, ready } = usePlatform();
+  const mine = options.find((option) => option.platform === detected?.platform);
+  const suggested =
+    detected?.file != null ? mine?.files[detected.file] : undefined;
   return (
     <>
-      <Suggestion detected={detected} ready={ready} versions={versions} />
-      <div className="relative mx-auto mt-14 max-w-5xl">
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-x-0 top-1/4 -z-10 h-3/4 bg-[radial-gradient(ellipse_at_center,rgb(97_82_223/0.25),transparent_70%)] blur-2xl"
-        />
-        <Image
-          src="/apps/hero.webp"
-          alt="The AIOStreams app on a TV, a computer and a phone"
-          width={2940}
-          height={2000}
-          priority
-          className="h-auto w-full"
-        />
-      </div>
-      <div id="all" className="mt-20 flex scroll-mt-24 flex-col gap-12">
+      <aside
+        aria-label="Find your device"
+        className="mt-8 flex min-w-0 flex-col gap-4 rounded-2xl border border-fd-border bg-fd-card px-5 py-4 sm:flex-row sm:items-center sm:justify-between"
+      >
+        <div className="min-w-0">
+          <p className="text-xs font-semibold uppercase tracking-wider text-fd-muted-foreground">
+            {mine && ready
+              ? 'Your device'
+              : 'Choose the device where you watch'}
+          </p>
+          <p className="mt-1 text-lg font-semibold">
+            {mine && ready ? mine.name : 'Find your installer below'}
+          </p>
+          {mine && ready && (
+            <p className="mt-1 text-sm text-fd-muted-foreground">
+              {suggested?.href
+                ? suggested.detail
+                : 'Select the package that matches your operating system.'}
+            </p>
+          )}
+        </div>
+        <a
+          href={suggested?.href ?? (mine ? `#${mine.platform}` : '#all')}
+          className={primaryButton}
+        >
+          {suggested?.href ? (
+            <>
+              <FaDownload aria-hidden="true" className="size-3.5 shrink-0" />
+              <span>{downloadLabel(suggested)}</span>
+            </>
+          ) : (
+            <>
+              <span>{mine ? 'View this device' : 'All platforms'}</span>
+              <FaArrowDown aria-hidden="true" className="size-3.5 shrink-0" />
+            </>
+          )}
+        </a>
+      </aside>
+
+      <nav
+        aria-label="Download categories"
+        className="mt-6 flex flex-wrap gap-2 text-sm"
+      >
+        {CATEGORIES.map(({ id, name }) => (
+          <a
+            key={id}
+            href={`#category-${id}`}
+            className={cn(
+              'rounded-full border border-fd-border px-3 py-2 hover:bg-fd-muted',
+              focus
+            )}
+          >
+            {name}
+          </a>
+        ))}
+      </nav>
+
+      <div id="all" className="mt-10 flex scroll-mt-24 flex-col gap-10">
         {CATEGORIES.map((category) => (
-          <section key={category.id}>
-            <h2 className="mb-4 text-xs font-medium uppercase tracking-wider text-fd-muted-foreground">
+          <section
+            key={category.id}
+            id={`category-${category.id}`}
+            aria-labelledby={`category-title-${category.id}`}
+            className="scroll-mt-24"
+          >
+            <h2
+              id={`category-title-${category.id}`}
+              className="mb-4 text-xl font-semibold tracking-tight"
+            >
               {category.name}
             </h2>
-            <div className="overflow-hidden rounded-2xl border border-fd-border bg-fd-card/60">
-              {DOWNLOADS.filter((d) => d.category === category.id).map(
-                (option, i) => (
-                  <PlatformRow
+            <div className="grid min-w-0 gap-4 md:grid-cols-2">
+              {options
+                .filter((option) => option.category === category.id)
+                .map((option) => (
+                  <PlatformCard
                     key={option.platform}
                     option={option}
-                    version={versionOf(option, versions)}
-                    yours={option.platform === detected?.platform}
-                    first={i === 0}
+                    yours={option.platform === mine?.platform}
                   />
-                )
-              )}
+                ))}
             </div>
           </section>
         ))}
       </div>
     </>
-  );
-}
-
-function Suggestion({
-  detected,
-  ready,
-  versions,
-}: {
-  detected: Detected | null;
-  ready: boolean;
-  versions: AppVersions;
-}) {
-  const option = DOWNLOADS.find((d) => d.platform === detected?.platform);
-  const file = option?.files[detected?.file ?? 0];
-  const version = versionOf(option, versions);
-  const button =
-    'inline-flex items-center gap-2.5 rounded-full bg-brand-500 px-7 py-3.5 text-base font-medium text-white shadow-xl shadow-brand-500/30 transition-colors hover:bg-brand-600';
-  return (
-    // Keeps its height while detecting, so nothing below moves.
-    <div className="flex min-h-28 flex-col items-center gap-4">
-      <div
-        className={cn(
-          'flex flex-wrap items-center justify-center gap-3 transition-opacity duration-300',
-          ready ? 'opacity-100' : 'opacity-0'
-        )}
-      >
-        {option && file ? (
-          <a href={file.href} className={button}>
-            <FaDownload className="size-4" />
-            Download for {option.name}
-          </a>
-        ) : option ? (
-          <Link href={option.guide.href} className={button}>
-            {option.guide.label}
-            <FaArrowRight className="size-4" />
-          </Link>
-        ) : (
-          <a href="#all" className={button}>
-            Choose your device
-            <FaArrowDown className="size-4" />
-          </a>
-        )}
-        {option && (
-          <a
-            href="#all"
-            className="inline-flex items-center gap-2 rounded-full border border-fd-border px-6 py-3.5 text-base font-medium transition-colors hover:bg-fd-muted"
-          >
-            All platforms
-          </a>
-        )}
-      </div>
-      {ready && option && (
-        <p className="text-sm text-fd-muted-foreground">
-          {[
-            version && `v${version}`,
-            file?.detail ?? file?.label,
-            option.requirement,
-          ]
-            .filter(Boolean)
-            .join(' · ')}
-        </p>
-      )}
-      {ready && option?.caveat && (
-        <Caveat className="max-w-xl justify-center text-center">
-          {option.caveat}
-        </Caveat>
-      )}
-    </div>
   );
 }
 
@@ -142,129 +128,162 @@ export function Caveat({
   return (
     <p
       className={cn(
-        'flex items-start gap-2 text-xs text-fd-muted-foreground',
+        'flex items-start gap-2 rounded-lg bg-fd-muted/70 px-3 py-2 text-xs leading-relaxed text-fd-muted-foreground',
         className
       )}
     >
-      <LuInfo className="mt-px size-3.5 shrink-0 text-brand-600 dark:text-brand-400" />
+      <LuInfo aria-hidden="true" className="mt-px size-4 shrink-0" />
       <span>{children}</span>
     </p>
   );
 }
 
-function PlatformRow({
+function PlatformCard({
   option,
-  version,
   yours,
-  first,
 }: {
   option: DownloadOption;
-  version?: string;
   yours: boolean;
-  first: boolean;
 }) {
   const Icon = PLATFORM_ICONS[option.platform];
+  const main = option.files.filter((file) => file.kind !== 'portable');
+  const portable = option.files.filter((file) => file.kind === 'portable');
+  const release = option.release;
+  const missing = option.files.some((file) => !file.href);
   return (
-    <div
+    <article
       id={option.platform}
+      aria-labelledby={`platform-title-${option.platform}`}
       className={cn(
-        'relative flex scroll-mt-24 flex-col gap-4 p-5 sm:p-6 lg:flex-row lg:items-start',
-        !first && 'border-t border-fd-border',
-        yours && 'bg-brand-500/[0.06]'
+        'flex min-w-0 scroll-mt-24 flex-col gap-4 rounded-2xl border bg-fd-card p-5',
+        yours ? 'border-brand-500/70' : 'border-fd-border'
       )}
     >
-      {yours && (
-        <span
-          aria-hidden
-          className="absolute inset-y-0 left-0 w-0.5 bg-brand-500"
-        />
-      )}
-      <div className="flex min-w-0 flex-1 gap-4">
-        <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-fd-muted to-fd-muted/30 text-2xl">
-          <Icon />
+      <header className="flex min-w-0 items-start gap-3">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-fd-border bg-fd-muted/50 text-xl">
+          <Icon aria-hidden="true" />
         </span>
-        <div className="min-w-0">
-          <h3 className="flex flex-wrap items-center gap-2 text-lg font-semibold">
+        <div className="min-w-0 flex-1">
+          <h3
+            id={`platform-title-${option.platform}`}
+            className="flex flex-wrap items-center gap-2 text-lg font-semibold"
+          >
             {option.name}
-            {version && (
-              <span className="rounded-full bg-fd-muted px-2 py-0.5 text-xs font-medium text-fd-muted-foreground">
-                v{version}
-              </span>
-            )}
-            {option.beta && (
-              <span className="rounded-full border border-fd-border px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-fd-muted-foreground">
-                Beta
-              </span>
-            )}
             {yours && (
-              <span className="rounded-full bg-brand-500/15 px-2 py-0.5 text-xs font-medium text-brand-600 dark:text-brand-300">
+              <span className="rounded-full border border-brand-500/40 px-2 py-0.5 text-xs font-medium">
                 Your device
               </span>
             )}
           </h3>
-          <p className="text-sm text-fd-muted-foreground">
+          <p className="mt-1 text-sm text-fd-muted-foreground">
             {option.requirement}
           </p>
-          <p className="mt-2 text-xs text-fd-muted-foreground/80">
-            {option.notes.join(' ')}{' '}
-            <Link
-              href={option.guide.href}
-              className="whitespace-nowrap font-medium text-fd-foreground hover:underline"
-            >
-              {option.guide.label} →
-            </Link>
-          </p>
-          {option.caveat && (
-            <Caveat className="mt-3 max-w-xl rounded-lg bg-fd-muted/60 px-3 py-2">
-              {option.caveat}
-            </Caveat>
+          {release && (
+            <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fd-muted-foreground">
+              <span className="rounded-full bg-fd-muted px-2 py-0.5 font-semibold text-fd-foreground">
+                Stable v{release.version}
+              </span>
+              <time dateTime={release.publishedAt}>
+                Published {release.publishedAt.slice(0, 10)}
+              </time>
+            </p>
           )}
         </div>
-      </div>
-      {option.files.length > 0 && (
-        <div className="grid shrink-0 grid-cols-1 gap-2 sm:w-[27rem] sm:grid-cols-2">
-          {option.files.map((file, i) => (
-            <FileButton key={file.href} file={file} primary={i === 0} />
+      </header>
+
+      <p className="text-sm leading-relaxed text-fd-muted-foreground">
+        {option.notes.join(' ')}
+      </p>
+      {option.caveat && <Caveat>{option.caveat}</Caveat>}
+
+      {main.length > 0 && (
+        <ul className="space-y-2" aria-label={`${option.name} packages`}>
+          {main.map((file) => (
+            <li key={file.label}>
+              <FileLink file={file} platform={option.name} />
+            </li>
           ))}
-        </div>
+        </ul>
       )}
-    </div>
+
+      {portable.length > 0 && (
+        <details className="rounded-xl border border-fd-border p-3">
+          <summary className={cn('cursor-pointer text-sm font-medium', focus)}>
+            Portable ZIP packages
+          </summary>
+          <ul className="mt-3 space-y-2">
+            {portable.map((file) => (
+              <li key={file.label}>
+                <FileLink file={file} platform={option.name} />
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+
+      {missing && (
+        <p className="text-xs leading-relaxed text-fd-muted-foreground">
+          Some package links were not recorded in this documentation export.
+          Browse the published releases to find a compatible stable package.
+        </p>
+      )}
+
+      <footer className="mt-auto flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-fd-border pt-3">
+        <Link href={option.guide.href} className={textLink}>
+          {option.guide.label}
+          <FaArrowRight aria-hidden="true" className="size-3 shrink-0" />
+        </Link>
+        {option.app && (
+          <a href={release?.url ?? ALL_RELEASES} className={textLink}>
+            {release ? 'Release details' : 'Browse releases'}
+          </a>
+        )}
+        {option.checksumHref && (
+          <a href={option.checksumHref} className={textLink}>
+            SHA-256 checksums
+          </a>
+        )}
+      </footer>
+    </article>
   );
 }
 
-function FileButton({
+function FileLink({
   file,
-  primary,
+  platform,
 }: {
   file: DownloadFile;
-  primary: boolean;
+  platform: string;
 }) {
-  return (
+  const content = (
+    <>
+      <span className="min-w-0">
+        <span className="block font-semibold">{file.label}</span>
+        <span className="mt-0.5 block break-words text-xs text-fd-muted-foreground">
+          {file.detail}
+          {!file.href && ' · Link unavailable in this export'}
+        </span>
+      </span>
+      {file.href && (
+        <FaDownload aria-hidden="true" className="size-3.5 shrink-0" />
+      )}
+    </>
+  );
+  const base =
+    'flex min-h-12 min-w-0 items-center justify-between gap-3 rounded-xl border border-fd-border px-3 py-2.5 text-sm';
+  return file.href ? (
     <a
       href={file.href}
-      title={file.detail}
+      aria-label={`${downloadLabel(file)} for ${platform} — ${file.detail}`}
       className={cn(
-        'group inline-flex items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-medium whitespace-nowrap transition-colors',
-        primary
-          ? 'bg-fd-foreground text-fd-background hover:bg-fd-foreground/85'
-          : 'border border-fd-border hover:border-brand-500/50 hover:bg-brand-500/5'
+        base,
+        'hover:border-brand-500/60 hover:bg-brand-500/5',
+        focus
       )}
     >
-      <FaDownload className="size-3 shrink-0" />
-      {file.label}
-      {file.code && (
-        <span
-          className={cn(
-            'shrink-0 rounded-md px-1.5 py-0.5 font-mono text-[11px]',
-            primary
-              ? 'bg-fd-background/15'
-              : 'bg-fd-muted text-fd-muted-foreground'
-          )}
-          title="Downloader code"
-        >
-          {file.code}
-        </span>
-      )}
+      {content}
     </a>
+  ) : (
+    <span className={cn(base, 'border-dashed bg-fd-muted/30')}>{content}</span>
   );
 }
