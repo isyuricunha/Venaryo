@@ -31,7 +31,7 @@ After changing Compose, run `docker compose up -d --wait` from the installation 
 
 ## Update an existing server
 
-1. Read the [Venaryo release notes](https://github.com/isyuricunha/Venaryo/releases). Server tags use `venaryo-vX.Y.Z`; the corresponding image is `ghcr.io/isyuricunha/venaryo:vX.Y.Z`. Client releases have separate tags.
+1. Read the [Venaryo release history](/changelog). Server tags use `venaryo-vX.Y.Z`; the corresponding image is `ghcr.io/isyuricunha/venaryo:vX.Y.Z`. Client releases have separate tags.
 2. Record the working image digest. Take a consistent database backup and keep the matching key and Compose configuration. Stop the service before copying SQLite files, or use SQLite's online backup facility. Verify the backup restores on a separate volume.
 3. Pin the new version or multi-platform digest in Compose. Run `docker compose pull && docker compose up -d --wait`. Sign in as a viewer, open a familiar title and verify audio, seeking and resume.
 4. If rollback requires reversing a migration, restore the previous database, key and image together. Never start two versions against one live database.

@@ -3,7 +3,7 @@ title: Smart TV apps
 description: Choose and install a Venaryo developer package for LG webOS, Samsung Tizen or Roku OS.
 ---
 
-Choose the **device that runs the app**, not the brand on the screen. An Android TV or Google TV box connected to a Samsung or LG television uses the [Android TV app](/apps/android#on-a-tv). Use the guide below to run Venaryo on the TV itself, or on a Roku player.
+Choose the **device that runs the app**, not the brand on the screen. An Android TV or Google TV box connected to a Samsung or LG television uses the [Android TV app](/apps/android#on-a-tv). An Amazon Fire TV device running compatible Android-based Fire OS also uses the [Android guide](/apps/android#amazon-fire-tv), not these packages. Use the guide below to run Venaryo on the TV itself, or on a Roku player.
 
 | Your device | Package | Before you install |
 | --- | --- | --- |
@@ -17,19 +17,19 @@ These are developer installations on a device you own or have permission to test
 
 ### Stable TV releases
 
-Choose a published **Venaryo TV** release from [GitHub Releases](https://github.com/isyuricunha/Venaryo/releases). All three native TV apps share one stable version and one tag of the form `venaryo-tv-vX.Y.Z`. When that release is available, download the asset for your device directly (substituting the published version for `X.Y.Z`):
+Choose your package on the [Venaryo download page](/download). Each published **Venaryo TV** release groups the three native packages under one stable tag, `venaryo-tv-vX.Y.Z`. The download page links to the exact published assets; the [release history](/changelog) links to the corresponding release notes.
 
 | Device | Release asset |
 | --- | --- |
-| LG webOS | `venaryo-webos-X.Y.Z.ipk` |
-| Samsung Tizen | `venaryo-tizen-X.Y.Z-unsigned.wgt` |
-| Roku OS | `venaryo-roku-X.Y.Z.zip` |
+| [LG webOS](/download/#lg) | `venaryo-webos-X.Y.Z.ipk` |
+| [Samsung Tizen](/download/#samsung) | `venaryo-tizen-X.Y.Z-unsigned.wgt` |
+| [Roku OS](/download/#roku) | `venaryo-roku-X.Y.Z.zip` |
 
 Check the package's SHA-256 against the release's `SHA256SUMS`. Samsung's asset still needs your TV-specific signature. Leave the Roku ZIP intact. TV versions are independent of server, Android and Desktop versions; there is no rolling TV update feed or app-store listing.
 
 ### Test builds
 
-Until a TV release is listed, or when you need to test a particular development revision, open **Actions → Venaryo TV packages** in the [Venaryo repository](https://github.com/isyuricunha/Venaryo/actions). Select a successful run, download the artifact for your platform and extract the **outer GitHub artifact ZIP** once. Keep the resulting native file intact and verify its checksum. Test artifacts are not stable releases and expire after the retention period. An AIOStreams package is a different app, not an update for Venaryo.
+For a particular development revision rather than the stable release, open **Actions → Venaryo TV packages** in the [Venaryo repository](https://github.com/isyuricunha/Venaryo/actions). Select a successful run, download the artifact for your platform and extract the **outer GitHub artifact ZIP** once. Keep the resulting native file intact and verify its checksum. Test artifacts are not stable releases and expire after the retention period. An AIOStreams package is a different app, not an update for Venaryo.
 
 ### Build from source
 

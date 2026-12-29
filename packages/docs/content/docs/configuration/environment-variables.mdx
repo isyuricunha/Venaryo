@@ -26,7 +26,7 @@ Venaryo has two kinds of configuration:
   environment overrides for runtime settings only when you need to lock a value.
 </Callout>
 
-Names such as `AIOSTREAMS_AUTH` are compatibility keys. Use the name shown in the table, even when its prefix differs from the app name. Some optional integrations list third-party URLs as their defaults. Check the destination before enabling one on a private server.
+Names such as `AIOSTREAMS_AUTH` are compatibility keys. Use the name shown in the table, even when its prefix differs from the app name. Some optional integrations list third-party URLs as their defaults. For example, `APP_REPORTS_FORWARD_TO` (optional report forwarding) and `PARTY_DEFAULT_RELAY` (optional cross-server party relay) currently point to an upstream AIOStreams service, not a Venaryo service. See the settings below and check the destination before enabling one on a private server. Leave the respective destination empty if you do not want to offer it.
 
 ---
 

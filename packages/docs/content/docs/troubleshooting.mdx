@@ -10,7 +10,7 @@ description: Identify where playback or sign-in stops before reporting a problem
 | A shelf is empty | Check that the catalog returned titles and that their IDs match the metadata source. |
 | A title has no versions | Check the configured stream sources for that specific title or episode. A catalog listing is not proof of availability. |
 | A version opens but has no picture, audio or seek | Compare another version, then the same version on another client. The transport, container and codecs are separate checks. |
-| The app is still on its old version | Open its app settings to check for updates. The web server and each native app have independent release versions. On Linux update a Debian package manually. |
+| The app is still on its old version | Open its app settings to check for updates. The web server and each native app have independent release versions. On Linux update a Debian package manually. For TV developer packages, use the [native TV installation guide](/apps/smart-tv) and [stable downloads](/download) to install the next version for your device. |
 
 Operators can consult the [playback diagnostics](https://github.com/isyuricunha/Venaryo/blob/Venaryo/docs/playback-diagnostics.md) to distinguish a failed source lookup from a failed media request. A successful health check doesn't prove a title plays.
 

@@ -2,9 +2,9 @@
 
 **A self-hosted streaming server with a web player, personal watch history and shared catalogs.** Connect the addons you use, choose a version of a movie or episode, and pick up where you left off in your profile.
 
-[**Venaryo documentation**](https://isyuricunha.github.io/Venaryo/docs/) · [Quick start](#quick-start) · [Viewer access](#viewer-access) · [Playback](#playback) · [Operations](#operations) · [Releases](https://github.com/isyuricunha/Venaryo/releases/latest)
+[**Venaryo documentation**](https://isyuricunha.github.io/Venaryo/docs/) · [Quick start](#quick-start) · [Viewer access](#viewer-access) · [Playback](#playback) · [Operations](#operations) · [Downloads](https://isyuricunha.github.io/Venaryo/docs/download/) · [Release history](https://isyuricunha.github.io/Venaryo/docs/changelog/)
 
-**Native apps:** [Desktop for Windows, macOS and Linux](https://github.com/isyuricunha/Venaryo/releases/tag/venaryo-desktop) · [Android and Android TV](https://github.com/isyuricunha/Venaryo/releases/tag/venaryo-android). The apps use their own GitHub release feeds; server releases and app releases are versioned independently.
+**Native apps:** [Windows](https://isyuricunha.github.io/Venaryo/docs/download/#windows) · [macOS](https://isyuricunha.github.io/Venaryo/docs/download/#mac) · [Linux](https://isyuricunha.github.io/Venaryo/docs/download/#linux) · [Android](https://isyuricunha.github.io/Venaryo/docs/download/#android) · [Android TV / compatible Fire OS](https://isyuricunha.github.io/Venaryo/docs/download/#android-tv) · [LG webOS](https://isyuricunha.github.io/Venaryo/docs/download/#lg) · [Samsung Tizen](https://isyuricunha.github.io/Venaryo/docs/download/#samsung) · [Roku](https://isyuricunha.github.io/Venaryo/docs/download/#roku). Choose the installer for your device. Desktop, Android, the grouped TV apps and the server are versioned independently.
 
 ![Venaryo screening room preview](branding/venaryo-preview.webp)
 
@@ -17,8 +17,8 @@
 ## Start here
 
 - **Watching on someone else's server?** [Connect and sign in](https://isyuricunha.github.io/Venaryo/docs/getting-started/).
-- **Installing an app?** [Choose a stable Desktop or Android installer](https://isyuricunha.github.io/Venaryo/docs/download/).
-- **Installing on a native TV?** [Get Venaryo for LG webOS, Samsung Tizen or Roku OS](https://isyuricunha.github.io/Venaryo/docs/apps/smart-tv/). Each published Venaryo TV release groups the three developer packages under one versioned tag, such as `venaryo-tv-v0.1.0`. See [GitHub Releases](https://github.com/isyuricunha/Venaryo/releases) for published versions. TV releases are separate from Android TV, desktop and server releases; they are not store listings.
+- **Installing an app?** [Choose a stable installer for your device](https://isyuricunha.github.io/Venaryo/docs/download/).
+- **Installing on a native TV?** [Get Venaryo for LG webOS, Samsung Tizen or Roku OS](https://isyuricunha.github.io/Venaryo/docs/apps/smart-tv/). The [download page](https://isyuricunha.github.io/Venaryo/docs/download/) links to a versioned Venaryo TV release with all three developer packages. TV releases are separate from Android TV, desktop and server releases; they are not store listings.
 - **Running your own instance?** [Install the server](https://isyuricunha.github.io/Venaryo/docs/getting-started/deployment/) and [configure catalogs and sources](https://isyuricunha.github.io/Venaryo/docs/configuration/setup/).
 
 The public site is documentation. The original [screening room demo](demo/README.md) remains in the repository for local use.
@@ -65,7 +65,7 @@ Operators manage the instance. Viewers use a player account or a profile with it
 | --- | --- |
 | Manage profiles | Open **Profiles** in configuration to edit names, PINs and profile settings. The shared configuration supports up to 50 additional profiles. |
 | Review access | Open **Profiles → Users & access** as an administrator to find accounts and profiles, block access or restore it. |
-| Invite by email | Configure and test the SMTP relay in **Mail**, then use **Invites**. Password-based viewers can request a reset by email. |
+| Invite a viewer | Open **Invites** and create a time-limited private link without SMTP, or configure and test the SMTP relay in **Mail** to send an invitation or support password recovery by email. |
 | Sign in with Discord | Register the displayed callback, set the server and allowed role IDs, and choose the account limit. Zero removes the Discord account cap. An empty role list allows all eligible server members. |
 | Pause access | Use maintenance mode during service work. Keep the administrator session and source owner profile available to verify recovery. |
 | Monitor followed series | In **Users & access → Personal episode alerts**, set the interval in minutes (default 5, 0 pauses checks). The server checks subscriptions while players are closed. Each viewer can use **Follow series** on a title and choose audio, resolution and an optional Discord webhook in **Notices → Episode alerts**. |
@@ -86,7 +86,7 @@ Venaryo evaluates the source and client capabilities before choosing how to deli
 | Remux | Repackages compatible tracks without encoding them again. |
 | Transcode | Converts incompatible audio, video or both within the server's resource limits. |
 
-The published image includes FFmpeg and FFprobe. Managed fallback requires an authenticated viewer on the configured HTTPS web origin. Browser support, source restrictions, expiring links and available CPU affect the result. For client downloads, open **Settings → About** in the web app.
+The published image includes FFmpeg and FFprobe. Managed fallback requires an authenticated viewer on the configured HTTPS web origin. Browser support, source restrictions, expiring links and available CPU affect the result. Find native client installers on the [stable download page](https://isyuricunha.github.io/Venaryo/docs/download/).
 
 [Playback architecture](packages/docs/architecture/venaryo-playback.md) · [Browser compatibility](docs/browser-compatibility.md) · [Recovery](docs/playback-recovery.md) · [Diagnostics](docs/playback-diagnostics.md)
 
@@ -100,7 +100,7 @@ To refresh a busy catalog before users open it, enable the two warming settings 
 
 ### Upgrade and roll back
 
-1. Check [release notes](https://github.com/isyuricunha/Venaryo/releases) and [published images](https://github.com/users/isyuricunha/packages/container/package/venaryo). Git tags use `venaryo-vX.Y.Z`. Images use `ghcr.io/isyuricunha/venaryo:vX.Y.Z` and `latest` tracks stable promotions.
+1. Check [Venaryo release notes](https://isyuricunha.github.io/Venaryo/docs/changelog/) and [published images](https://github.com/users/isyuricunha/packages/container/package/venaryo). Git tags use `venaryo-vX.Y.Z`. Images use `ghcr.io/isyuricunha/venaryo:vX.Y.Z` and `latest` tracks stable promotions.
 2. Record the current image digest. Stop writes, back up the database, `.env` and Compose file together, then verify a restore in isolation. Stop the container before copying SQLite files.
 3. Pin the desired version or multi-platform digest in Compose. Run `docker compose pull && docker compose up -d --wait`. Verify login, profiles and playback.
 4. If a migration needs to be reversed, restore the previous database, matching key and image together. Never run two versions against one database.
@@ -156,7 +156,7 @@ Generate metadata again when building a different revision. An untagged checkout
 
 </details>
 
-Native Linux amd64 and arm64 checks run before release. GitHub Pages, Semantic Release and GHCR publication have separate workflows. See [runtime packaging](packages/docs/architecture/venaryo-runtime-packaging.md), the [release runbook](docs/releasing.md) and the [release history](https://github.com/isyuricunha/Venaryo/releases).
+Native Linux amd64 and arm64 checks run before release. GitHub Pages, Semantic Release and GHCR publication have separate workflows. See [runtime packaging](packages/docs/architecture/venaryo-runtime-packaging.md), the [release runbook](docs/releasing.md) and the [release history](https://isyuricunha.github.io/Venaryo/docs/changelog/).
 
 ## Credits and license
 
