@@ -112,8 +112,12 @@ internal object TvUpdateFeed {
             val release = version(tag.removePrefix("venaryo-tv-v"))?.let(::Release)
                 ?: return@mapNotNull null
             if (tag != release.tag || release.version.major < 1) return@mapNotNull null
-            val assets = obj["assets"]?.jsonArray ?: return@mapNotNull null
-            if (assets.none {
+            // Only the published native-only 1.0.0 generation can be skipped.
+            // A newer group with no Android assets is still an eligible group:
+            // selecting it below makes missing metadata fail closed rather than
+            // silently falling back to an older signed Android APK.
+            if (release.version <= Version(1, 0, 0) &&
+                obj["assets"]?.jsonArray.orEmpty().none {
                     val name = it.jsonObject["name"]?.jsonPrimitive?.content.orEmpty()
                     name == MANIFEST_NAME || (name.startsWith("venaryo-android-tv-") && name.endsWith(".apk"))
                 }) {
@@ -145,6 +149,13 @@ internal object TvUpdateFeed {
                     hashPattern.matches(digest.removePrefix("sha256:")))
                 return PublishedAsset(size, digest.removePrefix("sha256:"))
             }
+            // A grouped TV release must also contain each native TV client.
+            // Validate their published metadata without downloading them.
+            listOf(
+                "venaryo-webos-${release.version}.ipk",
+                "venaryo-tizen-${release.version}-unsigned.wgt",
+                "venaryo-roku-${release.version}.zip",
+            ).forEach { publishedAsset(it, Long.MAX_VALUE) }
             PublishedRelease(
                 release,
                 publishedAsset(MANIFEST_NAME, MAX_MANIFEST_BYTES),

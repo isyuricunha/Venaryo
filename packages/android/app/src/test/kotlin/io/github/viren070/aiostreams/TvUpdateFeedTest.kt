@@ -52,6 +52,9 @@ class TvUpdateFeedTest {
                 asset(r, r.apkName("arm64-v8a"), 12345, digest),
                 asset(r, r.apkName("armeabi-v7a"), 23456, digest),
                 asset(r, r.apkName("universal"), 34567, digest),
+                asset(r, "venaryo-webos-${r.version}.ipk", 45678, digest),
+                asset(r, "venaryo-tizen-${r.version}-unsigned.wgt", 56789, digest),
+                asset(r, "venaryo-roku-${r.version}.zip", 67890, digest),
             )),
         ))
     }
@@ -161,7 +164,14 @@ class TvUpdateFeedTest {
             JsonObject(good - "published_at"),
             JsonObject(good + ("published_at" to JsonPrimitive("2026-02-30T10:00:00Z"))),
             JsonObject(good + ("assets" to JsonArray(assets.drop(1)))),
+            JsonObject(good + ("assets" to JsonArray(emptyList()))),
+            JsonObject(good - "assets"),
+            JsonObject(good + ("assets" to JsonArray(assets.drop(4)))),
+            JsonObject(good + ("assets" to JsonArray(assets.take(4)))),
             JsonObject(good + ("assets" to JsonArray(listOf(assets[1])))),
+            JsonObject(good + ("assets" to JsonArray(assets.filterIndexed { i, _ -> i != 3 }))),
+            JsonObject(good + ("assets" to JsonArray(assets.filterIndexed { i, _ -> i != 4 }))),
+            JsonObject(good + ("assets" to JsonArray(assets.filterIndexed { i, _ -> i != 5 }))),
             JsonObject(good + ("assets" to JsonArray(assets.dropLast(1)))),
             JsonObject(good + ("assets" to JsonArray(assets + assets.first()))),
             alteredAsset(0, "state", JsonPrimitive("starter")),
@@ -170,6 +180,9 @@ class TvUpdateFeedTest {
             alteredAsset(1, "browser_download_url", JsonPrimitive("https://untrusted.invalid/asset")),
             alteredAsset(2, "digest", JsonPrimitive("sha256:INVALID")),
             alteredAsset(3, "size", JsonPrimitive("34567")),
+            alteredAsset(4, "digest", JsonPrimitive("invalid")),
+            alteredAsset(5, "browser_download_url", JsonPrimitive("https://untrusted.invalid/asset")),
+            alteredAsset(6, "state", JsonPrimitive("starter")),
         )
         for (invalid in malformed) {
             rejected { TvUpdateFeed.page(JsonArray(listOf(invalid, old)).toString()) }
