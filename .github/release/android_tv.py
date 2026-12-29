@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Verify signed Venaryo TV APKs and construct the immutable product feed."""
+import base64
+import binascii
 import hashlib
 import json
 import os
@@ -76,10 +78,29 @@ def verify_apk(path, abi, version):
         require(len(paths) == len(set(paths)) and archive.testzip() is None, "Invalid Android TV ZIP")
         actual = {m.group(1) for n in paths if (m := re.fullmatch(r"lib/([^/]+)/[^/]+\.so", n))}
         require(actual == ABIS[abi], "Wrong Android TV native ABI set")
-    verified = subprocess.check_output([tool("apksigner"), "verify", "--print-certs", path], text=True, timeout=90)
-    signers = re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([a-f0-9]{64})$", verified, re.M)
-    require(len(signers) == 1, "Missing or multiple Android TV signing certificates")
-    return signers[0]
+    verified = subprocess.check_output(
+        [tool("apksigner"), "verify", "--verbose", "--print-certs-pem", path], text=True, timeout=90)
+    return signer_sha256(verified)
+
+
+def signer_sha256(verified):
+    # Build Tools 36 labels the digest "Signer #1", while 37 uses
+    # scheme-specific labels. Hash the verified X.509 certificate's DER
+    # bytes instead of depending on the human-readable digest report.
+    counts = re.findall(r"^Number of signers:.*$", verified, re.M)
+    certificates = re.findall(
+        r"^-----BEGIN CERTIFICATE-----\n((?:[A-Za-z0-9+/=]+\n)+)-----END CERTIFICATE-----$",
+        verified, re.M)
+    require(counts == ["Number of signers: 1"] and len(certificates) == 1
+            and verified.count("-----BEGIN CERTIFICATE-----") == 1
+            and verified.count("-----END CERTIFICATE-----") == 1,
+            "Missing or multiple Android TV signing certificates")
+    try:
+        der = base64.b64decode("".join(certificates[0].splitlines()), validate=True)
+    except binascii.Error as exc:
+        raise ValueError("Invalid Android TV signing certificate encoding") from exc
+    require(bool(der), "Invalid Android TV signing certificate encoding")
+    return hashlib.sha256(der).hexdigest()
 
 
 def manifest_for(version, directory):
