@@ -150,6 +150,22 @@ try {
   lock.packages['packtool@1.0.0'] = { resolution: { integrity: 'fixture' } };
   next = setLock();
   compare(base, next, ['webos', 'tizen']);
+  // Updating only the minimum TV versions allocates the common floor while
+  // remaining isolated from the server, Android and Desktop release scopes.
+  write('packages/smart-tv/package.json', JSON.stringify({ version: '0.1.0' }));
+  write(
+    'packages/roku/manifest',
+    'major_version=0\nminor_version=1\nbuild_version=0\n'
+  );
+  base = commit();
+  write('packages/smart-tv/package.json', JSON.stringify({ version: '1.0.0' }));
+  write(
+    'packages/roku/manifest',
+    'major_version=1\nminor_version=0\nbuild_version=0\n'
+  );
+  next = commit();
+  compare(base, next, ['webos', 'tizen', 'roku']);
+  assert.equal(changed('tv-release', base, next, cwd), true);
   const actual = tvLockProjection(read('../../pnpm-lock.yaml'));
   assert.ok(
     Object.keys(actual.snapshots).some((name) =>

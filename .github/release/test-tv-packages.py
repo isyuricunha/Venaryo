@@ -290,5 +290,48 @@ class Packages(unittest.TestCase):
                 tv.version_state(next_sha,self.root)
 
 
+    def test_floor_upgrade_monotonic_retry_and_validation_only_no_duplicate(self):
+        state, publish, _, plan, _ = self.fake()
+        publish()
+        old_sha = self.sha
+        old_release = state["releases"][0]
+        def commit(name):
+            subprocess.run(["git", "-C", self.root, "-c", "user.name=Test", "-c", "user.email=t@example.invalid",
+                            "commit", "--allow-empty", "-qm", name], check=True)
+            return subprocess.check_output(["git", "-C", self.root, "rev-parse", "HEAD"], text=True).strip()
+        smart = self.root / "packages/smart-tv/package.json"
+        roku = self.root / "packages/roku/manifest"
+        smart.write_text(json.dumps({"version": "1.0.0"}))
+        # A mismatched default must fail even when a prior stable tag exists.
+        with patch.object(tv, "refs", return_value={(0,1,0):old_sha}), patch.object(tv, "existing", return_value={(0,1,0):old_release}):
+            with self.assertRaisesRegex(ValueError, "minimum versions disagree"):
+                tv.version_state(old_sha, self.root)
+        roku.write_text(MANIFEST.replace("major_version=0", "major_version=1").replace("minor_version=1", "minor_version=0"))
+        old_sha = self.sha
+        major_sha = commit("raise native version floor")
+        state["tip"] = major_sha
+        with patch.dict(os.environ, {"VENARYO_TV_VERSION":"9.0.0"}):
+            self.assertEqual(tv.source_floor(self.root), (1,0,0))
+        # Only a native floor bump, with no other content changes, is enough.
+        self.assertEqual(plan({"roku","webos","tizen"}, old_sha, GITHUB_EVENT_NAME="push", GITHUB_SHA=major_sha), "1.0.0")
+        self.assertEqual(state["refs"],{tv.PREFIX+V:old_sha})
+        self.assertFalse(old_release["draft"])
+        body=old_release["body"].replace(old_sha,major_sha)
+        major_release={**old_release, "tag_name":tv.PREFIX+"1.0.0", "name":"Venaryo TV 1.0.0", "body":body, "id":14}
+        state["refs"][tv.PREFIX+"1.0.0"]=major_sha
+        state["releases"].append(major_release)
+        self.assertEqual(plan(set(), old_sha, GITHUB_SHA=major_sha), "1.0.0")
+        next_sha=commit("validation or payload change")
+        state["tip"]=next_sha
+        self.assertIsNone(plan({"roku"}, major_sha, GITHUB_EVENT_NAME="push", GITHUB_SHA=next_sha))
+        self.assertIsNone(plan(set(), major_sha, GITHUB_EVENT_NAME="push", GITHUB_SHA=next_sha))
+        self.assertEqual(plan({"tv-release","roku"}, major_sha, GITHUB_EVENT_NAME="push", GITHUB_SHA=next_sha), "1.0.1")
+        # Even deliberately lowering the declaration cannot roll back the feed.
+        smart.write_text(json.dumps({"version": V}))
+        roku.write_text(MANIFEST)
+        self.assertEqual(plan({"tv-release","roku"}, major_sha, GITHUB_EVENT_NAME="push", GITHUB_SHA=next_sha), "1.0.1")
+        self.assertEqual(len(state["writes"]), 3)
+
+
 if __name__ == "__main__":
     unittest.main()

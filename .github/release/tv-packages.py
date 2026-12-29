@@ -211,7 +211,20 @@ def text_version(version):
     return ".".join(map(str, version))
 
 
+def source_floor(root):
+    """The native manifests declare a common minimum release version.
+
+    Automatic versions may be higher, but never below the package baseline.
+    Read tracked declarations rather than the build's version override.
+    """
+    source = {source_version(platform, root, override=False) for platform in PLATFORMS}
+    require(len(source) == 1, "Native TV package minimum versions disagree")
+    version, = source
+    return semver(version)
+
+
 def version_state(sha, root):
+    floor = source_floor(root)
     tags, releases = refs(), existing()
     require(set(releases) <= set(tags), "Grouped TV release has no matching immutable tag")
     for version, release in releases.items():
@@ -226,16 +239,15 @@ def version_state(sha, root):
         if version not in releases or releases[version]["draft"]:
             require(commit == sha, f"Unfinished TV reservation {PREFIX}{text_version(version)}; rerun its original release")
     if same:
+        require(same[0] >= floor, "Reserved TV version is below the declared minimum")
         return text_version(same[0]), tags, releases
     if tags:
         latest = max(tags)
         merge = subprocess.run(["git", "-C", root, "merge-base", "--is-ancestor", tags[latest], sha])
         require(merge.returncode == 0, "A newer or diverged TV commit is already tagged")
-        version = text_version((latest[0], latest[1], latest[2] + 1))
+        version = text_version(max(floor, (latest[0], latest[1], latest[2] + 1)))
     else:
-        source = {source_version(p, root, override=False) for p in PLATFORMS}
-        require(len(source) == 1, "Native TV package minimum versions disagree")
-        version, = source
+        version = text_version(floor)
     semver(version)
     return version, tags, releases
 
@@ -274,8 +286,11 @@ def plan(before, root=ROOT):
         # unrelated product pushes were already excluded above.
         return version
     latest = max(tags)
+    # A deliberately raised native version floor itself is release-worthy.
+    # It is monotonic: once published, a validation/docs-only successor does
+    # not mint another version, and subsequent runtime changes increment patch.
     net = changed("tv-release", tags[latest], sha, root)
-    return version if net else None
+    return version if net or source_floor(root) > latest else None
 
 
 def id_value(value):
