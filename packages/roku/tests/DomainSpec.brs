@@ -20,6 +20,10 @@ sub Main()
     item = "item-one"
     token = "mocktoken"
     src = []
+    gate = "https://fixture.example.test/af/r/0123456789abcdef0123456789abcdef.mp4"
+    check(needsBrowserGrant("https://fixture.example.test/jellyfin/u/stream",gate),"unsigned gated Venaryo route")
+    check(not needsBrowserGrant(base,gate),"foreign applications are not the Venaryo gateway")
+    check(playableSources({MediaSources:[{Id:"cookie",Path:gate}]},"https://fixture.example.test/jellyfin",item,token).count() = 0,"no viewer credentials attached to private gateway")
     src.push({Type:"Placeholder",Id:"x",Path:"https://test.example/bogus.mp4"})
     src.push({Id:"m",Path:"https://media.example.test/never",VenaryoRequiresMediation:true})
     src.push({Id:"h",Path:"https://media.example.test/never",RequiredHttpHeaders:{"Cookie":"redacted"}})
@@ -36,5 +40,13 @@ sub Main()
     check(instr(1,result[0].url,token) = 0,"viewer token stays off CDN")
     check(playableSources({MediaSources:src,ErrorCode:"NotAllowed"},base,item,token).count() = 0,"server denial")
     check(playableSources(invalid,base,item,token).count() = 0,"invalid response")
+    check(recoveryAction(true,0,false) = "next","automatically skip failed initial source")
+    check(recoveryAction(true,45,false) = "ask","different VOD track/cut requires consent")
+    check(recoveryAction(false,0,false) = "exhausted","bounded retries")
+    check(recoveryAction(true,120,true) = "next","live has no bookmark")
+    check(videoIdleTick("paused",45,45,1) = 0,"manual pause is never a stall")
+    check(videoIdleTick("playing",46,45,1) = 0,"progress clears deadline")
+    check(videoIdleTick("buffering",0,0,1) = 2,"stalled startup reaches deadline")
+    check(clockTime(145) = "2:25","human resume position")
     print "VENARYO_ROKU_FIXTURES_OK"
 end sub

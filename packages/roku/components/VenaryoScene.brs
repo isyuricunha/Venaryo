@@ -8,6 +8,7 @@ sub init()
     m.note = m.top.findNode("description")
     m.tag = m.top.findNode("eyebrow")
     m.art = m.top.findNode("art")
+    m.art.observeField("loadStatus","artLoaded")
     m.poll = m.top.findNode("poll")
     m.watchdog = m.top.findNode("watchdog")
     m.menu.observeField("itemSelected", "selected")
@@ -63,8 +64,8 @@ sub showRows(heading as string, rows as object, note = "" as string)
         n = content.createChild("ContentNode")
         n.title = row.title
     end for
-    m.menu.content = content
     i = m.screen.index
+    m.menu.content = content
     if i = invalid or i < 0 or i >= rows.count() then i = 0
     if rows.count() > 0 then m.menu.jumpToItem = i
     updateSide(i)
@@ -96,6 +97,10 @@ sub updateSide(i as integer)
     m.note.text = detail
     m.tag.text = label
     if m.art.uri <> uri then m.art.uri = uri
+end sub
+
+sub artLoaded(e as object)
+    if e.getData() = "failed" and m.art.uri <> "pkg:/images/mark.png" then m.art.uri = "pkg:/images/mark.png"
 end sub
 
 sub stopRequest()
@@ -243,6 +248,11 @@ sub selected(e as object)
         m.screen.index = 0
         m.screen.path = m.screen.basePath + "&Limit=24&StartIndex=" + str(m.screen.offset).trim()
         render()
+    else if k = "confirmResume" or k = "confirmStart"
+        if k = "confirmStart" then m.bookmark = 0
+        nextCandidate()
+    else if k = "finishRecovery"
+        closePlayback(false)
     else if k = "play"
         beginPlayback()
     end if
@@ -480,6 +490,10 @@ function onKeyEvent(key as string, press as boolean) as boolean
     if not press or key <> "back" then return false
     if m.keyboard <> invalid then return false
     if m.video <> invalid
+        closePlayback(false)
+        return true
+    end if
+    if m.candidates.count() > 0 and m.screen.kind = "details"
         closePlayback(false)
         return true
     end if

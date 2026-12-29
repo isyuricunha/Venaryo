@@ -76,8 +76,7 @@ sub videoChanged(e as object)
         m.bufferTicks = 0
         if m.started then playEvent("/Sessions/Playing/Progress")
     else if state = "error"
-        if m.started then playEvent("/Sessions/Playing/Stopped")
-        nextCandidate()
+        recoverPlayback()
     else if state = "finished"
         closePlayback(true)
     end if
@@ -87,29 +86,43 @@ sub tickVideo()
     if m.video = invalid then return
     state = m.video.state
     currentSec = m.video.position
-    if state = "paused"
-        m.bufferTicks = 0
-    else if state = "playing" and currentSec <> m.lastPosition
-        m.bufferTicks = 0
-        if currentSec > 0 then m.bookmark = currentSec
+    m.bufferTicks = videoIdleTick(state,currentSec,m.lastPosition,m.bufferTicks)
+    if state = "playing" and currentSec <> m.lastPosition
+        if currentSec > 0 and not m.candidates[m.active].live then m.bookmark = currentSec
         if m.started then playEvent("/Sessions/Playing/Progress")
-    else
-        m.bufferTicks++
-        if m.bufferTicks >= 2
-            if m.started then playEvent("/Sessions/Playing/Stopped")
-            nextCandidate()
-            return
-        end if
+    else if m.bufferTicks >= 2
+        recoverPlayback()
+        return
     end if
     m.lastPosition = currentSec
+end sub
+
+sub recoverPlayback()
+    if m.video = invalid then return
+    if m.started then playEvent("/Sessions/Playing/Stopped")
+    item = m.candidates[m.active]
+    decision = recoveryAction(m.active + 1 < m.candidates.count(),m.bookmark,item.live)
+    if item.live then m.bookmark = 0
+    if decision = "ask"
+        detachVideo()
+        showRows("Outra versão disponível", [actionRow("confirmResume","Retomar em " + clockTime(m.bookmark)),actionRow("confirmStart","Começar a próxima do início"),actionRow("finishRecovery","Voltar ao título")],"O áudio ou o corte podem mudar. Seu ponto não foi alterado.")
+    else
+        nextCandidate()
+    end if
 end sub
 
 sub playEvent(path as string)
     if m.video = invalid or m.active < 0 then return
     currentSec = m.video.position
-    if currentSec > 0 then m.bookmark = currentSec
     item = m.candidates[m.active]
-    if item.live then currentSec = 0
+    if item.live
+        currentSec = 0
+    else if currentSec > 0
+        m.bookmark = currentSec
+    else
+        ' Initial state callbacks commonly have zero even when Roku is resuming.
+        currentSec = m.bookmark
+    end if
     postEvent(path,{ItemId:m.itemId, MediaSourceId:item.id, PlaySessionId:m.playSession, PositionTicks:currentSec * 10000000#, IsPaused:(m.video.state = "paused"), PlayMethod:"DirectPlay"})
 end sub
 

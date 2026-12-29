@@ -13,7 +13,7 @@ function arrayOf(x as dynamic) as boolean
 end function
 
 function validServer(s as string) as boolean
-    if len(s) > 512 then return false
+    if len(s) > 512 or instr(1,s,"/../") > 0 or instr(1,s,"/./") > 0 or right(s,3) = "/.." or right(s,2) = "/." then return false
     re = CreateObject("roRegex", "^https://([A-Za-z0-9-]+\.)*[A-Za-z0-9-]+(:[0-9]{1,5})?(/[a-zA-Z0-9_~-][a-zA-Z0-9_~.-]*)*/?$", "")
     return re.isMatch(s)
 end function
@@ -71,6 +71,7 @@ function playableSources(value as dynamic, base as string, item as string, token
     if not arrayOf(value.MediaSources) or txt(value.ErrorCode) <> "" then return out
     seenId = {}
     seenUrl = {}
+    seenUrl.setModeCaseSensitive()
     for each entry in value.MediaSources
         if record(entry) and out.count() < 6
             id = safeId(entry.Id)
@@ -92,6 +93,7 @@ function playableSources(value as dynamic, base as string, item as string, token
                     uri = base + "/Videos/" + item + "/stream?Static=true&MediaSourceId=" + id + "&ApiKey=" + token.encodeUriComponent()
                 end if
             end if
+            if needsBrowserGrant(base,uri) then viable = false
             if viable and uri <> "" and not seenUrl.doesExist(uri)
                 out.push({ id: id, url: uri, format: formatOf(entry), live: (entry.IsInfiniteStream = true) })
                 seenId[id] = true
@@ -100,4 +102,36 @@ function playableSources(value as dynamic, base as string, item as string, token
         end if
     end for
     return out
+end function
+
+' A native player does not expose proof that another cut has the selected audio
+' track or the same timeline. Automatic VOD recovery is safe only at the start.
+function recoveryAction(hasNext as boolean, position as double, isLive as boolean) as string
+    if not hasNext then return "exhausted"
+    if not isLive and position > 0 then return "ask"
+    return "next"
+end function
+
+function videoIdleTick(state as string, position as double, previous as double, idle as integer) as integer
+    if state = "paused" or (state = "playing" and position <> previous) then return 0
+    return idle + 1
+end function
+
+function clockTime(seconds as double) as string
+    total = int(seconds)
+    if total < 0 then total = 0
+    sec = total mod 60
+    min = int(total / 60)
+    return str(min).trim() + ":" + right("0" + str(sec).trim(),2)
+end function
+
+function needsBrowserGrant(base as string, uri as string) as boolean
+    origin = CreateObject("roRegex","^(https://[^/]+)","i").match(base)
+    if origin.count() < 2 then return false
+    host = lcase(origin[1])
+    if left(lcase(uri),len(host)+1) <> host + "/" then return false
+    path = mid(uri,len(host)+1)
+    ' Venaryo protects these first-party routes with a short-lived browser
+    ' session. Do not try them anonymously or send an API token to a CDN.
+    return CreateObject("roRegex","^/af/(master/[0-9a-f]{32}\.m3u8|r/[0-9a-f]{32}\.(m3u8|mp4|m4s))$", "").isMatch(path)
 end function
