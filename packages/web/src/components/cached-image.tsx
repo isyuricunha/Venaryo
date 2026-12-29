@@ -1,7 +1,14 @@
 import React from 'react';
-import { isAndroidTvEdition } from '@/lib/android-tv';
+import { isAndroidTvEdition, sharedRowVisibility } from '@/lib/android-tv';
 import { useSavedSrc } from '@/lib/cache/images';
 import { RowScroller, ScrollRoot, useNear, watch } from '@/hooks/use-in-view';
+
+const observeRow = sharedRowVisibility<Element>((row, root, notify) =>
+  // eslint-disable-next-line lingui/no-unlocalized-strings -- observer margin
+  watch(row, root === row ? null : root, '240px 1px', (entry) =>
+    notify(entry.isIntersecting)
+  )
+);
 
 /** An `<img>` that shows the device's saved copy, and saves what it loads. */
 export function CachedImage({
@@ -24,15 +31,15 @@ export function CachedImage({
   React.useEffect(() => {
     const el = view.current;
     if (!reversible || !el) return;
-    // eslint-disable-next-line lingui/no-unlocalized-strings -- observer margin
-    const stop = watch(el, root, '240px 100%', (entry) =>
-      setVertical(entry.isIntersecting)
-    );
     const scroller = row?.current;
     if (!scroller) {
       setHorizontal(true);
-      return stop;
+      // eslint-disable-next-line lingui/no-unlocalized-strings -- observer margin
+      return watch(el, root, '240px 0px', (entry) =>
+        setVertical(entry.isIntersecting)
+      );
     }
+    const stop = observeRow(scroller, root, setVertical);
     // eslint-disable-next-line lingui/no-unlocalized-strings -- observer margin
     const stopRow = watch(el, scroller, '0px 50%', (entry) =>
       setHorizontal(entry.isIntersecting)

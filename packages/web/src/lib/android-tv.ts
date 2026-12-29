@@ -52,3 +52,48 @@ export function tvPolicy() {
 }
 
 export const isAndroidTvEdition = (): boolean => tvPolicy() !== null;
+
+/** All artwork in a horizontal shelf shares its vertical visibility, instead
+ * of measuring each poster's X position against an outer scroll root. */
+export function sharedRowVisibility<T extends object>(
+  observe: (
+    target: T,
+    root: T | null,
+    onChange: (visible: boolean) => void
+  ) => () => void
+) {
+  type Entry = {
+    visible: boolean;
+    listeners: Set<(visible: boolean) => void>;
+    stop: () => void;
+  };
+  const rows = new WeakMap<T, Map<T | null, Entry>>();
+  return (target: T, root: T | null, onChange: (visible: boolean) => void) => {
+    let roots = rows.get(target);
+    if (!roots) rows.set(target, (roots = new Map()));
+    let entry = roots.get(root);
+    if (!entry) {
+      const created: Entry = {
+        visible: false,
+        listeners: new Set(),
+        stop: () => undefined,
+      };
+      roots.set(root, created);
+      created.stop = observe(target, root, (visible) => {
+        created.visible = visible;
+        for (const listener of created.listeners) listener(visible);
+      });
+      entry = created;
+    }
+    const active = entry;
+    active.listeners.add(onChange);
+    onChange(active.visible);
+    return () => {
+      active.listeners.delete(onChange);
+      if (active.listeners.size || roots.get(root) !== active) return;
+      active.stop();
+      roots.delete(root);
+      if (!roots.size) rows.delete(target);
+    };
+  };
+}
