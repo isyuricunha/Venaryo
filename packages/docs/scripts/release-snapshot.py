@@ -22,6 +22,10 @@ def require(condition, message):
         raise ValueError(message)
 
 
+class FeedInTransition(ValueError):
+    """A rolling update feed does not match its archive, usually mid-promotion."""
+
+
 def semver(value):
     require(isinstance(value, str) and SEMVER.fullmatch(value), "Invalid stable version")
     return tuple(map(int, value.split(".")))
@@ -155,11 +159,14 @@ def catalog(pages):
         for name in names:
             original = checked_asset(assets, name, row["tag_name"])
             if feed is not None:
-                current = checked_asset(feed, name, feed_tag)
                 # A release must be promoted consistently: don't describe a
                 # stale archive or a partially updated rolling installer feed.
-                require((original["size"], original["digest"]) == (current["size"], current["digest"]),
-                        f"{product} archive and current feed disagree for {name}; retry after promotion")
+                try:
+                    current = checked_asset(feed, name, feed_tag)
+                    require((original["size"], original["digest"]) == (current["size"], current["digest"]),
+                            f"{product} archive and current feed disagree for {name}; retry after promotion")
+                except ValueError as error:
+                    raise FeedInTransition(str(error)) from error
             selected[name] = original["browser_download_url"]
         latest[product] = {**summary(row, version), "assets": dict(sorted(selected.items()))}
     return {"schemaVersion": 1, "latest": latest, "history": history}
@@ -179,5 +186,8 @@ def main():
 if __name__ == "__main__":
     try:
         main()
+    except FeedInTransition as error:
+        print(error, file=sys.stderr)
+        sys.exit(75)  # EX_TEMPFAIL: the caller may fetch the listing again.
     except (OSError, ValueError, KeyError, TypeError) as error:
         sys.exit(str(error))

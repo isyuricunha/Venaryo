@@ -74,6 +74,36 @@ class Catalog(unittest.TestCase):
         self.assertEqual([r["version"] for r in data["history"]["tv"]],["1.0.0","0.1.0"])
         self.assertEqual([r["version"] for r in data["history"]["android"]],["0.1.38","0.1.25","0.1.24"])
 
+    def test_only_a_feed_mismatch_is_reported_as_retryable(self):
+        mismatch = pages()
+        mismatch[0][3]["assets"][0].update(digest="sha256:" + "f"*64)
+        absent = pages()
+        absent[0][3]["assets"].pop()
+        broken = pages()
+        broken[1][2]["assets"].pop()
+        for raw, code in ((pages(), 0), (mismatch, 75), (absent, 75), (broken, 1)):
+            with tempfile.TemporaryDirectory() as folder:
+                source = Path(folder, "raw.json")
+                source.write_text(json.dumps(raw))
+                run = subprocess.run(["python3", "-B", str(HERE / "release-snapshot.py"), str(source),
+                                      str(Path(folder, "out.json"))], capture_output=True)
+                self.assertEqual(run.returncode, code, run.stderr)
+
+    def test_refresh_retries_only_the_transient_exit_code(self):
+        step = WORKFLOW.split("        id: refresh\n", 1)[1].split("        run: |\n", 1)[1]
+        step = step.split("      - name:", 1)[0]
+        script = "\n".join(line[10:] for line in step.splitlines())
+        for codes, ok, calls in (("0", True, 1), ("75 75 0", True, 3), ("1", False, 1), ("75", False, 16)):
+            with tempfile.TemporaryDirectory() as folder:
+                fake = (f'codes=({codes}); n=0\n'
+                        'gh() { echo "[[]]"; }\nsleep() { :; }\n'
+                        'python3() { local c=${codes[$n]:-${codes[-1]}}; n=$((n+1)); echo "$n" > calls; return "$c"; }\n')
+                run = subprocess.run(["bash", "-c", fake + script], cwd=folder, capture_output=True,
+                                     env={**os.environ, "RUNNER_TEMP": folder, "GITHUB_OUTPUT": str(Path(folder, "out")),
+                                          "RELEASE_CATALOG_JQ": "."})
+                self.assertEqual(run.returncode == 0, ok, run.stderr)
+                self.assertEqual(int(Path(folder, "calls").read_text()), calls)
+
     def test_refuse_incomplete_or_conflicting_installer_without_false_fallback(self):
         mutations = [
             lambda p: p[1][2]["assets"].pop(),

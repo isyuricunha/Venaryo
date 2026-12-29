@@ -156,8 +156,17 @@ jobs:
         run: |
           set -euo pipefail
           raw="$RUNNER_TEMP/venaryo-releases.json"
-          gh api --hostname github.com 'repos/isyuricunha/Venaryo/releases?per_page=100' --paginate --slurp > "$raw"
-          python3 -B packages/docs/scripts/release-snapshot.py "$raw" packages/docs/src/lib/releases.generated.json
+          # Another release may be replacing its update feed (exit 75). Fetch
+          # the listing again for up to 15 minutes; any other error is final.
+          for attempt in {1..16}; do
+            gh api --hostname github.com 'repos/isyuricunha/Venaryo/releases?per_page=100' --paginate --slurp > "$raw"
+            status=0
+            python3 -B packages/docs/scripts/release-snapshot.py "$raw" packages/docs/src/lib/releases.generated.json || status=$?
+            [[ "$status" == 75 && "$attempt" -lt 16 ]] || break
+            echo "Update feed is still changing; attempt $attempt of 16, retrying in 60s."
+            sleep 60
+          done
+          [[ "$status" == 0 ]]
           stamp="$(jq -cS "$RELEASE_CATALOG_JQ" "$raw" | sha256sum | cut -d' ' -f1)"
           [[ "$stamp" =~ ^[0-9a-f]{64}$ ]]
           echo "stamp=$stamp" >> "$GITHUB_OUTPUT"
