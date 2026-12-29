@@ -27,7 +27,7 @@ Choose your package on the [Venaryo download page](/download). New published **V
 | [Samsung Tizen](/download/#samsung) | `venaryo-tizen-X.Y.Z-unsigned.wgt` |
 | [Roku OS](/download/#roku) | `venaryo-roku-X.Y.Z.zip` |
 
-Check the package's SHA-256 against the release's `SHA256SUMS`. Samsung's asset still needs your TV-specific signature. Leave the Roku ZIP intact. TV versions are independent of server, mobile Android and Desktop versions. The dedicated Android TV APK has its own stable updater using the grouped release's `android-tv-update.json`; LG, Samsung and Roku continue to use their device-specific manual installation process. There is no TV store listing.
+The grouped release pipeline verifies the package digests before publishing. Older releases may provide a separate checksum file; future releases do not require downloading such a file. The Android TV updater verifies the hashes in its update manifest. Samsung's asset still needs your TV-specific signature. Leave the Roku ZIP intact. TV versions are independent of server, mobile Android and Desktop versions. The dedicated Android TV APK has its own stable updater using the grouped release's `android-tv-update.json`; LG, Samsung and Roku continue to use their device-specific manual installation process. There is no TV store listing.
 
 ### Test builds
 

@@ -119,13 +119,17 @@ test('a legacy TV release never exposes phone APKs as dedicated TV downloads', (
 
 test('TV APKs and update manifest are bound to the same verified grouped release', () => {
   const data = fixture();
+  data.latest.tv.version = '1.1.0';
+  data.latest.tv.tag = 'venaryo-tv-v1.1.0';
+  data.latest.tv.url = `${ALL_RELEASES}/tag/${data.latest.tv.tag}`;
   const names = [
-    'venaryo-android-tv-arm64-v8a-1.0.0.apk',
-    'venaryo-android-tv-armeabi-v7a-1.0.0.apk',
-    'venaryo-android-tv-universal-1.0.0.apk',
+    'venaryo-android-tv-arm64-v8a-1.1.0.apk',
+    'venaryo-android-tv-armeabi-v7a-1.1.0.apk',
+    'venaryo-android-tv-universal-1.1.0.apk',
     'android-tv-update.json',
   ];
-  const assets = data.latest.tv.assets;
+  const assets: Record<string, string> = {};
+  data.latest.tv.assets = assets;
   for (const name of names) {
     assets[name] = `${ALL_RELEASES}/download/${data.latest.tv.tag}/${name}`;
   }
@@ -135,7 +139,11 @@ test('TV APKs and update manifest are bound to the same verified grouped release
     tv.files.map((file) => file.href),
     names.slice(0, 3).map((name) => assets[name])
   );
-  assert.equal(tv.checksumHref, assets.SHA256SUMS);
+  assert.equal(
+    tv.checksumHref,
+    undefined,
+    'Future releases have no public checksum file'
+  );
   delete assets['android-tv-update.json'];
   assert.ok(platform(data, 'android-tv').files.every((file) => !file.href));
   assets['android-tv-update.json'] =

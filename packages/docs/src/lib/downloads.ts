@@ -154,7 +154,6 @@ export function buildDownloads(snapshot: unknown): DownloadOption[] {
   // substitute a phone APK or advertise the Android TV edition until its
   // entire release and updater manifest are recorded in the snapshot.
   const androidTvRelease =
-    checksumHref &&
     asset(tv, 'android-tv-update.json') &&
     tvAndroidNames.every((name) => asset(tv, name))
       ? tv
@@ -308,6 +307,11 @@ export function buildDownloads(snapshot: unknown): DownloadOption[] {
       ],
       notes: [
         'Dedicated remote-friendly TV edition with its own app identity and TV update channel. Choose the TV operating system’s architecture, not just its CPU. Universal includes ARMv7 and ARM64, not x86 or Vega OS.',
+        ...(!androidTvRelease
+          ? [
+              'No dedicated TV APK is recorded in this release snapshot. Existing compatible mobile Android installations can keep using their normal updates.',
+            ]
+          : []),
       ],
       caveat:
         'Designed for low-powered ARM TV devices; actual memory, resolutions, codecs and playback performance depend on the hardware.',
