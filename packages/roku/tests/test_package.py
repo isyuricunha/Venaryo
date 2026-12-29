@@ -35,6 +35,12 @@ class PackageTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ):
             os.environ.pop("VENARYO_TV_VERSION", None)
             default = PACK.build(Path(tmp) / "default.zip")
+            os.environ["VENARYO_TV_VERSION"] = "1.0.0"
+            explicit = PACK.build(Path(tmp) / "explicit.zip")
+            self.assertEqual(default.read_bytes(), explicit.read_bytes())
+            with ZipFile(default) as source:
+                props = dict(line.split("=", 1) for line in source.read("manifest").decode().splitlines())
+                self.assertEqual([props[field] for field in ("major_version", "minor_version", "build_version")], ["1", "0", "0"])
             os.environ["VENARYO_TV_VERSION"] = "2.14.37"
             a, b = [PACK.build(Path(tmp) / f"{k}.zip") for k in "xy"]
             self.assertEqual(a.read_bytes(), b.read_bytes())
@@ -42,8 +48,8 @@ class PackageTests(unittest.TestCase):
             with ZipFile(default) as base, ZipFile(a) as versioned:
                 self.assertEqual(base.read("manifest"), original)
                 self.assertEqual(base.namelist(), versioned.namelist())
-                expected = original.replace(b"major_version=0", b"major_version=2")
-                expected = expected.replace(b"minor_version=1", b"minor_version=14")
+                expected = original.replace(b"major_version=1", b"major_version=2")
+                expected = expected.replace(b"minor_version=0", b"minor_version=14")
                 expected = expected.replace(b"build_version=0", b"build_version=37")
                 self.assertEqual(versioned.read("manifest"), expected)
                 for name in base.namelist():

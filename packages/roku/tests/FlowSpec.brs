@@ -84,7 +84,7 @@ sub Main()
     m.bookmark = 63
     m.playSession = "fixture-play"
     m.device = "fixture-device"
-    m.ver = "0.1.0"
+    m.ver = "1.0.0"
     m.telemetry = {unobserveField:function(field as string) as boolean
         return true
     end function}

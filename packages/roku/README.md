@@ -13,7 +13,7 @@ python3 -B -m unittest discover -s packages/roku/tests -p 'test_*.py'
 python3 -B packages/roku/tools/package.py
 ```
 
-Set `VENARYO_TV_VERSION=1.2.3` to build with an exact shared stable TV version. The default is the checked-in manifest version. The override changes only the version fields inside the packaged manifest; it does not modify the source tree. Major and minor components are limited to 255 and the patch to 65535 for compatibility with the shared TV release.
+Set `VENARYO_TV_VERSION=1.2.3` to build with an exact shared stable TV version. The checked-in manifest defaults to the shared TV release floor of 1.0.0. The override changes only the version fields inside the packaged manifest; it does not modify the source tree. Major and minor components are limited to 255 and the patch to 65535 for compatibility with the shared TV release.
 
 The **sideloadable** ZIP is `packages/roku/out/venaryo-roku.zip`; upload it directly to the developer installer on your Roku. Do not unzip it first. The ZIP contains only the manifest, BrightScript, component XML, and project-owned artwork, not Node.js, tests or development dependencies. Deterministic packages are built independently from the server, Android and desktop. A sideload ZIP is not a signed or certified Roku Store release. Roku allows only one development app on the device at a time. See [Roku: developer environment setup](https://developer.roku.com/docs/developer-program/getting-started/developer-setup.md).
 
