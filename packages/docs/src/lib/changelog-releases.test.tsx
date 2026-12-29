@@ -155,6 +155,27 @@ test('release cards render exact immutable links, safe notes and working navigat
   assert.ok(!html.includes('99.0.0'));
 });
 
+test('release notes render Markdown without unsafe links or remote images', () => {
+  const notes = [
+    '## Features',
+    '* **web:** better TV ([abc](https://github.com/isyuricunha/Venaryo))',
+    '[bad](javascript:alert(1)) ![pixel](https://example.test/p.png)',
+  ].join('\n\n');
+  const html = renderToStaticMarkup(
+    <ReleaseHistory
+      groups={getReleaseGroups({
+        schemaVersion: 1,
+        latest: { server: { ...server, notes } },
+      })}
+    />
+  );
+  assert.ok(html.includes('<strong>web:</strong>'));
+  assert.ok(html.includes('href="https://github.com/isyuricunha/Venaryo"'));
+  assert.ok(!html.includes('## Features'));
+  assert.ok(!html.includes('javascript:'));
+  assert.ok(!html.includes('<img'));
+});
+
 test('a missing or malformed snapshot has no invented stable version or release URL', () => {
   const groups = getReleaseGroups({ schemaVersion: 2, latest: { server } });
   assert.ok(groups.every((group) => group.releases.length === 0));

@@ -1,3 +1,5 @@
+import Markdown, { type Components } from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import {
   RELEASE_PRODUCTS,
   type PublishedRelease,
@@ -44,6 +46,41 @@ function ReleaseLink({ release }: { release: PublishedRelease }) {
   );
 }
 
+const subheading = ({ children }: { children?: React.ReactNode }) => (
+  <p className="font-semibold">{children}</p>
+);
+
+// Release notes are external text: raw HTML stays inert and remote images are
+// never loaded. Headings must not compete with the page outline.
+const NOTES_COMPONENTS: Components = {
+  h1: subheading,
+  h2: subheading,
+  h3: subheading,
+  h4: subheading,
+  h5: subheading,
+  h6: subheading,
+  a: ({ children, href }) => (
+    <a className="underline underline-offset-4" href={href}>
+      {children}
+    </a>
+  ),
+  ul: ({ children }) => (
+    <ul className="list-disc space-y-1 pl-5">{children}</ul>
+  ),
+  ol: ({ children }) => (
+    <ol className="list-decimal space-y-1 pl-5">{children}</ol>
+  ),
+  code: ({ children }) => (
+    <code className="rounded bg-fd-muted px-1 font-mono">{children}</code>
+  ),
+  pre: ({ children }) => <pre className="overflow-x-auto">{children}</pre>,
+  table: ({ children }) => (
+    <div className="overflow-x-auto">
+      <table className="[&_td]:p-1 [&_th]:p-1">{children}</table>
+    </div>
+  ),
+};
+
 function PublishedNotes({ release }: { release: PublishedRelease }) {
   if (!release.notes) return null;
   const max = 12000;
@@ -54,11 +91,16 @@ function PublishedNotes({ release }: { release: PublishedRelease }) {
         Release notes for v{release.version}
       </summary>
       <p className="mb-3 mt-4 text-xs text-fd-muted-foreground">
-        Plain text from the published release. Read the formatted notes on
-        GitHub for links and downloads.
+        Notes from the published release.
       </p>
-      <div className="whitespace-pre-wrap text-sm leading-relaxed [overflow-wrap:anywhere]">
-        {excerpt}
+      <div className="space-y-3 text-sm leading-relaxed [overflow-wrap:anywhere]">
+        <Markdown
+          remarkPlugins={[remarkGfm]}
+          components={NOTES_COMPONENTS}
+          disallowedElements={['img']}
+        >
+          {excerpt}
+        </Markdown>
       </div>
       {release.notes.length > max ? (
         <p className="mt-2 text-xs text-fd-muted-foreground">
