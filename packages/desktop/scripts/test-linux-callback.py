@@ -9,9 +9,7 @@ This verifies the installed transport, not the provider's OAuth exchange.
 """
 import os
 from pathlib import Path
-import secrets
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
@@ -74,29 +72,40 @@ def smoke(executable):
         data = root / "data"
         apps = data / "applications"
         page = root / "web"
-        nonce = secrets.token_hex(12)
         updates = {
             "HOME": str(root / "home"), "XDG_CONFIG_HOME": str(root / "config"),
             "XDG_DATA_HOME": str(data), "XDG_CACHE_HOME": str(root / "cache"),
             "XDG_STATE_HOME": str(root / "state"), "XDG_RUNTIME_DIR": str(root / "run"),
-            "VENARYO_CALLBACK_SMOKE": nonce,
         }
         for directory in (apps, page):
             directory.mkdir(parents=True, exist_ok=True)
-        for name, val in updates.items():
-            if name != "VENARYO_CALLBACK_SMOKE":
-                Path(val).mkdir(mode=0o700, parents=True, exist_ok=True)
+        for val in updates.values():
+            Path(val).mkdir(mode=0o700, parents=True, exist_ok=True)
         env = os.environ.copy()
         env.update(updates)
         (page / "index.html").write_text(PAGE)
         pidfile = root / "handlers"
         launcher = root / "launch"
         launcher.write_text(
-            "#!/usr/bin/python3\nimport os,sys\n"
+            "#!/usr/bin/python3\n"
+            "import os,pathlib,signal,subprocess,sys,time\n"
+            f"root=pathlib.Path({folder!r})\n"
             f"os.environ.update({updates!r})\n"
-            "if os.getpgrp() != os.getpid(): os.setsid()\n"
-            f"with open({str(pidfile)!r}, 'a') as f: f.write(str(os.getpid())+'\\n')\n"
-            f"os.execv({str(executable)!r}, [{str(executable)!r}, '--web-dir', {str(page)!r}, *sys.argv[1:]])\n"
+            "pid=str(os.getpid())\n"
+            "with (root/'handlers').open('a') as f: f.write(pid+'\\n')\n"
+            f"child=subprocess.Popen([{str(executable)!r}, '--web-dir', {str(page)!r}, *sys.argv[1:]], start_new_session=True)\n"
+            "try:\n"
+            "    until=time.monotonic()+120\n"
+            "    while child.poll() is None and root.is_dir() and not (root/'stop').exists() and time.monotonic()<until:\n"
+            "        time.sleep(0.05)\n"
+            "finally:\n"
+            "    if child.poll() is None:\n"
+            "        os.killpg(child.pid,signal.SIGTERM)\n"
+            "        try: child.wait(timeout=2)\n"
+            "        except subprocess.TimeoutExpired:\n"
+            "            os.killpg(child.pid,signal.SIGKILL)\n"
+            "            child.wait(timeout=2)\n"
+            "    if root.is_dir(): (root/('closed-'+pid)).touch()\n"
         )
         launcher.chmod(0o700)
         entry = Path(__file__).resolve().parents[1] / "linux" / (APP_ID + ".desktop")
@@ -131,17 +140,20 @@ def smoke(executable):
                 raise RuntimeError(f"unexpected number of page loads or callbacks: {marks!r}")
             if len(pidfile.read_text().splitlines()) != 3:
                 raise RuntimeError("an activation did not launch the registered handler")
-            print("PASS: GIO delivered cold, startup and warm callbacks to one WebKit page and one profile.")
         finally:
-            for line in pidfile.read_text().splitlines() if pidfile.exists() else ():
-                try:
-                    proc = Path("/proc") / str(int(line))
-                    if f"VENARYO_CALLBACK_SMOKE={nonce}".encode() in (proc / "environ").read_bytes().split(b"\0"):
-                        pid = int(line)
-                        if os.getpgid(pid) == pid:
-                            os.killpg(pid, signal.SIGTERM)
-                except (FileNotFoundError, ProcessLookupError):
-                    pass
+            # Each private launcher owns its child and terminates only that
+            # process group. No procfs inspection or guessed PID is needed.
+            (root / "stop").touch()
+            deadline = time.monotonic() + 8
+            while pidfile.exists():
+                pending = [pid for pid in pidfile.read_text().splitlines()
+                           if not (root / ("closed-" + pid)).exists()]
+                if not pending:
+                    break
+                if time.monotonic() >= deadline:
+                    raise RuntimeError("a test launcher did not finish cleaning up its child")
+                time.sleep(0.05)
+        print("PASS: GIO delivered cold, startup and warm callbacks to one WebKit page and one profile.")
 
 
 if __name__ == "__main__":
