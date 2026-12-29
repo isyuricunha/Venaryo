@@ -1,5 +1,10 @@
 package io.github.viren070.aiostreams
 
+import java.security.MessageDigest
+import java.text.ParsePosition
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
@@ -30,6 +35,8 @@ internal object TvUpdateFeed {
     data class Version(val major: Int, val minor: Int, val patch: Int) : Comparable<Version> {
         override fun compareTo(other: Version): Int =
             compareValuesBy(this, other, { it.major }, { it.minor }, { it.patch })
+
+        val code get() = (major.toLong() * 256L + minor) * 65536L + patch + 1L
 
         override fun toString() = "$major.$minor.$patch"
     }
@@ -62,7 +69,15 @@ internal object TvUpdateFeed {
             versionCode > installedCode && release.version > requireNotNull(version(installedVersion))
     }
 
-    data class Page(val newest: Release?, val count: Int)
+    // GitHub's independently recorded asset metadata binds the manifest
+    // bytes to this release, then binds every APK descriptor in the manifest.
+    data class PublishedAsset(val size: Long, val sha256: String)
+    data class PublishedRelease(
+        val release: Release,
+        val manifest: PublishedAsset,
+        val apks: Map<String, PublishedAsset>,
+    )
+    data class Page(val newest: PublishedRelease?, val count: Int)
 
     fun version(value: String): Version? {
         val match = versionPattern.matchEntire(value) ?: return null
@@ -101,9 +116,39 @@ internal object TvUpdateFeed {
             if (assets.none { it.jsonObject["name"]?.jsonPrimitive?.content == MANIFEST_NAME }) {
                 return@mapNotNull null
             }
-            release
+            release to obj
         }
-        return Page(candidates.maxByOrNull { it.version }, entries.size)
+        // Do not fall back to an older APK when the newest eligible release
+        // advertises a corrupt or incomplete bundle.
+        val selected = candidates.maxByOrNull { it.first.version }?.let { (release, obj) ->
+            val timestamp = obj.string("published_at")
+            // GitHub provides UTC ISO timestamps, but old supported TVs lack
+            // java.time. Reject malformed dates without consulting device time.
+            require(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z").matches(timestamp))
+            val format = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.ROOT).apply {
+                isLenient = false
+                timeZone = TimeZone.getTimeZone("UTC")
+            }
+            val parsed = ParsePosition(0)
+            require(format.parse(timestamp, parsed) != null && parsed.index == timestamp.length)
+            val assets = obj.getValue("assets").jsonArray.map { it.jsonObject }
+            fun publishedAsset(name: String, limit: Long): PublishedAsset {
+                val asset = assets.single { it.string("name") == name }
+                require(asset.string("state") == "uploaded")
+                require(asset.string("browser_download_url") == "$RELEASES/${release.tag}/$name")
+                val size = asset.number("size")
+                val digest = asset.string("digest")
+                require(size in 1L..limit && digest.startsWith("sha256:") &&
+                    hashPattern.matches(digest.removePrefix("sha256:")))
+                return PublishedAsset(size, digest.removePrefix("sha256:"))
+            }
+            PublishedRelease(
+                release,
+                publishedAsset(MANIFEST_NAME, MAX_MANIFEST_BYTES),
+                assetAbis.associateWith { publishedAsset(release.apkName(it), MAX_APK_BYTES) },
+            )
+        }
+        return Page(selected, entries.size)
     }
 
     private fun JsonObject.string(key: String): String =
@@ -112,12 +157,18 @@ internal object TvUpdateFeed {
     private fun JsonObject.number(key: String): Long =
         getValue(key).jsonPrimitive.let { require(!it.isString); requireNotNull(it.longOrNull) }
 
-    fun manifest(release: Release, raw: String): Manifest {
-        val obj = Json.parseToJsonElement(raw).jsonObject
+    fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes)
+        .joinToString("") { "%02x".format(it) }
+
+    fun manifest(published: PublishedRelease, bytes: ByteArray): Manifest {
+        require(bytes.size.toLong() == published.manifest.size &&
+            sha256(bytes) == published.manifest.sha256)
+        val release = published.release
+        val obj = Json.parseToJsonElement(bytes.toString(Charsets.UTF_8)).jsonObject
         require(obj.string("version") == release.version.toString())
         require(obj.string("packageId") == PACKAGE_ID)
         val code = obj.number("versionCode")
-        require(code in 1L..2100000000L)
+        require(code in 1L..2100000000L && code == release.version.code)
         val signer = obj.string("signerSha256")
         require(hashPattern.matches(signer))
         val assets = obj.getValue("apks").jsonObject
@@ -128,10 +179,13 @@ internal object TvUpdateFeed {
             val size = apk.number("size")
             val digest = apk.string("sha256")
             require(size in 1L..MAX_APK_BYTES && hashPattern.matches(digest))
+            require(PublishedAsset(size, digest) == published.apks.getValue(abi))
             Apk(release, abi, size, digest)
         }
         return Manifest(release, code, signer, apks)
     }
+
+    fun osCompatible(minSdk: Int, deviceSdk: Int): Boolean = minSdk in 1..deviceSdk
 
     fun certMatches(expected: String, installed: Set<String>, candidate: Set<String>) =
         installed == setOf(expected) && candidate == installed

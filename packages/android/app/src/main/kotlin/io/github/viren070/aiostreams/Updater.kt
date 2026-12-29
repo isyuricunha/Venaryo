@@ -65,6 +65,7 @@ class Updater(
     private class TvResult(val state: String, val error: String? = null)
     private var lastTvCheck: Long? = null
     private var lastTvResult: TvResult? = null
+    private val tvLifecycle = Any()
     @Volatile private var tvReleased = false
     @Volatile private var currentTvCall: Call? = null
     // No mobile-feed or HTTP fallback. Asset requests may follow only GitHub's
@@ -136,7 +137,7 @@ class Updater(
 
     fun release() {
         if (BuildConfig.TV_EDITION) {
-            tvReleased = true
+            synchronized(tvLifecycle) { tvReleased = true }
             currentTvCall?.cancel()
         }
         main.removeCallbacks(recheck)
@@ -263,16 +264,17 @@ class Updater(
             // Releases are returned newest first. Scan bounded pages of actual
             // release metadata, never /releases/latest (that is the server feed).
             // The TV release publisher makes versions monotonically increasing.
-            var release: TvUpdateFeed.Release? = null
+            var published: TvUpdateFeed.PublishedRelease? = null
             for (number in 1..TvUpdateFeed.MAX_PAGES) {
                 val page = TvUpdateFeed.page(tvText(TvUpdateFeed.apiPage(number), TvUpdateFeed.MAX_METADATA_BYTES, true))
-                release = page.newest
-                if (release != null || page.count < TvUpdateFeed.PAGE_SIZE) break
+                published = page.newest
+                if (published != null || page.count < TvUpdateFeed.PAGE_SIZE) break
             }
-            if (release == null) return done("error", activity.getString(R.string.update_tv_feed_unavailable))
+            if (published == null) return done("error", activity.getString(R.string.update_tv_feed_unavailable))
+            val release = published.release
             val manifest = TvUpdateFeed.manifest(
-                release,
-                tvText(release.manifestUrl, TvUpdateFeed.MAX_MANIFEST_BYTES),
+                published,
+                tvBytes(release.manifestUrl, published.manifest.size),
             )
             check(certificates(installedPackage()) == setOf(manifest.signerSha256))
             if (!manifest.newerThan(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toLong())) {
@@ -305,8 +307,11 @@ class Updater(
                 }
             }
             validateTvApk(file, manifest, apk)
-            ready = Ready(file, release.version.toString(), manifest to apk)
-            partial = null
+            synchronized(tvLifecycle) {
+                check(!tvReleased)
+                ready = Ready(file, release.version.toString(), manifest to apk)
+                partial = null
+            }
             report("ready", release.version.toString())
         } catch (e: TvFeedHttpError) {
             done("error", activity.getString(R.string.update_feed_answered, e.status))
@@ -321,11 +326,16 @@ class Updater(
 
     private class TvFeedHttpError(val status: Int) : Exception()
 
-    private fun tvText(url: String, limit: Long, api: Boolean = false): String =
+    private fun tvText(url: String, limit: Long, api: Boolean): String =
+        tvBytes(url, limit, api).toString(Charsets.UTF_8)
+
+    private fun tvBytes(url: String, limit: Long, api: Boolean = false): ByteArray =
         fetchTv(url, true, api).use {
+            val size = it.body.contentLength()
+            check(size == -1L || size in 1L..limit)
             val source = it.body.source()
             check(!source.request(limit + 1L))
-            source.readUtf8()
+            source.readByteArray()
         }
 
     private fun fetchTv(url: String, metadata: Boolean, api: Boolean): Response {
@@ -390,6 +400,10 @@ class Updater(
         check(candidate.packageName == TvUpdateFeed.PACKAGE_ID &&
             candidate.packageName == installed.packageName &&
             candidate.versionName == manifest.release.version.toString())
+        check(TvUpdateFeed.osCompatible(
+            candidate.applicationInfo?.minSdkVersion ?: error("Missing APK application metadata"),
+            Build.VERSION.SDK_INT,
+        ))
         val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) candidate.longVersionCode
             else candidate.versionCode.toLong()
         check(code == manifest.versionCode &&

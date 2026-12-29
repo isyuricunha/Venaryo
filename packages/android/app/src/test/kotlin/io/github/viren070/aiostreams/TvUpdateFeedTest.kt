@@ -1,8 +1,10 @@
 package io.github.viren070.aiostreams
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -26,26 +28,66 @@ class TvUpdateFeedTest {
         }
     """).jsonObject
 
+    private fun asset(r: TvUpdateFeed.Release, name: String, size: Long, sha: String): JsonObject =
+        JsonObject(mapOf(
+            "name" to JsonPrimitive(name),
+            "state" to JsonPrimitive("uploaded"),
+            "size" to JsonPrimitive(size),
+            "digest" to JsonPrimitive("sha256:$sha"),
+            "browser_download_url" to JsonPrimitive("https://github.com/isyuricunha/Venaryo/releases/download/${r.tag}/$name"),
+        ))
+
+    private fun releaseMetadata(
+        raw: String = manifest().toString(),
+        r: TvUpdateFeed.Release = release,
+    ): JsonObject {
+        val bytes = raw.toByteArray()
+        return JsonObject(mapOf(
+            "tag_name" to JsonPrimitive(r.tag),
+            "draft" to JsonPrimitive(false),
+            "prerelease" to JsonPrimitive(false),
+            "published_at" to JsonPrimitive("2026-12-29T07:43:10Z"),
+            "assets" to JsonArray(listOf(
+                asset(r, TvUpdateFeed.MANIFEST_NAME, bytes.size.toLong(), TvUpdateFeed.sha256(bytes)),
+                asset(r, r.apkName("arm64-v8a"), 12345, digest),
+                asset(r, r.apkName("armeabi-v7a"), 23456, digest),
+                asset(r, r.apkName("universal"), 34567, digest),
+            )),
+        ))
+    }
+
+    private fun published(raw: String = manifest().toString()) =
+        requireNotNull(TvUpdateFeed.page(JsonArray(listOf(releaseMetadata(raw))).toString()).newest)
+
+    private fun parse(raw: String = manifest().toString()) =
+        TvUpdateFeed.manifest(published(raw), raw.toByteArray())
+
+    private fun rejected(block: () -> Any?) {
+        assertTrue("Expected invalid TV metadata to fail closed", runCatching(block).isFailure)
+    }
+
     @Test fun groupedReleaseDiscoveryRejectsOtherProductsAndPrereleases() {
-        val raw = """[
-          {"tag_name":"venaryo-v9.0.0","draft":false,"prerelease":false,"assets":[{"name":"android-tv-update.json"}]},
-          {"tag_name":"venaryo-tv-v2.0.0","draft":true,"prerelease":false,"assets":[{"name":"android-tv-update.json"}]},
-          {"tag_name":"venaryo-tv-v1.9.0","draft":false,"prerelease":true,"assets":[{"name":"android-tv-update.json"}]},
-          {"tag_name":"venaryo-tv-v1.8.0-nightly","draft":false,"prerelease":false,"assets":[{"name":"android-tv-update.json"}]},
-          {"tag_name":"venaryo-tv-v1.0.0","draft":false,"prerelease":false,"assets":[]},
-          {"tag_name":"venaryo-tv-v1.1.0","draft":false,"prerelease":false,"assets":[{"name":"android-tv-update.json"}]},
-          {"tag_name":"venaryo-tv-v1.2.3","draft":false,"prerelease":false,"assets":[{"name":"android-tv-update.json","browser_download_url":"https://untrusted.invalid/release"}]}
-        ]"""
-        val page = TvUpdateFeed.page(raw)
+        val good = releaseMetadata()
+        val old = releaseMetadata(r = TvUpdateFeed.Release(TvUpdateFeed.Version(1, 1, 0)))
+        val legacy = JsonObject(good + ("tag_name" to JsonPrimitive("venaryo-tv-v1.0.0")) +
+            ("assets" to JsonArray(emptyList())))
+        val ignored = listOf(
+            JsonObject(good + ("tag_name" to JsonPrimitive("venaryo-v9.0.0"))),
+            JsonObject(good + ("tag_name" to JsonPrimitive("venaryo-tv-v2.0.0")) + ("draft" to JsonPrimitive(true))),
+            JsonObject(good + ("tag_name" to JsonPrimitive("venaryo-tv-v1.9.0")) + ("prerelease" to JsonPrimitive(true))),
+            JsonObject(good + ("tag_name" to JsonPrimitive("venaryo-tv-v1.8.0-nightly"))),
+            legacy,
+        )
+        val page = TvUpdateFeed.page(JsonArray(ignored + old + good).toString())
         assertEquals(7, page.count)
-        assertEquals(release, page.newest)
-        assertEquals("https://github.com/isyuricunha/Venaryo/releases/download/venaryo-tv-v1.2.3/android-tv-update.json", page.newest!!.manifestUrl)
+        assertEquals(release, page.newest!!.release)
+        assertEquals("https://github.com/isyuricunha/Venaryo/releases/download/venaryo-tv-v1.2.3/android-tv-update.json", page.newest.release.manifestUrl)
         assertNull(TvUpdateFeed.page("[]").newest)
         assertTrue(TvUpdateFeed.apiPage(1).startsWith("https://api.github.com/repos/isyuricunha/Venaryo/releases?"))
     }
 
-    @Test fun picksOnlyTheDevicePreferredArmsAndExactImmutableNames() {
-        val info = TvUpdateFeed.manifest(release, manifest().toString())
+    @Test fun pickDevicePreferredArmsAndExactImmutableNames() {
+        val info = parse()
         val arm = info.preferred(listOf("arm64-v8a", "armeabi-v7a"))!!
         assertEquals("arm64-v8a", arm.abi)
         val v7 = info.preferred(listOf("armeabi-v7a"))!!
@@ -56,48 +98,83 @@ class TvUpdateFeedTest {
     }
 
     @Test fun bothVersionAndCodeMustMoveForward() {
-        val info = TvUpdateFeed.manifest(release, manifest().toString())
+        val info = parse()
+        assertEquals(16908292L, release.version.code)
         assertTrue(info.newerThan("1.2.2", 100L))
         assertFalse(info.newerThan("1.2.2", info.versionCode))
         assertFalse(info.newerThan("1.2.3", 100L))
         assertFalse(info.newerThan("1.9.0", 100L))
     }
 
-    @Test fun rejectsWrongIdentityVersionsSignerAndOutOfRangeCode() {
+    @Test fun rejectsWrongIdentityVersionsSignerAndInconsistentCode() {
         val original = manifest()
         val replacements = listOf(
             "packageId" to JsonPrimitive("io.github.isyuricunha.venaryo"),
             "version" to JsonPrimitive("1.2.03"),
             "versionCode" to JsonPrimitive("16908292"),
+            "versionCode" to JsonPrimitive(16908293),
             "versionCode" to JsonPrimitive(0),
             "versionCode" to JsonPrimitive(2100000001),
             "signerSha256" to JsonPrimitive("invalid"),
         )
         for ((key, value) in replacements) {
-            assertThrows(IllegalArgumentException::class.java) {
-                TvUpdateFeed.manifest(release, JsonObject(original + (key to value)).toString())
-            }
+            rejected { parse(JsonObject(original + (key to value)).toString()) }
         }
     }
 
     @Test fun rejectsMissingAbiExtraAbiMobileAssetBadDigestAndSize() {
         val raw = manifest().toString()
         val apks = manifest().getValue("apks").jsonObject
-        assertThrows(IllegalArgumentException::class.java) {
-            TvUpdateFeed.manifest(release, JsonObject(manifest() + ("apks" to JsonObject(apks - "universal"))).toString())
-        }
+        rejected { parse(JsonObject(manifest() + ("apks" to JsonObject(apks - "universal"))).toString()) }
         val variants = listOf(
             raw.replace("venaryo-android-tv-arm64", "venaryo-android-arm64"),
             raw.replace(digest, "bad"),
             raw.replace("12345", "999999999"),
             JsonObject(manifest() + ("apks" to JsonObject(apks + ("x86_64" to apks.getValue("arm64-v8a"))))).toString(),
         )
-        for (variant in variants) assertThrows(IllegalArgumentException::class.java) {
-            TvUpdateFeed.manifest(release, variant)
+        for (variant in variants) rejected { parse(variant) }
+    }
+
+    @Test fun verifiesExactPublishedManifestBytesAndEveryApkDescriptor() {
+        val raw = manifest().toString()
+        val proof = published(raw)
+        rejected { TvUpdateFeed.manifest(proof, raw.dropLast(1).toByteArray()) }
+        rejected { TvUpdateFeed.manifest(proof, raw.replace("1.2.3", "1.2.4").toByteArray()) }
+        for (abi in TvUpdateFeed.assetAbis) {
+            val previous = proof.apks.getValue(abi)
+            rejected { TvUpdateFeed.manifest(proof.copy(apks = proof.apks + (abi to previous.copy(size = previous.size + 1))), raw.toByteArray()) }
+            rejected { TvUpdateFeed.manifest(proof.copy(apks = proof.apks + (abi to previous.copy(sha256 = signer))), raw.toByteArray()) }
         }
     }
 
-    @Test fun rejectsDifferentSigningIdentityAndNativeAbi() {
+    @Test fun rejectsIncompleteOrForgedGitHubMetadataWithoutFallingBack() {
+        val good = releaseMetadata()
+        val old = releaseMetadata(r = TvUpdateFeed.Release(TvUpdateFeed.Version(1, 1, 0)))
+        val assets = good.getValue("assets").jsonArray
+        fun alteredAsset(index: Int, key: String, value: JsonPrimitive): JsonObject {
+            val changed = assets.mapIndexed { i, entry ->
+                if (i == index) JsonObject(entry.jsonObject + (key to value)) else entry
+            }
+            return JsonObject(good + ("assets" to JsonArray(changed)))
+        }
+        val malformed = listOf(
+            JsonObject(good - "published_at"),
+            JsonObject(good + ("published_at" to JsonPrimitive("2026-02-30T10:00:00Z"))),
+            JsonObject(good + ("assets" to JsonArray(assets.dropLast(1)))),
+            JsonObject(good + ("assets" to JsonArray(assets + assets.first()))),
+            alteredAsset(0, "state", JsonPrimitive("starter")),
+            alteredAsset(0, "digest", JsonPrimitive("invalid")),
+            alteredAsset(0, "size", JsonPrimitive(65537)),
+            alteredAsset(1, "browser_download_url", JsonPrimitive("https://untrusted.invalid/asset")),
+            alteredAsset(2, "digest", JsonPrimitive("sha256:INVALID")),
+            alteredAsset(3, "size", JsonPrimitive("34567")),
+        )
+        for (invalid in malformed) {
+            rejected { TvUpdateFeed.page(JsonArray(listOf(invalid, old)).toString()) }
+        }
+    }
+
+    @Test fun rejectsDifferentSigningIdentityNativeAbiAndUnsupportedOs() {
         assertTrue(TvUpdateFeed.certMatches(signer, setOf(signer), setOf(signer)))
         assertFalse(TvUpdateFeed.certMatches(signer, setOf(signer), setOf(digest)))
         assertFalse(TvUpdateFeed.certMatches(signer, setOf(digest), setOf(digest)))
@@ -107,7 +184,11 @@ class TvUpdateFeedTest {
         assertFalse(TvUpdateFeed.abiMatches("arm64-v8a", setOf("armeabi-v7a")))
         assertFalse(TvUpdateFeed.abiMatches("universal", setOf("arm64-v8a")))
         assertFalse(TvUpdateFeed.abiMatches("universal", setOf("arm64-v8a", "armeabi-v7a", "x86_64")))
+        assertTrue(TvUpdateFeed.osCompatible(24, 24))
+        assertFalse(TvUpdateFeed.osCompatible(25, 24))
+        assertFalse(TvUpdateFeed.osCompatible(0, 24))
     }
+
     @Test fun rejectsUntrustedRedirectDestinationsAndInsecureTransport() {
         val policy = TvUpdateFeed
         assertTrue(policy.allowedEndpoint(true, "api.github.com", 443, "", "", true))
