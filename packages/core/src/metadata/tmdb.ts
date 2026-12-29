@@ -354,6 +354,17 @@ export class TMDBMetadata {
   }
 
   public async convertToTmdbId(parsedId: ParsedId): Promise<string> {
+    const id = await this.findTmdbId(parsedId);
+    if (id === undefined) {
+      throw new Error(
+        `No ${parsedId.mediaType} metadata found for ID: ${parsedId.type}:${parsedId.value}`
+      );
+    }
+    return id;
+  }
+
+  /** A valid lookup with no matching movie/show is not an upstream outage. */
+  public async findTmdbId(parsedId: ParsedId): Promise<string | undefined> {
     if (parsedId.type === 'themoviedbId') {
       return parsedId.value.toString();
     }
@@ -382,11 +393,7 @@ export class TMDBMetadata {
       parsedId.mediaType === 'movie' ? data.movie_results : data.tv_results;
     const meta = results[0];
 
-    if (!meta) {
-      throw new Error(
-        `No ${parsedId.mediaType} metadata found for ID: ${parsedId.type}:${parsedId.value}`
-      );
-    }
+    if (!meta) return undefined;
 
     const tmdbId = meta.id.toString();
     // Cache the result
@@ -653,17 +660,30 @@ export class TMDBMetadata {
     id: number,
     page: number
   ): Promise<unknown> {
+    const response = await this.getReviewsResponse(kind, id, page);
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
+      throw new Error('TMDB reviews unavailable');
+    }
+    return response.json();
+  }
+
+  /** The review feed needs status, headers and a capped body before JSON parsing. */
+  public async getReviewsResponse(
+    kind: 'movie' | 'series',
+    id: number,
+    page: number
+  ) {
     const url = new URL(
       API_BASE_URL + `/${kind === 'movie' ? 'movie' : 'tv'}/${id}/reviews`
     );
     this.addSearchParams(url);
     url.searchParams.set('page', String(page));
-    const response = await makeRequest(url.toString(), {
+    return makeRequest(url.toString(), {
       timeout: 6000,
+      redirect: 'manual',
       headers: this.getHeaders(),
     });
-    if (!response.ok) throw new Error('TMDB reviews unavailable');
-    return response.json();
   }
 
   public async getReleaseDates(tmdbId: number): Promise<ReleaseDate[]> {

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { reviewTranslator, translationOptions } from './review-translation.js';
 import { Router } from 'express';
 import {
@@ -5,6 +6,9 @@ import {
   config,
   IdParser,
   makeRequest,
+  parseRetryAfter,
+  RateLimitedError,
+  readBodyCapped,
   tmdbFor,
   type UserData,
 } from '@aiostreams/core';
@@ -15,40 +19,70 @@ import {
   reviewQuery,
   type ReviewQuery,
 } from './review-model.js';
+import {
+  reviewPageLoader,
+  pageWeight,
+  ReviewsUnavailable,
+  type PageEntry,
+} from './review-pages.js';
 
-type Page = ReturnType<typeof parseReviews>;
-const pages = Cache.getInstance<string, Page>(
-  'title-reviews-v1',
-  256,
-  'memory'
+const emptyPage = () => ({ items: [], more: false });
+const load = reviewPageLoader(
+  Cache.getInstance<string, PageEntry>(
+    'title-reviews-v2',
+    8 * 1024 * 1024,
+    'memory',
+    { clone: false, sizeOf: pageWeight }
+  )
 );
-const pending = new Map<string, Promise<Page>>();
 
-async function fetchPage(q: ReviewQuery, user: UserData): Promise<Page> {
+// Keys partition faults and in-flight requests by the actual configuration;
+// never retain or log credentials themselves in the review cache.
+function scopeFor(user: UserData, source: ReviewQuery['source']) {
+  if (source !== 'tmdb') return 'server';
+  const key = user.tmdbApiKey || config.metadata.tmdb.apiKey;
+  const token = user.tmdbAccessToken || config.metadata.tmdb.accessToken;
+  const secret = key || token;
+  return secret
+    ? createHash('sha256')
+        .update(key ? 'key:' : 'token:')
+        .update(secret)
+        .digest('hex')
+    : 'server';
+}
+
+async function loadPage(q: ReviewQuery, user: UserData) {
   const { id, page, kind, source } = q;
-  if (source === 'tmdb') {
-    const tmdb = tmdbFor(user);
-    if (!tmdb) return { items: [], more: false };
-    const movieId = id.startsWith('tt')
-      ? Number(await tmdb.convertToTmdbId(IdParser.parse(id, kind)!))
-      : Number(id);
-    return parseReviews(q, await tmdb.getReviews(kind, movieId, page));
-  }
-  const timeout = 7000;
+  const tmdb = source === 'tmdb' ? tmdbFor(user) : null;
   const clientId = config.metadata.trakt.clientId;
-  if (source === 'trakt' && !clientId) return { items: [], more: false };
-  const response =
-    source === 'anilist'
-      ? await makeRequest('https://graphql.anilist.co', {
-          timeout,
+  if ((source === 'tmdb' && !tmdb) || (source === 'trakt' && !clientId))
+    return emptyPage();
+  return load(q, scopeFor(user, source), async () => {
+    let response: Awaited<ReturnType<typeof makeRequest>>;
+    try {
+      if (source === 'tmdb' && tmdb) {
+        const movieId = id.startsWith('tt')
+          ? await tmdb.findTmdbId(IdParser.parse(id, kind)!)
+          : id;
+        if (!movieId) return emptyPage();
+        response = await tmdb.getReviewsResponse(kind, Number(movieId), page);
+      } else if (source === 'anilist') {
+        response = await makeRequest('https://graphql.anilist.co', {
+          timeout: 7000,
           method: 'POST',
+          // Distinct titles share this one fixed GraphQL URL. This bounded
+          // first-party lookup cannot recurse into a user-supplied callback.
+          ignoreRecursion: true,
+          redirect: 'manual',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(animeReviewRequest(id, page)),
-        })
-      : await makeRequest(
+        });
+      } else {
+        response = await makeRequest(
           `https://api.trakt.tv/${kind === 'movie' ? 'movies' : 'shows'}/${id}/comments/likes?page=${page}&limit=50`,
           {
-            timeout,
+            timeout: 7000,
+            redirect: 'manual',
             headers: {
               'trakt-api-key': clientId!,
               'trakt-api-version': '2',
@@ -56,35 +90,35 @@ async function fetchPage(q: ReviewQuery, user: UserData): Promise<Page> {
             },
           }
         );
-  if (response.status === 404) return { items: [], more: false };
-  if (!response.ok) throw new Error('Reviews unavailable');
-  return parseReviews(
-    q,
-    await response.json(),
-    Number(response.headers.get('x-pagination-page-count'))
-  );
-}
-
-async function loadPage(q: ReviewQuery, user: UserData) {
-  if (
-    (q.source === 'tmdb' && !tmdbFor(user)) ||
-    (q.source === 'trakt' && !config.metadata.trakt.clientId)
-  )
-    return { items: [], more: false };
-  const key = [q.source, q.kind, q.id, q.page].join(':');
-  const cached = await pages.get(key);
-  if (cached) return cached;
-  const underway = pending.get(key);
-  if (underway) return underway;
-  if (pending.size >= 32) throw new Error('Review queue full');
-  const task = fetchPage(q, user)
-    .then(async (result) => {
-      await pages.set(key, result, 1800);
-      return result;
-    })
-    .finally(() => pending.delete(key));
-  pending.set(key, task);
-  return task;
+      }
+    } catch (error) {
+      // The shared transport can refuse work during an existing 429 cooldown.
+      if (error instanceof RateLimitedError)
+        throw new ReviewsUnavailable(5, true);
+      throw error;
+    }
+    try {
+      if (response.status === 404) return emptyPage();
+      if (response.status === 429 || response.status === 503) {
+        const limited = response.status === 429;
+        const header = parseRetryAfter(response.headers.get('retry-after'));
+        throw new ReviewsUnavailable(
+          Math.max(1, Math.min(86400, header ?? (limited ? 60 : 5))),
+          limited || header != null
+        );
+      }
+      if (!response.ok) throw new Error('Reviews unavailable');
+      const bytes = await readBodyCapped(response, 512 * 1024);
+      return parseReviews(
+        q,
+        JSON.parse(bytes.toString('utf8')),
+        Number(response.headers.get('x-pagination-page-count'))
+      );
+    } finally {
+      // Release error, oversized, and empty (404) responses as well as successful ones.
+      await response.body?.cancel().catch(() => {});
+    }
+  });
 }
 
 const router: Router = Router({ mergeParams: true });
@@ -98,8 +132,11 @@ router.get(
       return;
     }
     try {
-      res.json(await loadPage(query.data, ctx.userData));
-    } catch {
+      const page = await loadPage(query.data, ctx.userData);
+      if (!res.destroyed) res.json(page);
+    } catch (error) {
+      if (error instanceof ReviewsUnavailable)
+        res.set('Retry-After', String(error.retryAfter));
       res.status(503).json({ Message: 'Reviews unavailable' });
     }
   })

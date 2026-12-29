@@ -102,3 +102,37 @@ it('handles unrated TMDB reviews and invalidates translations after edits', () =
   expect(read('<b>First</b>')).toMatchObject({ text: 'First', rating: null });
   expect(read('First').revision).not.toEqual(read('Second').revision);
 });
+
+it('separates AniList missing media from failed GraphQL data and keeps a real zero score', () => {
+  const query = q('anilist');
+  expect(parseReviews(query, { data: { Media: null } })).toEqual({
+    items: [],
+    more: false,
+  });
+  expect(() =>
+    parseReviews(query, {
+      data: { Media: null },
+      errors: [{ message: 'temporarily unavailable' }],
+    })
+  ).toThrow();
+  const page = parseReviews(query, {
+    data: {
+      Media: {
+        reviews: {
+          pageInfo: { hasNextPage: false },
+          nodes: [
+            { id: 2, body: 'A review', score: 0, createdAt: 1e100, user: null },
+          ],
+        },
+      },
+    },
+  });
+  expect(page.items[0]).toMatchObject({ author: '', rating: 0, timestamp: 0 });
+});
+
+it('refuses invalid page envelopes without caching them as empty pages', () => {
+  expect(() =>
+    parseReviews(q('tmdb'), { results: [], total_pages: -1 })
+  ).toThrow();
+  expect(() => parseReviews(q('trakt'), Array.from({ length: 51 }))).toThrow();
+});

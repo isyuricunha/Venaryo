@@ -23,11 +23,13 @@ const id = z.union([
   z.number().int().positive(),
   z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/),
 ]);
+// Skip pathological individual rows without dropping valid reviews in the same page.
+const body = z.string().max(65536);
 const score = z.number().min(0).max(10).nullish();
 const tmdb = z.object({
   id,
   author: z.string(),
-  content: z.string(),
+  content: body,
   created_at: z.string(),
   author_details: z.object({ rating: score }).nullish(),
 });
@@ -54,14 +56,14 @@ export function animeReviewRequest(id: string, page: number) {
 const anilist = z.object({
   id,
   user: z.object({ name: z.string() }).nullish(),
-  body: z.string(),
+  body,
   createdAt: z.number(),
   score: z.number().min(0).max(100).nullish(),
 });
 const trakt = z.object({
   id,
   user: z.object({ username: z.string() }),
-  comment: z.string(),
+  comment: body,
   review: z.literal(true),
   spoiler: z.boolean(),
   created_at: z.string(),
@@ -93,7 +95,7 @@ function review(
     author: author.slice(0, 100),
     text,
     spoiler,
-    timestamp: Number.isFinite(timestamp) ? timestamp : 0,
+    timestamp: Number.isFinite(new Date(timestamp).getTime()) ? timestamp : 0,
     rating: rating ?? null,
     revision: createHash('sha256').update(text).digest('hex'),
   };
@@ -112,14 +114,15 @@ function rows<T>(
   });
 }
 
-const list = z.array(z.unknown());
+// Match provider page sizes, not untrusted remote array lengths.
+const list = z.array(z.unknown()).max(50);
 export function parseReviews(q: ReviewQuery, raw: unknown, lastPage = 1) {
   let items: ReturnType<typeof review>[];
   let more = false;
   switch (q.source) {
     case 'tmdb': {
       const page = z
-        .object({ results: list, total_pages: z.number() })
+        .object({ results: list, total_pages: z.number().int().nonnegative() })
         .parse(raw);
       more = page.total_pages > q.page;
       items = rows(tmdb, page.results, (r) =>
@@ -135,18 +138,24 @@ export function parseReviews(q: ReviewQuery, raw: unknown, lastPage = 1) {
       break;
     }
     case 'anilist': {
-      const page = z
+      const response = z
         .object({
+          // GraphQL can report an error inside a successful HTTP response.
+          errors: z.array(z.unknown()).max(0).optional(),
           data: z.object({
-            Media: z.object({
-              reviews: z.object({
-                nodes: list,
-                pageInfo: z.object({ hasNextPage: z.boolean() }),
-              }),
-            }),
+            Media: z
+              .object({
+                reviews: z.object({
+                  nodes: list,
+                  pageInfo: z.object({ hasNextPage: z.boolean() }),
+                }),
+              })
+              .nullable(),
           }),
         })
-        .parse(raw).data.Media.reviews;
+        .parse(raw);
+      if (!response.data.Media) return { items: [], more: false };
+      const page = response.data.Media.reviews;
       more = page.pageInfo.hasNextPage;
       items = rows(anilist, page.nodes, (r) =>
         review(
@@ -155,7 +164,7 @@ export function parseReviews(q: ReviewQuery, raw: unknown, lastPage = 1) {
           r.user?.name ?? '',
           r.body,
           r.createdAt,
-          r.score ? r.score / 10 : null
+          r.score == null ? null : r.score / 10
         )
       );
       break;
