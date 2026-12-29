@@ -26,21 +26,12 @@ class AppLinks(unittest.TestCase):
             self.assertLessEqual(set(links), aliases(product))
             self.assertTrue(all(link.startswith("venaryo-"+product+"-") for link in links))
 
-    def test_tv_downloads_are_explicitly_upstream(self):
+    def test_tv_packages_link_to_first_party_installation_guides(self):
         about = source("packages/web/src/app/settings/about.tsx")
-        tv = re.findall(r"\[\s*'([^']+)',\s*'(smart-tv/[^']+)',?\s*\]", about)
-        self.assertEqual(
-            tv,
-            [
-                ("LG webOS · AIOStreams IPK (upstream)", "smart-tv/aiostreams-webos.ipk"),
-                ("Samsung Tizen · AIOStreams WGT (upstream)", "smart-tv/aiostreams-tizen.wgt"),
-            ],
-        )
-        self.assertIn("https://github.com/Viren070/AIOStreams/releases/download", about)
-        self.assertRegex(
-            about,
-            r"asset\.startsWith\('smart-tv/'\)\s*\? upstreamTvRelease\s*: release",
-        )
+        anchors = re.findall(r"\${DOCS_URL}/apps/smart-tv/#([a-z-]+)", about)
+        self.assertCountEqual(anchors, ["lg-tvs", "samsung-tvs", "roku"])
+        self.assertNotIn("smart-tv/aiostreams-", about)
+        self.assertNotIn("https://github.com/Viren070/AIOStreams/releases/download", about)
 
     def test_linux_and_android_configuration_downloads(self):
         frontend = source("packages/frontend/src/components/menu/save-install.tsx")
@@ -75,7 +66,6 @@ class AppLinks(unittest.TestCase):
         )
         self.assertIn("https://github.com/Viren070/AIOStreams'", credits)
         self.assertIn("<LicensesSetting />", about)
-        self.assertIn("https://github.com/Viren070/AIOStreams/releases/download", about)
         for filename, text in (
             ("en-GB.po", "The original project that Venaryo is based on."),
             ("pt-BR.po", "Projeto original que deu origem ao Venaryo."),

@@ -194,8 +194,14 @@ assert.equal(
   'pnpm -F server test:episode-monitor'
 );
 const tvCheck = workflow('smart-tv-check');
-assert.ok(tvCheck.on.push.paths.includes('packages/smart-tv/**'));
-assert.ok(tvCheck.on.push.paths.includes('.github/workflows/smart-tv-*.yml'));
+assert.deepEqual(tvCheck.on.push.branches, ['Venaryo']);
+assert.equal(tvCheck.on.push.paths, undefined);
+assert.equal(tvCheck.jobs.build.needs, 'scope');
+assert.ok(
+  tvCheck.jobs.scope.steps.some((step) =>
+    step.run?.includes('node .github/release/scope.mjs "$platform"')
+  )
+);
 assert.equal(tvCheck.jobs.build.uses, callerPath('smart-tv-build'));
 const engineCheck = workflow('venaryo-engine-check');
 assert.ok(engineCheck.on.push.paths.includes('.github/scripts/*engine*'));

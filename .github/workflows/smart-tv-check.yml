@@ -1,26 +1,65 @@
-name: Smart TV Check
+name: Venaryo TV packages
 
-# Packages the TV apps when their packaging changes. A manual run leaves both
-# packages on the run as artifacts.
 on:
   pull_request:
     branches: [Venaryo]
-    paths: &tv
-      - 'packages/smart-tv/**'
-      - '!packages/smart-tv/**/*.md'
-      - '.github/workflows/smart-tv-*.yml'
   push:
     branches: [Venaryo]
-    paths: *tv
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: smart-tv-check-${{ github.ref }}
+  group: venaryo-tv-check-${{ github.ref }}-${{ github.run_attempt == 1 && 'initial' || github.run_id }}
   cancel-in-progress: true
 
 jobs:
+  scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      webos: ${{ steps.paths.outputs.webos }}
+      tizen: ${{ steps.paths.outputs.tizen }}
+      roku: ${{ steps.paths.outputs.roku }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - id: paths
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch || "$BASE" == 0000000000000000000000000000000000000000 ]]; then
+            printf '%s\n' 'webos=true' 'tizen=true' 'roku=true' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$HEAD" =~ ^[0-9a-f]{40}$ ]]
+          if git diff --quiet "$BASE" "$HEAD" -- pnpm-lock.yaml patches/; then
+            :
+          else
+            code=$?
+            [[ "$code" -eq 1 ]] || exit "$code"
+            npm ci --prefix .github/release --ignore-scripts --no-audit --no-fund
+          fi
+          for platform in webos tizen roku; do
+            result="$(node .github/release/scope.mjs "$platform" "$BASE" "$HEAD")"
+            [[ "$result" == eligible=true || "$result" == eligible=false ]]
+            echo "$platform=${result#eligible=}" >> "$GITHUB_OUTPUT"
+          done
+
   build:
+    needs: scope
+    if: needs.scope.outputs.webos == 'true' || needs.scope.outputs.tizen == 'true' || needs.scope.outputs.roku == 'true'
     uses: ./.github/workflows/smart-tv-build.yml
+    with:
+      webos: ${{ needs.scope.outputs.webos == 'true' }}
+      tizen: ${{ needs.scope.outputs.tizen == 'true' }}
+      roku: ${{ needs.scope.outputs.roku == 'true' }}

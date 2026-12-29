@@ -116,6 +116,10 @@ export function webLockProjection(text) {
   return lockProjection(text, webRoots);
 }
 
+export function tvLockProjection(text) {
+  return lockProjection(text, ['.', ...webRoots, 'packages/smart-tv']);
+}
+
 export function serverLockProjection(text) {
   return lockProjection(text, serverRoots);
 }
@@ -124,7 +128,9 @@ export function releasePatchPaths(lockText, workspaceText, product) {
   const { patches } =
     product === 'server'
       ? serverLockProjection(lockText)
-      : webLockProjection(lockText);
+      : product === 'tv'
+        ? tvLockProjection(lockText)
+        : webLockProjection(lockText);
   const workspace = mapping(parse(workspaceText), 'workspace');
   const configured = workspace.patchedDependencies ?? {};
   return Object.keys(patches).map((key) => {

@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   webLockProjection,
   serverLockProjection,
+  tvLockProjection,
   releasePatchPaths,
 } from './web-lock.mjs';
 
@@ -25,6 +26,10 @@ const releaseInfrastructure = new Set([
   '.github/workflows/venaryo-container-check.yml',
   '.github/workflows/web-translations.yml',
   '.github/workflows/smart-tv-check.yml',
+  '.github/workflows/smart-tv-release.yml',
+  '.github/release/tv-packages.py',
+  '.github/release/test-tv-packages.py',
+  '.github/release/test-tv-routing.mjs',
   '.github/workflows/venaryo-engine-check.yml',
   '.github/workflows/venaryo-engine-update.yml',
   '.github/workflows/update-header-presets.yml',
@@ -113,6 +118,7 @@ const webValidationFiles = new Set([
   'packages/web/scripts/browser-compat-smoke.py',
   'packages/web/scripts/playback-recovery.mjs',
   'packages/web/scripts/notices-browser.mjs',
+  'packages/web/scripts/smart-tv-signin.mjs',
 ]);
 
 function webValidationOnly(file) {
@@ -164,10 +170,9 @@ function documentationOnly(file) {
   );
 }
 
-// The inherited webOS/Tizen project has an independent check/build caller.
-// Its standalone payload is not embedded in the server, Android or Desktop.
+// Native TV packaging and the Roku client do not ship in other products.
 function separateTvProduct(file) {
-  return file.startsWith('packages/smart-tv/');
+  return /^(?:packages\/(?:smart-tv|roku)\/)/.test(file);
 }
 
 const containerValidationInputs = new Set([
@@ -257,7 +262,47 @@ function manifestValidationOnly(file, before, after, cwd) {
   return isDeepStrictEqual(project(old), project(current));
 }
 
+const tvBuildInputs = new Set([
+  '.github/workflows/smart-tv-build.yml',
+  '.github/workflows/smart-tv-check.yml',
+  '.github/workflows/smart-tv-release.yml',
+  '.github/release/scope.mjs',
+  '.github/release/web-lock.mjs',
+  '.github/release/tv-packages.py',
+]);
+
+function tvOwns(scope, file) {
+  if (tvBuildInputs.has(file)) return true;
+  if (/\.mdx?$/i.test(file)) return false;
+  if (scope === 'roku') return file.startsWith('packages/roku/');
+  if (file.startsWith('packages/smart-tv/')) {
+    if (file.startsWith('packages/smart-tv/tizen/')) return scope === 'tizen';
+    if (/^packages\/smart-tv\/webos(?:-service)?\//.test(file))
+      return scope === 'webos';
+    return file !== 'packages/smart-tv/web-app.lock';
+  }
+  // Host code is statically imported into the standalone web app. Tests are
+  // validation-only: they must not mint a server or handheld app version.
+  if (
+    /^packages\/web\/src\/lib\/hosts\/(webos|tizen)\/.*\.test\.[cm]?[jt]sx?$/.test(
+      file
+    )
+  )
+    return file.startsWith('packages/web/src/lib/hosts/' + scope + '/');
+  return (
+    sharedWebSource(file) ||
+    [
+      'packages/web/scripts/smart-tv-signin.mjs',
+      'packages/web/src/lib/jellyfin/app-auth.test.ts',
+      'packages/web/src/lib/jellyfin/password-login.test.ts',
+      'demo/package.json',
+      'demo/package-lock.json',
+    ].includes(file)
+  );
+}
+
 export function owns(scope, file) {
+  if (['webos', 'tizen', 'roku'].includes(scope)) return tvOwns(scope, file);
   if (
     ![
       'server',
@@ -480,7 +525,7 @@ function coreBuildSettings(text) {
   );
 }
 
-function sharedDependencyChange(names, before, after, cwd) {
+function sharedDependencyChange(names, before, after, cwd, product = 'web') {
   const pair = (file) => [
     gitFile(cwd, before, file),
     gitFile(cwd, after, file),
@@ -503,7 +548,7 @@ function sharedDependencyChange(names, before, after, cwd) {
     )
       return true;
   }
-  return releaseDependencyChange(names, before, after, cwd, 'web');
+  return releaseDependencyChange(names, before, after, cwd, product);
 }
 
 function releaseDependencyChange(names, before, after, cwd, product) {
@@ -522,7 +567,11 @@ function releaseDependencyChange(names, before, after, cwd, product) {
     );
   }
   const project =
-    product === 'server' ? serverLockProjection : webLockProjection;
+    product === 'server'
+      ? serverLockProjection
+      : product === 'tv'
+        ? tvLockProjection
+        : webLockProjection;
   if (!isDeepStrictEqual(project(old), project(current))) return true;
   if (patchChanges.length) {
     const [oldWorkspace, newWorkspace] = pair('pnpm-workspace.yaml');
@@ -563,12 +612,26 @@ export function changed(scope, before, after, cwd) {
     files.some((file) => sourceCatalogMetadataOnly(file, before, after, cwd))
   )
     return true;
-  if (['server', 'container-validation', 'desktop', 'android'].includes(scope))
+  if (
+    [
+      'server',
+      'container-validation',
+      'desktop',
+      'android',
+      'webos',
+      'tizen',
+    ].includes(scope)
+  )
     files = files.filter(
       (file) =>
         !manifestValidationOnly(file, before, after, cwd) &&
         !sourceCatalogMetadataOnly(file, before, after, cwd)
     );
+  if (
+    ['webos', 'tizen'].includes(scope) &&
+    sharedDependencyChange(files, before, after, cwd, 'tv')
+  )
+    return true;
   if (
     (scope === 'android' || scope === 'desktop') &&
     sharedDependencyChange(files, before, after, cwd)

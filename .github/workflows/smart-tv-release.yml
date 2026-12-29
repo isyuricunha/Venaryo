@@ -1,0 +1,70 @@
+name: Venaryo TV stable release
+
+# Only a maintainer's explicit versioned request can publish; checks, server
+# releases, normal pushes and store submissions have no path to this job.
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        type: choice
+        required: true
+        description: Publish one TV platform
+        options: [webos, tizen, roku]
+      version:
+        type: string
+        required: true
+        description: Exact stable version already declared in the platform source
+
+permissions:
+  contents: read
+
+concurrency:
+  group: venaryo-tv-stable-${{ inputs.platform }}
+  queue: max
+
+jobs:
+  preflight:
+    if: >-
+      github.repository == 'isyuricunha/Venaryo' && github.repository_id == '1486835197' &&
+      github.ref == 'refs/heads/Venaryo'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Validate requested version and publishing gates
+        env:
+          PLATFORM: ${{ inputs.platform }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          test "$(python3 .github/release/tv-packages.py version "$PLATFORM")" = "$VERSION"
+          python3 -B .github/release/test-tv-packages.py
+  build:
+    needs: preflight
+    uses: ./.github/workflows/smart-tv-build.yml
+    with:
+      webos: ${{ inputs.platform == 'webos' }}
+      tizen: ${{ inputs.platform == 'tizen' }}
+      roku: ${{ inputs.platform == 'roku' }}
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: venaryo-${{ inputs.platform }}
+          path: tv-release
+      - name: Publish an immutable, platform-scoped stable release
+        env:
+          PLATFORM: ${{ inputs.platform }}
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/release/tv-packages.py publish "$PLATFORM" "$VERSION" tv-release

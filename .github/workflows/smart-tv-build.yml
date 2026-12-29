@@ -1,99 +1,103 @@
-name: Smart TV Build
+name: Build Venaryo TV artifacts
 
-# Packages the web app for LG (webOS) and Samsung (Tizen) TVs, at the version in
-# packages/smart-tv/package.json.
 on:
   workflow_call:
+    inputs:
+      webos:
+        type: boolean
+        default: false
+      tizen:
+        type: boolean
+        default: false
+      roku:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
-  # The page both packages hold, built once.
-  web:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    outputs:
-      version: ${{ steps.version.outputs.version }}
+  smart-tv:
+    if: inputs.webos || inputs.tizen
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - id: version
-        run: echo "version=$(jq -r .version packages/smart-tv/package.json)" >>"$GITHUB_OUTPUT"
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
           cache: pnpm
-      - run: pnpm install --frozen-lockfile --filter "@aiostreams/web..."
-      - run: pnpm -F @aiostreams/web build:standalone
+      - run: pnpm install --frozen-lockfile --filter aiostreams --filter "@aiostreams/web..." --filter "@venaryo/smart-tv"
+      - name: Validate the native packaging contracts
+        run: node --test packages/smart-tv/tests/*.test.mjs
+      - name: Validate TV playback-session and authentication contracts
+        working-directory: packages/web
+        run: node --import tsx --test src/lib/hosts/tizen/avplay-session.test.ts src/lib/jellyfin/app-auth.test.ts src/lib/jellyfin/password-login.test.ts
+      - name: Build the TV payload once for both packagers
         env:
-          APTABASE_APP_KEY: ${{ vars.APTABASE_APP_KEY }}
-          APTABASE_HOST: ${{ vars.APTABASE_HOST }}
-          APP_VERSION: ${{ steps.version.outputs.version }}
+          VENARYO_TV_BUILD: '1'
+        run: |
+          export APP_VERSION="$(python3 .github/release/tv-packages.py version webos)"
+          pnpm -F @aiostreams/web build:standalone
+      - name: Exercise TV sign-in and remote focus in a sandboxed browser
+        env:
+          CHROMIUM: /usr/bin/google-chrome
+        run: |
+          npm ci --prefix demo --ignore-scripts --no-audit --no-fund
+          node packages/web/scripts/smart-tv-signin.mjs packages/web/dist-standalone
+      - name: Package LG webOS
+        if: inputs.webos
+        run: |
+          node packages/smart-tv/scripts/build.mjs webos
+          python3 .github/release/tv-packages.py stage webos tv-artifacts/webos
+      - name: Package Samsung Tizen (unsigned, requires personal TV certificate)
+        if: inputs.tizen
+        run: |
+          node packages/smart-tv/scripts/build.mjs tizen
+          python3 .github/release/tv-packages.py stage tizen tv-artifacts/tizen
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: inputs.webos
         with:
-          name: smart-tv-web
-          path: packages/web/dist-standalone
-          retention-days: 1
+          name: venaryo-webos
+          path: tv-artifacts/webos/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: inputs.tizen
+        with:
+          name: venaryo-tizen
+          path: tv-artifacts/tizen/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
 
-  webos:
-    needs: web
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    env:
-      IPK: aiostreams-webos-${{ needs.web.outputs.version }}.ipk
+  roku:
+    if: inputs.roku
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile --filter @aiostreams/smart-tv
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: smart-tv-web
-          path: packages/web/dist-standalone
-      - working-directory: packages/smart-tv
+          package-manager-cache: false
+      - name: Validate BrightScript, SceneGraph and native package
         run: |
-          node scripts/build.mjs webos
-          mv out/*.ipk "out/$IPK"
+          npm ci --prefix packages/roku/tools/validation --ignore-scripts --no-audit --no-fund
+          npm test --prefix packages/roku/tools/validation
+          python3 -B -m unittest discover -s packages/roku/tests -p 'test_*.py'
+          python3 -B packages/roku/tools/package.py
+          python3 .github/release/tv-packages.py stage roku tv-artifacts/roku
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: ${{ env.IPK }}
-          path: packages/smart-tv/out/${{ env.IPK }}
+          name: venaryo-roku
+          path: tv-artifacts/roku/
+          if-no-files-found: error
           compression-level: 0
-
-  tizen:
-    needs: web
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    env:
-      WGT: aiostreams-tizen-${{ needs.web.outputs.version }}.wgt
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile --filter @aiostreams/smart-tv
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: smart-tv-web
-          path: packages/web/dist-standalone
-      - working-directory: packages/smart-tv
-        run: |
-          node scripts/build.mjs tizen
-          mv out/AIOStreams.wgt "out/$WGT"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: ${{ env.WGT }}
-          path: packages/smart-tv/out/${{ env.WGT }}
-          compression-level: 0
+          retention-days: 14
