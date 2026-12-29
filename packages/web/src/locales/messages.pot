@@ -1533,12 +1533,12 @@ msgstr ""
 msgid "Could not save your read status. Try again."
 msgstr ""
 
-#: src/app/sign-in/page.tsx
-msgid "Could not start Discord sign-in on this device. Try another sign-in method."
-msgstr ""
-
 #: src/features/party/not-in-party.tsx
 msgid "Could not start a party"
+msgstr ""
+
+#: src/app/sign-in/page.tsx
+msgid "Could not start Discord sign-in on this device. Try another sign-in method."
 msgstr ""
 
 #: src/app/search/search-list.tsx

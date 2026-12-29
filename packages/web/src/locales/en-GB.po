@@ -1534,13 +1534,13 @@ msgstr "Could not save the download queue"
 msgid "Could not save your read status. Try again."
 msgstr "Could not save your read status. Try again."
 
-#: src/app/sign-in/page.tsx
-msgid "Could not start Discord sign-in on this device. Try another sign-in method."
-msgstr "Could not start Discord sign-in on this device. Try another sign-in method."
-
 #: src/features/party/not-in-party.tsx
 msgid "Could not start a party"
 msgstr "Could not start a party"
+
+#: src/app/sign-in/page.tsx
+msgid "Could not start Discord sign-in on this device. Try another sign-in method."
+msgstr "Could not start Discord sign-in on this device. Try another sign-in method."
 
 #: src/app/search/search-list.tsx
 msgid "Could not update favourites. Try again."
