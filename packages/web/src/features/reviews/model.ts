@@ -20,6 +20,15 @@ export type Review = {
 };
 export type Page = { items: Review[]; more: boolean };
 
+/** A failed page waits for the explicit retry control, even after its filter changes. */
+export function reviewPageEnabled(
+  filter: string,
+  source: Source,
+  status: 'pending' | 'success' | 'error'
+) {
+  return status !== 'error' && (filter === 'all' || filter === source);
+}
+
 export function reviewTargets(
   item: BaseItemDto,
   trakt: boolean,

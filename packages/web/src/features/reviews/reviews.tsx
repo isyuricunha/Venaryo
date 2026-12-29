@@ -1,6 +1,11 @@
 import React from 'react';
 import { t } from '@lingui/core/macro';
-import { useQuery, useQueries, useQueryClient } from '@tanstack/react-query';
+import {
+  useQuery,
+  useQueries,
+  useQueryClient,
+  type QueryStatus,
+} from '@tanstack/react-query';
 import { BiChevronRight, BiCommentDetail, BiHide } from 'react-icons/bi';
 import { Drawer } from '@aiostreams/ui/drawer';
 import { Switch } from '@aiostreams/ui/switch';
@@ -19,6 +24,7 @@ import {
   names,
   reviewTargets,
   reviewList,
+  reviewPageEnabled,
   translationLanguage,
   type Page,
   type Review,
@@ -320,7 +326,8 @@ function Feed({ targets }: { targets: Target[] }) {
           signal,
           connectivity: false,
         }),
-      enabled: filter === 'all' || filter === request.source,
+      enabled: (q: { state: { status: QueryStatus } }) =>
+        reviewPageEnabled(filter, request.source, q.state.status),
       refetchOnWindowFocus: false,
       refetchOnReconnect: false,
       retryOnMount: false,

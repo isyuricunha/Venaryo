@@ -2,9 +2,11 @@
 import { makeTranslationQueue, reviewPreview } from './reading';
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import {
   reviewTargets,
   reviewList,
+  reviewPageEnabled,
   translationLanguage,
   type Review,
 } from './model';
@@ -178,4 +180,47 @@ test('translation dispatch is bounded; closing a pending review never calls the 
     ]
   );
   assert.equal(await queue(new AbortController().signal, async () => 9), 9);
+});
+
+test('a failed review page stays idle when switching filters and reopening until explicitly retried', async () => {
+  const client = new QueryClient();
+  let calls = 0;
+  const options = (filter: string) => ({
+    queryKey: ['reviews', 'tmdb', '10', 1],
+    queryFn: async () => {
+      if (++calls === 1) throw Error('503 Retry-After: 60');
+      return { items: [], more: false };
+    },
+    enabled: (q: { state: { status: 'pending' | 'error' | 'success' } }) =>
+      reviewPageEnabled(filter, 'tmdb', q.state.status),
+    retry: false as const,
+    retryOnMount: false as const,
+    staleTime: 15 * 60_000,
+  });
+  const observer = new QueryObserver(client, options('all'));
+  const unsubscribe = observer.subscribe(() => undefined);
+  try {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(observer.getCurrentResult().status, 'error');
+    assert.equal(calls, 1);
+    observer.setOptions(options('trakt'));
+    observer.setOptions(options('all'));
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(calls, 1);
+    unsubscribe();
+    const reopened = new QueryObserver(client, options('all'));
+    const close = reopened.subscribe(() => undefined);
+    try {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      assert.equal(calls, 1);
+      await reopened.refetch(); // Only an explicit action may retry an error.
+      assert.equal(calls, 2);
+      assert.equal(reopened.getCurrentResult().status, 'success');
+    } finally {
+      close();
+    }
+  } finally {
+    unsubscribe();
+    client.clear();
+  }
 });
