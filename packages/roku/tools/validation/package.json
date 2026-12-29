@@ -1,0 +1,1 @@
+{"name":"venaryo-roku-validation","private":true,"scripts":{"test":"node validate.cjs"},"devDependencies":{"brighterscript":"0.73.10","brs":"0.45.0"}}

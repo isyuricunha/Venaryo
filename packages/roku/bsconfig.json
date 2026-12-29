@@ -1,0 +1,8 @@
+{
+  "rootDir": ".",
+  "files": ["manifest", "source/**/*.brs", "components/**/*", "images/*.png"],
+  "createPackage": false,
+  "copyToStaging": false,
+  "autoImportComponentScript": false,
+  "retainStagingDir": false
+}

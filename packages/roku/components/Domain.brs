@@ -1,0 +1,103 @@
+' Pure helpers shared by the Roku UI, background transfer and host tests.
+function txt(x as dynamic) as string
+    if type(x) = "String" or type(x) = "roString" then return x
+    return ""
+end function
+
+function record(x as dynamic) as boolean
+    return type(x) = "roAssociativeArray"
+end function
+
+function arrayOf(x as dynamic) as boolean
+    return type(x) = "roArray"
+end function
+
+function validServer(s as string) as boolean
+    if len(s) > 512 then return false
+    re = CreateObject("roRegex", "^https://([A-Za-z0-9-]+\.)*[A-Za-z0-9-]+(:[0-9]{1,5})?(/[a-zA-Z0-9_~-][a-zA-Z0-9_~.-]*)*/?$", "")
+    return re.isMatch(s)
+end function
+
+function safeId(x as dynamic) as string
+    s = txt(x)
+    if len(s) = 0 or len(s) > 128 then return ""
+    if not CreateObject("roRegex", "^[A-Za-z0-9_-]+$", "").isMatch(s) then return ""
+    return s
+end function
+
+function cleanServer(s as string) as string
+    s = s.trim()
+    if right(s, 1) = "/" then s = left(s, len(s) - 1)
+    if validServer(s) then return s
+    return ""
+end function
+
+function validToken(x as dynamic) as boolean
+    s = txt(x)
+    return len(s) > 0 and len(s) <= 8192 and CreateObject("roRegex", "^[A-Za-z0-9_.~+/=-]+$", "").isMatch(s)
+end function
+
+function timeSeconds(ticks as dynamic) as double
+    if ticks = invalid then return 0
+    t = type(ticks)
+    if t <> "Integer" and t <> "LongInteger" and t <> "Float" and t <> "Double" and t <> "roInt" and t <> "roDouble" and t <> "roFloat" and t <> "roLongInteger" then return 0
+    n = ticks / 10000000#
+    if n < 0 then return 0
+    return n
+end function
+
+function formatOf(src as object) as string
+    c = lcase(txt(src.Container))
+    url = lcase(txt(src.Path))
+    q = instr(1,url,"?")
+    if q > 0 then url = left(url,q-1)
+    if c = "hls" or c = "m3u8" or right(url, 5) = ".m3u8" then return "hls"
+    if c = "dash" or c = "mpd" or right(url, 4) = ".mpd" then return "dash"
+    if c = "mkv" or c = "matroska" or right(url, 4) = ".mkv" then return "mkv"
+    if c = "mp4" or c = "mov" or c = "m4v" or right(url, 4) = ".mp4" then return "mp4"
+    ' The native Video node can autodetect other supported formats.
+    return ""
+end function
+
+function isHttpMedia(s as string) as boolean
+    if len(s) = 0 or len(s) > 16384 then return false
+    if instr(1,s,chr(92)) > 0 or instr(1,s,chr(32)) > 0 or instr(1,s,chr(9)) > 0 or instr(1,s,chr(13)) > 0 or instr(1,s,chr(10)) > 0 then return false
+    return CreateObject("roRegex", "^https?://([a-z0-9.-]+|\[[0-9a-f:]+\])(:[0-9]+)?([/?][^#]*)?$", "i").isMatch(s)
+end function
+
+function playableSources(value as dynamic, base as string, item as string, token as string) as object
+    out = []
+    if not record(value) or not validServer(base) or safeId(item) = "" or not validToken(token) then return out
+    if not arrayOf(value.MediaSources) or txt(value.ErrorCode) <> "" then return out
+    seenId = {}
+    seenUrl = {}
+    for each entry in value.MediaSources
+        if record(entry) and out.count() < 6
+            id = safeId(entry.Id)
+            viable = id <> "" and not seenId.doesExist(id)
+            if txt(entry.Type) = "Placeholder" or entry.VenaryoRequiresMediation = true then viable = false
+            if entry.SupportsDirectPlay = false then viable = false
+            if record(entry.RequiredHttpHeaders)
+                if entry.RequiredHttpHeaders.count() > 0 then viable = false
+            end if
+            if record(entry.aiostreams)
+                if entry.aiostreams.ytId <> invalid or entry.aiostreams.torrent <> invalid then viable = false
+            end if
+            uri = txt(entry.Path)
+            if not isHttpMedia(uri)
+                uri = ""
+                ' Direct-file clients use the normal first-party Jellyfin route with
+                ' a query ticket. A redirected provider receives no viewer header.
+                if lcase(txt(entry.Protocol)) = "file"
+                    uri = base + "/Videos/" + item + "/stream?Static=true&MediaSourceId=" + id + "&ApiKey=" + token.encodeUriComponent()
+                end if
+            end if
+            if viable and uri <> "" and not seenUrl.doesExist(uri)
+                out.push({ id: id, url: uri, format: formatOf(entry), live: (entry.IsInfiniteStream = true) })
+                seenId[id] = true
+                seenUrl[uri] = true
+            end if
+        end if
+    end for
+    return out
+end function
