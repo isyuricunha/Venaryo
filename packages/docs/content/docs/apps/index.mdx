@@ -21,6 +21,16 @@ Your profile keeps its own watch history and favorites. A profile PIN unlocks th
 
 Use the **Notices** bell to read announcements from your server administrator. If a particular title has a known problem, look for a warning in its details. See [announcements](/configuration/announcements) for more information.
 
+## Cinema release notices
+
+A **Cinema** badge identifies a recent theatrical release for which the movie metadata has no recorded digital or physical release yet. It is based on the recorded release calendar, not a test of a video source or its quality. It does not guarantee that a particular version is available in your country. A listed future home release is informational and may change. When metadata is temporarily unavailable, the app does not treat that as a confirmed absence of a warning.
+
+## Reviews and translations
+
+On supported Venaryo servers, open **Settings → Browsing → Reviews** and enable **Show reviews** for the current profile. Reviews are optional and fetched only when you open them on a title page. Available sources and review counts may differ by title; one unavailable source does not invalidate the others. Spoiler text is hidden until you explicitly reveal it.
+
+**Translate reviews automatically** is a separate profile preference. It sends verified public review text to Google Translate in the display language; the original remains available if translation is unavailable. Translations and review pages are shared and cached with bounded requests to prevent repeated work. Third-party reviews may not be available for every title. A provider's rate limit is respected rather than continually retried.
+
 ## Other clients
 
 Venaryo exposes a [Jellyfin-compatible player connection and Stremio addon](/apps/jellyfin). Use the connection details from your own configuration. Codec support and available controls depend on the client. The [Venaryo downloads](/download) page lists the native packages this fork publishes.
