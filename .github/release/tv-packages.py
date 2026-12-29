@@ -392,7 +392,15 @@ Three TV packages with one version, for developer-mode installation. These are n
 3. Open the Roku's local IP address in a browser on the same network; authenticate to the Development Application Installer, upload the ZIP and install. Roku allows one sideloaded development app at a time.
 
 ## Verify and sign in
-Each package uses the same version {version}. Check [`SHA256SUMS`]({download}/SHA256SUMS) before installation (on Linux/macOS: `sha256sum -c SHA256SUMS` if available, or `shasum -a 256 -c SHA256SUMS`). Use your own Venaryo server and account. Read the [complete installation and compatibility guide](https://isyuricunha.github.io/Venaryo/docs/apps/smart-tv/). Physical TV certification and store approval are not claimed.
+Each package uses the same version {version}. Download [`SHA256SUMS`]({download}/SHA256SUMS) and verify the file you chose:
+
+- Linux: `sha256sum FILENAME`
+- macOS: `shasum -a 256 FILENAME`
+- Windows PowerShell: `Get-FileHash -Algorithm SHA256 FILENAME`
+
+Replace FILENAME with your downloaded package's name and compare its hash with the matching line in SHA256SUMS. If you downloaded all three packages, you can check them together with `sha256sum -c SHA256SUMS` or `shasum -a 256 -c SHA256SUMS`.
+
+Use your own Venaryo server and account. Read the [complete installation and compatibility guide](https://isyuricunha.github.io/Venaryo/docs/apps/smart-tv/). Physical TV certification and store approval are not claimed.
 """
 
 

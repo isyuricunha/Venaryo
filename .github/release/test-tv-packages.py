@@ -185,7 +185,9 @@ class Packages(unittest.TestCase):
         release = state["releases"][0]
         self.assertFalse(release["draft"])
         self.assertEqual(set(state["uploads"]), set(state["expected"]))
-        for text in ["LG webOS", "Samsung Tizen", "Roku", "SHA256SUMS", "DUID", "unsigned", "0.1.0"]:
+        for text in ["LG webOS", "Samsung Tizen", "Roku", "SHA256SUMS", "DUID", "unsigned", "0.1.0",
+                     "sha256sum FILENAME", "shasum -a 256 FILENAME", "Get-FileHash -Algorithm SHA256 FILENAME",
+                     "matching line", "If you downloaded all three packages"]:
             self.assertIn(text, release["body"])
         publish()
         self.assertEqual((len(state["writes"]), len(state["uploads"])), (3, 4))
