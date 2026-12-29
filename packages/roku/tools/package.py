@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build a reproducible developer-mode Roku ZIP using only the standard library."""
 from argparse import ArgumentParser
+from os import replace
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
@@ -35,15 +36,20 @@ def files(root):
 def build(target, root=ROOT):
     paths = files(root)
     target.parent.mkdir(parents=True, exist_ok=True)
-    with NamedTemporaryFile(dir=target.parent) as scratch:
-        with ZipFile(scratch.name, "w") as archive:
-            for name in paths:
-                info = ZipInfo(name, date_time=(2000, 1, 1, 0, 0, 0))
-                info.create_system = 3
-                info.external_attr = 0o100644 << 16
-                archive.writestr(info, (root / name).read_bytes(), compress_type=ZIP_DEFLATED, compresslevel=9)
-        import shutil
-        shutil.copyfile(scratch.name, target)
+    scratch_path = None
+    try:
+        with NamedTemporaryFile(dir=target.parent, prefix=".venaryo-roku-", suffix=".zip", delete=False) as scratch:
+            scratch_path = Path(scratch.name)
+            with ZipFile(scratch, "w") as archive:
+                for name in paths:
+                    info = ZipInfo(name, date_time=(2000, 1, 1, 0, 0, 0))
+                    info.create_system = 3
+                    info.external_attr = 0o100644 << 16
+                    archive.writestr(info, (root / name).read_bytes(), compress_type=ZIP_DEFLATED, compresslevel=9)
+        replace(scratch_path, target)
+    finally:
+        if scratch_path is not None:
+            scratch_path.unlink(missing_ok=True)
     return target
 
 

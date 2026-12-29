@@ -38,12 +38,9 @@ function validToken(x as dynamic) as boolean
 end function
 
 function timeSeconds(ticks as dynamic) as double
-    if ticks = invalid then return 0
-    t = type(ticks)
-    if t <> "Integer" and t <> "LongInteger" and t <> "Float" and t <> "Double" and t <> "roInt" and t <> "roDouble" and t <> "roFloat" and t <> "roLongInteger" then return 0
-    n = ticks / 10000000#
-    if n < 0 then return 0
-    return n
+    n = samplePosition(ticks)
+    if n < 0 then return 0#
+    return n / 10000000#
 end function
 
 function formatOf(src as object) as string
