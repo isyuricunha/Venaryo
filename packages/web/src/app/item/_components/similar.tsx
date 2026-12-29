@@ -30,6 +30,7 @@ export function Similar({ itemId }: { itemId: string }) {
           {similar.data?.Items?.map((item) => (
             <ItemMenu key={item.Id} item={item}>
               <PosterCard
+                item={item}
                 href={href(itemPath(item))}
                 image={(width) => posterUrl(client, item, { maxWidth: width })}
                 animated={animatedPosterOf(item)}

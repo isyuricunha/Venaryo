@@ -56,6 +56,7 @@ export function MixedGrid({
           >
             <ItemMenu item={child} alternatives={alternatives}>
               <PosterCard
+                item={child}
                 href={href(itemPath(child))}
                 shape={landscape ? 'landscape' : cardShape(child)}
                 image={(width) =>

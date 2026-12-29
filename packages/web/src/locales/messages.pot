@@ -7318,3 +7318,27 @@ msgstr ""
 #: src/lib/playback/links.ts
 msgid "YouTube video"
 msgstr ""
+
+#: src/components/media/cinema-notice.tsx
+msgid "Cinema"
+msgstr ""
+
+#: src/components/media/cinema-notice.tsx
+msgid "Possible cinema recording"
+msgstr ""
+
+#: src/components/media/cinema-notice.tsx
+msgid "This film may have been recorded in a cinema. Picture and sound quality may be poor."
+msgstr ""
+
+#: src/components/media/cinema-notice.tsx
+msgid "Digital release expected on {date}."
+msgstr ""
+
+#: src/components/media/cinema-notice.tsx
+msgid "Physical release expected on {date}."
+msgstr ""
+
+#: src/components/media/cinema-notice.tsx
+msgid "No digital or physical release date has been confirmed."
+msgstr ""

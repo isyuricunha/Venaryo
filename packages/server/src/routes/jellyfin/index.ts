@@ -4,6 +4,8 @@ import path from 'path';
 import express, { type Router } from 'express';
 import {
   APIError,
+  cinemaNotice,
+  tmdbFor,
   config as appConfig,
   constants,
   isEncrypted,
@@ -14,7 +16,7 @@ import {
   jellyfinLoginRateLimiter,
   stremioStreamRateLimiter,
 } from '../../middlewares/ratelimit.js';
-import { jellyfinContext } from './context.js';
+import { jf, jellyfinContext } from './context.js';
 import systemRouter, { serverName } from './system.js';
 import usersRouter from './users.js';
 import quickConnectRouter from './quickconnect.js';
@@ -216,6 +218,27 @@ export function createJellyfinRouter(): Router {
   router.use(venaryoDirectMediaAuth);
   router.use(venaryoPlaybackRouter);
   router.use(jellyfinContext);
+  router.get(
+    '/Venaryo/Cinema',
+    jf(async (req, res, ctx) => {
+      const ids =
+        typeof req.query.ids === 'string' ? req.query.ids.split(',') : [];
+      if (
+        !ids.length ||
+        ids.length > 8 ||
+        ids.some((id) => !/^(?:tt\d{7,10}|[1-9]\d{0,8})$/.test(id))
+      ) {
+        res.sendStatus(400);
+        return;
+      }
+      const tmdb = tmdbFor(ctx.userData);
+      res.set('Cache-Control', 'private, no-store');
+      const notices = await Promise.all(
+        ids.map(async (id) => [id, tmdb ? await cinemaNotice(tmdb, id) : null])
+      );
+      res.json(Object.fromEntries(notices));
+    })
+  );
   router.use('/Venaryo/Notices', noticesRouter);
   router.use('/Venaryo/Sessions', viewerSessionsRouter);
   router.use(webRouter);

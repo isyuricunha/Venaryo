@@ -154,6 +154,7 @@ function SubCollections({ parent }: { parent: BaseItemDto }) {
       {items.map((item) => (
         <ItemMenu key={item.Id} item={item}>
           <PosterCard
+            item={item}
             href={href(itemPath(item))}
             shape={landscape ? 'landscape' : cardShape(item)}
             image={(width) =>

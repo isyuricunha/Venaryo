@@ -56,6 +56,7 @@ const FEATURES = {
   /** Profile-bound in-app announcements at /Venaryo/Notices. */
   notices: 1,
   discovery: 1,
+  cinema: 1,
   deviceNotices: 1,
   viewerSessions: 1,
   /** `/AIOStreams/PlayedUpTo/{id}`. */

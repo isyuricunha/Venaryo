@@ -137,6 +137,7 @@ function Rows({ views, minutes, viewsFailed }: RowProps) {
         {items.map((item) => (
           <ItemMenu key={item.Id} item={item}>
             <PosterCard
+              item={item}
               href={href(itemPath(item))}
               shape="poster"
               image={(width) =>

@@ -61,6 +61,7 @@ export function ItemsRow({
       titleCards(items, grouping).map(({ item, alternatives }) => (
         <ItemMenu key={item.Id} item={item} alternatives={alternatives}>
           <PosterCard
+            item={item}
             href={href(itemPath(item))}
             shape={landscape ? 'landscape' : cardShape(item)}
             image={(width) =>

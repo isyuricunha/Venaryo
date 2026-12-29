@@ -483,6 +483,7 @@ function ResultPoster({
   return (
     <ItemMenu item={item} alternatives={alternatives}>
       <PosterCard
+        item={item}
         href={href(itemPath(item))}
         onClick={
           onPick

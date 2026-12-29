@@ -1,3 +1,4 @@
+import { CinemaNotice } from '@/components/media/cinema-notice';
 import React from 'react';
 import { t } from '@lingui/core/macro';
 import { Trans } from '@lingui/react/macro';
@@ -328,6 +329,7 @@ export function Header({
               ))}
             </div>
           )}
+          <CinemaNotice item={item} />
           <Overview
             title={item.Name ?? ''}
             line={[item.ProductionYear, item.Genres?.slice(0, 3).join(', ')]

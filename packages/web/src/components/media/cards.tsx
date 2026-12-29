@@ -1,3 +1,5 @@
+import { CinemaNotice } from './cinema-notice';
+import type { BaseItemDto } from '@/lib/jellyfin/types';
 import React from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { BiCheck, BiPlay } from 'react-icons/bi';
@@ -366,6 +368,7 @@ const SHAPE_CLASS: Record<CardShape, string> = {
 };
 
 export interface PosterCardProps {
+  item?: BaseItemDto;
   href: string;
   onClick?: React.MouseEventHandler<HTMLAnchorElement>;
   shape?: CardShape;
@@ -451,6 +454,7 @@ export function PosterCard(props: PosterCardProps) {
           data-ui="poster-card-shade"
           className="absolute inset-0 bg-black/20 opacity-0 transition-opacity [transition-duration:250ms] group-hover/poster:opacity-100 group-focus-visible/poster:opacity-100"
         />
+        {props.item && <CinemaNotice item={props.item} compact />}
         {watched && <WatchedMark />}
         {!watched && !!unwatched && (
           <span

@@ -353,7 +353,7 @@ export class TMDBMetadata {
     return headers;
   }
 
-  private async convertToTmdbId(parsedId: ParsedId): Promise<string> {
+  public async convertToTmdbId(parsedId: ParsedId): Promise<string> {
     if (parsedId.type === 'themoviedbId') {
       return parsedId.value.toString();
     }
