@@ -14,6 +14,7 @@ import { currentHost } from '@/lib/hosts';
 import {
   appClient,
   beginAppSignIn,
+  cancelAppSignIn,
   discordSignInUrl,
 } from '@/lib/jellyfin/app-auth';
 import { BrandLogo } from '@/components/brand-logo';
@@ -272,7 +273,7 @@ export function SignInPage({
   const discordButtonClass =
     'flex w-full items-center justify-center gap-2 rounded-full border border-[--muted] px-4 py-2 text-sm';
   const startDiscord = async () => {
-    if (!nativeClient || discordAttempt.current) return;
+    if (!nativeClient || busy || discordAttempt.current) return;
     const attempt = new AbortController();
     discordAttempt.current = attempt;
     try {
@@ -296,6 +297,7 @@ export function SignInPage({
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    cancelAppSignIn();
     setBusy(true);
     setError(null);
     try {
@@ -396,6 +398,7 @@ export function SignInPage({
             nativeClient ? (
               <button
                 type="button"
+                disabled={busy}
                 onClick={() => void startDiscord()}
                 data-ui="discord-sign-in"
                 className={discordButtonClass}
@@ -672,7 +675,15 @@ export function SignInScreen({
     ? null
     : (chosen ?? (personal && users.length === 1 ? users[0] : null));
   const quickConnectLinks: SignInLink[] = quickConnectEnabled.data
-    ? [{ label: t`Quick Connect`, onClick: () => setQuickConnect(true) }]
+    ? [
+        {
+          label: t`Quick Connect`,
+          onClick: () => {
+            cancelAppSignIn();
+            setQuickConnect(true);
+          },
+        },
+      ]
     : [];
 
   if (users.length && !user && !typing) {
@@ -684,13 +695,22 @@ export function SignInScreen({
           needs: null,
         }))}
         onPick={async ({ user: picked }) => {
+          cancelAppSignIn();
           if (picked.HasPassword) setChosen(picked);
           else await onSignIn(picked.Name ?? '', '');
         }}
         links={[
           ...(personal
             ? []
-            : [{ label: t`Other profile`, onClick: () => setTyping(true) }]),
+            : [
+                {
+                  label: t`Other profile`,
+                  onClick: () => {
+                    cancelAppSignIn();
+                    setTyping(true);
+                  },
+                },
+              ]),
           ...quickConnectLinks,
         ]}
         onChangeServer={onChangeServer}
@@ -703,6 +723,7 @@ export function SignInScreen({
           {
             label: t`Back`,
             onClick: () => {
+              cancelAppSignIn();
               setChosen(null);
               setTyping(false);
             },

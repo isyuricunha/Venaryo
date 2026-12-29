@@ -47,6 +47,7 @@ import { parseAppLink } from './lib/app-links';
 import { saveCredentials } from './lib/jellyfin/credentials';
 import {
   appServerOrigin,
+  cancelAppSignIn,
   clearAppVerifier,
   takeAppVerifier,
 } from './lib/jellyfin/app-auth';
@@ -142,6 +143,10 @@ function Served() {
 function Standalone() {
   const queryClient = useQueryClient();
   const [base, setBase] = React.useState(currentServer);
+  const [sessionVersion, advanceSession] = React.useReducer(
+    (n: number) => n + 1,
+    0
+  );
   // Who's watching, asked across the saved servers.
   // The sign-in screen never shows a profile picker; picking happens from
   // inside a session only.
@@ -151,12 +156,14 @@ function Standalone() {
   const [asking, setAsking] = React.useState<string | null>(null);
 
   const choose = React.useCallback((server: SavedServer) => {
+    cancelAppSignIn();
     enterServer(server);
     setLinked(null);
     setPicking(false);
     setBase(server.base);
   }, []);
   const leave = React.useCallback(() => {
+    cancelAppSignIn();
     stopDeviceNotices();
     leaveServer();
     navigate(to.home, { replace: true });
@@ -166,13 +173,19 @@ function Standalone() {
   }, [queryClient]);
   const openServer = React.useCallback(
     (server: SavedServer) => {
-      if (server.base === base) return setPicking(false);
+      if (server.base === base) {
+        cancelAppSignIn();
+        return setPicking(false);
+      }
       leave();
       choose(server);
     },
     [base, choose, leave]
   );
-  const askAll = React.useCallback(() => setPicking(true), []);
+  const askAll = React.useCallback(() => {
+    cancelAppSignIn();
+    setPicking(true);
+  }, []);
 
   const from = base ? serverAddress(base) : '';
   const adding = asking ? serverAddress(asking) : '';
@@ -212,7 +225,13 @@ function Standalone() {
       // The browser finished a Discord sign-in; the code redeems once, here.
       void (async () => {
         const verifier = takeAppVerifier(link.server);
-        if (!verifier) {
+        if (
+          !verifier ||
+          !base ||
+          picking ||
+          appServerOrigin(base) !== appServerOrigin(link.server) ||
+          accessCredentials(base)
+        ) {
           return void toast.error(t`The sign-in link has expired. Try again.`);
         }
         try {
@@ -248,25 +267,33 @@ function Standalone() {
             !result.serverId
           )
             throw new Error('Invalid app sign-in result');
-          if (!clearAppVerifier(link.server, verifier)) return;
-          const base = target;
+          if (
+            accessCredentials(base) ||
+            !clearAppVerifier(link.server, verifier)
+          )
+            return;
           // The sign-in names the server the token belongs to, so enter that one
           // rather than offering to add it.
           const server = {
-            base,
+            base: target,
             name: result.name ?? '',
             logo: null,
             lastUsed: Date.now(),
           };
-          saveCredentials(base, {
+          saveCredentials(target, {
             serverId: result.serverId,
             token: result.token,
             userId: result.userId,
             discordAlias: result.alias ?? link.alias,
           });
+          // Same API mount as the login screen? React would otherwise keep its
+          // signed-out Session instance even though its saved login changed.
+          queryClient.clear();
+          advanceSession();
           return choose(server);
         } catch {
-          toast.error(t`Signing in from the browser did not finish`);
+          if (takeAppVerifier(link.server) === verifier)
+            toast.error(t`Signing in from the browser did not finish`);
         }
       })();
       return;
@@ -310,6 +337,7 @@ function Standalone() {
             </ServerInfoProvider>
           ) : base ? (
             <Session
+              key={sessionVersion}
               base={base}
               openShared={(target) =>
                 choose({

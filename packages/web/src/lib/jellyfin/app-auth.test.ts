@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import {
   appClient,
   beginAppSignIn,
+  cancelAppSignIn,
   clearAppVerifier,
   discordSignInUrl,
   takeAppVerifier,
@@ -114,6 +115,35 @@ test('a blocked storage write never produces a native OAuth URL; host names rema
       /App sign-in unavailable/
     );
     assert.equal(fixture.rows.size, 0);
+  } finally {
+    fixture.restore();
+  }
+});
+
+test('explicit cancellation wins over a pending digest and callback while a newer login remains usable', async () => {
+  const fixture = memory();
+  const signal = new AbortController().signal;
+  try {
+    await beginAppSignIn(base, '/', 'desktop', signal);
+    const first = takeAppVerifier(base)!;
+    cancelAppSignIn();
+    assert.equal(clearAppVerifier(origin, first), false);
+    assert.equal(takeAppVerifier(base), null);
+
+    const preparing = beginAppSignIn(base, '/', 'desktop', signal);
+    cancelAppSignIn();
+    assert.equal(await preparing, null);
+    assert.equal(takeAppVerifier(base), null);
+
+    const earlier = beginAppSignIn(base, '/', 'desktop', signal);
+    const newest = beginAppSignIn(other, '/', 'desktop', signal);
+    assert.equal(await earlier, null);
+    assert.ok(await newest);
+    const verifier = takeAppVerifier(other);
+    assert.ok(verifier);
+    assert.equal(takeAppVerifier(base), null);
+    assert.equal(clearAppVerifier(origin, first), false);
+    assert.equal(takeAppVerifier(other), verifier);
   } finally {
     fixture.restore();
   }

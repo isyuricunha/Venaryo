@@ -3,6 +3,7 @@ import { t } from '@lingui/core/macro';
 import { toast } from 'sonner';
 import { useQueryClient } from '@tanstack/react-query';
 import { passwordLogin } from './password-login';
+import { cancelAppSignIn } from './app-auth';
 import { takeDiscordReturn } from './discord-return';
 import { configSessionToken, hasConfigSessionCookie } from './config-session';
 import {
@@ -105,6 +106,7 @@ export async function enterOn(
   userId: string,
   secret?: string
 ): Promise<boolean> {
+  cancelAppSignIn();
   const stored = readCredentials(base);
   if (!stored) throw new Error('Not signed in there');
   if (stored.userId !== userId || secret) {
@@ -133,6 +135,7 @@ export async function endSession(
   base: string,
   token: string | null
 ): Promise<void> {
+  cancelAppSignIn();
   const client = new JellyfinClient(
     base,
     token ?? readCredentials(base)?.token ?? null
@@ -217,6 +220,7 @@ export function useSessionPhase(
       discordAlias?: string
     ) => {
       const user = auth.User!;
+      cancelAppSignIn();
       saveCredentials(base, {
         serverId: auth.ServerId ?? '',
         token: auth.AccessToken!,
@@ -438,6 +442,7 @@ export function useSessionPhase(
 
   const signIn = React.useCallback(
     async (username: string, password: string, linkedSignIn: boolean) => {
+      cancelAppSignIn();
       const { target, auth } = await passwordLogin(
         base,
         linkedSignIn,
@@ -477,6 +482,7 @@ export function useSessionPhase(
   /** Signs in as the user the approving app chose. */
   const signInWithQuickConnect = React.useCallback(
     async (secret: string) => {
+      cancelAppSignIn();
       const auth = await new JellyfinClient(base).post<AuthenticationResult>(
         '/Users/AuthenticateWithQuickConnect',
         { Secret: secret }
@@ -488,6 +494,7 @@ export function useSessionPhase(
 
   const switchUser = React.useCallback(async () => {
     if (phase.kind !== 'ready') return;
+    cancelAppSignIn();
     const proof = phase.client;
     const users = askAll
       ? null
@@ -524,6 +531,7 @@ export function useSessionPhase(
   }, [latest]);
 
   const signOut = React.useCallback(async () => {
+    cancelAppSignIn();
     stopDeviceNotices();
     await startOver(startPath());
     await endSession(base, phase.kind === 'ready' ? phase.client.token : null);

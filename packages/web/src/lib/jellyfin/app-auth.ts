@@ -5,6 +5,13 @@ export type AppClient = 'android' | 'desktop';
 
 const KEY = 'aiostreams-app-auth';
 const TTL_MS = 10 * 60_000;
+let generation = 0;
+
+/** An explicit departure from Discord sign-in, not a page remount. */
+export function cancelAppSignIn(): void {
+  generation++;
+  storage.remove(KEY);
+}
 
 interface Pending {
   verifier: string;
@@ -66,6 +73,10 @@ export async function beginAppSignIn(
 ): Promise<string | null> {
   const origin = appServerOrigin(base);
   const api = globalThis.crypto;
+  if (signal.aborted) return null;
+  // Supersede the old callback synchronously, before the new digest resolves.
+  cancelAppSignIn();
+  const attempt = generation;
   if (!origin || !api?.subtle) throw new Error('App sign-in unavailable');
   const verifier = base64url(api.getRandomValues(new Uint8Array(32)));
   const digest = await api.subtle.digest(
@@ -73,7 +84,7 @@ export async function beginAppSignIn(
     new TextEncoder().encode(verifier)
   );
   // A server change or an unmount before preparation finished cancels this click.
-  if (signal.aborted) return null;
+  if (signal.aborted || attempt !== generation) return null;
   const url = discordSignInUrl(origin, next, {
     client,
     challenge: base64url(new Uint8Array(digest)),
@@ -106,6 +117,6 @@ export function takeAppVerifier(server: string): string | null {
 /** Never consume a different attempt that started during a slower exchange. */
 export function clearAppVerifier(server: string, verifier: string): boolean {
   if (takeAppVerifier(server) !== verifier) return false;
-  storage.remove(KEY);
+  cancelAppSignIn();
   return true;
 }

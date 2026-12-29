@@ -21,17 +21,19 @@ from playwright.sync_api import expect, sync_playwright
 APP = "http://127.0.0.1:48971"
 SERVER = "http://127.0.0.1:48972"
 BASE = SERVER + "/jellyfin/u/demo"
+OTHER = SERVER + "/jellyfin/u/other"
 ENTRY = APP + "/index.html"
 KEY = "aiostreams-app-auth"
 
 
-def exercise(browser, dist, platform, *, cold=False, without_crypto=False):
+def exercise(browser, dist, platform, *, cold=False, without_crypto=False, cancel=None):
     ctx = browser.new_context(locale="pt-BR", reduced_motion="reduce", service_workers="block")
     ctx.add_init_script("""(() => {
       if (location.origin !== APP) return;
       if (!localStorage.getItem('aiostreams-web-servers')) {
         localStorage.setItem('aiostreams-web-servers', JSON.stringify([
-          { base: BASE, name: 'Fixture', logo: null, lastUsed: 1 }
+          { base: BASE, name: 'Fixture', logo: null, lastUsed: 1 },
+          { base: ALT_SERVER, name: 'Other', logo: null, lastUsed: 0 }
         ]));
         localStorage.setItem('aiostreams-web-server', JSON.stringify(BASE));
       }
@@ -45,9 +47,16 @@ def exercise(browser, dist, platform, *, cold=False, without_crypto=False):
       window.aiostreamsApp = { protocol: 2, version: '0.0.0', platform: PLATFORM, device: 'Fixture',
         send() {}, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); } };
     })();""".replace("APP", json.dumps(APP)).replace("BASE", json.dumps(BASE))
-        .replace("PLATFORM", json.dumps(platform)).replace("NO_CRYPTO", json.dumps(without_crypto)))
+        .replace("ALT_SERVER", json.dumps(OTHER)).replace("PLATFORM", json.dumps(platform)).replace("NO_CRYPTO", json.dumps(without_crypto)))
     code = secrets.token_hex(32)
     starts, exchanges, accepted, outside = [], [], [], []
+    me_calls, waiting = [], []
+    quick_approved = False
+    def user(id_):
+        return {"Id": id_, "Name": id_, "ServerId": "fixture-server",
+                "Policy": {"EnableMediaPlayback": True}, "Configuration": {}}
+    alternate = {"ServerId": "fixture-server", "AccessToken": "alternate-session",
+                 "User": user("alternate-user")}
     cors = {"access-control-allow-origin": "*", "access-control-allow-headers": "*",
             "access-control-allow-methods": "GET, POST, OPTIONS", "cache-control": "no-store"}
 
@@ -78,17 +87,29 @@ def exercise(browser, dist, platform, *, cold=False, without_crypto=False):
             exchanges.append(ok)
             if ok:
                 accepted.append(True)
-            return route.fulfill(status=200 if ok else 401, headers=cors, json=(
-                {"server": SERVER, "base": BASE, "serverId": "fixture-server", "userId": "fixture-user",
-                 "token": "synthetic-only", "name": "Fixture"} if ok else {"error": "invalid_code"}))
+            result = {"server": SERVER, "base": BASE, "serverId": "fixture-server", "userId": "fixture-user",
+                      "token": "synthetic-only", "name": "Fixture"} if ok else {"error": "invalid_code"}
+            if cancel in ("during-server", "during-quick") and ok:
+                waiting.append(lambda: route.fulfill(status=200, headers=cors, json=result))
+                return
+            return route.fulfill(status=200 if ok else 401, headers=cors, json=result)
         if url.path.endswith("/System/Info/Public"):
             data = {"Id": "fixture-server", "ServerName": "Fixture", "StartupWizardCompleted": True,
                     "aiostreams": {"features": {"discordSignIn": 1, "appAuth": 1}}}
         elif url.path.endswith("/Users/Me"):
-            data = {"Id": "fixture-user", "Name": "Fixture", "ServerId": "fixture-server",
-                    "Policy": {"EnableMediaPlayback": True}, "Configuration": {}}
+            auth = req.headers.get("authorization", "") + req.headers.get("x-emby-authorization", "") + req.headers.get("x-emby-token", "")
+            id_ = "alternate-user" if "alternate-session" in auth else "fixture-user" if "synthetic-only" in auth else ""
+            assert id_, "authenticated UI must query for the actual issued user"
+            me_calls.append(id_)
+            data = user(id_)
         elif url.path.endswith(("/Users/Public", "/AIOStreams/Users")):
             data = []
+        elif url.path.endswith("/QuickConnect/Enabled"):
+            data = True
+        elif url.path.endswith(("/QuickConnect/Initiate", "/QuickConnect/Connect")):
+            data = {"Code": "123456", "Secret": "synthetic-quick-connect", "Authenticated": quick_approved}
+        elif url.path.endswith(("/Users/AuthenticateByName", "/Users/AuthenticateWithQuickConnect")):
+            data = alternate
         elif url.path.endswith("/Venaryo/Access"):
             data = {"reason": None}
         elif "/DisplayPreferences/" in url.path:
@@ -100,6 +121,7 @@ def exercise(browser, dist, platform, *, cold=False, without_crypto=False):
     ctx.route("**/*", handle)
     ctx.route_web_socket("**/*", lambda socket: socket.close())
     errors = []
+
     def open_app():
         p = ctx.new_page()
         p.set_default_timeout(6000)
@@ -130,6 +152,7 @@ def exercise(browser, dist, platform, *, cold=False, without_crypto=False):
         if cold:
             page.close()
             page = open_app()
+            button = page.locator('[data-ui="discord-sign-in"]')
             # Wait for the authenticated component to finish mounting before the OS callback.
             # This is a newly launched app, not just an in-page route navigation.
             page.wait_for_function("""() => {
@@ -137,12 +160,78 @@ def exercise(browser, dist, platform, *, cold=False, without_crypto=False):
               return control && (control.tagName !== 'A' || control.hasAttribute('href'));
             }""", timeout=5000)
         link = "aiostreams://auth?" + urlencode({"server": SERVER, "code": code})
-        page.evaluate("(url) => window.venaryoTestCallback(url)", link)
+        def callback():
+            page.evaluate("(url) => window.venaryoTestCallback(url)", link)
+
+        if cancel and cancel.startswith("during-"):
+            with page.expect_request(lambda r: urlsplit(r.url).path == "/api/v1/auth/app/exchange"):
+                callback()
+            for _ in range(20):
+                if waiting:
+                    break
+                page.wait_for_timeout(50)
+            assert len(waiting) == 1, "fixture must hold the actual exchange response"
+
+        if cancel in ("late-server", "during-server"):
+            page.get_by_role("button", name="Alterar servidor").click()
+            expect(page.get_by_role("heading", name="Escolher um servidor")).to_be_visible()
+            page.get_by_role("button", name="jellyfin/u/other", exact=False).click()
+            expect(button).to_be_visible()
+        elif cancel in ("late-quick", "during-quick"):
+            page.get_by_role("button", name="Conexão rápida").click()
+            expect(page.locator('[data-ui="quick-connect-code"]')).to_be_visible()
+        elif cancel in ("late-password", "late-logout"):
+            page.locator('input[autocomplete="username"]').fill("alternate-user")
+            page.locator('input[autocomplete="current-password"]').fill("test-password")
+            # Access via the form's native submit control.
+            page.locator('[data-ui="auth-card"] button[type="submit"]').click()
+            expect(button).to_have_count(0)
+            if cancel == "late-logout":
+                page.evaluate("() => { location.hash = '#/settings?tab=account'; }")
+                page.get_by_role("button", name="Sair", exact=True).click()
+                page.get_by_role("dialog").get_by_role("button", name="Sair", exact=True).click()
+                expect(button).to_be_visible()
+
+        if cancel:
+            assert page.evaluate("(k) => localStorage.getItem(k)", KEY) is None
+            if waiting:
+                with page.expect_response(lambda r: urlsplit(r.url).path == "/api/v1/auth/app/exchange"):
+                    waiting.pop()()
+                # A task turn after the real fetch, before asserting the UI.
+                page.wait_for_timeout(150)
+            else:
+                callback()
+                expect(page.get_by_text("O link de login expirou.", exact=False)).to_be_visible()
+            if cancel.endswith("server"):
+                expect(button).to_be_visible()
+                assert page.evaluate("() => JSON.parse(localStorage.getItem('aiostreams-web-server'))") == OTHER
+            if cancel.endswith("quick"):
+                expect(page.locator('[data-ui="quick-connect-code"]')).to_be_visible()
+                quick_approved = True
+                expect(page.locator('[data-ui="quick-connect-code"]')).to_have_count(0, timeout=8000)
+            assert exchanges == ([True] if cancel.startswith("during-") else [])
+            assert page.evaluate("""() => !JSON.parse(localStorage.getItem('jellyfin_credentials') || '{"Servers":[]}').Servers
+              .some(s => s.AccessToken === 'synthetic-only')""")
+            if cancel == "late-logout":
+                assert page.evaluate("""() => !JSON.parse(localStorage.getItem('jellyfin_credentials')).Servers.length""")
+            if cancel.endswith(("quick", "password")):
+                assert page.evaluate("""() => JSON.parse(localStorage.getItem('jellyfin_credentials')).Servers
+                  .some(s => s.UserId === 'alternate-user' && s.AccessToken === 'alternate-session')""")
+            return
+
+        callback()
         page.wait_for_function("() => document.querySelector('[data-sonner-toast]') || JSON.parse(localStorage.getItem('jellyfin_credentials') || '{}').Servers?.length", timeout=6000)
         assert exchanges == [True], "return must redeem the original verifier, even after the app restarts"
         assert page.evaluate("(k) => localStorage.getItem(k)", KEY) is None
         assert page.evaluate("""(base) => JSON.parse(localStorage.getItem('jellyfin_credentials')).Servers
           .some(s => s.ManualAddress === base && s.UserId === 'fixture-user' && s.AccessToken === 'synthetic-only')""", BASE)
+        expect(button).to_have_count(0)
+        expect(page.get_by_text("Ainda não há catálogos", exact=True)).to_be_visible()
+        for _ in range(30):
+            if me_calls:
+                break
+            page.wait_for_timeout(100)
+        assert me_calls and set(me_calls) == {"fixture-user"}
     finally:
         ctx.close()
         assert not errors, "unexpected application error"
@@ -164,6 +253,9 @@ def main():
             for platform, cold, no_crypto in scenarios:
                 exercise(browser, dist, platform, cold=cold, without_crypto=no_crypto)
                 print(f"PASS simulated bridge={platform or 'web'}, restart={cold}, unavailable-PKCE={no_crypto}", flush=True)
+            for case in ("late-password", "late-quick", "during-quick", "late-server", "during-server", "late-logout"):
+                exercise(browser, dist, "linux", cancel=case)
+                print(f"PASS canceled Discord attempt: {case}", flush=True)
         finally:
             browser.close()
 
