@@ -17,6 +17,7 @@ import {
   cancelAppSignIn,
   discordSignInUrl,
 } from '@/lib/jellyfin/app-auth';
+import { TvSignInMethods } from '@/components/tv/sign-in';
 import { BrandLogo } from '@/components/brand-logo';
 import {
   ConnectionError,
@@ -36,6 +37,8 @@ import type {
 /** Must match the server's `PIN_REQUIRED`. */
 // eslint-disable-next-line lingui/no-unlocalized-strings -- the server's word
 const PIN_REQUIRED = 'PIN required';
+
+const packagedTv = () => ['webos', 'tizen'].includes(currentHost().name);
 
 const isServerBusy = (error: unknown) =>
   error instanceof JellyfinError && error.status === 503;
@@ -130,6 +133,10 @@ export function Screen({
           transition={SPRING}
         >
           <BrandLogo className="mx-auto max-h-16 max-w-[16rem] object-contain" />
+          {name === 'tv-signin' && (
+            // eslint-disable-next-line lingui/no-unlocalized-strings -- product wordmark
+            <span className="tv-signin-wordmark">Venaryo</span>
+          )}
         </motion.div>
         {children}
       </div>
@@ -394,7 +401,7 @@ export function SignInPage({
           >
             <Trans>Sign in</Trans>
           </Button>
-          {info.features.discordSignIn ? (
+          {info.features.discordSignIn && !packagedTv() ? (
             nativeClient ? (
               <button
                 type="button"
@@ -517,6 +524,7 @@ function QuickConnectPage({
   onBack: () => void;
 }) {
   const info = useServerInfo();
+  useAction('back', onBack, packagedTv());
   const [attempt, setAttempt] = React.useState(0);
   const request = useQuery({
     queryKey: ['jf-quick-connect', client.base, attempt],
@@ -531,7 +539,10 @@ function QuickConnectPage({
       client.get<QuickConnectResult>('/QuickConnect/Connect', { secret }),
     enabled: !!secret,
     refetchInterval: (query) =>
-      query.state.data?.Authenticated ? false : QUICK_CONNECT_POLL_MS,
+      query.state.data?.Authenticated ||
+      (packagedTv() && query.state.status === 'error')
+        ? false
+        : QUICK_CONNECT_POLL_MS,
     gcTime: 0,
   });
   const approved = !!status.data?.Authenticated;
@@ -574,7 +585,7 @@ function QuickConnectPage({
           )}
         </div>
         {request.data && !error && !temporary && (
-          <p className="text-sm text-[--muted]">
+          <p role="status" className="text-sm text-[--muted]">
             {expired
               ? t`This code has expired.`
               : approved
@@ -659,7 +670,22 @@ export function SignInScreen({
   const [chosen, setChosen] = React.useState<UserDto | null>(null);
   const [typing, setTyping] = React.useState(!!discordError);
   const [quickConnect, setQuickConnect] = React.useState(false);
-  if (listed.isLoading) return <LoadingOverlay />;
+  const [manual, setManual] = React.useState(false);
+  const lastMethod = React.useRef<'code' | 'manual'>('code');
+  const nativeTv = packagedTv();
+  const hasMethods = nativeTv && quickConnectEnabled.data === true;
+  const backFromManual = () => {
+    if ((chosen || typing) && listed.data?.length && !info.personal) {
+      setChosen(null);
+      setTyping(false);
+    } else {
+      setManual(false);
+      setChosen(null);
+      setTyping(false);
+    }
+  };
+  useAction('back', backFromManual, hasMethods && manual && !quickConnect);
+  if (nativeTv && quickConnectEnabled.isLoading) return <LoadingOverlay />;
   if (quickConnect)
     return (
       <QuickConnectPage
@@ -669,6 +695,37 @@ export function SignInScreen({
       />
     );
 
+  if (hasMethods && !manual)
+    return (
+      <Screen name="tv-signin">
+        <TvSignInMethods
+          lastMethod={lastMethod.current}
+          manualLabel={
+            info.pinSignIn
+              ? t`PIN or password`
+              : t`Use your user name and password.`
+          }
+          onCode={() => {
+            lastMethod.current = 'code';
+            cancelAppSignIn();
+            setQuickConnect(true);
+          }}
+          onManual={() => {
+            lastMethod.current = 'manual';
+            setManual(true);
+          }}
+        />
+        <LinkRow
+          links={[
+            !!onChangeServer && {
+              label: t`Change server`,
+              onClick: onChangeServer,
+            },
+          ]}
+        />
+      </Screen>
+    );
+  if (listed.isLoading) return <LoadingOverlay />;
   const users = listed.data ?? [];
   const personal = info.personal;
   const user = typing
@@ -712,6 +769,9 @@ export function SignInScreen({
                 },
               ]),
           ...quickConnectLinks,
+          ...(hasMethods && manual
+            ? [{ label: t`Back`, onClick: backFromManual }]
+            : []),
         ]}
         onChangeServer={onChangeServer}
       />
@@ -729,7 +789,9 @@ export function SignInScreen({
             },
           },
         ]
-      : [];
+      : hasMethods && manual
+        ? [{ label: t`Back`, onClick: backFromManual }]
+        : [];
   return (
     <SignInPage
       discordError={discordError}

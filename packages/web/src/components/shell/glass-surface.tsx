@@ -4,6 +4,8 @@ import { settings, useSetting } from '@/lib/settings';
 
 /** Only Chromium draws an SVG filter over what's behind an element. */
 export const canRefract =
+  // TV packages draw controls over native video. Avoid generating refraction maps on their UI thread.
+  !__PACKAGED_TV_BUILD__ &&
   typeof CSS !== 'undefined' &&
   CSS.supports('backdrop-filter', 'url(#a)') &&
   /Chrome\//.test(navigator.userAgent);

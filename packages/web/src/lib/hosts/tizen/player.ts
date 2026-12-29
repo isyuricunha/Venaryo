@@ -21,13 +21,13 @@ import {
 import {
   liveUserAgent,
   type EngineFactory,
-  type EngineFile,
   type EngineState,
   type EngineTrack,
   type ServerSubtitle,
   type VideoFrame,
 } from '@/lib/playback/engine';
 import type { AvPlay } from '.';
+import { avPlaySessions, closeNativeSession } from './avplay-session';
 
 interface AvTrack {
   index: number;
@@ -96,15 +96,13 @@ function videoSizeOf(av: AvPlay): { width: number; height: number } | null {
  * page lists the file's own tracks from the file, and draws text from its text,
  * and styled scripts and PGS pictures over the picture. Its volume is the TV's.
  */
-/** The engine that opened AVPlay last, which alone may close it. */
-let openedBy: object | null = null;
+const claimSession = avPlaySessions();
 
 export const avPlayEngine: EngineFactory = (emit) => {
-  const self = {};
+  let session: ReturnType<typeof claimSession> | null = null;
   const av = window.webapis!.avplay!;
   const audioControl = window.tizen?.tvaudiocontrol;
   const report = (state: EngineState) => emit({ type: 'state', state });
-  let file: EngineFile | null = null;
   let subtitles: ServerSubtitle[] = [];
   let position = 0;
   // When AVPlay last said where it was, and whether it was playing on.
@@ -137,6 +135,7 @@ export const avPlayEngine: EngineFactory = (emit) => {
   let queued: (() => void)[] = [];
   let teardown = () => {};
   const run = (fn: () => void) => {
+    if (!session?.current()) return;
     if (seeking) queued.push(fn);
     else fn();
   };
@@ -208,6 +207,8 @@ export const avPlayEngine: EngineFactory = (emit) => {
   };
 
   const seekTo = (ms: number) => {
+    const owner = session;
+    if (!owner?.current()) return;
     position = ms;
     positionAt = performance.now();
     emit({ type: 'position', positionMs: ms });
@@ -216,15 +217,15 @@ export const avPlayEngine: EngineFactory = (emit) => {
       return;
     }
     seeking = true;
-    const done = () => {
+    const done = owner.only(() => {
       seeking = false;
       const next = nextSeek;
       nextSeek = null;
       if (next !== null) return seekTo(next);
       const fns = queued;
       queued = [];
-      fns.forEach((fn) => fn());
-    };
+      fns.forEach(owner.only((fn: () => void) => fn()));
+    });
     try {
       av.seekTo(ms, done, done);
     } catch {
@@ -261,6 +262,8 @@ export const avPlayEngine: EngineFactory = (emit) => {
   };
 
   const setSubtitle = (id: string | null) => {
+    const owner = session;
+    if (!owner?.current()) return;
     subtitle = id;
     externalCues = [];
     embeddedCue = null;
@@ -272,6 +275,7 @@ export const avPlayEngine: EngineFactory = (emit) => {
     report({ subtitle: id });
     const reading = id && lost.has(id) ? null : embedded;
     const markLost = () => {
+      if (!owner.current() || subtitle !== id) return;
       lost.add(id!);
       setSubtitle(id);
     };
@@ -287,6 +291,7 @@ export const avPlayEngine: EngineFactory = (emit) => {
       {
         assFailed,
         onAssFail() {
+          if (!owner.current() || subtitle !== id) return;
           assFailed = true;
           setSubtitle(id);
         },
@@ -301,7 +306,7 @@ export const avPlayEngine: EngineFactory = (emit) => {
     if (picked.drawn) native = undefined;
     else if (own && reading && !native)
       stopOwnText = readOwnCues(reading, own.number, ownCues, {
-        read: showText,
+        read: owner.only(showText),
         lost(error) {
           ownTrackLost(error);
           markLost();
@@ -315,7 +320,7 @@ export const avPlayEngine: EngineFactory = (emit) => {
     });
     if (own || native || picked.drawn || !picked.server) return showText();
     fetchCues(picked.server.url, (read) => {
-      if (subtitle !== id) return;
+      if (!owner.current() || subtitle !== id) return;
       externalCues = read;
       showText();
     });
@@ -324,7 +329,8 @@ export const avPlayEngine: EngineFactory = (emit) => {
   return {
     load(next) {
       teardown();
-      file = next;
+      const owner = claimSession();
+      session = owner;
       subtitles = next.subtitles;
       position = next.startMs;
       delayMs = next.subtitleDelayMs;
@@ -334,10 +340,14 @@ export const avPlayEngine: EngineFactory = (emit) => {
       seeking = false;
       nextSeek = null;
       queued = [];
-      report({
-        volume: (audioControl?.getVolume() ?? 100) / 100,
-        muted: audioControl?.isMute() ?? false,
-      });
+      try {
+        report({
+          volume: (audioControl?.getVolume() ?? 100) / 100,
+          muted: audioControl?.isMute() ?? false,
+        });
+      } catch {
+        // Soundbar control is optional; the TV can still decode and play.
+      }
       positionAt = performance.now();
       playing = false;
       videoSize = null;
@@ -345,12 +355,13 @@ export const avPlayEngine: EngineFactory = (emit) => {
       audioTracks = [];
       textTracks = [];
       prepared = false;
+      assFailed = false;
       lost.clear();
       if (readsOwnSubtitles(next.source)) {
         const opened = embeddedSubtitles(next.url, next.headers);
         embedded = opened;
         void opened.subtitles.then((found) => {
-          if (embedded !== opened) return;
+          if (!owner.current() || embedded !== opened) return;
           ownTracks = found;
           if (!prepared) return;
           listTracks();
@@ -383,7 +394,7 @@ export const avPlayEngine: EngineFactory = (emit) => {
           .find((t) => t.type === 'AUDIO')?.index;
         report({ audio: current === undefined ? null : String(current) });
         void (embedded?.listed() ?? Promise.resolve()).then(() => {
-          if (file !== next) return;
+          if (!owner.current()) return;
           listTracks();
           emit({ type: 'loaded' });
         });
@@ -397,19 +408,16 @@ export const avPlayEngine: EngineFactory = (emit) => {
 
       try {
         // Another engine's file gives way, as AVPlay plays one at a time.
-        if (av.getState() !== 'NONE') {
-          av.stop();
-          av.close();
-        }
-        openedBy = self;
+        closeNativeSession(av);
         av.open(next.url);
         av.setListener({
-          onbufferingstart: () => report({ waiting: true }),
-          onbufferingcomplete: () => report({ waiting: false }),
-          onstreamcompleted: () => emit({ type: 'ended' }),
-          onerror: (type: string) =>
-            emit({ type: 'failed', error: errorMessage(type) }),
-          onsubtitlechange: (duration: number, text: string) => {
+          onbufferingstart: owner.only(() => report({ waiting: true })),
+          onbufferingcomplete: owner.only(() => report({ waiting: false })),
+          onstreamcompleted: owner.only(() => emit({ type: 'ended' })),
+          onerror: owner.only((type: string) =>
+            emit({ type: 'failed', error: errorMessage(type) })
+          ),
+          onsubtitlechange: owner.only((duration: number, text: string) => {
             const at = position;
             // AVPlay breaks lines with <br> and ends a line, or an empty one, with control characters.
             const line = text
@@ -420,7 +428,7 @@ export const avPlayEngine: EngineFactory = (emit) => {
               ? { startMs: at, endMs: at + Number(duration), text: line }
               : null;
             showText();
-          },
+          }),
         });
         place();
         av.setDisplayMethod('PLAYER_DISPLAY_MODE_LETTER_BOX');
@@ -433,15 +441,25 @@ export const avPlayEngine: EngineFactory = (emit) => {
             // eslint-disable-next-line lingui/no-unlocalized-strings -- AVPlay's syntax
             'STARTBITRATE=HIGHEST|SKIPBITRATE=LOWEST'
           );
-        av.prepareAsync(onPrepared, (error) =>
+        const failed = owner.only((error: unknown) =>
           emit({ type: 'failed', error: errorMessage(error) })
+        );
+        av.prepareAsync(
+          owner.only(() => {
+            try {
+              onPrepared();
+            } catch (error) {
+              failed(error);
+            }
+          }),
+          failed
         );
       } catch (error) {
         emit({ type: 'failed', error: errorMessage(error) });
       }
 
       const tick = setInterval(() => {
-        if (seeking) return;
+        if (!owner.current() || seeking) return;
         const state = av.getState();
         if (state !== 'PLAYING' && state !== 'PAUSED') return;
         position = av.getCurrentTime();
@@ -456,29 +474,31 @@ export const avPlayEngine: EngineFactory = (emit) => {
 
       // Samsung's rule for an app sent to the background and back.
       const onVisibility = () => {
+        if (!owner.current()) return;
         try {
           if (document.hidden) av.suspend();
           else av.restore();
         } catch {}
       };
       document.addEventListener('visibilitychange', onVisibility);
-      audioControl?.setVolumeChangeListener((volume) =>
-        report({ volume: volume / 100 })
-      );
+      try {
+        audioControl?.setVolumeChangeListener(
+          owner.only((volume: number) => report({ volume: volume / 100 }))
+        );
+      } catch {}
 
       teardown = () => {
         clearInterval(tick);
         document.removeEventListener('visibilitychange', onVisibility);
-        audioControl?.unsetVolumeChangeListener();
-        if (openedBy === self)
+        if (owner.release()) {
           try {
-            openedBy = null;
-            // While AVPlay is still open, or its subtitle layer can stay on screen.
-            av.setSilentSubtitle(true);
-            av.setListener({});
-            if (!['NONE', 'IDLE'].includes(av.getState())) av.stop();
-            av.close();
+            audioControl?.unsetVolumeChangeListener();
           } catch {}
+          try {
+            closeNativeSession(av);
+          } catch {}
+        }
+        session = null;
         layer?.destroy();
         layer = null;
         stopOwnText();
@@ -505,6 +525,7 @@ export const avPlayEngine: EngineFactory = (emit) => {
       }),
     seek: seekTo,
     setVolume(volume, muted) {
+      if (!session?.current()) return;
       audioControl?.setVolume(Math.round(volume * 100));
       audioControl?.setMute(muted);
     },

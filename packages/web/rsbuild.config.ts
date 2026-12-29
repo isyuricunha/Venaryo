@@ -133,15 +133,18 @@ function usageStats(standalone: boolean) {
  */
 export default defineConfig(async ({ envMode }) => {
   const standalone = envMode === 'standalone';
+  // Packaged TVs use the device media pipeline, not the optional WebGPU decoder.
+  const nativeTv = standalone && process.env.VENARYO_TV_BUILD === '1';
   const engine = webGpuPlayer();
   const define = {
     // Read by @aiostreams/ui components.
     'process.env.NEXT_PUBLIC_PLATFORM': JSON.stringify(''),
     __STANDALONE__: JSON.stringify(standalone),
+    __PACKAGED_TV_BUILD__: JSON.stringify(nativeTv),
     __APP_COMMIT__: JSON.stringify(buildCommit()),
     __UNFINISHED_LOCALES__: JSON.stringify(await unfinishedLocales()),
     __LICENSES_FILE__: JSON.stringify(LICENSES_FILE),
-    __WEBGPU_PLAYER_MODULE__: JSON.stringify(engine.module),
+    __WEBGPU_PLAYER_MODULE__: JSON.stringify(nativeTv ? '' : engine.module),
     __USAGE_STATS__: JSON.stringify(usageStats(standalone)),
     // Set by the TV apps' build: they have no bridge to tell the page.
     __APP_VERSION__: JSON.stringify(process.env.APP_VERSION || null),
@@ -182,7 +185,7 @@ export default defineConfig(async ({ envMode }) => {
   // CSS extraction modules (which are evaluated in the build process).
   if (standalone) {
     return {
-      plugins: [pluginReact(), pluginLicenses([engine.root])],
+      plugins: [pluginReact(), pluginLicenses(nativeTv ? [] : [engine.root])],
       source,
       tools,
       html: {
@@ -197,7 +200,7 @@ export default defineConfig(async ({ envMode }) => {
         copy: [
           ...BUNDLED_ICONS,
           ...(pageIcons ? WEB_APP_FILES : []),
-          engine.copy,
+          ...(nativeTv ? [] : [engine.copy]),
         ],
       },
       server: { port: devServerPort + 1 },

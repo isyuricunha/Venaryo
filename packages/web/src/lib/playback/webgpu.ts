@@ -123,6 +123,7 @@ interface GpuModule {
 let loading: Promise<GpuModule | null> | undefined;
 
 function loadModule(): Promise<GpuModule | null> {
+  if (!__WEBGPU_PLAYER_MODULE__) return Promise.resolve(null);
   loading ??= import(
     /* webpackIgnore: true */ new URL(
       __WEBGPU_PLAYER_MODULE__,

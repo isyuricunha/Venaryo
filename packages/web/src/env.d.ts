@@ -12,6 +12,7 @@ declare const __LICENSES_FILE__: string;
 declare let __webpack_public_path__: string;
 
 /** WebGPU-Player's embedding module, under the public path. */
+declare const __PACKAGED_TV_BUILD__: boolean;
 declare const __WEBGPU_PLAYER_MODULE__: string;
 
 /** The version of the app this page ships in, where the app can't say it; null otherwise. */

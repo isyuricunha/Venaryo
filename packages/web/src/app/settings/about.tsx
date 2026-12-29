@@ -18,8 +18,6 @@ import { DOCS_URL } from './_components/common';
 const REPO_URL = 'https://github.com/isyuricunha/Venaryo';
 
 const release = REPO_URL + '/releases/download';
-const upstreamTvRelease =
-  'https://github.com/Viren070/AIOStreams/releases/download';
 /* eslint-disable lingui/no-unlocalized-strings -- platform names, architectures and package formats */
 const downloads = [
   ['Windows x64', 'venaryo-desktop/venaryo-desktop-win-x64.exe'],
@@ -37,11 +35,11 @@ const downloads = [
   ['Android / TV · ARM64', 'venaryo-android/venaryo-android-arm64-v8a.apk'],
   ['Android / TV · ARMv7', 'venaryo-android/venaryo-android-armeabi-v7a.apk'],
   ['Android · x86_64', 'venaryo-android/venaryo-android-x86_64.apk'],
-  ['LG webOS · AIOStreams IPK (upstream)', 'smart-tv/aiostreams-webos.ipk'],
-  [
-    'Samsung Tizen · AIOStreams WGT (upstream)',
-    'smart-tv/aiostreams-tizen.wgt',
-  ],
+] as const;
+const tvGuides = [
+  ['LG webOS · IPK', `${DOCS_URL}/apps/smart-tv/#lg-tvs`],
+  ['Samsung Tizen · WGT', `${DOCS_URL}/apps/smart-tv/#samsung-tvs`],
+  ['Roku · ZIP', `${DOCS_URL}/apps/smart-tv/#roku`],
 ] as const;
 /* eslint-enable lingui/no-unlocalized-strings */
 
@@ -118,17 +116,26 @@ export function AboutSection() {
                 className="w-full rounded-full sm:w-auto"
                 onClick={() =>
                   window.open(
-                    (asset.startsWith('smart-tv/')
-                      ? upstreamTvRelease
-                      : release) +
-                      '/' +
-                      asset,
+                    `${release}/${asset}`,
                     '_blank',
                     'noopener,noreferrer'
                   )
                 }
               >
                 <Trans>Download</Trans>
+              </Button>
+            </SettingsRow>
+          ))}
+          {tvGuides.map(([label, guide]) => (
+            <SettingsRow key={guide} label={label}>
+              <Button
+                intent="gray-outline"
+                className="w-full rounded-full sm:w-auto"
+                onClick={() =>
+                  window.open(guide, '_blank', 'noopener,noreferrer')
+                }
+              >
+                <Trans>Documentation</Trans>
               </Button>
             </SettingsRow>
           ))}

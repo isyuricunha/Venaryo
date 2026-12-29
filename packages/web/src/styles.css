@@ -650,3 +650,77 @@ html[data-blur-spoilers]:not([data-tv])
     opacity: 0;
   }
 }
+
+/* A ten-foot sign-in: two real buttons, no keyboard until it is requested. */
+.tv-signin-wordmark {
+  display: block;
+  margin: 0.35rem auto 0;
+  text-align: center;
+  color: #e4eeff;
+  font-size: 1.2rem;
+  font-weight: 650;
+  letter-spacing: 0.13em;
+}
+[data-ui='tv-signin-methods'] {
+  width: min(36rem, 88vw);
+  margin-inline: auto;
+}
+[data-ui='tv-signin-methods'] h1 {
+  margin: 0 0 1.25rem;
+  text-align: center;
+  font-size: 2.25rem;
+  font-weight: 650;
+}
+.tv-signin-actions {
+  display: grid;
+  gap: 0.8rem;
+}
+.tv-signin-actions button {
+  display: flex;
+  align-items: center;
+  gap: 1.1rem;
+  min-height: 3.65rem;
+  padding: 0.85rem 1.35rem;
+  border: 1px solid rgb(255 255 255 / 0.23);
+  border-radius: 1rem;
+  background: #151924;
+  color: white;
+  text-align: start;
+  font-size: 1.25rem;
+}
+.tv-signin-actions button svg {
+  width: 1.5rem;
+  height: 1.5rem;
+  flex-shrink: 0;
+}
+.tv-signin-actions button:focus {
+  background: #29344b;
+  outline: 3px solid #e4eeff !important;
+  outline-offset: 3px;
+}
+html:is([data-host='webos'], [data-host='tizen']) [data-ui='auth-card'] {
+  max-width: 34rem;
+  padding: 1.75rem;
+}
+html:is([data-host='webos'], [data-host='tizen'])
+  [data-ui='auth-card']
+  .text-sm {
+  font-size: 1.1rem;
+  line-height: 1.5;
+}
+html:is([data-host='webos'], [data-host='tizen'])
+  [data-ui='sign-in-links']
+  button {
+  min-height: 2.75rem;
+}
+html:is([data-host='webos'], [data-host='tizen'])
+  [data-ui='quick-connect-code'] {
+  font-size: 3rem;
+  letter-spacing: 0.22em;
+}
+html:is([data-host='webos'], [data-host='tizen']):not([data-pointer-focus])
+  [data-ui='tv-rail']
+  [data-ui='nav-item']:focus-visible {
+  outline: 3px solid #e4eeff;
+  outline-offset: -3px;
+}

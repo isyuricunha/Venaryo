@@ -57,7 +57,11 @@ function find(spot: Spot): HTMLElement | null {
  */
 export function returnFocus(router: AnyRouter): () => void {
   const spots = new Map<string, Spot>();
-  let frame = 0;
+  let timer = 0;
+  const cancel = () =>
+    __PACKAGED_TV_BUILD__
+      ? window.clearTimeout(timer)
+      : cancelAnimationFrame(timer);
   // A menu or dialog the page opened can be what navigates, so the page's own element is kept.
   let onPage: HTMLElement | null = null;
   const track = (e: FocusEvent) => {
@@ -75,7 +79,7 @@ export function returnFocus(router: AnyRouter): () => void {
   const arrive = router.subscribe(
     'onRendered',
     ({ fromLocation, toLocation }) => {
-      cancelAnimationFrame(frame);
+      cancel();
       const spot = spots.get(keyOf(toLocation));
       if (!spot && !usingKeys()) return;
       // A new entry of the same kind of page keeps the keys on the same control, where it has one.
@@ -94,7 +98,15 @@ export function returnFocus(router: AnyRouter): () => void {
           return;
         const el = spot ? find(spot) : ((same && find(same)) ?? startOf());
         if (el?.getClientRects().length) focusOn(el);
-        else if (performance.now() < until) frame = requestAnimationFrame(look);
+        else if (performance.now() < until)
+          timer = __PACKAGED_TV_BUILD__
+            ? window.setTimeout(look, 100)
+            : requestAnimationFrame(look);
+        else if (__PACKAGED_TV_BUILD__) {
+          // A refreshed shelf may no longer contain the item we left.
+          const start = startOf();
+          if (start) focusOn(start);
+        }
       };
       look();
     }
@@ -103,6 +115,6 @@ export function returnFocus(router: AnyRouter): () => void {
     document.removeEventListener('focusin', track);
     leave();
     arrive();
-    cancelAnimationFrame(frame);
+    cancel();
   };
 }
