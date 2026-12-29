@@ -58,13 +58,44 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - name: Select exactly the selected platform's immutable build artifact
+        id: artifact
+        env:
+          PLATFORM: ${{ inputs.platform }}
+          WEBOS_ID: ${{ needs.build.outputs.webos-artifact-id }}
+          TIZEN_ID: ${{ needs.build.outputs.tizen-artifact-id }}
+          ROKU_ID: ${{ needs.build.outputs.roku-artifact-id }}
+        run: |
+          set -euo pipefail
+          case "$PLATFORM" in
+            webos) id="$WEBOS_ID" ;;
+            tizen) id="$TIZEN_ID" ;;
+            roku) id="$ROKU_ID" ;;
+            *) exit 1 ;;
+          esac
+          [[ "$id" =~ ^[1-9][0-9]*$ ]]
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+      - id: immutable
+        name: Resume the original artifact within the same run
+        env:
+          PLATFORM: ${{ inputs.platform }}
+          VERSION: ${{ inputs.version }}
+          CANDIDATE_ID: ${{ steps.artifact.outputs.id }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          id="$(python3 .github/release/tv-packages.py select-artifact "$PLATFORM" "$VERSION" "$CANDIDATE_ID")"
+          [[ "$id" =~ ^[1-9][0-9]*$ ]]
+          echo "id=$id" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: venaryo-${{ inputs.platform }}
+          artifact-ids: ${{ steps.immutable.outputs.id }}
+          digest-mismatch: error
           path: tv-release
       - name: Publish an immutable, platform-scoped stable release
         env:
           PLATFORM: ${{ inputs.platform }}
           VERSION: ${{ inputs.version }}
+          TV_ARTIFACT_ID: ${{ steps.immutable.outputs.id }}
           GH_TOKEN: ${{ github.token }}
         run: python3 .github/release/tv-packages.py publish "$PLATFORM" "$VERSION" tv-release

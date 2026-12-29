@@ -103,7 +103,7 @@ class Packages(unittest.TestCase):
         folder = self.root / "upload"
         expected = tv.stage("roku", folder, self.root)
         sha, tag = self.sha, "venaryo-roku-v" + V
-        state = {"tip": sha, "refs": {}, "releases": [], "writes": [], "uploads": []}
+        state = {"tip": sha, "refs": {}, "releases": [], "writes": [], "uploads": [], "expected": expected}
         def release():
             return state["releases"][0]
         def api(endpoint, *args):
@@ -112,7 +112,9 @@ class Packages(unittest.TestCase):
             if endpoint == "git/ref/heads/Venaryo":
                 return {"object": {"sha": state["tip"]}}
             if endpoint.startswith("releases?"):
-                return copy.deepcopy(state["releases"])
+                self.assertEqual(args, ("--paginate", "--slurp"))
+                other = {"tag_name": "venaryo-v1.2.3"}
+                return [[other, *copy.deepcopy(state["releases"][:1])], copy.deepcopy(state["releases"][1:])]
             if not args and endpoint == "releases/13":
                 return copy.deepcopy(release())
             state["writes"].append((endpoint, args))
@@ -146,22 +148,54 @@ class Packages(unittest.TestCase):
                 release()["assets"].append({"name": name, "size": size, "digest": digest, "state": "uploaded"})
             return ""
         env = dict(GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF="refs/heads/Venaryo", GITHUB_REPOSITORY=tv.REPO,
-                   GITHUB_REPOSITORY_ID="1486835197", GITHUB_SHA=sha)
+                   GITHUB_REPOSITORY_ID="1486835197", GITHUB_SHA=sha, GITHUB_RUN_ID="22", TV_ARTIFACT_ID="33")
         def publish(**overrides):
             with patch.dict(os.environ, {**env, **overrides}), patch.object(tv, "api", api), patch.object(tv, "gh", gh):
                 tv.publish("roku", V, folder, self.root)
-        return state, publish
+        def select(candidate="44", **overrides):
+            with patch.dict(os.environ, {**env, **overrides}), patch.object(tv, "api", api), patch.object(tv, "gh", gh):
+                return tv.select_artifact("roku", V, candidate, self.root)
+        return state, publish, select
 
     def test_publish_and_idempotent_no_writes(self):
-        state, publish = self.fake()
+        state, publish, _ = self.fake()
         publish()
         self.assertEqual((len(state["writes"]), len(state["uploads"])), (3, 2))
         self.assertFalse(state["releases"][0]["draft"])
         publish()
         self.assertEqual((len(state["writes"]), len(state["uploads"])), (3, 2))
 
+    def test_retry_selects_original_artifact_and_other_run_must_match_reserved_hash(self):
+        state, publish, select = self.fake()
+        self.assertEqual(select(), "44")
+        for bad in ("", "0", "1,2", "bad"):
+            with self.assertRaises(ValueError):
+                select(bad)
+        self.assertEqual(state["writes"], [])
+        publish()
+        release = state["releases"][0]
+        release["draft"] = True
+        release["assets"] = []
+        count = len(state["writes"])
+        self.assertEqual(select(), "33")
+        self.assertEqual(select("999", GITHUB_RUN_ID="555"), "999")
+        with self.assertRaisesRegex(ValueError, "original artifact"):
+            publish(TV_ARTIFACT_ID="44")
+        self.assertEqual(len(state["writes"]), count)
+        saved = release["body"]
+        release["body"] = saved.replace(tv.package_marker(state["expected"]), "<!-- venaryo-tv-package:sha256:bad -->")
+        # A newly dispatched run may rebuild the same version, but even if
+        # no asset made it to the draft, it must match the original bytes.
+        with self.assertRaisesRegex(ValueError, "original package checksum"):
+            publish(GITHUB_RUN_ID="555", TV_ARTIFACT_ID="999")
+        self.assertEqual(len(state["writes"]), count)
+        release["body"] = saved
+        publish(GITHUB_RUN_ID="555", TV_ARTIFACT_ID="999")
+        self.assertFalse(release["draft"])
+        self.assertEqual(select("999"), "33")
+
     def test_stale_branch_collision_downgrade_wrong_workflow(self):
-        state, publish = self.fake()
+        state, publish, _ = self.fake()
         for change in [{"GITHUB_EVENT_NAME": "push"}, {"GITHUB_REF": "refs/heads/main"}, {"GITHUB_REPOSITORY_ID": "1"},
                        {"GITHUB_SHA": "1"*40}, {"GITHUB_REPOSITORY": "other/repo"}]:
             with self.subTest(change=change), self.assertRaises(ValueError):
@@ -179,7 +213,7 @@ class Packages(unittest.TestCase):
         self.assertEqual(state["writes"], [])
 
     def test_resume_only_own_draft_and_never_overwrite(self):
-        state, publish = self.fake()
+        state, publish, _ = self.fake()
         publish()
         release = state["releases"][0]
         release["draft"] = True

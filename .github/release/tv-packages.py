@@ -125,14 +125,36 @@ def api(endpoint, *args):
 def existing(tag):
     # Listing includes the token owner's drafts. Distinguish a genuinely
     # absent release from any HTTP/auth/network failure; never create blind.
-    return api("releases?per_page=100", "--paginate", "--slurp", "--jq",
-               f'[.[][] | select(.tag_name == "{tag}")]')
+    # gh CLI rejects --slurp together with --jq; retain the complete paginated
+    # JSON and match the exact tag locally, including duplicates on other pages.
+    pages = api("releases?per_page=100", "--paginate", "--slurp")
+    require(isinstance(pages, list) and all(isinstance(page, list) for page in pages),
+            "Unexpected release-list response")
+    return [release for page in pages for release in page if release["tag_name"] == tag]
 
 
-def check_release(release, tag, sha, title, expected, complete):
+def identity(release, tag, sha, title):
     require(release.get("tag_name") == tag and f"<!-- venaryo-tv-source:{sha} -->" in (release.get("body") or "")
             and release.get("prerelease") is False and release.get("name") == title
             and isinstance(release.get("draft"), bool), "Refusing a conflicting release")
+
+
+def artifact_marker(release):
+    matches = re.findall(r"<!-- venaryo-tv-artifact:([1-9][0-9]*):([1-9][0-9]*) -->", release.get("body") or "")
+    require(len(matches) == 1, "Missing or ambiguous immutable artifact provenance")
+    return matches[0]
+
+
+def package_marker(expected):
+    name, = (name for name in expected if name != "SHA256SUMS")
+    return f"<!-- venaryo-tv-package:{expected[name][0]} -->"
+
+
+def check_release(release, tag, sha, title, expected, complete):
+    identity(release, tag, sha, title)
+    artifact_marker(release)
+    require(package_marker(expected) in release["body"],
+            "Conflicting original package checksum; nothing will be overwritten")
     present = set()
     for asset in release["assets"]:
         name = asset["name"]
@@ -160,7 +182,7 @@ def check_refs(platform, version, sha):
     return tag_present
 
 
-def publish(platform, version, directory, root=ROOT):
+def release_context(platform, version, root):
     require(os.getenv("GITHUB_EVENT_NAME") == "workflow_dispatch" and os.getenv("GITHUB_REF") == "refs/heads/Venaryo"
             and os.getenv("GITHUB_REPOSITORY") == REPO and os.getenv("GITHUB_REPOSITORY_ID") == "1486835197",
             "Only a manually dispatched release from the canonical Venaryo branch is supported")
@@ -169,16 +191,48 @@ def publish(platform, version, directory, root=ROOT):
             subprocess.check_output(["git", "-C", root, "rev-parse", "HEAD"], text=True).strip() == sha,
             "The checked-out commit does not match the workflow commit")
     require(source_version(platform, root) == version, "Requested version differs from source")
-    expected = assets(platform, version, directory)
     tag = f"venaryo-{platform}-v{version}"
     title = f"Venaryo for {LABELS[platform]} {version}"
+    return sha, tag, title
+
+
+def id_value(value):
+    require(re.fullmatch(r"[1-9][0-9]*", value or "", re.ASCII), "Missing or invalid workflow artifact/run ID")
+    return value
+
+
+def select_artifact(platform, version, candidate, root=ROOT):
+    # Same-run retries select the original immutable build, including a full
+    # rerun that generated another archive. A different run cannot select
+    # earlier artifacts; its rebuilt package must match the reserved hash.
+    sha, tag, title = release_context(platform, version, root)
+    run = id_value(os.environ.get("GITHUB_RUN_ID"))
+    candidate = id_value(candidate)
+    tag_present = check_refs(platform, version, sha)
+    releases = existing(tag)
+    require(len(releases) <= 1, "Multiple releases have the same tag")
+    if not releases:
+        return candidate
+    require(tag_present, "Existing release has no matching immutable tag")
+    release = releases[0]
+    identity(release, tag, sha, title)
+    original_run, original_artifact = artifact_marker(release)
+    return original_artifact if original_run == run else candidate
+
+
+def publish(platform, version, directory, root=ROOT):
+    sha, tag, title = release_context(platform, version, root)
+    expected = assets(platform, version, directory)
+    run = id_value(os.environ.get("GITHUB_RUN_ID"))
+    artifact = id_value(os.environ.get("TV_ARTIFACT_ID"))
     url = f"https://isyuricunha.github.io/Venaryo/docs/apps/smart-tv/#{GUIDES[platform]}"
     body = f"[Installation guide]({url}). Developer-mode package, not a TV store submission."
     if platform == "tizen":
         body += " The WGT is unsigned. Sign it with your personal Samsung TV certificate before installation."
     # The REST API can normalize target_commitish for an existing tag. Bind to
     # the verified Git reference and an explicit provenance marker instead.
-    body += f"\n\n<!-- venaryo-tv-source:{sha} -->"
+    body += f"\n\n<!-- venaryo-tv-source:{sha} -->\n<!-- venaryo-tv-artifact:{run}:{artifact} -->\n"
+    body += package_marker(expected)
     tag_present = check_refs(platform, version, sha)
     releases = existing(tag)
     require(len(releases) <= 1, "Multiple releases have the same tag")
@@ -186,6 +240,9 @@ def publish(platform, version, directory, root=ROOT):
     if release:
         require(tag_present, "Existing release has no matching immutable tag")
         missing = check_release(release, tag, sha, title, expected, complete=not release["draft"])
+        original_run, original_artifact = artifact_marker(release)
+        require(original_run != run or original_artifact == artifact,
+                "Only the original artifact may resume this run")
         if not release["draft"]:
             print(f"Verified existing {tag}; no writes.")
             return
@@ -214,18 +271,22 @@ def publish(platform, version, directory, root=ROOT):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
-    for action in ("version", "stage", "publish"):
+    for action in ("version", "stage", "select-artifact", "publish"):
         command = sub.add_parser(action)
         command.add_argument("platform", choices=PLATFORMS)
-        if action == "publish":
+        if action in ("publish", "select-artifact"):
             command.add_argument("version")
-        if action != "version":
+        if action == "select-artifact":
+            command.add_argument("candidate")
+        if action in ("stage", "publish"):
             command.add_argument("directory", type=Path)
     args = parser.parse_args()
     if args.action == "version":
         print(source_version(args.platform, ROOT))
     elif args.action == "stage":
         stage(args.platform, args.directory)
+    elif args.action == "select-artifact":
+        print(select_artifact(args.platform, args.version, args.candidate))
     else:
         publish(args.platform, args.version, args.directory)
 

@@ -189,9 +189,32 @@ const uploads = Object.values(build.jobs)
   .flatMap((j) => j.steps)
   .filter((s) => s.uses?.startsWith('actions/upload-artifact@'));
 assert.deepEqual(
-  uploads.map((s) => s.with.name).sort(),
+  uploads.map((s) => s.with.name.split('$')[0]).sort(),
   tv.map((p) => 'venaryo-' + p).sort()
 );
+for (const platform of tv) {
+  const key = platform + '-artifact-id';
+  const job = platform === 'roku' ? 'roku' : 'smart-tv';
+  const upload = uploads.find((s) => s.id === platform + '-artifact');
+  assert.equal(
+    build.on.workflow_call.outputs[key].value,
+    '$' + '{{ jobs.' + job + '.outputs.' + key + ' }}'
+  );
+  assert.equal(
+    build.jobs[job].outputs[key],
+    '$' + '{{ steps.' + upload.id + '.outputs.artifact-id }}'
+  );
+  assert.ok(upload.with.name.includes('github.run_attempt'));
+  assert.ok(
+    upload.with.name.includes("format('-attempt-{0}', github.run_attempt)")
+  );
+  assert.equal(
+    upload.with.overwrite,
+    undefined,
+    'do not replace the prior attempt'
+  );
+  assert.equal(upload.with.path, 'tv-artifacts/' + platform + '/');
+}
 assert.ok(
   uploads.every(
     (s) =>
@@ -232,7 +255,53 @@ assert.deepEqual(release.jobs.publish.permissions, { contents: 'write' });
 const download = release.jobs.publish.steps.find((s) =>
   s.uses?.startsWith('actions/download-artifact@')
 );
-assert.ok(download.with.name.includes('inputs.platform'));
+assert.equal(download.with.name, undefined);
+assert.equal(
+  download.with['artifact-ids'],
+  '$' + '{{ steps.immutable.outputs.id }}'
+);
+assert.equal(download.with['digest-mismatch'], 'error');
+const immutable = release.jobs.publish.steps.find((s) => s.id === 'immutable');
+assert.equal(
+  immutable.env.CANDIDATE_ID,
+  '$' + '{{ steps.artifact.outputs.id }}'
+);
+assert.ok(immutable.run.includes('tv-packages.py select-artifact'));
+assert.equal(
+  release.jobs.publish.steps.at(-1).env.TV_ARTIFACT_ID,
+  '$' + '{{ steps.immutable.outputs.id }}'
+);
+const select = release.jobs.publish.steps.find((s) => s.id === 'artifact');
+const fixture = mkdtempSync(path.join(tmpdir(), 'venaryo-tv-select-'));
+try {
+  for (const [index, platform] of tv.entries()) {
+    assert.equal(
+      select.env[platform.toUpperCase() + '_ID'],
+      '$' + '{{ needs.build.outputs.' + platform + '-artifact-id }}'
+    );
+    const output = path.join(fixture, platform + '.out');
+    const env = {
+      ...process.env,
+      PLATFORM: platform,
+      GITHUB_OUTPUT: output,
+      WEBOS_ID: '101',
+      TIZEN_ID: '102',
+      ROKU_ID: '103',
+    };
+    execFileSync('bash', ['-c', select.run], { env });
+    assert.equal(readFileSync(output, 'utf8'), 'id=' + (101 + index) + '\n');
+    for (const malformed of ['', '0', '1,2', 'other']) {
+      assert.throws(() =>
+        execFileSync('bash', ['-c', select.run], {
+          env: { ...env, [platform.toUpperCase() + '_ID']: malformed },
+          stdio: 'pipe',
+        })
+      );
+    }
+  }
+} finally {
+  rmSync(fixture, { recursive: true, force: true });
+}
 assert.equal(download.with['run-id'], undefined);
 assert.equal(download.with['github-token'], undefined);
 assert.ok(

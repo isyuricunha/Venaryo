@@ -12,12 +12,25 @@ on:
       roku:
         type: boolean
         default: false
+    outputs:
+      webos-artifact-id:
+        description: Immutable LG webOS artifact from the successful packaging job
+        value: ${{ jobs.smart-tv.outputs.webos-artifact-id }}
+      tizen-artifact-id:
+        description: Immutable Samsung Tizen artifact from the successful packaging job
+        value: ${{ jobs.smart-tv.outputs.tizen-artifact-id }}
+      roku-artifact-id:
+        description: Immutable Roku artifact from the successful packaging job
+        value: ${{ jobs.roku.outputs.roku-artifact-id }}
 
 permissions:
   contents: read
 
 jobs:
   smart-tv:
+    outputs:
+      webos-artifact-id: ${{ steps.webos-artifact.outputs.artifact-id }}
+      tizen-artifact-id: ${{ steps.tizen-artifact.outputs.artifact-id }}
     if: inputs.webos || inputs.tizen
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -60,23 +73,29 @@ jobs:
           node packages/smart-tv/scripts/build.mjs tizen
           python3 .github/release/tv-packages.py stage tizen tv-artifacts/tizen
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        id: webos-artifact
         if: inputs.webos
         with:
-          name: venaryo-webos
+          # A full rerun must not overwrite the prior attempt's immutable archive.
+          name: venaryo-webos${{ github.run_attempt != 1 && format('-attempt-{0}', github.run_attempt) || '' }}
           path: tv-artifacts/webos/
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        id: tizen-artifact
         if: inputs.tizen
         with:
-          name: venaryo-tizen
+          # A full rerun must not overwrite the prior attempt's immutable archive.
+          name: venaryo-tizen${{ github.run_attempt != 1 && format('-attempt-{0}', github.run_attempt) || '' }}
           path: tv-artifacts/tizen/
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
 
   roku:
+    outputs:
+      roku-artifact-id: ${{ steps.roku-artifact.outputs.artifact-id }}
     if: inputs.roku
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -96,8 +115,10 @@ jobs:
           python3 -B packages/roku/tools/package.py
           python3 .github/release/tv-packages.py stage roku tv-artifacts/roku
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        id: roku-artifact
         with:
-          name: venaryo-roku
+          # A full rerun must not overwrite the prior attempt's immutable archive.
+          name: venaryo-roku${{ github.run_attempt != 1 && format('-attempt-{0}', github.run_attempt) || '' }}
           path: tv-artifacts/roku/
           if-no-files-found: error
           compression-level: 0
