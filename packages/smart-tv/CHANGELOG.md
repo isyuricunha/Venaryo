@@ -1,5 +1,9 @@
 # Changelog
 
+## Venaryo TV 1.0.0
+
+The first stable grouped TV version targets LG, Samsung and Roku, with the common version at or above the LG Seller Lounge submission minimum. All package identities remain unchanged. Store review and certification are separate from packaging and are not implied.
+
 ## Venaryo TV 0.1.0 (development)
 
 First independently identified Venaryo packages for LG webOS and Samsung Tizen. The app name, launcher icon, package identities, LG service and TV build now belong to Venaryo. This is a local development version, not a published store release.

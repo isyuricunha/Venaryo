@@ -1,7 +1,7 @@
 {
   "name": "io.github.isyuricunha.venaryo.service",
   "description": "Scoped media reads for the Venaryo TV app",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "main": "service.js",
   "private": true
 }
