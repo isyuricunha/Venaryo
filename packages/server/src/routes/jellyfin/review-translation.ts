@@ -35,9 +35,47 @@ type Store = {
   get(key: string): Promise<string | undefined>;
   set(key: string, value: string, ttl: number): Promise<unknown>;
 };
+type Context = { viewer: string; signal?: AbortSignal };
+type Provider = (
+  text: string,
+  to: string,
+  signal: AbortSignal
+) => Promise<string>;
+type Outcome = { text: string } | { error: unknown };
+type Flight = {
+  owner: string;
+  controller: AbortController;
+  waiters: Set<(outcome: Outcome) => void>;
+};
 
-// Avoid splitting in the middle of a word or surrogate pair when the provider
-// needs multiple requests for a long review.
+const TTL = 86400;
+const MAX_INPUT = 24000;
+const MAX_RESULT = 96000;
+const JOB_MS = 15000;
+const BUSY_RETRY = 3;
+
+class Unavailable extends Error {
+  constructor(readonly retryAfter?: number) {
+    super('Translation unavailable');
+  }
+}
+
+export function reviewTranslationRetryAfter(error: unknown) {
+  return error instanceof Unavailable ? error.retryAfter : undefined;
+}
+
+// Limit work to the requested prefix even if the original review is very long.
+function previewOf(text: string) {
+  if (text.length <= 450) return text;
+  let end = 0,
+    count = 0;
+  for (const point of text) {
+    if (count++ === 450) break;
+    end += point.length;
+  }
+  return text.slice(0, end);
+}
+
 export function chunks(text: string) {
   const result: string[] = [];
   while (text.length > 4000) {
@@ -51,55 +89,241 @@ export function chunks(text: string) {
   return result;
 }
 
-async function google(text: string, to: string) {
+const google: Provider = async (text, to, signal) => {
   const { text: translated, raw } = await translate(text, {
     to,
-    fetchOptions: { timeout: 6000, size: 1024 * 1024, redirect: 'error' },
+    fetchOptions: {
+      signal,
+      timeout: 6000,
+      size: 1024 * 1024,
+      redirect: 'error',
+    },
   });
-  if (!translated.trim()) throw new Error('No translation');
   return raw.src === to ? text : translated;
+};
+
+// A SQL cache hit also writes last_accessed. Keep popular output in a small,
+// process-local LRU, without changing the persistent 24-hour cache.
+function hotCache() {
+  const entries = new Map<
+    string,
+    { value: string; expires: number; weight: number }
+  >();
+  let weight = 0;
+  const remove = (key: string) => {
+    const entry = entries.get(key);
+    if (entry) {
+      entries.delete(key);
+      weight -= entry.weight;
+    }
+  };
+  return {
+    get(key: string) {
+      const entry = entries.get(key);
+      if (!entry) return;
+      if (Date.now() >= entry.expires) {
+        remove(key);
+        return;
+      }
+      entries.delete(key);
+      entries.set(key, entry);
+      return entry.value;
+    },
+    set(key: string, value: string) {
+      remove(key);
+      const size = 160 + 2 * (key.length + value.length);
+      entries.set(key, {
+        value,
+        expires: Date.now() + 5 * 60000,
+        weight: size,
+      });
+      weight += size;
+      while (entries.size > 256 || weight > 1024 * 1024)
+        remove(entries.keys().next().value!);
+    },
+  };
 }
 
-export function reviewTranslator(store: Store, provide = google) {
-  const pending = new Map<string, Promise<string>>();
-  const queue: Array<() => void> = [];
-  let active = 0;
-  let pausedUntil = 0;
-  async function run(text: string, to: string, key: string) {
-    if (active >= 2) await new Promise<void>((resolve) => queue.push(resolve));
-    else active++;
-    try {
-      const parts = [];
-      for (const chunk of chunks(text)) {
-        if (Date.now() < pausedUntil)
-          throw new Error('Translator cooling down');
-        parts.push(await provide(chunk, to));
-      }
-      const result = parts.join('\n');
-      await store.set(key, result, 86400).catch(() => undefined);
-      return result;
-    } catch (error) {
-      if ((error as { status?: number })?.status === 429)
-        pausedUntil = Date.now() + 60000;
-      throw error;
-    } finally {
-      const next = queue.shift();
-      if (next) next();
-      else active--;
+export function reviewTranslator(store: Store, provide: Provider = google) {
+  const hot = hotCache();
+  const pending = new Map<string, Flight>();
+  const queue = new Set<() => void>();
+  const budgets = new Map<string, { count: number; until: number }>();
+  let active = 0,
+    pausedUntil = 0,
+    sweepAfter = 0;
+
+  function charge(viewer: string) {
+    const now = Date.now();
+    if (now >= sweepAfter) {
+      for (const [id, budget] of budgets)
+        if (budget.until <= now) budgets.delete(id);
+      sweepAfter = now + 60_000;
+    }
+    const entry = budgets.get(viewer);
+    if (entry && entry.until > now) {
+      if (entry.count >= 24)
+        throw new Unavailable(Math.ceil((entry.until - now) / 1000));
+      entry.count++;
+    } else {
+      if (!entry && budgets.size >= 1024) throw new Unavailable(BUSY_RETRY);
+      budgets.set(viewer, { count: 1, until: now + 60000 });
     }
   }
-  return async (text: string, { revision, language, preview }: Options) => {
-    const short = preview && text.length > 450;
-    const key = [revision, language, short ? 'short' : 'full'].join(':');
+
+  function checkProvider(signal: AbortSignal) {
+    signal.throwIfAborted();
+    const remaining = pausedUntil - Date.now();
+    if (remaining > 0) throw new Unavailable(Math.ceil(remaining / 1000));
+  }
+
+  async function acquire(signal: AbortSignal) {
+    signal.throwIfAborted();
+    if (active < 2) {
+      active++;
+      return;
+    }
+    await new Promise<void>((resolve, reject) => {
+      const admit = () => {
+        signal.removeEventListener('abort', cancel);
+        resolve();
+      };
+      const cancel = () => {
+        queue.delete(admit);
+        reject(signal.reason);
+      };
+      queue.add(admit);
+      signal.addEventListener('abort', cancel, { once: true });
+    });
+  }
+
+  async function run(input: string, to: string, key: string, flight: Flight) {
+    const { signal } = flight.controller;
     const cached = await store.get(key).catch(() => undefined);
-    if (cached) return cached;
-    const current = pending.get(key);
-    if (current) return current;
-    if (pending.size >= 12 || (!short && text.length > 24000))
-      throw new Error('Translation limit');
-    const input = short ? Array.from(text).slice(0, 450).join('') : text;
-    const result = run(input, language, key).finally(() => pending.delete(key));
-    pending.set(key, result);
-    return result;
+    signal.throwIfAborted();
+    if (
+      typeof cached === 'string' &&
+      cached.length &&
+      cached.length <= MAX_RESULT
+    ) {
+      hot.set(key, cached);
+      return cached;
+    }
+    await acquire(signal);
+    try {
+      checkProvider(signal);
+      charge(flight.owner);
+      let output = '';
+      for (const part of chunks(input)) {
+        checkProvider(signal);
+        const body = part.trim();
+        if (!body) {
+          output += part;
+          continue;
+        }
+        let translated: string;
+        try {
+          translated = (await provide(body, to, signal)).trim();
+        } catch (error) {
+          signal.throwIfAborted();
+          // Do not pass through transport details (including the IP or URL).
+          const status = (error as { status?: number } | null)?.status;
+          const retry = status === 429 ? 60 : status && status >= 500 ? 3 : 0;
+          if (retry)
+            pausedUntil = Math.max(pausedUntil, Date.now() + retry * 1000);
+          throw new Unavailable(retry || undefined);
+        }
+        signal.throwIfAborted();
+        if (!translated || translated.length + output.length > MAX_RESULT)
+          throw new Unavailable();
+        const start = part.indexOf(body);
+        output +=
+          part.slice(0, start) + translated + part.slice(start + body.length);
+      }
+      if (output.length > MAX_RESULT || !output.trim()) throw new Unavailable();
+      hot.set(key, output);
+      await store.set(key, output, TTL).catch(() => undefined);
+      return output;
+    } finally {
+      const next = queue.values().next().value;
+      if (next) {
+        queue.delete(next);
+        next();
+      } else active--;
+    }
+  }
+
+  // The route supplies only a server-resolved public review and its revision.
+  // Viewer identity is local admission state, never a cache key or provider input.
+  return async (
+    text: string,
+    { revision, language, preview }: Options,
+    { viewer, signal }: Context = { viewer: 'default' }
+  ) => {
+    signal?.throwIfAborted();
+    if (!text.length || (!preview && text.length > MAX_INPUT))
+      throw new Unavailable();
+    const input = preview ? previewOf(text) : text;
+    const key = [
+      'v2',
+      revision,
+      language,
+      input.length < text.length ? 'short' : 'full',
+    ].join(':');
+    const cached = hot.get(key);
+    if (cached !== undefined) return cached;
+    let existing = pending.get(key);
+    if (!existing) {
+      if (
+        pending.size >= 12 ||
+        [...pending.values()].filter((f) => f.owner === viewer).length >= 4
+      )
+        throw new Unavailable(BUSY_RETRY);
+      const flight: Flight = {
+        owner: viewer,
+        controller: new AbortController(),
+        waiters: new Set(),
+      };
+      pending.set(key, flight);
+      const notify = (outcome: Outcome) => {
+        for (const waiter of flight.waiters) waiter(outcome);
+      };
+      const deadline = setTimeout(
+        () => flight.controller.abort(new Unavailable(BUSY_RETRY)),
+        JOB_MS
+      );
+      deadline.unref();
+      const stop = () => notify({ error: flight.controller.signal.reason });
+      flight.controller.signal.addEventListener('abort', stop, { once: true });
+      const finish = (result: Outcome) => {
+        clearTimeout(deadline);
+        flight.controller.signal.removeEventListener('abort', stop);
+        pending.delete(key);
+        notify(result);
+      };
+      // Do not free this slot until the underlying I/O settles, even on abort.
+      void run(input, language, key, flight).then(
+        (value) => finish({ text: value }),
+        (error) => finish({ error })
+      );
+      existing = flight;
+    }
+    const flight = existing;
+    if (flight.controller.signal.aborted || flight.waiters.size >= 256)
+      throw new Unavailable(BUSY_RETRY);
+    return new Promise<string>((resolve, reject) => {
+      const deliver = (result: Outcome) => {
+        signal?.removeEventListener('abort', abandon);
+        flight.waiters.delete(deliver);
+        if ('error' in result) reject(result.error);
+        else resolve(result.text);
+      };
+      const abandon = () => {
+        deliver({ error: signal!.reason });
+        if (!flight.waiters.size) flight.controller.abort(new Unavailable());
+      };
+      flight.waiters.add(deliver);
+      signal?.addEventListener('abort', abandon, { once: true });
+    });
   };
 }

@@ -1,67 +1,302 @@
-import { it, expect, vi } from 'vitest';
+import { afterEach, it, expect, vi } from 'vitest';
 import {
   chunks,
   reviewTranslator,
+  reviewTranslationRetryAfter,
   translationOptions,
 } from './review-translation.js';
-
 const opts = translationOptions.parse({
   revision: 'a'.repeat(64),
   language: 'pt',
   preview: true,
 });
+const option = (i: number) => ({
+  ...opts,
+  revision: i.toString(16).padStart(64, '0'),
+});
 const store = () => ({
   get: vi.fn(async (_key: string): Promise<string | undefined> => undefined),
-  set: vi.fn(async () => {}),
+  set: vi.fn(async (_key: string, _value: string, _ttl: number) => {}),
 });
-it('bounds translation chunks without losing text or splitting emoji', () => {
-  const text = 'a'.repeat(3999) + '🌊' + ' word'.repeat(1500);
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+it('bounds UTF-16 chunks, preserves emoji and does not insert line breaks at the boundaries', async () => {
+  const text = 'a'.repeat(3999) + '🌊' + '\n    word'.repeat(800);
   const parts = chunks(text);
   expect(parts.join('')).toBe(text);
   expect(parts.every((p) => p.length <= 4000 && p.isWellFormed())).toBe(true);
+  expect(
+    await reviewTranslator(store(), async (s) => s)(text, {
+      ...opts,
+      preview: false,
+    })
+  ).toBe(text);
 });
-it('sends only a preview, deduplicates requests and separates full translations', async () => {
+
+it('coalesces the SQL read, provider call and write before servicing 64 cold and 64 hot viewers', async () => {
   const cache = store();
-  const provider = vi.fn(async (text: string) => text);
+  const provider = vi.fn(async (s: string) => s);
   const translate = reviewTranslator(cache, provider);
-  const text = 'a'.repeat(900);
-  const [one, two] = await Promise.all([
-    translate(text, opts),
-    translate(text, opts),
+  const burst = () =>
+    Promise.all(
+      Array.from({ length: 64 }, (_, i) =>
+        translate('A public review', opts, { viewer: 'profile-' + i })
+      )
+    );
+  expect(new Set([...(await burst()), ...(await burst())])).toEqual(
+    new Set(['A public review'])
+  );
+  expect(cache.get).toHaveBeenCalledTimes(1);
+  expect(cache.set).toHaveBeenCalledTimes(1);
+  expect(cache.set.mock.calls[0]![2]).toBe(86400);
+  expect(provider).toHaveBeenCalledTimes(1);
+  expect(provider.mock.calls[0]).toEqual([
+    'A public review',
+    'pt',
+    expect.any(AbortSignal),
   ]);
-  expect(one.length).toBe(450);
-  expect(two).toBe(one);
-  expect(provider).toHaveBeenCalledTimes(1);
-  expect(await translate(text, { ...opts, preview: false })).toBe(text);
-  expect(provider).toHaveBeenCalledTimes(2);
-  cache.get.mockResolvedValue('saved');
-  expect(await translate(text, opts)).toBe('saved');
-  expect(provider).toHaveBeenCalledTimes(2);
+  expect(cache.get.mock.calls[0]![0]).not.toContain('profile-');
+  expect(
+    translationOptions.parse({ ...opts, text: 'not a verified review' })
+  ).toEqual(opts);
 });
-it('pauses requests on 429 and never caches failures', async () => {
-  const cache = store();
-  const provider = vi.fn(async () => {
-    throw { status: 429 };
-  });
-  const translate = reviewTranslator(cache, provider);
-  await expect(translate('abc', opts)).rejects.toMatchObject({ status: 429 });
-  await expect(translate('abc', opts)).rejects.toThrow('cooling down');
+
+it('bounds hot entries by lifetime, count and weight without re-translating persistent results', async () => {
+  vi.useFakeTimers();
+  for (const [number, size] of [
+    [257, 1],
+    [9, 80000],
+  ] as const) {
+    const cache = store();
+    cache.get.mockResolvedValue('x'.repeat(size));
+    const provider = vi.fn(async (s: string) => s);
+    const translate = reviewTranslator(cache, provider);
+    for (let i = 0; i < number; i++) await translate('review', option(i));
+    await translate('review', option(number - 1));
+    expect(cache.get).toHaveBeenCalledTimes(number);
+    await translate('review', option(0));
+    expect(cache.get).toHaveBeenCalledTimes(number + 1);
+    vi.advanceTimersByTime(299999);
+    await translate('review', option(0));
+    expect(cache.get).toHaveBeenCalledTimes(number + 1);
+    vi.advanceTimersByTime(1);
+    await translate('review', option(0));
+    expect(cache.get).toHaveBeenCalledTimes(number + 2);
+    expect(provider).not.toHaveBeenCalled();
+  }
+});
+
+it('uses 450 code points, shares a complete short review and separates revisions, languages and full output', async () => {
+  const provider = vi.fn(async (s: string) => s),
+    translate = reviewTranslator(store(), provider);
+  const short = '🌊'.repeat(420);
+  expect(await translate(short, opts)).toBe(short);
+  expect(await translate(short, { ...opts, preview: false })).toBe(short);
   expect(provider).toHaveBeenCalledTimes(1);
+  const long = '🌊'.repeat(500),
+    next = option(2);
+  expect(await translate(long, next)).toBe('🌊'.repeat(450));
+  expect(await translate(long, { ...next, preview: false })).toBe(long);
+  expect(await translate(long, { ...next, language: 'en' })).toBe(
+    '🌊'.repeat(450)
+  );
+  await expect(
+    translate('x'.repeat(24001), { ...opts, preview: false })
+  ).rejects.toThrow();
+  expect(provider).toHaveBeenCalledTimes(4);
+});
+
+it('sanitizes provider errors, enforces a shared 429 cooldown, but serves cached results and permits later retry', async () => {
+  vi.useFakeTimers();
+  const cache = store(),
+    provider = vi.fn(async (s: string) => s),
+    translate = reviewTranslator(cache, provider);
+  provider.mockRejectedValueOnce(
+    Object.assign(Error('private transport details'), { status: 429 })
+  );
+  const first = await translate('abc', opts).catch((e: unknown) => e);
+  expect((first as Error).message).toEqual('Translation unavailable');
+  expect(reviewTranslationRetryAfter(first)).toBe(60);
+  expect(
+    reviewTranslationRetryAfter(
+      await translate('abc', opts).catch((e: unknown) => e)
+    )
+  ).toBe(60);
   expect(cache.set).not.toHaveBeenCalled();
+  expect(provider).toHaveBeenCalledTimes(1);
+  cache.get.mockResolvedValueOnce('on disk');
+  expect(await translate('other', option(1))).toBe('on disk');
+  vi.advanceTimersByTime(60001);
+  expect(await translate('abc', opts)).toBe('abc');
+  expect(provider).toHaveBeenCalledTimes(2);
 });
-it('limits shared translation concurrency', async () => {
+
+it('limits work to 12 unique jobs across users and two active providers', async () => {
+  const gate = Promise.withResolvers<void>(),
+    cache = store();
   let active = 0,
     peak = 0;
-  const translate = reviewTranslator(store(), async (text) => {
+  const translate = reviewTranslator(cache, async (text) => {
     peak = Math.max(peak, ++active);
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await gate.promise;
     active--;
     return text;
   });
-  await Promise.all(
-    [1, 2, 3, 4].map((i) =>
-      translate(String(i), { ...opts, revision: String(i).repeat(64) })
-    )
+  const requests = Array.from({ length: 12 }, (_, i) =>
+    translate('ok', option(i), { viewer: String(Math.floor(i / 4)) })
   );
+  await expect(
+    translate('later', option(20), { viewer: 'new' })
+  ).rejects.toMatchObject({ retryAfter: 3 });
+  expect(cache.get).toHaveBeenCalledTimes(12);
+  await vi.waitFor(() => expect(active).toBe(2));
+  gate.resolve();
+  expect(await Promise.all(requests)).toEqual(Array(12).fill('ok'));
   expect(peak).toBe(2);
+  expect(await translate('later', option(20), { viewer: 'new' })).toBe('later');
+});
+
+it('reserves room for other users and charges only cold upstream jobs to the owner of the work', async () => {
+  vi.useFakeTimers();
+  const gate = Promise.withResolvers<void>();
+  const translate = reviewTranslator(store(), async (s) => {
+    await gate.promise;
+    return s;
+  });
+  const first = Array.from({ length: 4 }, (_, i) =>
+    translate('ok', option(i), { viewer: 'one' })
+  );
+  await expect(
+    translate('later', option(4), { viewer: 'one' })
+  ).rejects.toMatchObject({ retryAfter: 3 });
+  const another = translate('another', option(40), { viewer: 'two' });
+  gate.resolve();
+  await Promise.all([...first, another]);
+  for (let i = 4; i < 24; i++)
+    await translate('ok', option(i), { viewer: 'one' });
+  await expect(
+    translate('ok', option(24), { viewer: 'one' })
+  ).rejects.toMatchObject({ retryAfter: 60 });
+  expect(await translate('ok', option(0), { viewer: 'one' })).toBe('ok');
+  expect(await translate('ok', option(24), { viewer: 'two' })).toBe('ok');
+  vi.advanceTimersByTime(60001);
+  expect(await translate('ok', option(99), { viewer: 'one' })).toBe('ok');
+});
+
+it('removes abandoned queued work and aborts active work only after its last subscriber leaves', async () => {
+  const cache = store(),
+    signals = new Map<string, AbortSignal>(),
+    releases = new Map<string, () => void>();
+  const translate = reviewTranslator(cache, async (text, _to, signal) => {
+    signals.set(text, signal);
+    return new Promise<string>((resolve, reject) => {
+      releases.set(text, () => resolve(text));
+      signal.addEventListener('abort', () => reject(signal.reason), {
+        once: true,
+      });
+    });
+  });
+  const a = new AbortController(),
+    b = new AbortController(),
+    c = new AbortController();
+  const first = translate('shared', opts, { viewer: 'a', signal: a.signal });
+  const second = translate('shared', opts, { viewer: 'b', signal: b.signal });
+  const active = translate('active', option(1));
+  const queued = translate('queued', option(2), {
+    viewer: 'c',
+    signal: c.signal,
+  });
+  await vi.waitFor(() => expect(signals.size).toBe(2));
+  a.abort();
+  await expect(first).rejects.toMatchObject({ name: 'AbortError' });
+  expect(signals.get('shared')!.aborted).toBe(false);
+  c.abort();
+  await expect(queued).rejects.toMatchObject({ name: 'AbortError' });
+  b.abort();
+  await expect(second).rejects.toMatchObject({ name: 'AbortError' });
+  expect(signals.get('shared')!.aborted).toBe(true);
+  releases.get('active')!();
+  expect(await active).toBe('active');
+  expect(cache.set).toHaveBeenCalledTimes(1);
+  expect(signals.has('queued')).toBe(false);
+});
+
+it('applies a single deadline across chunks and never publishes partial output', async () => {
+  vi.useFakeTimers();
+  const cache = store();
+  const provider = vi.fn(
+    (part: string, _to: string, signal: AbortSignal) =>
+      new Promise<string>((resolve, reject) => {
+        const timer = setTimeout(() => resolve(part), 5500);
+        signal.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(timer);
+            reject(signal.reason);
+          },
+          { once: true }
+        );
+      })
+  );
+  const translate = reviewTranslator(cache, provider);
+  const result = translate('x'.repeat(12000), {
+    ...opts,
+    preview: false,
+  }).catch((e: unknown) => e);
+  await vi.advanceTimersByTimeAsync(15000);
+  expect(reviewTranslationRetryAfter(await result)).toBe(3);
+  expect(provider).toHaveBeenCalledTimes(3);
+  expect(provider.mock.calls[2]![2].aborted).toBe(true);
+  expect(cache.set).not.toHaveBeenCalled();
+  provider.mockResolvedValueOnce('new');
+  expect(await translate('new', option(3))).toBe('new');
+});
+
+it('never saves blank or oversized responses, or a stale provider result after cancellation', async () => {
+  const cache = store(),
+    provider = vi.fn(async (s: string) => s),
+    translate = reviewTranslator(cache, provider);
+  for (const response of ['  ', 'x'.repeat(96001)]) {
+    provider.mockResolvedValueOnce(response);
+    await expect(translate('valid', opts)).rejects.toThrow(
+      'Translation unavailable'
+    );
+  }
+  const gate = Promise.withResolvers<string>(),
+    controller = new AbortController();
+  provider.mockImplementationOnce(() => gate.promise);
+  const stale = translate('valid', opts, {
+    viewer: 'a',
+    signal: controller.signal,
+  });
+  await vi.waitFor(() => expect(provider).toHaveBeenCalledTimes(3));
+  controller.abort();
+  await expect(stale).rejects.toMatchObject({ name: 'AbortError' });
+  gate.resolve('obsolete');
+  await new Promise((r) => setImmediate(r));
+  expect(cache.set).not.toHaveBeenCalled();
+  expect(await translate('valid', opts)).toBe('valid');
+});
+
+it('backs off on a provider outage without suppressing known translations', async () => {
+  vi.useFakeTimers();
+  const cache = store(),
+    provider = vi.fn(async (s: string) => s);
+  const translate = reviewTranslator(cache, provider);
+  expect(await translate('old', option(1))).toBe('old');
+  provider.mockRejectedValueOnce(
+    Object.assign(Error('unavailable'), { status: 503 })
+  );
+  await expect(translate('new', option(2))).rejects.toMatchObject({
+    retryAfter: 3,
+  });
+  await expect(translate('next', option(3))).rejects.toMatchObject({
+    retryAfter: 3,
+  });
+  expect(await translate('old', option(1))).toBe('old');
+  expect(provider).toHaveBeenCalledTimes(2);
+  vi.advanceTimersByTime(3000);
+  expect(await translate('next', option(3))).toBe('next');
 });
