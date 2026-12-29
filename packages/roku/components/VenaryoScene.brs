@@ -472,7 +472,7 @@ sub receiveList(v as dynamic)
                 if deviceLabel = "" then deviceLabel = txt(dev.client)
                 if deviceLabel = "" then deviceLabel = "Dispositivo"
                 if dev.current = true then deviceLabel += "  •  Esta sessão"
-                rows.push(actionRow("noop",deviceLabel,txt(dev.lastUsedAt)))
+                rows.push(actionRow("noop",deviceLabel,lastUsedLabel(dev.lastUsedAt)))
             end if
         end for
     else if s.mode = "titles" and record(v) and arrayOf(v.Items)

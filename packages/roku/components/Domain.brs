@@ -143,3 +143,26 @@ function needsBrowserGrant(base as string, uri as string) as boolean
     ' session. Do not try them anonymously or send an API token to a CDN.
     return CreateObject("roRegex","^/af/(master/[0-9a-f]{32}\.m3u8|r/[0-9a-f]{32}\.(m3u8|mp4|m4s))$", "").isMatch(path)
 end function
+
+
+' Session API timestamps are Unix milliseconds; display in the TV's timezone.
+function lastUsedLabel(value as dynamic) as string
+    epochMs = samplePosition(value)
+    ' Keep dates in the 32-bit FromSeconds range supported by older Roku OS.
+    if epochMs <= 0 or epochMs >= 2147483648000# then return "Último acesso não informado"
+    dt = CreateObject("roDateTime")
+    epochSec% = epochMs / 1000#
+    dt.fromSeconds(epochSec%)
+    dt.toLocalTime()
+    day = sessionTwoDigits(dt.getDayOfMonth())
+    month = sessionTwoDigits(dt.getMonth())
+    year = dt.getYear().toStr()
+    hours = sessionTwoDigits(dt.getHours())
+    minutes = sessionTwoDigits(dt.getMinutes())
+    return "Último acesso: " + day + "/" + month + "/" + year + " às " + hours + ":" + minutes
+end function
+
+function sessionTwoDigits(value as integer) as string
+    if value < 10 then return "0" + value.toStr()
+    return value.toStr()
+end function

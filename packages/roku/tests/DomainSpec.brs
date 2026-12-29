@@ -53,5 +53,8 @@ sub Main()
     check(samplePosition(0) = 0 and samplePosition(9.5) = 9.5,"valid zero and fractional positions")
     check(videoIdleTick("buffering",invalid,invalid,0) = 1,"absent startup sample keeps timeout")
     check(videoIdleTick("playing",invalid,34,1,true) = 0,"opaque live timeline is not a stall")
+    check(lastUsedLabel(-1) = "Último acesso não informado" and lastUsedLabel("2026-12-29") = "Último acesso não informado","malformed timestamps")
+    check(lastUsedLabel(2147483648000#) = "Último acesso não informado","timestamps outside legacy safe range")
+    check(lastUsedLabel(1798506300000#) = "Último acesso: 28/12/2026 às 22:05","TV timezone crosses calendar day during formatting")
     print "VENARYO_ROKU_FIXTURES_OK"
 end sub

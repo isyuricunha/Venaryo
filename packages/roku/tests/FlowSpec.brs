@@ -62,6 +62,11 @@ sub Main()
     m.screen = {kind:"list",mode:"profiles",title:"Perfis",paged:false,offset:0,index:0}
     receiveList([{user:{Id:"b",Name:"Família"},needs:"pin"}])
     expect(m.rows[0].key = "profile" and m.rows[0].profile.needs = "pin","PIN challenge preserved")
+    m.screen = {kind:"list",mode:"sessions",title:"Dispositivos",paged:false,offset:0,index:0}
+    realSessions = parseJson("{""total"":2,""sessions"":[{""device"":""Roku Ultra"",""current"":true,""lastUsedAt"":1798524300123},{""client"":""Desktop"",""current"":false,""lastUsedAt"":null}]}")
+    receiveList(realSessions)
+    expect(m.rows[0].title = "Roku Ultra  •  Esta sessão" and m.rows[0].detail = "Último acesso: 29/12/2026 às 03:05","numeric epoch milliseconds displayed in TV time and PT-BR format")
+    expect(m.rows[1].title = "Desktop" and m.rows[1].detail = "Último acesso não informado","missing date displayed explicitly")
     m.screen = {kind:"quick",index:0}
     received(payloadEvent({seq:m.seq,op:"initCode",status:200,value:{Code:"123456",Secret:"opaque-secret"}}))
     expect(m.codeSecret = "opaque-secret" and instr(1,m.heading.text,"123456") > 0,"public code, private polling secret")
