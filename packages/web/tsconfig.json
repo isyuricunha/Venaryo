@@ -14,5 +14,11 @@
       "@/*": ["./src/*"]
     }
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx", "rsbuild.config.ts", "licenses-plugin.ts"]
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "rsbuild.config.ts",
+    "licenses-plugin.ts",
+    "licenses-plugin.test.ts"
+  ]
 }

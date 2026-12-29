@@ -71,6 +71,75 @@ function urlOf(json: PackageJson): string | undefined {
   return url?.startsWith('https://') ? url : undefined;
 }
 
+// Compare code units rather than depending on the build runner's locale or ICU.
+const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * Collect notices independently of module discovery order and installation path.
+ * Multiple copies with identical metadata may have different notice files; keep
+ * their union. Variants with different metadata are separate library records.
+ */
+export function buildLicenseManifest(
+  roots: Iterable<string>,
+  served: readonly string[] = []
+): { texts: string[]; libraries: Library[] } {
+  const servedRoots = new Set(served);
+  const discovered = new Set([...servedRoots, ...roots]);
+  const libraries = new Map<
+    string,
+    { metadata: Omit<Library, 'texts'>; texts: Set<string> }
+  >();
+  const allTexts = new Set<string>();
+
+  for (const root of discovered) {
+    let json: PackageJson;
+    try {
+      json = JSON.parse(readFileSync(`${root}/package.json`, 'utf8'));
+    } catch {
+      continue;
+    }
+    if (!json.name) continue;
+    const metadata = {
+      name: json.name,
+      version: json.version,
+      licence: licenceOf(json),
+      url: urlOf(json),
+    };
+    const key = JSON.stringify(metadata);
+    let library = libraries.get(key);
+    if (!library) {
+      library = { metadata, texts: new Set() };
+      libraries.set(key, library);
+    }
+    for (const file of licenceFiles(root, servedRoots.has(root))) {
+      const text = readFileSync(`${root}/${file}`, 'utf8').trim();
+      library.texts.add(text);
+      allTexts.add(text);
+    }
+  }
+
+  // IDs are assigned only after collecting the complete set, so parallel
+  // module discovery cannot change the content hash or references to this asset.
+  const texts = [...allTexts].sort(compare);
+  const ids = new Map(texts.map((text, id) => [text, id]));
+  return {
+    texts,
+    libraries: [...libraries.entries()]
+      .sort(
+        ([aKey, a], [bKey, b]) =>
+          compare(a.metadata.name, b.metadata.name) ||
+          compare(a.metadata.version ?? '', b.metadata.version ?? '') ||
+          compare(aKey, bKey)
+      )
+      .map(([, library]) => ({
+        ...library.metadata,
+        texts: [...library.texts]
+          .map((text) => ids.get(text)!)
+          .sort((a, b) => a - b),
+      })),
+  };
+}
+
 /**
  * Lists the npm packages the bundle holds code from, and the `served` package roots the app
  * copies out as files, with their licence texts, as `static/licenses.<hash>.json`, and points
@@ -80,44 +149,13 @@ export const pluginLicenses = (served: string[] = []): RsbuildPlugin => ({
   name: 'aiostreams:licenses',
   setup(api) {
     api.processAssets({ stage: 'additional' }, ({ compilation, sources }) => {
-      const roots = new Set<string>(served);
+      const roots = new Set<string>();
       for (const module of compilation.modules) {
         const resource = (module as { resource?: string }).resource;
         const root = resource && packageRoot(resource.split('?')[0]);
         if (root) roots.add(root);
       }
-      const texts: string[] = [];
-      const libraries = new Map<string, Library>();
-      for (const root of roots) {
-        let json: PackageJson;
-        try {
-          json = JSON.parse(readFileSync(`${root}/package.json`, 'utf8'));
-        } catch {
-          continue;
-        }
-        if (!json.name) continue;
-        const key = `${json.name}@${json.version}`;
-        if (libraries.has(key)) continue;
-        const files = licenceFiles(root, served.includes(root));
-        const ids = files.map((f) => {
-          const text = readFileSync(`${root}/${f}`, 'utf8').trim();
-          const known = texts.indexOf(text);
-          return known >= 0 ? known : texts.push(text) - 1;
-        });
-        libraries.set(key, {
-          name: json.name,
-          version: json.version,
-          licence: licenceOf(json),
-          url: urlOf(json),
-          texts: ids,
-        });
-      }
-      const list = JSON.stringify({
-        texts,
-        libraries: [...libraries.values()].sort((a, b) =>
-          a.name.localeCompare(b.name)
-        ),
-      });
+      const list = JSON.stringify(buildLicenseManifest(roots, served));
       const hash = createHash('sha256').update(list).digest('hex').slice(0, 8);
       const file = `static/licenses.${hash}.json`;
       compilation.emitAsset(file, new sources.RawSource(list));

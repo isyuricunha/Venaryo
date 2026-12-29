@@ -14,7 +14,9 @@ import { SettingsRow } from './settings-card';
 /** Rows rendered at a time, as a TV draws a few hundred slowly. */
 const PAGE = 40;
 
-const key = (l: Library) => `${l.name}@${l.version ?? ''}`;
+// Multiple copies of one version can carry distinct metadata and notices.
+const key = (l: Library) =>
+  JSON.stringify([l.name, l.version, l.licence, l.url, l.texts]);
 
 /** A commit pin would fill the line. */
 const shortVersion = (v?: string) =>
