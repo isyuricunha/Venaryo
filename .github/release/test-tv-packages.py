@@ -29,7 +29,14 @@ class Packages(unittest.TestCase):
         roku = self.root / "packages/roku"
         roku.mkdir()
         (roku / "manifest").write_text(MANIFEST)
-        for platform in tv.PLATFORMS:
+        signing = patch.object(tv.android_tv, "verify_apk", return_value="a"*64)
+        signing.start()
+        self.addCleanup(signing.stop)
+        native = self.root / "packages/android/app/build/outputs/apk/release"
+        native.mkdir(parents=True)
+        for abi in tv.android_tv.ABIS:
+            (native / f"app-{abi}-release.apk").write_bytes(abi.encode())
+        for platform in tv.NATIVE_PLATFORMS:
             path = self.root / tv.filenames(platform, V)[0]
             path.parent.mkdir(exist_ok=True)
             if platform == "webos":
@@ -75,7 +82,7 @@ class Packages(unittest.TestCase):
             names.update(uploaded.keys() - {"SHA256SUMS"})
             with self.assertRaises(FileExistsError):
                 tv.stage(p, folder, self.root)
-        self.assertEqual(names, {"venaryo-webos-0.1.0.ipk", "venaryo-tizen-0.1.0-unsigned.wgt", "venaryo-roku-0.1.0.zip"})
+        self.assertEqual(names, {"venaryo-webos-0.1.0.ipk", "venaryo-tizen-0.1.0-unsigned.wgt", "venaryo-roku-0.1.0.zip", *tv.android_tv.names(V)})
 
     def test_invalid_versions_and_raw_manifests(self):
         for bad in ["256.0.0", "0.256.0", "0.0.65536", "01.1.0", "1.2", "1.0.0-beta", "1.0.0+foo", "1.0.0\n", "1.1.٣", "v1.0.0", True]:
@@ -165,12 +172,12 @@ class Packages(unittest.TestCase):
         env = dict(GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF="refs/heads/Venaryo", GITHUB_REPOSITORY=tv.REPO,
                    GITHUB_REPOSITORY_ID="1486835197", GITHUB_SHA=sha, GITHUB_RUN_ID="22")
         counter = 0
-        def publish(ids=("33","34","35"), **overrides):
+        def publish(ids=("33","34","35","36"), **overrides):
             nonlocal counter
             counter += 1
             with patch.dict(os.environ, {**env, **overrides}), patch.object(tv, "api", api), patch.object(tv, "gh", gh):
                 tv.publish(V, folder, self.root / f"promoted-{counter}", ids, self.root)
-        def select(ids=("44","45","46"), **overrides):
+        def select(ids=("44","45","46","47"), **overrides):
             with patch.dict(os.environ, {**env, **overrides}), patch.object(tv, "api", api), patch.object(tv, "gh", gh):
                 return tv.select_artifacts(V, ids, self.root)
         def plan(changes, before="1"*40, **overrides):
@@ -178,24 +185,23 @@ class Packages(unittest.TestCase):
                 return tv.plan(before, self.root)
         return state, publish, select, plan, folder
 
-    def test_publish_one_release_four_assets_and_idempotent_no_writes(self):
+    def test_publish_one_release_seven_assets_and_idempotent_no_writes(self):
         state, publish, _, _, _ = self.fake()
         publish(GITHUB_EVENT_NAME="push")
-        self.assertEqual((len(state["writes"]), len(state["uploads"])), (3, 4))
+        self.assertEqual((len(state["writes"]), len(state["uploads"])), (3, 7))
         release = state["releases"][0]
         self.assertFalse(release["draft"])
-        self.assertEqual(set(state["uploads"]), set(state["expected"]))
-        for text in ["LG webOS", "Samsung Tizen", "Roku", "SHA256SUMS", "DUID", "unsigned", "0.1.0",
-                     "sha256sum FILENAME", "shasum -a 256 FILENAME", "Get-FileHash -Algorithm SHA256 FILENAME",
-                     "matching line", "If you downloaded all three packages"]:
+        self.assertEqual(set(state["uploads"]), set(state["expected"]) - {"SHA256SUMS"})
+        for text in ["LG webOS", "Samsung Tizen", "Roku", "DUID", "unsigned", "0.1.0", "Android TV", "Fire OS", "Universal", "ARM64", "ARMv7"]:
             self.assertIn(text, release["body"])
+        self.assertNotIn("SHA256SUMS", release["body"])
         publish()
-        self.assertEqual((len(state["writes"]), len(state["uploads"])), (3, 4))
+        self.assertEqual((len(state["writes"]), len(state["uploads"])), (3, 7))
 
     def test_retry_uses_original_group_ids_and_reserved_hash(self):
         state, publish, select, _, _ = self.fake()
-        self.assertEqual(select(), ("44","45","46"))
-        for bad in [("", "1", "2"), ("1","1","2"), ("0","1","2"), ("1,2","3","4"), ("a","1","2")]:
+        self.assertEqual(select(), ("44","45","46","47"))
+        for bad in [("", "1", "2", "3"), ("1","1","2","3"), ("0","1","2","3"), ("1,2","3","4","5"), ("a","1","2","3"), ("1","2","3")]:
             with self.assertRaises(ValueError):
                 select(bad)
         self.assertEqual(state["writes"], [])
@@ -204,20 +210,20 @@ class Packages(unittest.TestCase):
         release["draft"] = True
         release["assets"] = []
         count = len(state["writes"])
-        self.assertEqual(select(), ("33","34","35"))
-        self.assertEqual(select(GITHUB_RUN_ID="555"), ("44","45","46"))
+        self.assertEqual(select(), ("33","34","35","36"))
+        self.assertEqual(select(GITHUB_RUN_ID="555"), ("44","45","46","47"))
         with self.assertRaisesRegex(ValueError, "original artifact set"):
-            publish(ids=("44","45","46"))
+            publish(ids=("44","45","46","47"))
         self.assertEqual(len(state["writes"]), count)
         saved = release["body"]
         release["body"] = saved.replace(tv.package_marker(state["expected"]), "<!-- venaryo-tv-packages:sha256:" + "0"*64 + " -->")
         with self.assertRaisesRegex(ValueError, "original package checksums"):
-            publish(ids=("44","45","46"), GITHUB_RUN_ID="555")
+            publish(ids=("44","45","46","47"), GITHUB_RUN_ID="555")
         self.assertEqual(len(state["writes"]), count)
         release["body"] = saved
-        publish(ids=("44","45","46"), GITHUB_RUN_ID="555")
+        publish(ids=("44","45","46","47"), GITHUB_RUN_ID="555")
         self.assertFalse(release["draft"])
-        self.assertEqual(select(), ("33","34","35"))
+        self.assertEqual(select(), ("33","34","35","36"))
 
     def test_ancestry_collision_and_wrong_workflow(self):
         state, publish, _, _, _ = self.fake()
@@ -245,7 +251,7 @@ class Packages(unittest.TestCase):
         missing = folder / "roku"
         moved = self.root / "reserved-roku"
         missing.rename(moved)
-        with self.assertRaisesRegex(ValueError, "three TV platforms"):
+        with self.assertRaisesRegex(ValueError, "four TV platforms"):
             publish()
         self.assertFalse(state["writes"])
         moved.rename(missing)
@@ -264,6 +270,37 @@ class Packages(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Duplicate"):
             publish()
         self.assertEqual(len(state["writes"]), count)
+
+    def test_signer_continuity_and_previous_manifest_checksum(self):
+        import hashlib
+        state, publish, _, _, folder = self.fake()
+        publish()
+        previous = state["releases"][0]
+        old = (folder / "android-tv" / tv.android_tv.FEED).read_bytes()
+        destination = self.root / "next"
+        destination.mkdir()
+        v = "0.1.1"
+        feed = json.loads(old)
+        feed["version"] = v
+        feed["versionCode"] = tv.android_tv.version_code(v)
+        for abi, entry in feed["apks"].items():
+            entry["name"] = tv.android_tv.filename(abi, v)
+        path = destination / tv.android_tv.FEED
+        path.write_text(json.dumps(feed))
+        releases = {tv.semver(V): previous}
+        with patch.object(tv.subprocess, "check_output", return_value=old):
+            tv.validate_signer_continuity(v, releases, destination)
+        with patch.object(tv.subprocess, "check_output", return_value=old + b" "):
+            with self.assertRaisesRegex(ValueError, "checksum"):
+                tv.validate_signer_continuity(v, releases, destination)
+        feed["signerSha256"] = "b"*64
+        path.write_text(json.dumps(feed))
+        with patch.object(tv.subprocess, "check_output", return_value=old):
+            with self.assertRaisesRegex(ValueError, "continuity"):
+                tv.validate_signer_continuity(v, releases, destination)
+        previous["assets"] = [asset for asset in previous["assets"] if asset["name"] != tv.android_tv.FEED]
+        with self.assertRaisesRegex(ValueError, "lost its feed"):
+            tv.validate_signer_continuity(v, releases, destination)
 
     def test_plan_initial_and_low_risk_push_no_release(self):
         state, _, _, plan, _ = self.fake()
@@ -295,6 +332,10 @@ class Packages(unittest.TestCase):
         publish()
         old_sha = self.sha
         old_release = state["releases"][0]
+        old_release["body"] = old_release["body"].replace("33,34,35,36", "33,34,35")
+        old_release["assets"] = [asset for asset in old_release["assets"]
+                                 if asset["name"] not in tv.android_tv.names(V)]
+        self.assertEqual(tv.artifact_marker(old_release), ("22", ("33", "34", "35")))
         def commit(name):
             subprocess.run(["git", "-C", self.root, "-c", "user.name=Test", "-c", "user.email=t@example.invalid",
                             "commit", "--allow-empty", "-qm", name], check=True)

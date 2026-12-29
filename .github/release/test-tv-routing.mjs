@@ -20,9 +20,17 @@ const workflow = (name) => load(read('../workflows/' + name + '.yml'));
 const [check, build, release] = ['check', 'build', 'release'].map((n) =>
   workflow('smart-tv-' + n)
 );
-const products = ['webos', 'tizen', 'roku', 'server', 'desktop', 'android'];
-const tv = products.slice(0, 3);
-const allWeb = ['webos', 'tizen', 'server', 'desktop', 'android'];
+const products = [
+  'webos',
+  'tizen',
+  'roku',
+  'android-tv',
+  'server',
+  'desktop',
+  'android',
+];
+const tv = products.slice(0, 4);
+const allWeb = ['webos', 'tizen', 'android-tv', 'server', 'desktop', 'android'];
 let cases = 0;
 function ownership(file, expected) {
   assert.deepEqual(
@@ -78,7 +86,24 @@ ownership('packages/web/src/lib/hosts/webos/service.test.ts', ['webos']);
 ownership('demo/package-lock.json', ['webos', 'tizen']);
 ownership('packages/server/src/main.ts', ['server']);
 ownership('packages/desktop/app/src/main.rs', ['desktop']);
-ownership('packages/android/app/src/main/AndroidManifest.xml', ['android']);
+ownership('packages/android/app/src/main/AndroidManifest.xml', [
+  'android-tv',
+  'android',
+]);
+ownership('packages/android/app/src/tv/AndroidManifest.xml', ['android-tv']);
+ownership('packages/android/app/src/testTv/kotlin/Test.kt', ['android-tv']);
+ownership(
+  'packages/android/app/src/main/kotlin/io/github/viren070/aiostreams/TvUpdateFeed.kt',
+  ['android-tv']
+);
+assert.equal(
+  owns('tv-release', 'packages/android/app/src/tv/AndroidManifest.xml'),
+  true
+);
+assert.equal(
+  owns('tv-release', 'packages/android/app/src/testTv/kotlin/Test.kt'),
+  false
+);
 
 const cwd = mkdtempSync(path.join(tmpdir(), 'venaryo-tv-routing-'));
 const env = {
@@ -214,7 +239,7 @@ assert.deepEqual(
 );
 for (const platform of tv) {
   const key = platform + '-artifact-id';
-  const job = platform === 'roku' ? 'roku' : 'smart-tv';
+  const job = ['roku', 'android-tv'].includes(platform) ? platform : 'smart-tv';
   const upload = uploads.find((s) => s.id === platform + '-artifact');
   assert.equal(
     build.on.workflow_call.outputs[key].value,
@@ -260,11 +285,28 @@ assert.equal(release.concurrency.queue, 'max');
 assert.match(release.jobs.plan.if, /github\.repository_id == '1486835197'/);
 assert.match(release.jobs.plan.if, /github\.ref == 'refs\/heads\/Venaryo'/);
 assert.equal(release.jobs.build.needs, 'plan');
+assert.deepEqual(
+  Object.keys(release.jobs.build.secrets).sort(),
+  [
+    'ANDROID_KEYSTORE_BASE64',
+    'ANDROID_KEYSTORE_PASSWORD',
+    'ANDROID_KEY_ALIAS',
+    'ANDROID_KEY_PASSWORD',
+  ].sort()
+);
+for (const [name, value] of Object.entries(release.jobs.build.secrets))
+  assert.equal(value, '$' + '{{ secrets.' + name + ' }}');
+assert.equal(check.jobs.build.secrets, undefined);
+assert.equal(
+  uploads.find((s) => s.id === 'android-tv-artifact').if,
+  "inputs.version != ''"
+);
 assert.equal(release.jobs.build.uses, check.jobs.build.uses);
 assert.deepEqual(release.jobs.build.with, {
   webos: true,
   tizen: true,
   roku: true,
+  'android-tv': true,
   version: '$' + '{{ needs.plan.outputs.version }}',
 });
 assert.deepEqual(release.jobs.publish.needs, ['plan', 'build']);
@@ -275,7 +317,7 @@ assert.equal(release.jobs.plan.permissions, undefined);
 const downloads = release.jobs.publish.steps.filter((s) =>
   s.uses?.startsWith('actions/download-artifact@')
 );
-assert.equal(downloads.length, 3);
+assert.equal(downloads.length, 4);
 const immutable = release.jobs.publish.steps.find((s) => s.id === 'immutable');
 assert.ok(immutable.run.includes('tv-packages.py select-artifacts'));
 for (const platform of tv) {
@@ -291,11 +333,13 @@ for (const platform of tv) {
   assert.equal(download.with['run-id'], undefined);
   assert.equal(download.with['github-token'], undefined);
   assert.equal(
-    immutable.env[platform.toUpperCase() + '_ID'],
+    immutable.env[platform.toUpperCase().replaceAll('-', '_') + '_ID'],
     '$' + '{{ needs.build.outputs.' + platform + '-artifact-id }}'
   );
   assert.equal(
-    release.jobs.publish.steps.at(-1).env[platform.toUpperCase() + '_ID'],
+    release.jobs.publish.steps.at(-1).env[
+      platform.toUpperCase().replaceAll('-', '_') + '_ID'
+    ],
     '$' + '{{ steps.immutable.outputs.' + platform + ' }}'
   );
 }
@@ -321,7 +365,7 @@ for (const file of [
   'packages/web/scripts/smart-tv-signin.mjs',
   'packages/smart-tv/web-app.lock',
   'packages/server/src/main.ts',
-  'packages/android/app/src/main/AndroidManifest.xml',
+  'packages/android/app/src/test/kotlin/Test.kt',
   '.github/workflows/smart-tv-release.yml',
   'packages/docs/content/docs/apps/smart-tv.mdx',
 ])

@@ -29,7 +29,7 @@ def row(num, tag, names=(), body="Release notes", date="2026-12-29T01:00:00Z"):
 def pages():
     desktop = snapshot.installer_names("desktop","0.1.22")
     android = snapshot.installer_names("android","0.1.38")
-    tv = snapshot.installer_names("tv","1.0.0")
+    tv = snapshot.installer_names("tv","1.0.0") + ["SHA256SUMS"]
     # Out-of-order page dates and higher draft/pre-release versions must
     # not win. The authenticated current update feeds have no history entry.
     return [[
@@ -90,6 +90,22 @@ class Catalog(unittest.TestCase):
             p=pages(); mutation(p)
             with self.subTest(mutation=mutation), self.assertRaises(ValueError):
                 snapshot.catalog(p)
+
+    def test_new_tv_release_requires_all_three_apks_and_feed(self):
+        version = "1.0.1"
+        names = snapshot.installer_names("tv", version) + [
+            f"venaryo-android-tv-{abi}-{version}.apk" for abi in ("arm64-v8a", "armeabi-v7a", "universal")
+        ] + ["android-tv-update.json"]
+        raw = pages()
+        raw[1].append(row(16, "venaryo-tv-v1.0.1", names))
+        current = snapshot.catalog(raw)["latest"]["tv"]
+        self.assertEqual(current["version"], version)
+        self.assertEqual(set(current["assets"]), set(names))
+        for name in names:
+            invalid = copy.deepcopy(raw)
+            invalid[1][-1]["assets"] = [a for a in invalid[1][-1]["assets"] if a["name"] != name]
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                snapshot.catalog(invalid)
 
     def test_stamp_ignores_concurrent_index_and_tracks_real_changes(self):
         raw=pages()

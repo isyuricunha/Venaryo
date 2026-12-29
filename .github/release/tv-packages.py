@@ -13,10 +13,12 @@ import tarfile
 from pathlib import Path
 from xml.etree import ElementTree
 from zipfile import ZipFile
+import android_tv
 
 ROOT = Path(__file__).resolve().parents[2]
 REPO = "isyuricunha/Venaryo"
-PLATFORMS = ("webos", "tizen", "roku")
+NATIVE_PLATFORMS = ("webos", "tizen", "roku")
+PLATFORMS = (*NATIVE_PLATFORMS, "android-tv")
 LABELS = {"webos": "LG webOS", "tizen": "Samsung Tizen", "roku": "Roku"}
 GUIDES = {"webos": "lg-tvs", "tizen": "samsung-tvs", "roku": "roku"}
 
@@ -32,6 +34,7 @@ def semver(value):
     version = tuple(map(int, value.split(".")))
     require(all(n <= max_n for n, max_n in zip(version, (255, 255, 65535))),
             "TV version exceeds the common LG/Samsung/Roku version limits")
+    android_tv.version_code(value)
     return version
 
 
@@ -122,6 +125,8 @@ def digest(file):
 
 
 def assets(platform, version, directory):
+    if platform == 'android-tv':
+        return android_tv.verify_assets(version, directory)
     name = filenames(platform, version)[1]
     require(not directory.is_symlink() and {f.name for f in directory.iterdir()} == {name, "SHA256SUMS"},
             "Expected exactly the selected native package and SHA256SUMS")
@@ -134,6 +139,9 @@ def assets(platform, version, directory):
 
 def stage(platform, directory, root=ROOT):
     version = source_version(platform, root)
+    if platform == 'android-tv':
+        android_tv.stage(version, root / 'packages/android/app/build/outputs/apk/release', directory)
+        return assets(platform, version, directory)
     source, name = filenames(platform, version)
     source = root / source
     verify_binary(platform, version, source)
@@ -299,7 +307,7 @@ def id_value(value):
 
 
 def group_ids(ids):
-    require(len(ids) == len(PLATFORMS), "Expected three immutable TV artifact IDs")
+    require(len(ids) == len(PLATFORMS), "Expected four immutable TV artifact IDs")
     selected = tuple(id_value(value) for value in ids)
     require(len(set(selected)) == len(PLATFORMS), "Duplicate artifact ID across TV packages")
     return selected
@@ -317,11 +325,15 @@ def identity(release, version, sha):
 
 
 def artifact_marker(release):
-    matches = re.findall(r"<!-- venaryo-tv-artifacts:([1-9][0-9]*):([1-9][0-9]*),([1-9][0-9]*),([1-9][0-9]*) -->",
+    matches = re.findall(r"<!-- venaryo-tv-artifacts:([1-9][0-9]*):([1-9][0-9]*(?:,[1-9][0-9]*){2,3}) -->",
                          release.get("body") or "")
     require(len(matches) == 1, "Missing or ambiguous grouped immutable artifact provenance")
-    run, *ids = matches[0]
-    return run, group_ids(ids)
+    run, csv = matches[0]
+    ids = tuple(csv.split(','))
+    # Legacy immutable 0.1.0 and 1.0.0 predate Android TV.
+    require(len(ids) in {3, len(PLATFORMS)} and len(set(ids)) == len(ids),
+            'Invalid grouped immutable artifact provenance')
+    return run, ids
 
 
 def package_marker(expected):
@@ -330,36 +342,37 @@ def package_marker(expected):
 
 def group_assets(version, directory, destination):
     require(set(p.name for p in directory.iterdir()) == set(PLATFORMS) and not directory.is_symlink(),
-            "Expected one artifact directory for each of the three TV platforms")
+            "Expected one artifact directory for each of the four TV platforms")
     destination.mkdir(parents=True, exist_ok=False)
     lines = []
     for platform in PLATFORMS:
         folder = directory / platform
         expected = assets(platform, version, folder)
-        name = filenames(platform, version)[1]
-        package = destination / name
-        shutil.copyfile(folder / name, package)
-        require(("sha256:" + digest(package), package.stat().st_size) == expected[name],
-                "Native package changed during release staging")
-        lines.append(f"{digest(package)}  {name}\n")
+        for name in expected.keys() - {"SHA256SUMS"}:
+            package = destination / name
+            shutil.copyfile(folder / name, package)
+            require(("sha256:" + digest(package), package.stat().st_size) == expected[name],
+                    "Native package changed during release staging")
+            lines.append(f"{digest(package)}  {name}\n")
     (destination / "SHA256SUMS").write_text("".join(sorted(lines)))
     return {f.name: ("sha256:" + digest(f), f.stat().st_size) for f in destination.iterdir()}
 
 
 def check_release(release, version, sha, expected, complete):
     identity(release, version, sha)
-    artifact_marker(release)
+    require(len(artifact_marker(release)[1]) == len(PLATFORMS), "Missing current Android TV provenance")
     require(re.findall(r"<!-- venaryo-tv-packages:sha256:([0-9a-f]{64}) -->", release["body"])
             == [expected["SHA256SUMS"][0].removeprefix("sha256:")],
             "Conflicting original package checksums; nothing will be overwritten")
+    public = expected.keys() - {"SHA256SUMS"}
     present = set()
     for asset in release["assets"]:
         name = asset["name"]
-        require(name not in present and name in expected and asset.get("state") == "uploaded"
+        require(name not in present and name in public and asset.get("state") == "uploaded"
                 and (asset.get("digest"), asset.get("size")) == expected[name],
                 "Conflicting or unverifiable uploaded asset; nothing will be overwritten")
         present.add(name)
-    missing = sorted(expected.keys() - present)
+    missing = sorted(public - present)
     require(not complete or not missing, "Published TV release has missing assets")
     return missing
 
@@ -375,16 +388,16 @@ def select_artifacts(version, candidates, root=ROOT):
         identity(release, version, sha)
         original_run, original_ids = artifact_marker(release)
         if original_run == run:
-            return original_ids
+            return group_ids(original_ids)
     return candidates
 
 
 def release_notes(version):
-    webos, tizen, roku = (filenames(p, version)[1] for p in PLATFORMS)
+    webos, tizen, roku = (filenames(p, version)[1] for p in NATIVE_PLATFORMS)
     download = f"https://github.com/{REPO}/releases/download/{PREFIX}{version}"
     return f"""# Venaryo TV {version}
 
-Three TV packages with one version, for developer-mode installation. These are not store submissions or certifications.
+One stable version for LG webOS, Samsung Tizen, Roku and Android-based TVs. These are not store submissions or certifications.
 
 ## LG webOS
 1. Download the IPK: [`{webos}`]({download}/{webos}).
@@ -406,17 +419,41 @@ Three TV packages with one version, for developer-mode installation. These are n
 2. Enable the TV's development mode following Roku's [official sideloading guide](https://developer.roku.com/dev/docs/developer-setup).
 3. Open the Roku's local IP address in a browser on the same network; authenticate to the Development Application Installer, upload the ZIP and install. Roku allows one sideloaded development app at a time.
 
-## Verify and sign in
-Each package uses the same version {version}. Download [`SHA256SUMS`]({download}/SHA256SUMS) and verify the file you chose:
+## Android TV / Google TV / Fire OS / TV Box
+1. Download the correct TV APK (separate from Venaryo Mobile):
+   - [Universal, both ARM architectures]({download}/{android_tv.filename("universal", version)}) if you are unsure.
+   - [ARM64 (64-bit Android OS)]({download}/{android_tv.filename("arm64-v8a", version)}).
+   - [ARMv7 (32-bit Android OS)]({download}/{android_tv.filename("armeabi-v7a", version)}).
+2. Transfer it to the device and enable installation from unknown sources for the installer you use, then install the APK. On Fire OS, use the applicable [developer options / ADB guide](https://developer.amazon.com/docs/fire-tv/connecting-adb-to-device.html).
+3. Open Venaryo TV from the launcher. Updates use this grouped stable TV release family. Android-based Fire OS only; Vega OS is not supported.
 
-- Linux: `sha256sum FILENAME`
-- macOS: `shasum -a 256 FILENAME`
-- Windows PowerShell: `Get-FileHash -Algorithm SHA256 FILENAME`
-
-Replace FILENAME with your downloaded package's name and compare its hash with the matching line in SHA256SUMS. If you downloaded all three packages, you can check them together with `sha256sum -c SHA256SUMS` or `shasum -a 256 -c SHA256SUMS`.
+## Sign in
+Each app uses the same stable version {version}.
 
 Use your own Venaryo server and account. Read the [complete installation and compatibility guide](https://isyuricunha.github.io/Venaryo/docs/apps/smart-tv/). Physical TV certification and store approval are not claimed.
 """
+
+
+def validate_signer_continuity(version, releases, directory):
+    current = android_tv.validate_manifest(json.loads((directory / android_tv.FEED).read_text()), version)
+    previous = sorted(((key, value) for key, value in releases.items()
+                       if key < semver(version) and not value["draft"]), reverse=True)
+    for key, release in previous:
+        found = [asset for asset in release["assets"] if asset["name"] == android_tv.FEED]
+        if not found:
+            require(len(artifact_marker(release)[1]) == 3, "Prior Android TV release lost its feed")
+            continue  # Genuine historical three-platform release
+        require(len(found) == 1 and found[0]["state"] == "uploaded" and
+                type(found[0]["size"]) is int and 0 < found[0]["size"] <= 16384,
+                "Invalid prior Android TV feed asset")
+        raw = subprocess.check_output(["gh", "release", "download", release["tag_name"],
+                                       "--repo", REPO, "--pattern", android_tv.FEED, "--output", "-"], timeout=90)
+        require(("sha256:" + hashlib.sha256(raw).hexdigest(), len(raw)) ==
+                (found[0].get("digest"), found[0]["size"]), "Prior Android TV feed checksum mismatch")
+        old = android_tv.validate_manifest(json.loads(raw), text_version(key))
+        require(old["signerSha256"] == current["signerSha256"] and old["versionCode"] < current["versionCode"],
+                "Android TV signing certificate or versionCode continuity failed")
+        return
 
 
 def publish(version, directory, destination, ids, root=ROOT):
@@ -425,6 +462,7 @@ def publish(version, directory, destination, ids, root=ROOT):
     require(chosen == version, "Allocated version changed after building")
     key = semver(version)
     expected = group_assets(version, directory, destination)
+    validate_signer_continuity(version, releases, destination)
     run = id_value(os.getenv("GITHUB_RUN_ID"))
     ids = group_ids(ids)
     tag = PREFIX + version
@@ -468,19 +506,22 @@ def main():
         if action == "stage":
             command.add_argument("directory", type=Path)
     sub.add_parser("plan").add_argument("before")
+    sub.add_parser("version-code").add_argument("version")
     select = sub.add_parser("select-artifacts")
     select.add_argument("version")
-    select.add_argument("ids", nargs=3)
+    select.add_argument("ids", nargs=len(PLATFORMS))
     pub = sub.add_parser("publish")
     pub.add_argument("version")
     pub.add_argument("directory", type=Path)
     pub.add_argument("destination", type=Path)
-    pub.add_argument("ids", nargs=3)
+    pub.add_argument("ids", nargs=len(PLATFORMS))
     args = parser.parse_args()
     if args.action == "version":
         print(source_version(args.platform, ROOT))
     elif args.action == "stage":
         stage(args.platform, args.directory)
+    elif args.action == "version-code":
+        print(android_tv.version_code(args.version))
     elif args.action == "plan":
         print(plan(args.before) or "")
     elif args.action == "select-artifacts":

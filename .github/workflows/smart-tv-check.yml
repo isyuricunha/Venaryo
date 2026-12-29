@@ -22,6 +22,7 @@ jobs:
       webos: ${{ steps.paths.outputs.webos }}
       tizen: ${{ steps.paths.outputs.tizen }}
       roku: ${{ steps.paths.outputs.roku }}
+      android-tv: ${{ steps.paths.outputs.android-tv }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -38,7 +39,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch || "$BASE" == 0000000000000000000000000000000000000000 ]]; then
-            printf '%s\n' 'webos=true' 'tizen=true' 'roku=true' >> "$GITHUB_OUTPUT"
+            printf '%s\n' 'webos=true' 'tizen=true' 'roku=true' 'android-tv=true' >> "$GITHUB_OUTPUT"
             exit 0
           fi
           [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$HEAD" =~ ^[0-9a-f]{40}$ ]]
@@ -49,7 +50,7 @@ jobs:
             [[ "$code" -eq 1 ]] || exit "$code"
             npm ci --prefix .github/release --ignore-scripts --no-audit --no-fund
           fi
-          for platform in webos tizen roku; do
+          for platform in webos tizen roku android-tv; do
             result="$(node .github/release/scope.mjs "$platform" "$BASE" "$HEAD")"
             [[ "$result" == eligible=true || "$result" == eligible=false ]]
             echo "$platform=${result#eligible=}" >> "$GITHUB_OUTPUT"
@@ -57,9 +58,10 @@ jobs:
 
   build:
     needs: scope
-    if: needs.scope.outputs.webos == 'true' || needs.scope.outputs.tizen == 'true' || needs.scope.outputs.roku == 'true'
+    if: needs.scope.outputs.webos == 'true' || needs.scope.outputs.tizen == 'true' || needs.scope.outputs.roku == 'true' || needs.scope.outputs.android-tv == 'true'
     uses: ./.github/workflows/smart-tv-build.yml
     with:
       webos: ${{ needs.scope.outputs.webos == 'true' }}
       tizen: ${{ needs.scope.outputs.tizen == 'true' }}
       roku: ${{ needs.scope.outputs.roku == 'true' }}
+      android-tv: ${{ needs.scope.outputs.android-tv == 'true' }}

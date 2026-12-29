@@ -48,7 +48,7 @@ def installer_names(product, version):
     if product == "android":
         return [f"venaryo-android-{arch}.apk" for arch in ("arm64-v8a", "armeabi-v7a", "x86_64")]
     return [f"venaryo-webos-{version}.ipk", f"venaryo-tizen-{version}-unsigned.wgt",
-            f"venaryo-roku-{version}.zip", "SHA256SUMS"]
+            f"venaryo-roku-{version}.zip"]
 
 
 def is_public_stable(row):
@@ -136,6 +136,17 @@ def catalog(pages):
         assets = asset_map(row)
         selected = {}
         names = installer_names(product, version)
+        if product == "tv":
+            if "SHA256SUMS" in assets:  # Historical public checksum assets remain intact.
+                names.append("SHA256SUMS")
+            # Historical grouped releases predate Android TV. Once any Android
+            # TV artifact appears all three APKs plus the feed are mandatory.
+            tv_android = [f"venaryo-android-tv-{abi}-{version}.apk"
+                          for abi in ("arm64-v8a", "armeabi-v7a", "universal")]
+            tv_android.append("android-tv-update.json")
+            if (semver(version) > (1, 0, 0) or
+                    any(name.startswith("venaryo-android-tv-") or name == "android-tv-update.json" for name in assets)):
+                names += tv_android
         feed = None
         if product in ("desktop", "android"):
             feed_tag = "venaryo-" + product

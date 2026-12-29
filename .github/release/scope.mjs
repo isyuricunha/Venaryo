@@ -28,6 +28,8 @@ const releaseInfrastructure = new Set([
   '.github/workflows/smart-tv-check.yml',
   '.github/workflows/smart-tv-release.yml',
   '.github/release/tv-packages.py',
+  '.github/release/android_tv.py',
+  '.github/release/test-android-tv.py',
   '.github/release/test-tv-packages.py',
   '.github/release/test-tv-routing.mjs',
   '.github/workflows/venaryo-engine-check.yml',
@@ -171,6 +173,32 @@ function documentationOnly(file) {
 }
 
 // Native TV packaging and the Roku client do not ship in other products.
+// Dedicated TV source sets are not part of the mobile APK. Keep shared
+// native code/build recipes classified for both products.
+function androidTvOnly(file) {
+  return (
+    /^packages\/android\/(?:app\/src\/(?:tv|testTv|androidTestTv)\/|scripts\/.*android-tv[^/]*$)/.test(
+      file
+    ) ||
+    file ===
+      'packages/android/app/src/main/kotlin/io/github/viren070/aiostreams/TvUpdateFeed.kt'
+  );
+}
+
+function androidRuntime(file) {
+  return (
+    file.startsWith('packages/android/') &&
+    !/\.mdx?$/i.test(file) &&
+    !nativeValidationOnly(file) &&
+    !/^packages\/android\/app\/src\/(?:mobile|testMobile|androidTestMobile)\//.test(
+      file
+    ) &&
+    file !== 'packages/android/web-app.lock' &&
+    file !== 'packages/android/version.txt' &&
+    !file.startsWith('packages/android/scripts/')
+  );
+}
+
 function separateTvProduct(file) {
   return /^(?:packages\/(?:smart-tv|roku)\/)/.test(file);
 }
@@ -269,12 +297,24 @@ const tvBuildInputs = new Set([
   '.github/release/scope.mjs',
   '.github/release/web-lock.mjs',
   '.github/release/tv-packages.py',
+  '.github/release/android_tv.py',
+  '.github/release/test-android-tv.py',
 ]);
 
 function tvOwns(scope, file) {
   if (tvBuildInputs.has(file)) return true;
   if (/\.mdx?$/i.test(file)) return false;
   if (scope === 'roku') return file.startsWith('packages/roku/');
+  if (scope === 'android-tv')
+    return (
+      sharedWebSource(file) ||
+      (file.startsWith('packages/android/') &&
+        ![
+          'packages/android/version.txt',
+          'packages/android/web-app.lock',
+        ].includes(file)) ||
+      file === '.github/release/android_tv.py'
+    );
   if (file.startsWith('packages/smart-tv/')) {
     if (file.startsWith('packages/smart-tv/tizen/')) return scope === 'tizen';
     if (/^packages\/smart-tv\/webos(?:-service)?\//.test(file))
@@ -318,12 +358,13 @@ function tvReleaseOwns(file) {
       !/^packages\/smart-tv\/tests\//.test(file) &&
       file !== 'packages/smart-tv/web-app.lock'
     );
-  return sharedWebSource(file);
+  return sharedWebSource(file) || androidRuntime(file);
 }
 
 export function owns(scope, file) {
   if (scope === 'tv-release') return tvReleaseOwns(file);
-  if (['webos', 'tizen', 'roku'].includes(scope)) return tvOwns(scope, file);
+  if (['webos', 'tizen', 'roku', 'android-tv'].includes(scope))
+    return tvOwns(scope, file);
   if (
     ![
       'server',
@@ -344,7 +385,8 @@ export function owns(scope, file) {
   if (
     releaseInfrastructure.has(file) ||
     documentationOnly(file) ||
-    separateTvProduct(file)
+    separateTvProduct(file) ||
+    androidTvOnly(file)
   )
     return false;
   if (
@@ -641,6 +683,7 @@ export function changed(scope, before, after, cwd) {
       'android',
       'webos',
       'tizen',
+      'android-tv',
       'tv-release',
     ].includes(scope)
   )
@@ -655,7 +698,7 @@ export function changed(scope, before, after, cwd) {
   )
     return true;
   if (
-    (scope === 'android' || scope === 'desktop') &&
+    (scope === 'android' || scope === 'desktop' || scope === 'android-tv') &&
     sharedDependencyChange(files, before, after, cwd)
   )
     return true;

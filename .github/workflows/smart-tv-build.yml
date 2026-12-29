@@ -12,11 +12,26 @@ on:
       roku:
         type: boolean
         default: false
+      android-tv:
+        type: boolean
+        default: false
       version:
         description: Shared stable release version (empty for independent checks)
         type: string
         default: ''
+    secrets:
+      ANDROID_KEYSTORE_BASE64:
+        required: false
+      ANDROID_KEYSTORE_PASSWORD:
+        required: false
+      ANDROID_KEY_ALIAS:
+        required: false
+      ANDROID_KEY_PASSWORD:
+        required: false
     outputs:
+      android-tv-artifact-id:
+        description: Immutable signed Android TV artifacts
+        value: ${{ jobs.android-tv.outputs.android-tv-artifact-id }}
       webos-artifact-id:
         description: Immutable LG webOS artifact from the successful packaging job
         value: ${{ jobs.smart-tv.outputs.webos-artifact-id }}
@@ -138,6 +153,90 @@ jobs:
           # A full rerun must not overwrite the prior attempt's immutable archive.
           name: venaryo-roku${{ github.run_attempt != 1 && format('-attempt-{0}', github.run_attempt) || '' }}
           path: tv-artifacts/roku/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  android-tv:
+    if: inputs.android-tv
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      android-tv-artifact-id: ${{ steps.android-tv-artifact.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter "@aiostreams/web..."
+      - name: Build the Android TV web payload
+        env:
+          VERSION: ${{ inputs.version }}
+          VENARYO_TV_BUILD: '1'
+          LEAVE_OUT: webgpu-player,wasm
+        run: |
+          set -euo pipefail
+          VERSION="${VERSION:-$(python3 .github/release/tv-packages.py version android-tv)}"
+          export APP_VERSION="$VERSION"
+          echo "VENARYO_TV_VERSION=$VERSION" >> "$GITHUB_ENV"
+          pnpm -F @aiostreams/web build:standalone
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+          targets: aarch64-linux-android,armv7-linux-androideabi
+      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2
+        with:
+          tool: cargo-ndk,cargo-about@0.9.3
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: packages/android/natives/rust
+          key: venaryo-android-tv
+      - name: Install pinned Android SDK, NDK and CMake
+        run: |
+          set -euo pipefail
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses >/dev/null || test "${PIPESTATUS[1]}" -eq 0
+          pinned() { sed -n "s/^$1 = \"\(.*\)\"/\1/p" packages/android/gradle/libs.versions.toml; }
+          "$sdkmanager" --install "platforms;android-37.2" "ndk;$(pinned android-ndk)" "cmake;$(pinned android-cmake)" >/dev/null
+      - name: Build and verify Android TV packages
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          export ANDROID_KEYSTORE="$RUNNER_TEMP/venaryo-tv.keystore"
+          trap 'rm -f "$ANDROID_KEYSTORE"' EXIT
+          if [[ -n "$RELEASE_VERSION" ]]; then
+            [[ -n "$KEYSTORE_BASE64" && -n "$ANDROID_KEYSTORE_PASSWORD" && -n "$ANDROID_KEY_ALIAS" && -n "$ANDROID_KEY_PASSWORD" ]]
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$ANDROID_KEYSTORE"
+          else
+            # Independent PR/check builds use an ephemeral certificate, never the release key.
+            export ANDROID_KEYSTORE_PASSWORD=validation-only ANDROID_KEY_ALIAS=validation-only ANDROID_KEY_PASSWORD=validation-only
+            keytool -genkeypair -noprompt -keystore "$ANDROID_KEYSTORE" -storepass "$ANDROID_KEYSTORE_PASSWORD" -keypass "$ANDROID_KEY_PASSWORD" -alias "$ANDROID_KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 1 -dname "CN=Venaryo TV validation only"
+          fi
+          unset KEYSTORE_BASE64
+          code="$(python3 .github/release/tv-packages.py version-code "$VENARYO_TV_VERSION")"
+          (cd packages/android && ./gradlew --no-configuration-cache :app:testDebugUnitTest :app:assembleRelease -Pvenaryo.tv=true -Paiostreams.compressLibs=true -Paiostreams.version="$VENARYO_TV_VERSION" -Paiostreams.versionCode="$code")
+          python3 -B .github/release/tv-packages.py stage android-tv tv-artifacts/android-tv
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        id: android-tv-artifact
+        if: inputs.version != ''
+        with:
+          name: venaryo-android-tv${{ github.run_attempt != 1 && format('-attempt-{0}', github.run_attempt) || '' }}
+          path: tv-artifacts/android-tv/
           if-no-files-found: error
           compression-level: 0
           retention-days: 14

@@ -35,6 +35,7 @@ jobs:
           node .github/release/test-scope.mjs
           node .github/release/test-tv-routing.mjs
           python3 -B .github/release/test-tv-packages.py
+          python3 -B .github/release/test-android-tv.py
           node .github/release/test-server-catchup.mjs
           node .github/release/test-web-lock.mjs
           node .github/release/test-core-browser-boundary.mjs

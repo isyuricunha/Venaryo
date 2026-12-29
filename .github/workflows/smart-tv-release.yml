@@ -35,6 +35,7 @@ jobs:
       - name: Verify grouped release and artifact guards
         run: |
           python3 -B .github/release/test-tv-packages.py
+          python3 -B .github/release/test-android-tv.py
           node .github/release/test-tv-routing.mjs
       - name: Select eligible TV content and one stable version
         id: plan
@@ -50,17 +51,23 @@ jobs:
     needs: plan
     if: needs.plan.outputs.version != ''
     uses: ./.github/workflows/smart-tv-build.yml
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
     with:
       webos: true
       tizen: true
       roku: true
+      android-tv: true
       version: ${{ needs.plan.outputs.version }}
 
   publish:
     needs: [plan, build]
     if: needs.plan.outputs.version != ''
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
@@ -69,20 +76,21 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - id: immutable
-        name: Select the exact three immutable archives, preserving prior run attempts
+        name: Select the exact four immutable archives, preserving prior run attempts
         env:
           VERSION: ${{ needs.plan.outputs.version }}
           WEBOS_ID: ${{ needs.build.outputs.webos-artifact-id }}
           TIZEN_ID: ${{ needs.build.outputs.tizen-artifact-id }}
           ROKU_ID: ${{ needs.build.outputs.roku-artifact-id }}
+          ANDROID_TV_ID: ${{ needs.build.outputs.android-tv-artifact-id }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          ids="$(python3 .github/release/tv-packages.py select-artifacts "$VERSION" "$WEBOS_ID" "$TIZEN_ID" "$ROKU_ID")"
-          read -r webos tizen roku <<< "$ids"
-          [[ "$webos" =~ ^[1-9][0-9]*$ && "$tizen" =~ ^[1-9][0-9]*$ && "$roku" =~ ^[1-9][0-9]*$ ]]
-          [[ "$webos" != "$tizen" && "$webos" != "$roku" && "$tizen" != "$roku" ]]
-          printf 'webos=%s\ntizen=%s\nroku=%s\n' "$webos" "$tizen" "$roku" >> "$GITHUB_OUTPUT"
+          ids="$(python3 .github/release/tv-packages.py select-artifacts "$VERSION" "$WEBOS_ID" "$TIZEN_ID" "$ROKU_ID" "$ANDROID_TV_ID")"
+          read -r webos tizen roku android_tv <<< "$ids"
+          [[ "$webos" =~ ^[1-9][0-9]*$ && "$tizen" =~ ^[1-9][0-9]*$ && "$roku" =~ ^[1-9][0-9]*$ && "$android_tv" =~ ^[1-9][0-9]*$ ]]
+          [[ "$webos" != "$tizen" && "$webos" != "$roku" && "$tizen" != "$roku" && "$webos" != "$android_tv" && "$tizen" != "$android_tv" && "$roku" != "$android_tv" ]]
+          printf 'webos=%s\ntizen=%s\nroku=%s\nandroid-tv=%s\n' "$webos" "$tizen" "$roku" "$android_tv" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           artifact-ids: ${{ steps.immutable.outputs.webos }}
@@ -98,11 +106,17 @@ jobs:
           artifact-ids: ${{ steps.immutable.outputs.roku }}
           digest-mismatch: error
           path: tv-release/roku
-      - name: Promote one stable release after all three native builds pass
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ steps.immutable.outputs.android-tv }}
+          digest-mismatch: error
+          path: tv-release/android-tv
+      - name: Promote one stable release after all native builds pass
         env:
           VERSION: ${{ needs.plan.outputs.version }}
           WEBOS_ID: ${{ steps.immutable.outputs.webos }}
           TIZEN_ID: ${{ steps.immutable.outputs.tizen }}
           ROKU_ID: ${{ steps.immutable.outputs.roku }}
+          ANDROID_TV_ID: ${{ steps.immutable.outputs.android-tv }}
           GH_TOKEN: ${{ github.token }}
-        run: python3 .github/release/tv-packages.py publish "$VERSION" tv-release tv-published "$WEBOS_ID" "$TIZEN_ID" "$ROKU_ID"
+        run: python3 .github/release/tv-packages.py publish "$VERSION" tv-release tv-published "$WEBOS_ID" "$TIZEN_ID" "$ROKU_ID" "$ANDROID_TV_ID"
