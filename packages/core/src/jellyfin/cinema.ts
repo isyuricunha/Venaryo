@@ -1,50 +1,87 @@
 import pLimit from 'p-limit';
 import { IdMappingDataset } from '../metadata/id-mappings.js';
-import type { ReleaseDate, TMDBMetadata } from '../metadata/tmdb.js';
+import type { TMDBMetadata } from '../metadata/tmdb.js';
 import { Cache } from '../utils/cache.js';
 import { IdParser } from '../utils/id-parser.js';
-import { cinemaWindow } from './cinema-window.js';
+import {
+  cinemaSchedule,
+  cinemaWindow,
+  type CinemaSchedule,
+} from './cinema-window.js';
+import { releaseTime } from './release-date.js';
 
-const pool = pLimit(8);
-const cache = Cache.getInstance<string, ReleaseDate[]>(
-  'cinema-dates',
+// One batch in flight, one waiting. This optional decoration must not build
+// a minutes-long backlog when a catalog or upstream is slow.
+const batch = 8;
+const pool = pLimit(batch);
+const idPattern = /^[1-9]\d{0,8}$/;
+const schedules = Cache.getInstance<string, CinemaSchedule>(
+  'cinema-schedules',
   4096,
   'memory'
 );
-const pending = new Map<string, Promise<ReleaseDate[]>>();
+const aliases = Cache.getInstance<string, string>(
+  'cinema-aliases',
+  4096,
+  'memory'
+);
+const pendingIds = new Map<string, Promise<string | undefined>>();
+const pendingSchedules = new Map<string, Promise<CinemaSchedule | undefined>>();
 
-async function fetchDates(tmdb: TMDBMetadata, id: string) {
-  const cached = await cache.get(id);
-  if (cached) return cached;
-  let movie = Number(id);
-  if (id.startsWith('tt')) {
-    const mapped = IdMappingDataset.getInstance().resolve('movie', {
-      imdbId: id,
-    });
-    movie =
-      mapped.tmdbId ??
-      Number(await tmdb.convertToTmdbId(IdParser.parse(id, 'movie')!));
-  }
-  const dates = await tmdb.getReleaseDates(movie);
-  const released = dates.some(
-    (d) =>
-      (d.type === 4 || d.type === 5) && Date.parse(d.release_date) <= Date.now()
-  );
-  await cache.set(id, dates, released ? 7 * 86400 : 43200);
-  return dates;
+async function loadOnce<T>(
+  pending: Map<string, Promise<T | undefined>>,
+  key: string,
+  read: () => Promise<T | undefined>
+): Promise<T | undefined> {
+  const existing = pending.get(key);
+  if (existing) return existing;
+  if (pool.pendingCount >= batch) return undefined;
+  const task = pool(read).finally(() => pending.delete(key));
+  pending.set(key, task);
+  return task;
 }
 
+async function movieId(tmdb: TMDBMetadata, id: string) {
+  if (idPattern.test(id)) return id;
+  if (!/^tt\d{7,10}$/.test(id)) return undefined;
+  const mapped = IdMappingDataset.getInstance().resolve('movie', {
+    imdbId: id,
+  }).tmdbId;
+  if (mapped) return String(mapped);
+  const cached = await aliases.get(id);
+  if (cached !== undefined) return cached;
+  return loadOnce(pendingIds, id, async () => {
+    const parsed = IdParser.parse(id, 'movie');
+    if (!parsed) return undefined;
+    const canonical = await tmdb.convertToTmdbId(parsed);
+    if (!idPattern.test(canonical)) return undefined;
+    await aliases.set(id, canonical, 12 * 3600);
+    return canonical;
+  });
+}
+
+/** null: confirmed lookup, no active notice; undefined: inconclusive, retry later.
+ * JSON omits undefined entries, preserving the batch's successful siblings. */
 export async function cinemaNotice(tmdb: TMDBMetadata, id: string) {
-  let task = pending.get(id);
-  if (!task) {
-    if (pool.pendingCount >= 128) return null;
-    task = pool(() => fetchDates(tmdb, id)).finally(() => pending.delete(id));
-    pending.set(id, task);
-  }
   try {
-    return cinemaWindow(await task);
+    const key = await movieId(tmdb, id);
+    if (!key) return undefined;
+    // A warm ID and an in-flight duplicate must never queue behind unrelated
+    // titles. Both IMDb and TMDB cards consult the same canonical schedule.
+    const cached = await schedules.get(key);
+    const schedule =
+      cached ??
+      (await loadOnce(pendingSchedules, key, async () => {
+        const summary = cinemaSchedule(await tmdb.getReleaseDates(Number(key)));
+        if (!summary) return undefined;
+        const released =
+          summary.release && releaseTime(summary.release.date) <= Date.now();
+        await schedules.set(key, summary, released ? 7 * 86400 : 12 * 3600);
+        return summary;
+      }));
+    return schedule === undefined ? undefined : cinemaWindow(schedule);
   } catch {
-    // Missing mappings and unavailable metadata are not evidence of a cinema run.
-    return null;
+    // A failed provider or lookup is not proof that a title has no warning.
+    return undefined;
   }
 }

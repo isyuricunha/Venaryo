@@ -698,6 +698,7 @@ export class TMDBMetadata {
     }
     const json = await response.json();
     const data = ReleaseDatesResponseSchema.parse(json);
+    if (data.id !== tmdbId) throw new Error('TMDB returned a different movie');
     return data.results.flatMap((result) => result.release_dates);
   }
 
