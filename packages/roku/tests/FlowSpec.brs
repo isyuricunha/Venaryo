@@ -68,6 +68,45 @@ sub Main()
     expect(instr(1,m.heading.text,m.codeSecret) = 0 and m.poll.control = "start","no secret in UI")
     resetCode()
     expect(m.codeSecret = "" and m.poll.control = "stop","back/cancel ends pending pairing")
+    ' In Roku's native API Video.position is invalid before its first sample.
+    m.screen = {kind:"details",index:0,item:{Id:"m0",Name:"Fixture",Type:"Movie",UserData:{}}}
+    m.candidates = [{id:"s1",live:false},{id:"s2",live:false}]
+    m.active = 0
+    m.itemId = "m0"
+    m.started = true
+    m.bookmark = 63
+    m.playSession = "fixture-play"
+    m.device = "fixture-device"
+    m.ver = "0.1.0"
+    m.telemetry = {}
+    m.bufferTicks = 0
+    m.lastPosition = -1
+    m.top.removeChild = function(node as object) as boolean
+        return true
+    end function
+    m.video = {state:"buffering",position:invalid,unobserveField:function(field as string) as boolean
+        return true
+    end function}
+    tickVideo()
+    expect(m.bufferTicks = 1 and m.lastPosition = -1,"missing first sample starts deadline without throwing")
+    m.video.state = "playing"
+    playEvent("/Sessions/Playing")
+    expect(m.events[0].body.PositionTicks = 630000000 and m.bookmark = 63,"startup without sample retains resume position")
+    m.video.state = "paused"
+    tickVideo()
+    expect(m.bufferTicks = 0 and m.events.count() = 1,"paused without position does not recover")
+    m.video.state = "playing"
+    m.video.position = 65
+    tickVideo()
+    expect(m.bookmark = 65 and m.lastPosition = 65,"first real sample updates progress")
+    m.video.state = "buffering"
+    m.video.position = invalid
+    tickVideo()
+    tickVideo()
+    expect(m.video = invalid and m.rows[0].key = "confirmResume","second unavailable sample offers safe fallback")
+    expect(m.bookmark = 65 and m.lastPosition = 65,"stop with unavailable sample does not erase progress")
+    closePlayback(false)
+    expect(m.screen.item.UserData.PlaybackPositionTicks = 650000000,"leaving preserves actual position")
     received(payloadEvent({seq:m.seq,op:"list",status:401,value:invalid}))
     expect(m.token = "" and m.screen.kind = "login" and m.top.persist.session = "","401 clears local session")
     print "VENARYO_ROKU_FLOWS_OK"

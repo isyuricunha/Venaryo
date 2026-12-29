@@ -39,6 +39,13 @@ class PackageTests(unittest.TestCase):
             for script in ET.parse(f).getroot().findall("script"):
                 self.assertTrue((ROOT / script.attrib["uri"][5:]).is_file())
 
+    def test_remote_focus_uses_native_labellist_fields(self):
+        row = ET.parse(ROOT / "components/VenaryoScene.xml").find(".//LabelList")
+        self.assertIsNotNone(row)
+        native = {"id", "translation", "itemSize", "itemSpacing", "numRows", "color", "focusedColor", "font", "focusedFont", "focusBitmapBlendColor", "vertFocusAnimationStyle"}
+        self.assertTrue(set(row.attrib) <= native)
+        self.assertNotEqual(row.attrib["color"], row.attrib["focusedColor"])
+
     def test_brand_and_entry(self):
         props = dict(line.split("=",1) for line in (ROOT / "manifest").read_text().splitlines())
         self.assertEqual(props["title"], "Venaryo")

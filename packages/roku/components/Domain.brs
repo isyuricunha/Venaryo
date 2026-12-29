@@ -112,8 +112,19 @@ function recoveryAction(hasNext as boolean, position as double, isLive as boolea
     return "next"
 end function
 
-function videoIdleTick(state as string, position as double, previous as double, idle as integer) as integer
-    if state = "paused" or (state = "playing" and position <> previous) then return 0
+function samplePosition(value as dynamic) as double
+    t = type(value)
+    if t <> "Integer" and t <> "LongInteger" and t <> "Float" and t <> "Double" and t <> "roInt" and t <> "roDouble" and t <> "roFloat" and t <> "roLongInteger" then return -1#
+    if value < 0 then return -1#
+    return value + 0#
+end function
+
+function videoIdleTick(state as string, position as dynamic, previous as dynamic, idle as integer, live = false as boolean) as integer
+    if state = "paused" then return 0
+    currentSec = samplePosition(position)
+    if state = "playing"
+        if live or (currentSec >= 0 and currentSec <> samplePosition(previous)) then return 0
+    end if
     return idle + 1
 end function
 

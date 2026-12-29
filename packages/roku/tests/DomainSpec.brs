@@ -48,5 +48,9 @@ sub Main()
     check(videoIdleTick("playing",46,45,1) = 0,"progress clears deadline")
     check(videoIdleTick("buffering",0,0,1) = 2,"stalled startup reaches deadline")
     check(clockTime(145) = "2:25","human resume position")
+    check(samplePosition(invalid) = -1 and samplePosition("17") = -1,"unknown is distinct from position zero")
+    check(samplePosition(0) = 0 and samplePosition(9.5) = 9.5,"valid zero and fractional positions")
+    check(videoIdleTick("buffering",invalid,invalid,0) = 1,"absent startup sample keeps timeout")
+    check(videoIdleTick("playing",invalid,34,1,true) = 0,"opaque live timeline is not a stall")
     print "VENARYO_ROKU_FIXTURES_OK"
 end sub

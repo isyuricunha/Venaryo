@@ -79,22 +79,25 @@ sub videoChanged(e as object)
         recoverPlayback()
     else if state = "finished"
         closePlayback(true)
+    else if state = "stopped" and m.started
+        closePlayback(false)
     end if
 end sub
 
 sub tickVideo()
     if m.video = invalid then return
     state = m.video.state
-    currentSec = m.video.position
-    m.bufferTicks = videoIdleTick(state,currentSec,m.lastPosition,m.bufferTicks)
-    if state = "playing" and currentSec <> m.lastPosition
-        if currentSec > 0 and not m.candidates[m.active].live then m.bookmark = currentSec
+    currentSec = samplePosition(m.video.position)
+    isLive = m.candidates[m.active].live
+    m.bufferTicks = videoIdleTick(state,currentSec,m.lastPosition,m.bufferTicks,isLive)
+    if state = "playing" and currentSec >= 0 and currentSec <> m.lastPosition
+        if currentSec > 0 and not isLive then m.bookmark = currentSec
         if m.started then playEvent("/Sessions/Playing/Progress")
     else if m.bufferTicks >= 2
         recoverPlayback()
         return
     end if
-    m.lastPosition = currentSec
+    if currentSec >= 0 then m.lastPosition = currentSec
 end sub
 
 sub recoverPlayback()
@@ -113,7 +116,7 @@ end sub
 
 sub playEvent(path as string)
     if m.video = invalid or m.active < 0 then return
-    currentSec = m.video.position
+    currentSec = samplePosition(m.video.position)
     item = m.candidates[m.active]
     if item.live
         currentSec = 0
