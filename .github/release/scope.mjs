@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import {
@@ -325,6 +326,122 @@ function gitFile(cwd, sha, file) {
   });
 }
 
+// Lingui regenerates exactly these two catalogs. Other locale files, headers,
+// translator comments, flags, messages and translations remain release inputs.
+const generatedSourceCatalogs = new Set([
+  'packages/web/src/locales/en-GB.po',
+  'packages/web/src/locales/messages.pot',
+]);
+
+// Project the canonical, unfolded Lingui PO format. Treat unfamiliar syntax,
+// malformed strings, duplicate gettext keys or compiled Lingui ID collisions
+// as runtime changes rather than attempting a general-purpose PO parser.
+// The current Lingui formatter generates IDs from message + U+001F + context
+// (SHA-256, first six base64url characters). Explicit IDs retain their text.
+function sourceCatalogProjection(text) {
+  if (!text.endsWith('\n') || /[\r\0\uFEFF\uFFFD]/.test(text)) return null;
+  const [header, ...entries] = text.slice(0, -1).split('\n\n');
+  if (!entries.length) return null;
+  const headerLines = header.split('\n');
+  const quoted = (line) => {
+    if (!/^"(?:[^"\\]|\\["\\n])*"$/.test(line))
+      throw new Error('Invalid PO string');
+    return JSON.parse(line);
+  };
+  try {
+    if (headerLines[0] !== 'msgid ""' || headerLines[1] !== 'msgstr ""')
+      return null;
+    const fields = headerLines.slice(2).map(quoted);
+    if (
+      !fields.includes('X-Generator: @lingui/cli\n') ||
+      !fields.includes('Content-Type: text/plain; charset=utf-8\n') ||
+      fields.some((field) => !/^[^:\n]+: [^\n]*\n$/.test(field)) ||
+      new Set(fields.map((field) => field.split(':', 1)[0])).size !==
+        fields.length
+    )
+      return null;
+    const keys = new Set();
+    const linguiIds = new Set();
+    const projected = [];
+    for (const block of entries) {
+      const lines = block.split('\n');
+      let i = 0;
+      const comments = [];
+      while (lines[i]?.startsWith('#')) {
+        const line = lines[i++];
+        if (line.startsWith('#:')) {
+          if (
+            !/^#: src\/[A-Za-z0-9_./@()+\[\]-]+\.(?:ts|tsx)(?::[1-9][0-9]*)?$/.test(
+              line
+            )
+          )
+            return null;
+        } else {
+          if (
+            !/^#(?:[.,]? |$)/.test(line) ||
+            line !== line.trimEnd() ||
+            /^#(?:[.,]? ) /.test(line)
+          )
+            return null;
+          comments.push(line);
+        }
+      }
+      let context = '';
+      if (lines[i]?.startsWith('msgctxt '))
+        context = quoted(lines[i++].slice(8));
+      if (
+        lines.length - i !== 2 ||
+        !lines[i].startsWith('msgid ') ||
+        !lines[i + 1].startsWith('msgstr ')
+      )
+        return null;
+      const message = quoted(lines[i].slice(6));
+      quoted(lines[i + 1].slice(7));
+      if (!message || message.includes('\0') || context.includes('\0'))
+        return null;
+      const key = JSON.stringify([message, context]);
+      const id = comments.includes('#. js-lingui-explicit-id')
+        ? message
+        : createHash('sha256')
+            .update(message + '\x1f' + context)
+            .digest('base64url')
+            .slice(0, 6);
+      if (keys.has(key) || linguiIds.has(id)) return null;
+      keys.add(key);
+      linguiIds.add(id);
+      // No normalization of substantive text, whitespace, or comment order.
+      projected.push(lines.filter((line) => !line.startsWith('#:')).join('\n'));
+    }
+    return [header, ...projected.sort()];
+  } catch {
+    return null;
+  }
+}
+
+function sourceCatalogMetadataOnly(file, before, after, cwd) {
+  if (!generatedSourceCatalogs.has(file)) return false;
+  const read = (revision) => {
+    // lstat-equivalent for historical Git trees. Do not ignore additions,
+    // deletions, mode changes, symlinks or text with invalid byte encoding.
+    const entry = execFileSync('git', ['ls-tree', '-z', revision, '--', file], {
+      cwd,
+      encoding: 'utf8',
+    });
+    const match = /^100644 blob ([a-f0-9]{40})\t([^\0]+)\0$/.exec(entry);
+    if (!match || match[2] !== file) return null;
+    const bytes = execFileSync('git', ['cat-file', 'blob', match[1]], {
+      cwd,
+      maxBuffer: 32 * 1024 * 1024,
+    });
+    const text = bytes.toString('utf8');
+    if (!Buffer.from(text, 'utf8').equals(bytes)) return null;
+    return sourceCatalogProjection(text);
+  };
+  const old = read(before);
+  const current = read(after);
+  return old !== null && current !== null && isDeepStrictEqual(old, current);
+}
+
 function rootBuildSettings(text) {
   const p = JSON.parse(text);
   return Object.fromEntries(
@@ -438,9 +555,16 @@ export function changed(scope, before, after, cwd) {
     { cwd, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 }
   );
   let files = names.split('\0').filter(Boolean);
-  if (scope !== 'server-validation' && scope !== 'release-infrastructure')
+  if (
+    scope === 'release-infrastructure' &&
+    files.some((file) => sourceCatalogMetadataOnly(file, before, after, cwd))
+  )
+    return true;
+  if (['server', 'container-validation', 'desktop', 'android'].includes(scope))
     files = files.filter(
-      (file) => !manifestValidationOnly(file, before, after, cwd)
+      (file) =>
+        !manifestValidationOnly(file, before, after, cwd) &&
+        !sourceCatalogMetadataOnly(file, before, after, cwd)
     );
   if (
     (scope === 'android' || scope === 'desktop') &&

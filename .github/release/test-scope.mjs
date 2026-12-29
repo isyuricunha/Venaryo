@@ -181,6 +181,114 @@ try {
     assert.equal(changed('server-validation', before, after, cwd), true);
     before = after;
   }
+
+  const header =
+    'msgid ""\nmsgstr ""\n"Content-Type: text/plain; charset=utf-8\\n"\n"X-Generator: @lingui/cli\\n"';
+  const one =
+    '#. Developer note\n#: src/app/old.tsx\nmsgid "First"\nmsgstr "First"';
+  const two =
+    '#: src/app/second.ts\nmsgctxt "Menu"\nmsgid "Second"\nmsgstr "Second"';
+  const catalog = (...entries) => [header, ...entries].join('\n\n') + '\n';
+  const originalCatalog = catalog(one, two);
+  const reorderedCatalog = catalog(
+    two,
+    one.replace('src/app/old.tsx', 'src/app/new.tsx')
+  );
+  for (const file of [
+    'packages/web/src/locales/en-GB.po',
+    'packages/web/src/locales/messages.pot',
+    'packages/web/src/locales/pt-BR.po',
+  ]) {
+    const exempt = file !== 'packages/web/src/locales/pt-BR.po';
+    write(file, originalCatalog);
+    const original = commit();
+    check(before, original, [true, true, true]);
+    write(file, reorderedCatalog);
+    const reordered = commit();
+    check(original, reordered, [!exempt, !exempt, !exempt]);
+    assert.equal(
+      changed('container-validation', original, reordered, cwd),
+      !exempt
+    );
+    assert.equal(
+      changed('release-infrastructure', original, reordered, cwd),
+      exempt
+    );
+    assert.equal(changed('server-validation', original, reordered, cwd), true);
+    // Strict comparison keeps every non-reference character meaningful.
+    for (const value of [
+      catalog(one.replace('msgstr "First"', 'msgstr "Translated"'), two),
+      catalog(one.replace('msgid "First"', 'msgid "Changed"'), two),
+      catalog(one, two.replace('msgctxt "Menu"', 'msgctxt "List"')),
+      catalog(one.replace('#. Developer note', '#. Changed note'), two),
+      catalog(one.replace('#. Developer note', '#, fuzzy'), two),
+      originalCatalog.replace('X-Generator: @lingui/cli', 'X-Generator: other'),
+      catalog(one),
+      catalog(one, two, 'msgid "Third"\nmsgstr "Third"'),
+      catalog(one, two, one), // Duplicate gettext / compiled key.
+      catalog(
+        one,
+        two,
+        '#. js-lingui-explicit-id\nmsgid "syyeb9"\nmsgstr "Explicit"'
+      ),
+      catalog(one.replace('msgid "First"', 'msgid invalid'), two),
+      catalog(one.replace('#: src/app/old.tsx', '#: malformed'), two),
+      catalog(one.replace('msgid "First"', 'msgid "\\u0046irst"'), two),
+      originalCatalog.replaceAll('\n', '\r\n'),
+    ]) {
+      write(file, value);
+      const modified = commit();
+      check(original, modified, [true, true, true]);
+      assert.equal(
+        changed('container-validation', original, modified, cwd),
+        true
+      );
+    }
+    if (exempt) {
+      // Even a pure move/reference edit does not exempt malformed or ambiguous
+      // files: the unchanged portions must parse and have unique effective IDs.
+      for (const invalid of [
+        catalog(one, two, one),
+        catalog(
+          one,
+          two,
+          '#. js-lingui-explicit-id\nmsgid "syyeb9"\nmsgstr "Explicit"'
+        ),
+        catalog(one.replace('msgid "First"', 'msgid invalid'), two),
+        catalog(one, two.replace('#: src/app/second.ts', '#: malformed')),
+        catalog(one.replace('msgid "First"', 'msgid "\\u0046irst"'), two),
+        originalCatalog.replaceAll('\n', '\r\n'),
+      ]) {
+        write(file, invalid);
+        const first = commit();
+        write(file, invalid.replaceAll('src/app/old.tsx', 'src/app/new.tsx'));
+        const metadata = commit();
+        check(first, metadata, [true, true, true]);
+        assert.equal(
+          changed('container-validation', first, metadata, cwd),
+          true
+        );
+        assert.equal(
+          changed('release-infrastructure', first, metadata, cwd),
+          false
+        );
+      }
+    }
+    // Same text with a different mode is never metadata maintenance.
+    write(file, originalCatalog);
+    const regular = commit();
+    git('update-index', '--chmod=+x', '--', file);
+    git('commit', '-qm', 'mode only');
+    const executable = git('rev-parse', 'HEAD');
+    check(regular, executable, [true, true, true]);
+    git('update-index', '--chmod=-x', '--', file);
+    git('commit', '-qm', 'restore mode');
+    rmSync(path.join(cwd, file));
+    const deleted = commit();
+    check(regular, deleted, [true, true, true]);
+    before = deleted;
+  }
+
   for (const file of [
     'packages/web/src/lib/player.test.ts',
     'packages/web/scripts/playback-recovery.mjs',

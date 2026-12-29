@@ -309,6 +309,48 @@ try {
     needsParser: true,
   });
   assert.equal(carry(realDependency, dependencyRepair), true);
+
+  // Source catalog reordering and changed reference comments must not cause
+  // another native release, but server validation and catch-up remain available.
+  const source = 'packages/web/src/locales/en-GB.po';
+  const header =
+    'msgid ""\nmsgstr ""\n"Content-Type: text/plain; charset=utf-8\\n"\n"X-Generator: @lingui/cli\\n"';
+  const one = '#: src/app/one.tsx\nmsgid "One"\nmsgstr "One"';
+  const two = '#: src/app/two.tsx\nmsgid "Two"\nmsgstr "Two"';
+  const catalog = (a, b) => [header, a, b].join('\n\n') + '\n';
+  write(source, catalog(one, two));
+  const catalogPending = save('fix(web): change a message');
+  write(source, catalog(two, one.replace('one.tsx', 'renamed.tsx')));
+  const catalogRepair = save('chore(i18n): reconcile source metadata');
+  assert.equal(changed('server', catalogPending, catalogRepair, cwd), false);
+  assert.equal(
+    changed('server-validation', catalogPending, catalogRepair, cwd),
+    true
+  );
+  assert.equal(
+    changed('container-validation', catalogPending, catalogRepair, cwd),
+    false
+  );
+  assert.equal(changed('desktop', catalogPending, catalogRepair, cwd), false);
+  assert.equal(changed('android', catalogPending, catalogRepair, cwd), false);
+  assert.equal(
+    carry(catalogPending, catalogRepair),
+    true,
+    'Pending real server work must catch up'
+  );
+
+  git('tag', '-d', tag);
+  git('tag', tag, catalogRepair);
+  published.refOid = git('rev-parse', 'refs/tags/' + tag);
+  write(source, catalog(one, two));
+  const metadataOnly = save('chore(i18n): rearrange existing entries');
+  assert.equal(carry(catalogRepair, metadataOnly, noLookup), false);
+  write(
+    'packages/server/src/runtime.test.ts',
+    'unrelated test after metadata\n'
+  );
+  const metadataTest = save('test: do not release metadata-only changes');
+  assert.equal(carry(metadataOnly, metadataTest, noLookup), false);
   console.log(
     'PASS guarded server catch-up: release metadata, native isolation, net changes, CLI, dependencies and ancestry'
   );
