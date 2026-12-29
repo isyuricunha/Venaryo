@@ -7376,3 +7376,91 @@ msgstr "Lançamento em mídia física previsto para {date}."
 #: src/components/media/cinema-notice.tsx
 msgid "No digital or physical release date has been confirmed."
 msgstr "Ainda não há data confirmada para o lançamento digital ou em mídia física."
+
+#: src/features/reviews/reviews.tsx
+msgid "Reviews"
+msgstr "Críticas"
+
+#: src/app/settings/browsing.tsx
+msgid "Show reviews"
+msgstr "Mostrar críticas"
+
+#: src/app/settings/browsing.tsx
+msgid "Only fetch public reviews when you open them on a movie or series page."
+msgstr "As críticas públicas só são carregadas quando você abre a seção de um filme ou série."
+
+#: src/features/reviews/reviews.tsx
+msgid "Translate reviews automatically"
+msgstr "Traduzir críticas automaticamente"
+
+#: src/features/reviews/reviews.tsx
+msgid "Translation sends public review text to Google Translate."
+msgstr "A tradução envia o texto público das críticas ao Google Tradutor."
+
+#: src/features/reviews/reviews.tsx
+msgid "Reviews may contain spoilers."
+msgstr "As críticas podem conter spoilers."
+
+#: src/features/reviews/reviews.tsx
+msgid "No reviews found."
+msgstr "Nenhuma crítica encontrada."
+
+#: src/features/reviews/reviews.tsx
+msgid "Loading reviews…"
+msgstr "Carregando críticas…"
+
+#: src/features/reviews/reviews.tsx
+msgid "Contains spoilers"
+msgstr "Contém spoilers"
+
+#: src/features/reviews/reviews.tsx
+msgid "Reveal"
+msgstr "Mostrar"
+
+#: src/features/reviews/reviews.tsx
+msgid "Anonymous"
+msgstr "Anônimo"
+
+#: src/features/reviews/reviews.tsx
+msgid "Translation unavailable"
+msgstr "Tradução indisponível"
+
+#: src/features/reviews/reviews.tsx
+msgid "Translating…"
+msgstr "Traduzindo…"
+
+#: src/features/reviews/reviews.tsx
+msgid "Show original"
+msgstr "Ver original"
+
+#: src/features/reviews/reviews.tsx
+msgid "Translate"
+msgstr "Traduzir"
+
+#: src/features/reviews/reviews.tsx
+msgid "Read less"
+msgstr "Ler menos"
+
+#: src/features/reviews/reviews.tsx
+msgid "Read more"
+msgstr "Ler mais"
+
+#: src/features/reviews/reviews.tsx
+msgid "All sources"
+msgstr "Todas as fontes"
+
+#: src/features/reviews/reviews.tsx
+msgid "Featured"
+msgstr "Em destaque"
+
+#: src/features/reviews/reviews.tsx
+msgid "Most recent"
+msgstr "Mais recentes"
+
+#: src/features/reviews/reviews.tsx
+msgid "{provider} is unavailable."
+msgstr "Não foi possível consultar {provider}."
+
+#: src/features/reviews/reviews.tsx
+msgid "More from {provider}"
+msgstr "Ver mais de {provider}"

@@ -7342,3 +7342,91 @@ msgstr ""
 #: src/components/media/cinema-notice.tsx
 msgid "No digital or physical release date has been confirmed."
 msgstr ""
+
+#: src/features/reviews/reviews.tsx
+msgid "Reviews"
+msgstr ""
+
+#: src/app/settings/browsing.tsx
+msgid "Show reviews"
+msgstr ""
+
+#: src/app/settings/browsing.tsx
+msgid "Only fetch public reviews when you open them on a movie or series page."
+msgstr ""
+
+#: src/features/reviews/reviews.tsx
+msgid "Translate reviews automatically"
+msgstr ""
+
+#: src/features/reviews/reviews.tsx
+msgid "Translation sends public review text to Google Translate."
+msgstr ""
+
+#: src/features/reviews/reviews.tsx
+msgid "Reviews may contain spoilers."
+msgstr ""
+
+#: src/features/reviews/reviews.tsx
+msgid "No reviews found."
+msgstr ""
+
+#: src/features/reviews/reviews.tsx
+msgid "Loading reviews…"
+msgstr ""
+
+#: src/features/reviews/reviews.tsx
+msgid "Contains spoilers"
+msgstr ""
+
+#: src/features/reviews/reviews.tsx
+msgid "Reveal"
+msgstr ""
+
+#: src/features/reviews/reviews.tsx
+msgid "Anonymous"
+msgstr ""
+
+#: src/features/reviews/reviews.tsx
+msgid "Translation unavailable"
+msgstr ""
+
+#: src/features/reviews/reviews.tsx
+msgid "Translating…"
+msgstr ""
+
+#: src/features/reviews/reviews.tsx
+msgid "Show original"
+msgstr ""
+
+#: src/features/reviews/reviews.tsx
+msgid "Translate"
+msgstr ""
+
+#: src/features/reviews/reviews.tsx
+msgid "Read less"
+msgstr ""
+
+#: src/features/reviews/reviews.tsx
+msgid "Read more"
+msgstr ""
+
+#: src/features/reviews/reviews.tsx
+msgid "All sources"
+msgstr ""
+
+#: src/features/reviews/reviews.tsx
+msgid "Featured"
+msgstr ""
+
+#: src/features/reviews/reviews.tsx
+msgid "Most recent"
+msgstr ""
+
+#: src/features/reviews/reviews.tsx
+msgid "{provider} is unavailable."
+msgstr ""
+
+#: src/features/reviews/reviews.tsx
+msgid "More from {provider}"
+msgstr ""

@@ -438,6 +438,8 @@ export const settings = {
         return lines.length ? lines.join(',') : 'none';
       }
     ),
+    reviews: syncedFlag('titleReviews'),
+    translateReviews: syncedFlag('translateReviews'),
     mergeNextUp: syncedFlag('mergeNextUp'),
     combineSearch: syncedFlag('combineSearch', true, [], false),
     blurSpoilers: syncedFlag('blurSpoilers'),

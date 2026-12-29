@@ -1,3 +1,4 @@
+import { Reviews } from '@/features/reviews/reviews';
 import { useMediaTitle } from '@/lib/media-title';
 import React from 'react';
 import { t } from '@lingui/core/macro';
@@ -150,6 +151,9 @@ export function ItemPage({
             {data.Type === 'BoxSet' && <Collection parent={data} />}
             <CastAndCrew people={data.People} />
             <Details item={data} />
+            {!item.isPlaceholderData && (
+              <Reviews key={data.Id} item={data} season={season} />
+            )}
             {(data.Type === 'Movie' || data.Type === 'Series') && (
               <Similar itemId={data.Id!} />
             )}

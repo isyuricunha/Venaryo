@@ -1,3 +1,4 @@
+import { useFeature } from '@/lib/jellyfin/server-info';
 import { t } from '@lingui/core/macro';
 import { Select } from '@aiostreams/ui/select';
 import { Combobox } from '@aiostreams/ui/combobox';
@@ -134,6 +135,11 @@ function HomeCard() {
 }
 
 export function BrowsingSection() {
+  const supported = useFeature('reviews');
+  const [reviews, setReviews] = useSetting(settings.interface.reviews);
+  const [translate, setTranslate] = useSetting(
+    settings.interface.translateReviews
+  );
   const [combineSearch, setCombineSearch] = useSetting(
     settings.interface.combineSearch
   );
@@ -236,6 +242,26 @@ export function BrowsingSection() {
           onValueChange={setTrailerSound}
         />
       </SettingsCard>
+      {supported && (
+        <SettingsCard name="reviews" title={t`Reviews`} holds="profile">
+          <Switch
+            side="right"
+            label={t`Show reviews`}
+            help={t`Only fetch public reviews when you open them on a movie or series page.`}
+            value={reviews}
+            onValueChange={setReviews}
+          />
+          {reviews && (
+            <Switch
+              side="right"
+              label={t`Translate reviews automatically`}
+              help={t`Translation sends public review text to Google Translate.`}
+              value={translate}
+              onValueChange={setTranslate}
+            />
+          )}
+        </SettingsCard>
+      )}
       <SettingsCard name="episodes" title={t`Episodes`} holds="profile">
         <DeviceOnly>
           <Select

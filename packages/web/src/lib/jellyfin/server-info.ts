@@ -15,6 +15,8 @@ export type Feature =
   | 'notices'
   | 'discovery'
   | 'cinema'
+  | 'reviews'
+  | 'traktReviews'
   | 'deviceNotices'
   | 'viewerSessions'
   | 'playedUpTo'
