@@ -17,42 +17,110 @@ on:
       - '.npmrc'
       - 'README.md'
       - 'docs/**'
+      - '.github/release/release_index.py'
       - '.github/workflows/docs.yml'
       - '.github/workflows/venaryo-demo-pages.yml'
   push:
     branches: [Venaryo]
     paths: *docs_paths
   workflow_dispatch:
+  workflow_run:
+    workflows: [Venaryo release, Android Release, Desktop Release, Venaryo TV Release]
+    types: [completed]
+    branches: [Venaryo]
 
 permissions: {}
+
+# Compare a canonical fingerprint of the public catalog at the build and
+# again at deployment. Ignore the generated release-index header (another
+# trusted release job may update it concurrently), not the release notes.
+env:
+  RELEASE_CATALOG_JQ: >-
+    [.[][] | select(.draft == false and .prerelease == false and (.published_at // "") != "") |
+    {id,tag_name,published_at,
+    body: ((.body // "") | sub("^<!-- venaryo-downloads:start -->[\\s\\S]*?<!-- venaryo-downloads:end -->\\s*"; "")),
+    assets: ([.assets[] | {name,size,state,digest,browser_download_url}] | sort_by(.name))}]
+    | sort_by(.id)
 
 jobs:
   authorize:
     name: Check exact Pages publishing identity
     runs-on: ubuntu-24.04
     timeout-minutes: 2
-    permissions: {}
+    permissions:
+      actions: read
     outputs:
       publish: ${{ steps.check.outputs.publish }}
     steps:
       - id: check
         name: Match repository ID, canonical slug, ref and allowed event
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           # GitHub expression string comparisons are case-insensitive.
           shopt -u nocasematch
           publish=false
+          set -euo pipefail
           if [[ "$GITHUB_REPOSITORY_ID" == '1486835197' &&
                 "$GITHUB_REPOSITORY" == 'isyuricunha/Venaryo' &&
-                "$GITHUB_REF" == 'refs/heads/Venaryo' &&
-                ( "$GITHUB_EVENT_NAME" == 'push' || "$GITHUB_EVENT_NAME" == 'workflow_dispatch' ) ]]; then
-            publish=true
+                "$GITHUB_REF" == 'refs/heads/Venaryo' ]]; then
+            case "$GITHUB_EVENT_NAME" in
+              push|workflow_dispatch)
+                publish=true
+                ;;
+              workflow_run)
+                # The workflow_run SHA is the canonical default branch, not
+                # arbitrary caller code. Never authorize fork/PR events.
+                if jq -e '
+                  .action == "completed" and
+                  .workflow_run.conclusion == "success" and
+                  .workflow_run.head_branch == "Venaryo" and
+                  .workflow_run.head_repository.id == 1486835197 and
+                  .workflow_run.head_repository.full_name == "isyuricunha/Venaryo"
+                ' "$GITHUB_EVENT_PATH" >/dev/null; then
+                  path="$(jq -r '.workflow_run.path' "$GITHUB_EVENT_PATH")"
+                  event="$(jq -r '.workflow_run.event' "$GITHUB_EVENT_PATH")"
+                  job=''
+                  case "$path" in
+                    .github/workflows/release.yml)
+                      [[ "$event" != workflow_run ]] || job='ghcr / publish'
+                      ;;
+                    .github/workflows/android-release.yml)
+                      [[ "$event" != push && "$event" != workflow_dispatch ]] || job='release / android / build'
+                      ;;
+                    .github/workflows/desktop-release.yml)
+                      [[ "$event" != push && "$event" != workflow_dispatch ]] || job='release / desktop / Publish verified desktop archive and update feed'
+                      ;;
+                    .github/workflows/smart-tv-release.yml)
+                      [[ "$event" != push && "$event" != workflow_dispatch ]] || job='publish'
+                      ;;
+                  esac
+                  if [[ -n "$job" ]]; then
+                    run="$(jq -r '.workflow_run.id' "$GITHUB_EVENT_PATH")"
+                    attempt="$(jq -r '.workflow_run.run_attempt' "$GITHUB_EVENT_PATH")"
+                    head="$(jq -r '.workflow_run.head_sha' "$GITHUB_EVENT_PATH")"
+                    [[ "$run" =~ ^[1-9][0-9]*$ && "$attempt" =~ ^[1-9][0-9]*$ && "$head" =~ ^[0-9a-f]{40}$ ]]
+                    # Read only the exact release run's jobs. Successful
+                    # no-op/scope-only runs need not rebuild public Pages.
+                    jobs="$(gh api --hostname github.com "repos/isyuricunha/Venaryo/actions/runs/$run/attempts/$attempt/jobs?per_page=100")"
+                    jq -e '.total_count == (.jobs | length)' <<<"$jobs" >/dev/null
+                    if jq -e --arg name "$job" --arg head "$head" '
+                      [.jobs[] | select(.name == $name and .head_sha == $head and .status == "completed" and .conclusion == "success")] | length == 1
+                    ' <<<"$jobs" >/dev/null; then
+                      publish=true
+                    fi
+                  fi
+                fi
+                ;;
+            esac
           fi
           printf 'publish=%s\n' "$publish" >> "$GITHUB_OUTPUT"
 
   validate:
     name: Build and test documentation
     needs: authorize
+    if: github.event_name != 'workflow_run' || needs.authorize.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
@@ -64,6 +132,7 @@ jobs:
     outputs:
       artifact_name: ${{ steps.artifact_source.outputs.name }}
       artifact_commit: ${{ steps.artifact_source.outputs.commit }}
+      release_stamp: ${{ steps.refresh.outputs.stamp }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -77,6 +146,21 @@ jobs:
           corepack enable
           pnpm --filter docs --filter aiostreams --filter @aiostreams/core... install --frozen-lockfile
           npm ci --prefix packages/docs/scripts/browser --ignore-scripts --no-fund --no-audit
+      - name: Validate the stable release catalog generator
+        run: python3 -B packages/docs/scripts/test-release-snapshot.py
+      - name: Refresh public release versions, downloads and changelogs
+        id: refresh
+        if: needs.authorize.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          raw="$RUNNER_TEMP/venaryo-releases.json"
+          gh api --hostname github.com 'repos/isyuricunha/Venaryo/releases?per_page=100' --paginate --slurp > "$raw"
+          python3 -B packages/docs/scripts/release-snapshot.py "$raw" packages/docs/src/lib/releases.generated.json
+          stamp="$(jq -cS "$RELEASE_CATALOG_JQ" "$raw" | sha256sum | cut -d' ' -f1)"
+          [[ "$stamp" =~ ^[0-9a-f]{64}$ ]]
+          echo "stamp=$stamp" >> "$GITHUB_OUTPUT"
       - name: Export documentation for the Pages project path
         run: pnpm --filter docs build
       - name: Package and test the same static artifact readers will receive
@@ -129,17 +213,20 @@ jobs:
           persist-credentials: false
           sparse-checkout: .github/workflows/venaryo-demo-pages.yml
           sparse-checkout-cone-mode: false
-      - name: Reject stale documentation or changed build inputs
+      - name: Reject stale documentation or changed release metadata
+        id: freshness
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           ARTIFACT_NAME: ${{ needs.validate.outputs.artifact_name }}
           ARTIFACT_COMMIT: ${{ needs.validate.outputs.artifact_commit }}
+          RELEASE_STAMP: ${{ needs.validate.outputs.release_stamp }}
         run: |
           set -euo pipefail
           sha='^[0-9a-f]{40}$'
           [[ "$ARTIFACT_NAME" =~ ^github-pages-[1-9][0-9]*$ &&
-             "$ARTIFACT_COMMIT" =~ $sha && "$ARTIFACT_COMMIT" == "$GITHUB_SHA" ]]
+             "$ARTIFACT_COMMIT" =~ $sha && "$ARTIFACT_COMMIT" == "$GITHUB_SHA" &&
+             "$RELEASE_STAMP" =~ ^[0-9a-f]{64}$ ]]
           repo='repos/isyuricunha/Venaryo'
           gh api "$repo" | jq -e '.id == 1486835197 and .full_name == "isyuricunha/Venaryo"' >/dev/null
           current="$(gh api "$repo/branches/Venaryo" --jq 'select(.name == "Venaryo") | .commit.sha')"
@@ -150,12 +237,20 @@ jobs:
             packages/docs scripts/gen-env-docs.ts packages/core packages/crypto \
             package.json pnpm-lock.yaml pnpm-workspace.yaml patches 'tsconfig*.json' \
             .prettierrc .npmrc README.md docs .github/workflows/docs.yml \
-            .github/workflows/venaryo-demo-pages.yml; then
+            .github/workflows/venaryo-demo-pages.yml .github/release/release_index.py; then
             echo 'The documentation or its build inputs have changed. Use the current run.' >&2
             exit 1
           fi
+          fresh_stamp="$(gh api --hostname github.com "$repo/releases?per_page=100" --paginate --slurp | jq -cS "$RELEASE_CATALOG_JQ" | sha256sum | cut -d' ' -f1)"
+          if [[ "$fresh_stamp" != "$RELEASE_STAMP" ]]; then
+            echo 'Release metadata was superseded by another publication; the newer release run will refresh Pages.'
+            echo 'fresh=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo 'fresh=true' >> "$GITHUB_OUTPUT"
       - name: Publish verified artifact
         id: deployment
+        if: steps.freshness.outputs.fresh == 'true'
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
         with:
           # A deploy-only retry reuses the successful validation job's artifact.
