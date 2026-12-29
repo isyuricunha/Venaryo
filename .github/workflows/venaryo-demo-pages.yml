@@ -161,6 +161,9 @@ jobs:
           stamp="$(jq -cS "$RELEASE_CATALOG_JQ" "$raw" | sha256sum | cut -d' ' -f1)"
           [[ "$stamp" =~ ^[0-9a-f]{64}$ ]]
           echo "stamp=$stamp" >> "$GITHUB_OUTPUT"
+      - name: Check the release downloads and changelog consumers
+        working-directory: packages/docs
+        run: node --import tsx --test src/lib/downloads.test.ts src/lib/changelog-releases.test.tsx
       - name: Export documentation for the Pages project path
         run: pnpm --filter docs build
       - name: Package and test the same static artifact readers will receive
