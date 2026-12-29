@@ -1,4 +1,5 @@
 /* eslint-disable lingui/no-unlocalized-strings -- test fixtures and assertions */
+import { makeTranslationQueue, reviewPreview } from './reading';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
@@ -91,8 +92,90 @@ test('deduplicates across pages but not sources, retains the origin page for tra
     [0, 3, 0]
   );
 });
+test('a duplicate near the top of a later page cannot move a previously read review or its translation target', () => {
+  const row: Review = {
+    id: 'a',
+    source: 'tmdb',
+    author: 'Reader',
+    text: 'Fixture',
+    revision: 'r',
+    timestamp: 0,
+    rating: null,
+    spoiler: false,
+  };
+  const second: Review = { ...row, id: 'b' };
+  const pages = [
+    { items: [row, second], more: true },
+    { items: [second], more: false },
+  ];
+  assert.deepEqual(
+    reviewList(pages, false).map(({ item, index }) => [item.id, index]),
+    [
+      ['a', 0],
+      ['b', 0],
+    ]
+  );
+});
+
 test('maps regional interface languages to translation targets', () => {
   assert.equal(translationLanguage('pt-BR'), 'pt');
   assert.equal(translationLanguage('zh-Hans'), 'zh-CN');
   assert.equal(translationLanguage('nb-NO'), 'no');
+});
+test('previews cut at 450 complete Unicode code points, not code units', () => {
+  const text = '🍿'.repeat(450);
+  assert.deepEqual(reviewPreview(text), { text, clipped: false });
+  assert.deepEqual(reviewPreview(text + 'x'), { text, clipped: true });
+  assert.deepEqual(reviewPreview('tiny'), { text: 'tiny', clipped: false });
+});
+
+test('translation dispatch is bounded; closing a pending review never calls the network', async () => {
+  const queue = makeTranslationQueue();
+  let inFlight = 0,
+    peak = 0;
+  const entered: number[] = [];
+  const releases = new Map<number, () => void>();
+  const controllers = Array.from({ length: 8 }, () => new AbortController());
+  const jobs = controllers.map((c, i) =>
+    queue(c.signal, async () => {
+      entered.push(i);
+      peak = Math.max(peak, ++inFlight);
+      try {
+        await new Promise<void>((resolve) => releases.set(i, resolve));
+        if (i === 3) throw Error('upstream');
+        return i;
+      } finally {
+        inFlight--;
+      }
+    })
+  );
+  const done = Promise.allSettled(jobs);
+  assert.deepEqual(entered, [0, 1]);
+  controllers[2]!.abort();
+  // Remove one waiter even after the previous job has signalled admission.
+  releases.get(0)!();
+  controllers[4]!.abort();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.deepEqual(entered, [0, 1, 3]);
+  for (const i of [1, 3, 5, 6, 7]) {
+    releases.get(i)!();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+  assert.equal(peak, 2);
+  assert.deepEqual(entered, [0, 1, 3, 5, 6, 7]);
+  const results = await done;
+  assert.deepEqual(
+    results.map((r) => r.status),
+    [
+      'fulfilled',
+      'fulfilled',
+      'rejected',
+      'rejected',
+      'rejected',
+      'fulfilled',
+      'fulfilled',
+      'fulfilled',
+    ]
+  );
+  assert.equal(await queue(new AbortController().signal, async () => 9), 9);
 });

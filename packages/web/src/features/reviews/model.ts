@@ -54,6 +54,16 @@ export function translationLanguage(locale: string) {
 }
 
 export function reviewList(pages: (Page | undefined)[], recent: boolean) {
+  // A provider may repeat a review near the top of its next page.
+  // Retain the first page and position even when the repeated row is earlier
+  // in the round-robin scan. Its page is also where translations are verified.
+  const owners = new Map<string, number>();
+  pages.forEach((page, index) => {
+    page?.items.forEach((item) => {
+      const key = item.source + ':' + item.id;
+      if (!owners.has(key)) owners.set(key, index);
+    });
+  });
   const seen = new Set<string>();
   // Alternate sources so the provider with the longest page doesn't dominate.
   const result: Array<{ item: Review; index: number }> = [];
@@ -63,7 +73,7 @@ export function reviewList(pages: (Page | undefined)[], recent: boolean) {
       const item = page?.items[i];
       if (!item) return;
       const key = item.source + ':' + item.id;
-      if (seen.has(key)) return;
+      if (owners.get(key) !== index || seen.has(key)) return;
       seen.add(key);
       result.push({ item, index });
     });
