@@ -103,7 +103,7 @@ test('the same user ID on a different server never bootstraps an external opt-in
   }
 });
 
-test('a stale initial preference GET cannot restore an explicitly withdrawn opt-in or erase a new opt-in', async () => {
+function temporaryStorage() {
   const values = new Map<string, string>();
   const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   Object.defineProperty(globalThis, 'localStorage', {
@@ -114,57 +114,238 @@ test('a stale initial preference GET cannot restore an explicitly withdrawn opt-
       removeItem: (k: string) => values.delete(k),
     },
   });
-  const setting = profileOptIn('fixtureReviewTranslation');
-  const reviews = profileOptIn('fixtureReviews');
-  let answer!: (value: { CustomPrefs: Record<string, string> }) => void;
-  let posted!: (prefs: Record<string, string>) => void;
-  const reply = new Promise<{ CustomPrefs: Record<string, string> }>(
-    (resolve) => {
-      answer = resolve;
+  return {
+    values,
+    restore() {
+      if (before) Object.defineProperty(globalThis, 'localStorage', before);
+      else Reflect.deleteProperty(globalThis, 'localStorage');
+    },
+  };
+}
+
+type Prefs = { CustomPrefs: Record<string, string | null> };
+const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+const debounce = () => new Promise<void>((resolve) => setTimeout(resolve, 550));
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((ok, no) => {
+    resolve = ok;
+    reject = no;
+  });
+  return { promise, resolve, reject };
+}
+
+function connection(base: string, reply: Promise<Prefs>) {
+  const posts: Prefs[] = [];
+  const posted = deferred<Prefs>();
+  const client = {
+    base,
+    get: () => reply,
+    post: async (_path: string, body: Prefs) => {
+      posts.push(body);
+      posted.resolve(body);
+    },
+  };
+  return {
+    client: client as unknown as Parameters<typeof syncPreferences>[0],
+    posts,
+    posted,
+  };
+}
+
+const translation = profileOptIn('fixtureReviewTranslation');
+const reviews = profileOptIn('fixtureReviews');
+const playback = syncedFlag('fixtureRetainedPlayback');
+
+for (const delayed of [false, true]) {
+  test(
+    'initial GET ' +
+      (delayed ? 'after' : 'before') +
+      ' debounce preserves both opted-out and retained preferences',
+    async () => {
+      const mem = temporaryStorage();
+      const reply = deferred<Prefs>();
+      const conn = connection(
+        'https://lagging-' + delayed + '.example',
+        reply.promise
+      );
+      mem.values.set(
+        'venaryo-profile-opt-ins:' +
+          JSON.stringify([conn.client.base, 'profile']),
+        JSON.stringify({ fixtureReviewTranslation: '1' })
+      );
+      const leave = syncPreferences(conn.client, 'profile');
+      try {
+        await settle();
+        assert.equal(translation.read(), true);
+        assert.equal(reviews.read(), false);
+        translation.write(false);
+        reviews.write(true);
+        if (delayed) await debounce();
+        assert.equal(conn.posts.length, 0, 'no partial POST before GET');
+        reply.resolve({
+          CustomPrefs: {
+            saved: '1',
+            fixtureReviewTranslation: '1',
+            fixtureRetainedPlayback: '1',
+            futureClientPreference: 'retained',
+            futureNullable: null,
+          },
+        });
+        await settle();
+        assert.equal(translation.read(), false);
+        assert.equal(reviews.read(), true);
+        assert.equal(playback.read(), true);
+        assert.deepEqual((await conn.posted.promise).CustomPrefs, {
+          saved: '1',
+          fixtureReviews: '1',
+          fixtureRetainedPlayback: '1',
+          futureClientPreference: 'retained',
+          futureNullable: null,
+        });
+        assert.deepEqual(
+          JSON.parse(
+            mem.values.get(
+              'venaryo-profile-opt-ins:' +
+                JSON.stringify([conn.client.base, 'profile'])
+            )!
+          ),
+          { fixtureReviews: '1' }
+        );
+        await settle();
+        assert.equal(conn.posts.length, 1);
+      } finally {
+        leave();
+        mem.restore();
+      }
     }
   );
-  const saved = new Promise<Record<string, string>>((resolve) => {
-    posted = resolve;
-  });
-  const client = {
-    base: 'https://lagging.example',
-    get: () => reply,
-    post: async (
-      _path: string,
-      body: { CustomPrefs: Record<string, string> }
-    ) => posted(body.CustomPrefs),
-  };
-  values.set(
-    'venaryo-profile-opt-ins:' + JSON.stringify([client.base, 'profile']),
-    JSON.stringify({ fixtureReviewTranslation: '1' })
-  );
-  const leave = syncPreferences(
-    client as unknown as Parameters<typeof syncPreferences>[0],
-    'profile'
-  );
+}
+
+test('failed hydration and a profile switch never write an incomplete or another profile’s document', async () => {
+  const mem = temporaryStorage();
+  const a = deferred<Prefs>();
+  const first = connection('https://scope.example', a.promise);
+  const leaveA = syncPreferences(first.client, 'a');
   try {
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    assert.equal(setting.read(), true);
-    assert.equal(reviews.read(), false);
-    setting.write(false);
-    reviews.write(true);
-    // Delay the initial response until after our explicit changes are saved.
-    assert.deepEqual(await saved, { fixtureReviews: '1', saved: '1' });
-    answer({ CustomPrefs: { saved: '1', fixtureReviewTranslation: '1' } });
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    assert.equal(setting.read(), false);
-    assert.equal(reviews.read(), true);
-    assert.deepEqual(
-      JSON.parse(
-        values.get(
-          'venaryo-profile-opt-ins:' + JSON.stringify([client.base, 'profile'])
-        )!
-      ),
-      { fixtureReviews: '1' }
+    await settle();
+    translation.write(true);
+    await debounce();
+    a.reject(Error('offline'));
+    await settle();
+    assert.equal(first.posts.length, 0);
+    leaveA();
+
+    // The same server and a different profile must not inherit A's queued edit.
+    const b = connection(
+      'https://scope.example',
+      Promise.resolve({
+        CustomPrefs: { saved: '1', fixtureRetainedPlayback: '1' },
+      })
     );
+    const leaveB = syncPreferences(b.client, 'b');
+    try {
+      await settle();
+      assert.equal(translation.read(), false);
+      assert.equal(playback.read(), true);
+      assert.equal(b.posts.length, 0);
+    } finally {
+      leaveB();
+    }
+
+    const retry = connection(
+      'https://scope.example',
+      Promise.resolve({
+        CustomPrefs: { saved: '1', fixtureRetainedPlayback: '1' },
+      })
+    );
+    const leaveRetry = syncPreferences(retry.client, 'a');
+    try {
+      await settle();
+      assert.equal(translation.read(), true);
+      assert.equal(playback.read(), true);
+      assert.deepEqual((await retry.posted.promise).CustomPrefs, {
+        saved: '1',
+        fixtureReviewTranslation: '1',
+        fixtureRetainedPlayback: '1',
+      });
+      await settle();
+      assert.equal(first.posts.length, 0);
+      assert.equal(retry.posts.length, 1);
+    } finally {
+      leaveRetry();
+    }
+  } finally {
+    leaveA();
+    mem.restore();
+  }
+});
+
+test('switching away during a still-pending GET defers that profile’s changes until its next verified hydration', async () => {
+  const mem = temporaryStorage();
+  const a = deferred<Prefs>();
+  const first = connection('https://switch.example', a.promise);
+  const leaveA = syncPreferences(first.client, 'a');
+  try {
+    translation.write(true);
+    leaveA();
+    const b = connection(
+      'https://switch.example',
+      Promise.resolve({
+        CustomPrefs: { saved: '1', fixtureRetainedPlayback: '1' },
+      })
+    );
+    const leaveB = syncPreferences(b.client, 'b');
+    try {
+      a.resolve({ CustomPrefs: { saved: '1' } });
+      await settle();
+      assert.equal(translation.read(), false);
+      assert.equal(playback.read(), true);
+      assert.equal(first.posts.length, 0);
+      assert.equal(b.posts.length, 0);
+    } finally {
+      leaveB();
+    }
+    const retry = connection(
+      'https://switch.example',
+      Promise.resolve({
+        CustomPrefs: { saved: '1', fixtureRetainedPlayback: '1' },
+      })
+    );
+    const leaveRetry = syncPreferences(retry.client, 'a');
+    try {
+      assert.deepEqual((await retry.posted.promise).CustomPrefs, {
+        saved: '1',
+        fixtureReviewTranslation: '1',
+        fixtureRetainedPlayback: '1',
+      });
+      await settle();
+    } finally {
+      leaveRetry();
+    }
+  } finally {
+    leaveA();
+    mem.restore();
+  }
+});
+
+test('a GET completing after logout cannot republish settings or send a pending write', async () => {
+  const mem = temporaryStorage();
+  const a = deferred<Prefs>();
+  const conn = connection('https://logout.example', a.promise);
+  const leave = syncPreferences(conn.client, 'profile');
+  try {
+    await settle();
+    translation.write(true);
+    leave();
+    a.resolve({ CustomPrefs: { saved: '1', fixtureRetainedPlayback: '1' } });
+    await settle();
+    assert.equal(translation.read(), false);
+    assert.equal(playback.read(), false);
+    assert.equal(conn.posts.length, 0);
   } finally {
     leave();
-    if (before) Object.defineProperty(globalThis, 'localStorage', before);
-    else Reflect.deleteProperty(globalThis, 'localStorage');
+    mem.restore();
   }
 });

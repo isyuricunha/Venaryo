@@ -109,13 +109,61 @@ const optInCacheKey = (base: string, userId: string) =>
 const movedKey = (userId: string) => `aiostreams-web-prefs-moved:${userId}`;
 let current: Synced = {};
 let everyoneDoc: Synced = {};
-let session: {
+type Edit = { raw: string | undefined };
+type PreferenceDocument = Record<string, string | null>;
+type PreferenceSession = {
   client: JellyfinClient;
   userId: string;
   everyoneId?: string;
-  /** Explicit choices since this session began cannot be overwritten by its initial GET. */
-  changedOptIns: Set<string>;
-} | null = null;
+  scope: string;
+  edits: Map<string, Edit>;
+  document: PreferenceDocument;
+  hydrated: boolean;
+  lastQueued?: PreferenceDocument;
+  timer?: ReturnType<typeof setTimeout>;
+};
+let session: PreferenceSession | null = null;
+
+// A replacement POST requires the full server document. Keep local changes
+// as server/profile-scoped patches until a successful GET and POST.
+const pendingEdits = new Map<string, Map<string, Edit>>();
+
+function readEdits(scope: string) {
+  const existing = pendingEdits.get(scope);
+  if (existing) return existing;
+  const stored = storage.get<Record<string, string | null>>(scope) ?? {};
+  const edits = new Map<string, Edit>();
+  for (const [key, value] of Object.entries(stored)) {
+    if (SYNCED_KEYS.has(key) && (typeof value === 'string' || value === null))
+      edits.set(key, { raw: value ?? undefined });
+  }
+  if (edits.size) pendingEdits.set(scope, edits);
+  return edits;
+}
+
+function storeEdits(scope: string, edits: Map<string, Edit>) {
+  if (edits.size) {
+    pendingEdits.set(scope, edits);
+    storage.set(
+      scope,
+      Object.fromEntries(
+        [...edits].map(([key, edit]) => [key, edit.raw ?? null])
+      )
+    );
+  } else {
+    pendingEdits.delete(scope);
+    storage.remove(scope);
+  }
+}
+
+function applyEdits(document: PreferenceDocument, edits: Map<string, Edit>) {
+  const next = { ...document };
+  for (const [key, { raw }] of edits) {
+    if (raw === undefined) delete next[key];
+    else next[key] = raw;
+  }
+  return next;
+}
 let generation = 0;
 
 function known(
@@ -179,22 +227,47 @@ function publish(next: Synced) {
 let saving: Promise<unknown> = Promise.resolve();
 
 function push(
-  prefs: Synced,
-  target: { client: JellyfinClient; userId: string } | null = session
+  prefs: PreferenceDocument,
+  target: { client: JellyfinClient; userId: string } | null = session,
+  onSaved?: () => void
 ) {
   if (!target) return;
   const { client, userId } = target;
-  saving = client
-    .post(
-      `/DisplayPreferences/${PREFS_ID}`,
-      {
-        Id: PREFS_ID,
-        Client: PREFS_ID,
-        CustomPrefs: { ...prefs, [SAVED_MARK]: '1' },
-      },
-      { client: PREFS_ID, userId }
+  // A later edit must not finish on the server before an earlier snapshot.
+  saving = saving
+    .then(() =>
+      client.post(
+        `/DisplayPreferences/${PREFS_ID}`,
+        {
+          Id: PREFS_ID,
+          Client: PREFS_ID,
+          CustomPrefs: { ...prefs, [SAVED_MARK]: '1' },
+        },
+        { client: PREFS_ID, userId }
+      )
     )
-    .catch(() => undefined);
+    .then(onSaved, () => undefined);
+}
+
+function flushLive(target: PreferenceSession, initialize = false) {
+  clearTimeout(target.timer);
+  target.timer = undefined;
+  if (
+    !target.hydrated ||
+    target.document === target.lastQueued ||
+    (!target.edits.size && !initialize)
+  )
+    return;
+  const edits = new Map(target.edits);
+  target.lastQueued = target.document;
+  push(target.document, target, () => {
+    // Do not acknowledge a newer edit merely because the value is the same.
+    for (const [key, edit] of edits) {
+      if (target.edits.get(key) === edit) target.edits.delete(key);
+    }
+    if (pendingEdits.get(target.scope) === target.edits)
+      storeEdits(target.scope, target.edits);
+  });
 }
 
 /**
@@ -207,9 +280,21 @@ export function syncPreferences(
   /** The id everyone's defaults are kept under, on a server that has them. */
   everyoneId?: string
 ): () => void {
+  // Flush only an already hydrated document from the departing profile.
+  if (session) flushLive(session);
   const mine = ++generation;
-  const changedOptIns = new Set<string>();
-  session = { client, userId, everyoneId, changedOptIns };
+  const scope = `venaryo-pref-edits:${JSON.stringify([client.base, userId])}`;
+  const edits = readEdits(scope);
+  const target: PreferenceSession = {
+    client,
+    userId,
+    everyoneId,
+    scope,
+    edits,
+    document: {},
+    hydrated: false,
+  };
+  session = target;
   const folded = storage.get<unknown>(movedKey(userId));
   const older = Object.fromEntries(
     Object.entries(fromDevice()).filter(
@@ -224,12 +309,12 @@ export function syncPreferences(
     if (verified?.[key] === '1') current[key] = '1';
     else delete current[key];
   }
+  target.document = applyEdits(current, edits);
   everyoneDoc = everyoneId
     ? (storage.get<Synced>(cacheKey(everyoneId)) ?? {})
     : {};
-  announce();
-  // Else a change still saving reads back as its old value.
-  flushPush();
+  publish(known(target.document));
+  // Wait for queued writes from the previous session before loading this one.
   void saving
     .then(() =>
       Promise.all([
@@ -238,29 +323,37 @@ export function syncPreferences(
       ])
     )
     .then(([remote, everyone]) => {
-      if (mine !== generation) return;
+      if (mine !== generation || session !== target) return;
       if (everyoneId && everyone) {
         everyoneDoc = known(everyone.CustomPrefs, true);
         storage.set(cacheKey(everyoneId), everyoneDoc);
       }
-      if (remote.CustomPrefs?.[SAVED_MARK]) {
-        const theirs = known(remote.CustomPrefs);
-        const next = { ...older, ...theirs };
-        // Even removal of an opt-in is a choice. A GET sent before the user
-        // changed it must never restore permission to send review text.
-        for (const key of changedOptIns) {
-          if (current[key] === '1') next[key] = '1';
-          else delete next[key];
-        }
-        publish(next);
-        if (Object.keys(older).some((key) => !(key in theirs))) push(current);
-      } else if (Object.keys(current).length) push(current);
-      else announce();
+      // Preserve even unrecognized preferences when replacing the
+      // whole document; another client may use keys this build doesn't read.
+      const theirs: PreferenceDocument = Object.fromEntries(
+        Object.entries(remote.CustomPrefs ?? {}).filter(
+          ([, value]) => typeof value === 'string' || value === null
+        )
+      );
+      const saved = !!theirs[SAVED_MARK];
+      const migrated = saved
+        ? Object.keys(older).some((key) => !(key in theirs))
+        : Object.keys(current).length > 0;
+      target.document = applyEdits(
+        saved ? { ...older, ...theirs } : { ...current, ...theirs },
+        target.edits
+      );
+      target.hydrated = true;
+      publish(known(target.document));
+      // If the debounce expired while loading, save now. Otherwise the
+      // existing timer will use the newly hydrated document, not a snapshot.
+      if (migrated || target.timer === undefined) flushLive(target, migrated);
       storage.set(movedKey(userId), [...moved.keys()]);
     })
     .catch(() => undefined);
   return () => {
-    if (mine === generation) {
+    if (mine === generation && session === target) {
+      flushLive(target);
       session = null;
       everyoneDoc = {};
       publish({});
@@ -323,28 +416,23 @@ export function signedIn(): boolean {
   return session !== null;
 }
 
-let pushTimer: ReturnType<typeof setTimeout> | undefined;
-let pendingPush: (() => void) | undefined;
-
-function flushPush() {
-  clearTimeout(pushTimer);
-  pendingPush?.();
-  pendingPush = undefined;
-}
-
 function update(key: string, value: string | undefined) {
-  if (PROFILE_OPT_INS.has(key)) session?.changedOptIns.add(key);
   const was = moved.get(key)?.was;
   if (was) forget(was);
   const next = { ...current };
   if (value) next[key] = value;
   else delete next[key];
-  publish(next);
-  // A dragged colour or typed CSS saves once it settles.
-  clearTimeout(pushTimer);
   const target = session;
-  pendingPush = () => push(next, target);
-  pushTimer = setTimeout(flushPush, 500);
+  if (target) {
+    target.edits.set(key, { raw: value || undefined });
+    storeEdits(target.scope, target.edits);
+    target.document = applyEdits(target.document, target.edits);
+    // A dragged colour or typed CSS saves once it settles, provided the
+    // authenticated server document has been read.
+    clearTimeout(target.timer);
+    target.timer = setTimeout(() => flushLive(target), 500);
+  }
+  publish(next);
 }
 
 /**
