@@ -276,8 +276,14 @@ def manage(api, run_id, expected, sha, continuation=False, *, sleep=time.sleep, 
             continue
         if state != "current":
             raise Stop("Superseded by a newer relevant workflow or branch")
-        # Concurrency serializes controllers; operators can also rerun by hand.
-        # Refresh authoritative state immediately before the one native job POST.
+        # Concurrency serializes controllers; a person or a new push can still race.
+        # Refresh supersession and the source attempt again immediately before POST.
+        state = supersession(api, run)
+        if state == "wait":
+            sleep(POLL)
+            continue
+        if state != "current":
+            raise Stop("Superseded before submission")
         fresh = api.request(path)
         if (not identity(fresh, run_id, sha) or fresh["run_attempt"] != expected
                 or fresh["status"] != "completed" or fresh["conclusion"] != "failure"):

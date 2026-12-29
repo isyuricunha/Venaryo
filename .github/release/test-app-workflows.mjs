@@ -80,6 +80,18 @@ assert.ok(
   )
 );
 const desktopCheck = workflow('desktop-check');
+for (const [name, group] of [
+  ['desktop-check', 'desktop-check'],
+  ['venaryo-desktop-auth-check', 'desktop-auth-check'],
+]) {
+  assert.deepEqual(workflow(name).concurrency, {
+    group:
+      group +
+      "-${{ github.ref }}-${{ github.run_attempt == 1 && 'initial' || github.run_id }}",
+    'cancel-in-progress': true,
+  });
+}
+
 assert.ok(desktopCheck.on.push.paths.includes('packages/desktop/app/**'));
 assert.ok(desktopCheck.on.push.paths.includes('packages/desktop/core/**'));
 assert.ok(

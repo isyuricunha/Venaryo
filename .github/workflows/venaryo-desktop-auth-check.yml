@@ -17,7 +17,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: desktop-auth-check-${{ github.ref }}
+  # A delayed rerun of an old SHA must never cancel a newer push.
+  group: desktop-auth-check-${{ github.ref }}-${{ github.run_attempt == 1 && 'initial' || github.run_id }}
   cancel-in-progress: true
 
 jobs:

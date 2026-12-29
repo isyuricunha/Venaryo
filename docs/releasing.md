@@ -61,7 +61,8 @@ An Ubuntu controller polls once a minute **only during an active recovery**. It 
 exceptionally long queue to itself before the hosted job deadline. This does not rely on recursive
 workflow-run events from the built-in token. A newer relevant check, eligible desktop release or
 rewritten branch supersedes the old work; an unrelated documentation-only push does not suppress
-a pending desktop release. Automation stops at seven days, the staging artifacts' retention
+a pending desktop release. Desktop and authentication checks isolate retry concurrency by original
+run ID, so a stale retry cannot cancel a newer push. Automation stops at seven days, the staging artifacts' retention
 period. The ordinary archive/version guards still apply. On recovered desktop release success, a
 stale **Latest downloads** index is reconciled through its existing idempotent workflow.
 

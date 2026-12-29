@@ -270,6 +270,22 @@ class RecoveryTests(unittest.TestCase):
         a.manage()
         self.assertEqual(a.posts, [])
 
+    def test_newer_push_arriving_after_first_supersession_check_prevents_post(self):
+        a = API()
+        a.run.update(path=".github/workflows/desktop-check.yml", name="Desktop Check")
+        a.jobs = [job(90, "check (macos-15)", "cancelled", ["macos-15"])]
+        newer = {**a.run, "id": 23, "run_number": 28, "head_sha": TIP,
+                 "status": "in_progress", "conclusion": None}
+        original = a.request
+        def race(path, body=None):
+            if path.startswith("actions/workflows/") and path in a.reads:
+                a.newer = [newer]
+                a.tip = TIP
+            return original(path, body)
+        a.request = race
+        self.assertIn("Superseded before submission", a.manage())
+        self.assertEqual(a.posts, [])
+
     def test_supersession_uses_real_release_scope_not_any_new_push(self):
         a = API()
         a.tip = TIP
