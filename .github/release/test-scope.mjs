@@ -274,6 +274,37 @@ try {
         );
       }
     }
+    if (exempt) {
+      // Lingui trims Unicode whitespace before interpreting explicit-ID
+      // markers. Reordering these two entries changes which translation wins
+      // the compiled key syyeb9, even though the PO entries are unchanged.
+      for (const padding of [
+        '\t',
+        '\u00a0',
+        '\u2003',
+        '\u202f',
+        '\u0085',
+        '\u200b',
+      ]) {
+        const explicit =
+          '#. ' +
+          padding +
+          'js-lingui-explicit-id\nmsgid "syyeb9"\nmsgstr "Explicit"';
+        write(file, catalog(one, explicit, two));
+        const ordered = commit();
+        write(file, catalog(explicit, one, two));
+        const moved = commit();
+        check(ordered, moved, [true, true, true]);
+        assert.equal(
+          changed('container-validation', ordered, moved, cwd),
+          true
+        );
+        assert.equal(
+          changed('release-infrastructure', ordered, moved, cwd),
+          false
+        );
+      }
+    }
     // Same text with a different mode is never metadata maintenance.
     write(file, originalCatalog);
     const regular = commit();

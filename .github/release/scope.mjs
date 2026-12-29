@@ -379,8 +379,11 @@ function sourceCatalogProjection(text) {
         } else {
           if (
             !/^#(?:[.,]? |$)/.test(line) ||
-            line !== line.trimEnd() ||
-            /^#(?:[.,]? ) /.test(line)
+            // The PO parser trims comment payloads, including non-ASCII
+            // whitespace. A padded explicit-ID marker must never evade the
+            // collision check; only canonical comment boundaries are safe.
+            /^#(?:[.,]? )[\s\p{White_Space}\p{Cc}\p{Cf}]/u.test(line) ||
+            /[\s\p{White_Space}\p{Cc}\p{Cf}]$/u.test(line)
           )
             return null;
           comments.push(line);
