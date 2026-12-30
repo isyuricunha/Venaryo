@@ -1,0 +1,678 @@
+{
+  "proxy.default.id": {
+    "source": "Default proxy service identifier.",
+    "translation": "Identificador do serviço de proxy padrão."
+  },
+  "proxy.default.url": {
+    "source": "Default proxy URL.",
+    "translation": "URL do proxy padrão."
+  },
+  "proxy.default.publicUrl": {
+    "source": "Public-facing default proxy URL surfaced to clients (when different from the internal one).",
+    "translation": "URL pública do proxy padrão apresentada aos clientes (quando diferente da URL interna)."
+  },
+  "proxy.default.credentials": {
+    "source": "Credentials for the default proxy.",
+    "translation": "Credenciais do proxy padrão."
+  },
+  "proxy.default.publicIp": {
+    "source": "Public IP of the default proxy.",
+    "translation": "IP público do proxy padrão."
+  },
+  "proxy.default.proxiedServices": {
+    "source": "List of serviceIds to proxy by default. JSON array of strings.",
+    "translation": "Lista de serviceIds que devem passar pelo proxy por padrão. Array JSON de strings."
+  },
+  "proxy.force.enabled": {
+    "source": "Override user choice of whether the proxy is enabled.",
+    "translation": "Sobrescreve a escolha do usuário sobre habilitar ou não o proxy."
+  },
+  "proxy.force.id": {
+    "source": "Override user choice of proxy service identifier.",
+    "translation": "Sobrescreve a escolha do usuário sobre o identificador do serviço de proxy."
+  },
+  "proxy.force.url": {
+    "source": "Override user choice of proxy URL.",
+    "translation": "Sobrescreve a URL de proxy escolhida pelo usuário."
+  },
+  "proxy.force.publicUrl": {
+    "source": "Override user choice of proxy public URL.",
+    "translation": "Sobrescreve a URL pública do proxy escolhida pelo usuário."
+  },
+  "proxy.force.credentials": {
+    "source": "Override user choice of proxy credentials.",
+    "translation": "Sobrescreve as credenciais de proxy escolhidas pelo usuário."
+  },
+  "proxy.force.publicIp": {
+    "source": "Override user choice of proxy public IP.",
+    "translation": "Sobrescreve o IP público do proxy escolhido pelo usuário."
+  },
+  "proxy.force.disableProxiedAddons": {
+    "source": "When forcing a proxy, also disable any addons that already proxy themselves.",
+    "translation": "Ao forçar o uso de um proxy, desabilita também os addons que já utilizam proxy próprio."
+  },
+  "proxy.force.proxiedServices": {
+    "source": "List of serviceIds to force-proxy. JSON array of strings.",
+    "translation": "Lista de serviceIds que devem obrigatoriamente passar pelo proxy. Array JSON de strings."
+  },
+  "proxy.ip.cacheTtl": {
+    "source": "Cache TTL for resolved proxy IPs (seconds).",
+    "translation": "TTL do cache de IPs de proxy resolvidos (segundos)."
+  },
+  "proxy.nzb.cacheBytes": {
+    "source": "Memory for the `.nzb` files AIOStreams' proxy serves, so a service fetching one again costs the indexer no further grab.",
+    "translation": "Memória destinada aos arquivos `.nzb` servidos pelo proxy do AIOStreams, para que um serviço possa buscá-los novamente sem consumir outro grab do indexador."
+  },
+  "proxy.nzb.diskCacheBytes": {
+    "source": "Disk for the same, kept across restarts. **0** keeps nothing on disk.",
+    "translation": "Espaço em disco para o mesmo cache, preservado entre reinicializações. **0** não armazena nada em disco."
+  },
+  "rateLimits.store": {
+    "source": "Backend used to track rate-limit counters.",
+    "translation": "Backend utilizado para armazenar os contadores de limitação de requisições."
+  },
+  "rateLimits.disabled": {
+    "source": "When true, all rate limiters are disabled.",
+    "translation": "Quando true, desabilita todos os limitadores de requisições."
+  },
+  "rateLimits.static.window": {
+    "source": "Sliding-window length (seconds) for the static file rate limiter.",
+    "translation": "Duração da janela deslizante (segundos) do limitador de requisições de arquivos estáticos."
+  },
+  "rateLimits.static.maxRequests": {
+    "source": "Maximum requests per IP within the window for the static file rate limiter.",
+    "translation": "Número máximo de requisições por IP dentro da janela do limitador de requisições de arquivos estáticos."
+  },
+  "rateLimits.userApi.window": {
+    "source": "Sliding-window length (seconds) for the user API rate limiter.",
+    "translation": "Duração da janela deslizante (segundos) do limitador de requisições da API de usuários."
+  },
+  "rateLimits.userApi.maxRequests": {
+    "source": "Maximum requests per IP within the window for the user API rate limiter.",
+    "translation": "Número máximo de requisições por IP dentro da janela do limitador de requisições da API de usuários."
+  },
+  "rateLimits.userCreate.window": {
+    "source": "Sliding-window length (seconds) for the config creation rate limiter.",
+    "translation": "Duração da janela deslizante (segundos) do limitador de requisições de criação de configurações."
+  },
+  "rateLimits.userCreate.maxRequests": {
+    "source": "Maximum requests per IP within the window for the config creation rate limiter.",
+    "translation": "Número máximo de requisições por IP dentro da janela do limitador de requisições de criação de configurações."
+  },
+  "rateLimits.streamApi.window": {
+    "source": "Sliding-window length (seconds) for the stream API rate limiter.",
+    "translation": "Duração da janela deslizante (segundos) do limitador de requisições da API de fontes."
+  },
+  "rateLimits.streamApi.maxRequests": {
+    "source": "Maximum requests per IP within the window for the stream API rate limiter.",
+    "translation": "Número máximo de requisições por IP dentro da janela do limitador de requisições da API de fontes."
+  },
+  "rateLimits.formatApi.window": {
+    "source": "Sliding-window length (seconds) for the format API rate limiter.",
+    "translation": "Duração da janela deslizante (segundos) do limitador de requisições da API de formatação."
+  },
+  "rateLimits.formatApi.maxRequests": {
+    "source": "Maximum requests per IP within the window for the format API rate limiter.",
+    "translation": "Número máximo de requisições por IP dentro da janela do limitador de requisições da API de formatação."
+  },
+  "rateLimits.catalogApi.window": {
+    "source": "Sliding-window length (seconds) for the catalog API rate limiter.",
+    "translation": "Duração da janela deslizante (segundos) do limitador de requisições da API de catálogos."
+  },
+  "rateLimits.catalogApi.maxRequests": {
+    "source": "Maximum requests per IP within the window for the catalog API rate limiter.",
+    "translation": "Número máximo de requisições por IP dentro da janela do limitador de requisições da API de catálogos."
+  },
+  "rateLimits.animeApi.window": {
+    "source": "Sliding-window length (seconds) for the anime API rate limiter.",
+    "translation": "Duração da janela deslizante (segundos) do limitador de requisições da API de animes."
+  },
+  "rateLimits.animeApi.maxRequests": {
+    "source": "Maximum requests per IP within the window for the anime API rate limiter.",
+    "translation": "Número máximo de requisições por IP dentro da janela do limitador de requisições da API de animes."
+  },
+  "rateLimits.appReports.window": {
+    "source": "Sliding-window length (seconds) for the app reports rate limiter.",
+    "translation": "Duração da janela deslizante (segundos) do limitador de requisições de relatórios de aplicativos."
+  },
+  "rateLimits.appReports.maxRequests": {
+    "source": "Maximum requests per IP within the window for the app reports rate limiter.",
+    "translation": "Número máximo de requisições por IP dentro da janela do limitador de requisições de relatórios de aplicativos."
+  },
+  "rateLimits.stremioStream.window": {
+    "source": "Sliding-window length (seconds) for the Stremio stream rate limiter.",
+    "translation": "Duração da janela deslizante (segundos) do limitador de requisições de fontes do Stremio."
+  },
+  "rateLimits.stremioStream.maxRequests": {
+    "source": "Maximum requests per IP within the window for the Stremio stream rate limiter.",
+    "translation": "Número máximo de requisições por IP dentro da janela do limitador de requisições de fontes do Stremio."
+  },
+  "rateLimits.stremioCatalog.window": {
+    "source": "Sliding-window length (seconds) for the Stremio catalog rate limiter.",
+    "translation": "Duração da janela deslizante (segundos) do limitador de requisições de catálogos do Stremio."
+  },
+  "rateLimits.stremioCatalog.maxRequests": {
+    "source": "Maximum requests per IP within the window for the Stremio catalog rate limiter.",
+    "translation": "Número máximo de requisições por IP dentro da janela do limitador de requisições de catálogos do Stremio."
+  },
+  "rateLimits.stremioManifest.window": {
+    "source": "Sliding-window length (seconds) for the Stremio manifest rate limiter.",
+    "translation": "Duração da janela deslizante (segundos) do limitador de requisições de manifestos do Stremio."
+  },
+  "rateLimits.stremioManifest.maxRequests": {
+    "source": "Maximum requests per IP within the window for the Stremio manifest rate limiter.",
+    "translation": "Número máximo de requisições por IP dentro da janela do limitador de requisições de manifestos do Stremio."
+  },
+  "rateLimits.stremioSubtitle.window": {
+    "source": "Sliding-window length (seconds) for the Stremio subtitle rate limiter.",
+    "translation": "Duração da janela deslizante (segundos) do limitador de requisições de legendas do Stremio."
+  },
+  "rateLimits.stremioSubtitle.maxRequests": {
+    "source": "Maximum requests per IP within the window for the Stremio subtitle rate limiter.",
+    "translation": "Número máximo de requisições por IP dentro da janela do limitador de requisições de legendas do Stremio."
+  },
+  "rateLimits.stremioMeta.window": {
+    "source": "Sliding-window length (seconds) for the Stremio meta rate limiter.",
+    "translation": "Duração da janela deslizante (segundos) do limitador de requisições de metadados do Stremio."
+  },
+  "rateLimits.stremioMeta.maxRequests": {
+    "source": "Maximum requests per IP within the window for the Stremio meta rate limiter.",
+    "translation": "Número máximo de requisições por IP dentro da janela do limitador de requisições de metadados do Stremio."
+  },
+  "rateLimits.linkedAccountsApi.window": {
+    "source": "Sliding-window length (seconds) for the linked accounts API rate limiter.",
+    "translation": "Duração da janela deslizante (segundos) do limitador de requisições da API de contas vinculadas."
+  },
+  "rateLimits.linkedAccountsApi.maxRequests": {
+    "source": "Maximum requests per IP within the window for the linked accounts API rate limiter.",
+    "translation": "Número máximo de requisições por IP dentro da janela do limitador de requisições da API de contas vinculadas."
+  },
+  "rateLimits.communityApi.window": {
+    "source": "Sliding-window length (seconds) for the community API rate limiter.",
+    "translation": "Duração da janela deslizante (segundos) do limitador de requisições da API da comunidade."
+  },
+  "rateLimits.communityApi.maxRequests": {
+    "source": "Maximum requests per IP within the window for the community API rate limiter.",
+    "translation": "Número máximo de requisições por IP dentro da janela do limitador de requisições da API da comunidade."
+  },
+  "rateLimits.syncApi.window": {
+    "source": "Sliding-window length (seconds) for the sync resolve API rate limiter.",
+    "translation": "Duração da janela deslizante (segundos) do limitador de requisições da API de resolução de sincronização."
+  },
+  "rateLimits.syncApi.maxRequests": {
+    "source": "Maximum requests per IP within the window for the sync resolve API rate limiter.",
+    "translation": "Número máximo de requisições por IP dentro da janela do limitador de requisições da API de resolução de sincronização."
+  },
+  "rateLimits.mediaInfoApi.window": {
+    "source": "Sliding-window length (seconds) for the media info lookup API rate limiter.",
+    "translation": "Duração da janela deslizante (segundos) do limitador de requisições da API de consulta de informações de mídia."
+  },
+  "rateLimits.mediaInfoApi.maxRequests": {
+    "source": "Maximum requests per IP within the window for the media info lookup API rate limiter.",
+    "translation": "Número máximo de requisições por IP dentro da janela do limitador de requisições da API de consulta de informações de mídia."
+  },
+  "rateLimits.login.window": {
+    "source": "Sliding-window length (seconds) for the login rate limiter.",
+    "translation": "Duração da janela deslizante (segundos) do limitador de requisições de login."
+  },
+  "rateLimits.login.maxRequests": {
+    "source": "Maximum requests per IP within the window for the login rate limiter.",
+    "translation": "Número máximo de requisições por IP dentro da janela do limitador de requisições de login."
+  },
+  "rateLimits.oidc.window": {
+    "source": "Sliding-window length (seconds) for the SSO login rate limiter.",
+    "translation": "Duração da janela deslizante (segundos) do limitador de requisições de login SSO."
+  },
+  "rateLimits.oidc.maxRequests": {
+    "source": "Maximum requests per IP within the window for the SSO login rate limiter.",
+    "translation": "Número máximo de requisições por IP dentro da janela do limitador de requisições de login SSO."
+  },
+  "rateLimits.jellyfinLogin.window": {
+    "source": "Sliding-window length (seconds) for the Jellyfin login rate limiter.",
+    "translation": "Duração da janela deslizante (segundos) do limitador de requisições de login do Jellyfin."
+  },
+  "rateLimits.jellyfinLogin.maxRequests": {
+    "source": "Maximum requests per IP within the window for the Jellyfin login rate limiter.",
+    "translation": "Número máximo de requisições por IP dentro da janela do limitador de requisições de login do Jellyfin."
+  },
+  "rateLimits.jellyfinApi.window": {
+    "source": "Sliding-window length (seconds) for the Jellyfin API rate limiter.",
+    "translation": "Duração da janela deslizante (segundos) do limitador de requisições da API Jellyfin."
+  },
+  "rateLimits.jellyfinApi.maxRequests": {
+    "source": "Maximum requests per IP within the window for the Jellyfin API rate limiter.",
+    "translation": "Número máximo de requisições por IP dentro da janela do limitador de requisições da API Jellyfin."
+  },
+  "rateLimits.jellyfinImage.window": {
+    "source": "Sliding-window length (seconds) for the Jellyfin image rate limiter.",
+    "translation": "Duração da janela deslizante (segundos) do limitador de requisições de imagens do Jellyfin."
+  },
+  "rateLimits.jellyfinImage.maxRequests": {
+    "source": "Maximum requests per IP within the window for the Jellyfin image rate limiter.",
+    "translation": "Número máximo de requisições por IP dentro da janela do limitador de requisições de imagens do Jellyfin."
+  },
+  "services.defaultCredentials": {
+    "source": "Default credentials pre-filled into user configurations when not provided. Format: one `serviceId.credentialId=value` entry per line (use `\\n` if your environment cannot store multiline values). Service IDs: `realdebrid`, `alldebrid`, `premiumize`, `debridlink`, `torbox`, `torrin`, `offcloud`, `putio`, `easynews`, `easydebrid`, `debrider`, `pikpak`, `seedr`, `nzbdav`, `altmount`, `nntp`, `stremthru_newz`, `aiostreams`, `qbittorrent`. Credential IDs vary by service (e.g. `apiKey`, `username`, `password`, `clientId`, `encodedToken`). Example: `realdebrid.apiKey=xxx` / `easynews.username=user` / `easynews.password=pass`.",
+    "translation": "Credenciais padrão preenchidas nas configurações dos usuários quando não são fornecidas. Formato: uma entrada `serviceId.credentialId=value` por linha (use `\\n` se seu ambiente não aceitar valores com várias linhas). IDs dos serviços: `realdebrid`, `alldebrid`, `premiumize`, `debridlink`, `torbox`, `torrin`, `offcloud`, `putio`, `easynews`, `easydebrid`, `debrider`, `pikpak`, `seedr`, `nzbdav`, `altmount`, `nntp`, `stremthru_newz`, `aiostreams`, `qbittorrent`. Os IDs das credenciais variam de acordo com o serviço (por exemplo, `apiKey`, `username`, `password`, `clientId`, `encodedToken`). Exemplo: `realdebrid.apiKey=xxx` / `easynews.username=user` / `easynews.password=pass`."
+  },
+  "services.forcedCredentials": {
+    "source": "Credentials that override whatever the user has configured and are hidden from the configuration UI. Same `serviceId.credentialId=value` per-line format and service/credential IDs as DEFAULT_SERVICE_CREDENTIALS.",
+    "translation": "Credenciais que sobrescrevem as configuradas pelo usuário e ficam ocultas na interface de configuração. Utiliza o mesmo formato `serviceId.credentialId=value` por linha e os mesmos IDs de serviços/credenciais de DEFAULT_SERVICE_CREDENTIALS."
+  },
+  "services.qbittorrent.allowedRoots": {
+    "source": "Folders on this instance where qBittorrent's downloads can be read, such as `/downloads`, which offers the **qBittorrent** service. Streams only read files inside them, so set only the folders qBittorrent downloads to. Until this is set, the configure page lists the service as unavailable.",
+    "translation": "Pastas desta instância nas quais é possível ler os downloads do qBittorrent, como `/downloads`, para disponibilizar o serviço **qBittorrent**. Os streams leem arquivos somente dentro dessas pastas, portanto configure apenas as pastas de destino dos downloads do qBittorrent. Até que esta opção seja definida, a página de configuração apresenta o serviço como indisponível."
+  },
+  "presets.defaultTimeout": {
+    "source": "Fallback timeout for preset stream fetching when a preset does not set its own (milliseconds).",
+    "translation": "Tempo limite alternativo para buscar fontes de um preset quando ele não define um tempo próprio (milissegundos)."
+  },
+  "presets.comet.url": {
+    "source": "Upstream URL(s) for the Comet addon.",
+    "translation": "URL(s) de origem do addon Comet."
+  },
+  "presets.comet.defaultTimeout": {
+    "source": "Default timeout for the Comet addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon Comet (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.comet.defaultUserAgent": {
+    "source": "Default User-Agent for the Comet addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon Comet. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.comet.publicApiToken": {
+    "source": "Public API token(s) used by Comet. JSON array or single string.",
+    "translation": "Token(s) público(s) da API usado(s) pelo Comet. Array JSON ou string única."
+  },
+  "presets.meteor.url": {
+    "source": "Upstream URL(s) for the Meteor addon.",
+    "translation": "URL(s) de origem do addon Meteor."
+  },
+  "presets.meteor.defaultTimeout": {
+    "source": "Default timeout for the Meteor addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon Meteor (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.meteor.defaultUserAgent": {
+    "source": "Default User-Agent for the Meteor addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon Meteor. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.mediafusion.url": {
+    "source": "Upstream URL(s) for the MediaFusion addon.",
+    "translation": "URL(s) de origem do addon MediaFusion."
+  },
+  "presets.mediafusion.defaultTimeout": {
+    "source": "Default timeout for the MediaFusion addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon MediaFusion (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.mediafusion.defaultUserAgent": {
+    "source": "Default User-Agent for the MediaFusion addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon MediaFusion. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.mediafusion.apiPassword": {
+    "source": "API password sent to MediaFusion.",
+    "translation": "Senha da API enviada ao MediaFusion."
+  },
+  "presets.mediafusion.defaultUseCachedResultsOnly": {
+    "source": "Default value of MediaFusion's \"cached results only\" toggle.",
+    "translation": "Valor padrão da opção do MediaFusion \"somente resultados em cache\" (cached results only)."
+  },
+  "presets.mediafusion.forcedUseCachedResultsOnly": {
+    "source": "When set, overrides users' \"cached results only\" toggle.",
+    "translation": "Quando definido, sobrescreve a opção \"somente resultados em cache\" (cached results only) dos usuários."
+  },
+  "presets.jackettio.url": {
+    "source": "Upstream URL(s) for the Jackettio addon.",
+    "translation": "URL(s) de origem do addon Jackettio."
+  },
+  "presets.jackettio.defaultTimeout": {
+    "source": "Default timeout for the Jackettio addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon Jackettio (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.jackettio.defaultUserAgent": {
+    "source": "Default User-Agent for the Jackettio addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon Jackettio. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.jackettio.defaultIndexers": {
+    "source": "Default indexer list applied when creating Jackettio configs. JSON array of strings.",
+    "translation": "Lista padrão de indexadores utilizada ao criar configurações do Jackettio. Array JSON de strings."
+  },
+  "presets.jackettio.defaultStremthruUrl": {
+    "source": "Default StremThru URL passed to new Jackettio configs.",
+    "translation": "URL padrão do StremThru repassada às novas configurações do Jackettio."
+  },
+  "presets.torrentio.url": {
+    "source": "Upstream URL(s) for the Torrentio addon.",
+    "translation": "URL(s) de origem do addon Torrentio."
+  },
+  "presets.torrentio.defaultTimeout": {
+    "source": "Default timeout for the Torrentio addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon Torrentio (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.torrentio.defaultUserAgent": {
+    "source": "Default User-Agent for the Torrentio addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon Torrentio. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.orion.url": {
+    "source": "Upstream URL(s) for the Orion addon.",
+    "translation": "URL(s) de origem do addon Orion."
+  },
+  "presets.orion.defaultTimeout": {
+    "source": "Default timeout for the Orion addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon Orion (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.orion.defaultUserAgent": {
+    "source": "Default User-Agent for the Orion addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon Orion. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.peerflix.url": {
+    "source": "Upstream URL(s) for the Peerflix addon.",
+    "translation": "URL(s) de origem do addon Peerflix."
+  },
+  "presets.peerflix.defaultTimeout": {
+    "source": "Default timeout for the Peerflix addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon Peerflix (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.peerflix.defaultUserAgent": {
+    "source": "Default User-Agent for the Peerflix addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon Peerflix. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.torbox.url": {
+    "source": "Upstream URL(s) for the Torbox addon.",
+    "translation": "URL(s) de origem do addon Torbox."
+  },
+  "presets.torbox.defaultTimeout": {
+    "source": "Default timeout for the Torbox addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon Torbox (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.torbox.defaultUserAgent": {
+    "source": "Default User-Agent for the Torbox addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon Torbox. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.easynews.url": {
+    "source": "Upstream URL(s) for the Easynews addon.",
+    "translation": "URL(s) de origem do addon Easynews."
+  },
+  "presets.easynews.defaultTimeout": {
+    "source": "Default timeout for the Easynews addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon Easynews (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.easynews.defaultUserAgent": {
+    "source": "Default User-Agent for the Easynews addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon Easynews. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.easynewsPlus.url": {
+    "source": "Upstream URL(s) for the Easynews+ addon.",
+    "translation": "URL(s) de origem do addon Easynews+."
+  },
+  "presets.easynewsPlus.defaultTimeout": {
+    "source": "Default timeout for the Easynews+ addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon Easynews+ (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.easynewsPlus.defaultUserAgent": {
+    "source": "Default User-Agent for the Easynews+ addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon Easynews+. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.easynewsPlusPlus.url": {
+    "source": "Upstream URL(s) for the Easynews++ addon.",
+    "translation": "URL(s) de origem do addon Easynews++."
+  },
+  "presets.easynewsPlusPlus.defaultTimeout": {
+    "source": "Default timeout for the Easynews++ addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon Easynews++ (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.easynewsPlusPlus.defaultUserAgent": {
+    "source": "Default User-Agent for the Easynews++ addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon Easynews++. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.easynewsPlusPlus.publicUrl": {
+    "source": "Public-facing URL surfaced to clients (when different from the internal one).",
+    "translation": "URL pública apresentada aos clientes (quando diferente da URL interna)."
+  },
+  "presets.debridio.url": {
+    "source": "Upstream URL(s) for the Debridio addon.",
+    "translation": "URL(s) de origem do addon Debridio."
+  },
+  "presets.debridio.defaultTimeout": {
+    "source": "Default timeout for the Debridio addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon Debridio (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.debridio.defaultUserAgent": {
+    "source": "Default User-Agent for the Debridio addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon Debridio. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.debridioTvdb.url": {
+    "source": "Upstream URL(s) for the Debridio TVDB addon.",
+    "translation": "URL(s) de origem do addon Debridio TVDB."
+  },
+  "presets.debridioTvdb.defaultTimeout": {
+    "source": "Default timeout for the Debridio TVDB addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon Debridio TVDB (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.debridioTvdb.defaultUserAgent": {
+    "source": "Default User-Agent for the Debridio TVDB addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon Debridio TVDB. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.debridioTmdb.url": {
+    "source": "Upstream URL(s) for the Debridio TMDB addon.",
+    "translation": "URL(s) de origem do addon Debridio TMDB."
+  },
+  "presets.debridioTmdb.defaultTimeout": {
+    "source": "Default timeout for the Debridio TMDB addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon Debridio TMDB (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.debridioTmdb.defaultUserAgent": {
+    "source": "Default User-Agent for the Debridio TMDB addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon Debridio TMDB. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.debridioTv.url": {
+    "source": "Upstream URL(s) for the Debridio TV addon.",
+    "translation": "URL(s) de origem do addon Debridio TV."
+  },
+  "presets.debridioTv.defaultTimeout": {
+    "source": "Default timeout for the Debridio TV addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon Debridio TV (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.debridioTv.defaultUserAgent": {
+    "source": "Default User-Agent for the Debridio TV addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon Debridio TV. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.debridioWatchtower.url": {
+    "source": "Upstream URL(s) for the Debridio Watchtower addon.",
+    "translation": "URL(s) de origem do addon Debridio Watchtower."
+  },
+  "presets.debridioWatchtower.defaultTimeout": {
+    "source": "Default timeout for the Debridio Watchtower addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon Debridio Watchtower (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.debridioWatchtower.defaultUserAgent": {
+    "source": "Default User-Agent for the Debridio Watchtower addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon Debridio Watchtower. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.debridioIc4a.url": {
+    "source": "Upstream URL(s) for the Debridio IC4A addon.",
+    "translation": "URL(s) de origem do addon Debridio IC4A."
+  },
+  "presets.debridioIc4a.defaultTimeout": {
+    "source": "Default timeout for the Debridio IC4A addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon Debridio IC4A (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.debridioIc4a.defaultUserAgent": {
+    "source": "Default User-Agent for the Debridio IC4A addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon Debridio IC4A. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.stremthruStore.url": {
+    "source": "Upstream URL(s) for the StremThru Store addon.",
+    "translation": "URL(s) de origem do addon StremThru Store."
+  },
+  "presets.stremthruStore.defaultTimeout": {
+    "source": "Default timeout for the StremThru Store addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon StremThru Store (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.stremthruStore.defaultUserAgent": {
+    "source": "Default User-Agent for the StremThru Store addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon StremThru Store. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.stremthruTorz.url": {
+    "source": "Upstream URL(s) for the StremThru Torz addon.",
+    "translation": "URL(s) de origem do addon StremThru Torz."
+  },
+  "presets.stremthruTorz.defaultTimeout": {
+    "source": "Default timeout for the StremThru Torz addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon StremThru Torz (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.stremthruTorz.defaultUserAgent": {
+    "source": "Default User-Agent for the StremThru Torz addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon StremThru Torz. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.cauldron.url": {
+    "source": "Upstream URL(s) for the Cauldron addon.",
+    "translation": "URL(s) de origem do addon Cauldron."
+  },
+  "presets.cauldron.defaultTimeout": {
+    "source": "Default timeout for the Cauldron addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon Cauldron (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.cauldron.defaultUserAgent": {
+    "source": "Default User-Agent for the Cauldron addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon Cauldron. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.streamfusion.url": {
+    "source": "Upstream URL(s) for the StreamFusion addon.",
+    "translation": "URL(s) de origem do addon StreamFusion."
+  },
+  "presets.streamfusion.defaultTimeout": {
+    "source": "Default timeout for the StreamFusion addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon StreamFusion (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.streamfusion.defaultUserAgent": {
+    "source": "Default User-Agent for the StreamFusion addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon StreamFusion. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.sootio.url": {
+    "source": "Upstream URL(s) for the Sootio addon.",
+    "translation": "URL(s) de origem do addon Sootio."
+  },
+  "presets.sootio.defaultTimeout": {
+    "source": "Default timeout for the Sootio addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon Sootio (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.sootio.defaultUserAgent": {
+    "source": "Default User-Agent for the Sootio addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon Sootio. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.dmmCast.defaultTimeout": {
+    "source": "Default timeout for the DMM Cast addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon DMM Cast (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.dmmCast.defaultUserAgent": {
+    "source": "Default User-Agent for the DMM Cast addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon DMM Cast. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.opensubtitles.url": {
+    "source": "Upstream URL(s) for the OpenSubtitles addon.",
+    "translation": "URL(s) de origem do addon OpenSubtitles."
+  },
+  "presets.opensubtitles.defaultTimeout": {
+    "source": "Default timeout for the OpenSubtitles addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon OpenSubtitles (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.opensubtitles.defaultUserAgent": {
+    "source": "Default User-Agent for the OpenSubtitles addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon OpenSubtitles. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.opensubtitlesV3Plus.url": {
+    "source": "Upstream URL(s) for the OpenSubtitles V3+ addon.",
+    "translation": "URL(s) de origem do addon OpenSubtitles V3+."
+  },
+  "presets.opensubtitlesV3Plus.defaultTimeout": {
+    "source": "Default timeout for the OpenSubtitles V3+ addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon OpenSubtitles V3+ (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.opensubtitlesV3Plus.defaultUserAgent": {
+    "source": "Default User-Agent for the OpenSubtitles V3+ addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon OpenSubtitles V3+. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.marvelUniverse.url": {
+    "source": "Upstream URL(s) for the Marvel Universe addon.",
+    "translation": "URL(s) de origem do addon Marvel Universe."
+  },
+  "presets.marvelUniverse.defaultTimeout": {
+    "source": "Default timeout for the Marvel Universe addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon Marvel Universe (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.marvelUniverse.defaultUserAgent": {
+    "source": "Default User-Agent for the Marvel Universe addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon Marvel Universe. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.dcUniverse.url": {
+    "source": "Upstream URL(s) for the DC Universe addon.",
+    "translation": "URL(s) de origem do addon DC Universe."
+  },
+  "presets.dcUniverse.defaultTimeout": {
+    "source": "Default timeout for the DC Universe addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon DC Universe (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.dcUniverse.defaultUserAgent": {
+    "source": "Default User-Agent for the DC Universe addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon DC Universe. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.starWarsUniverse.url": {
+    "source": "Upstream URL(s) for the Star Wars Universe addon.",
+    "translation": "URL(s) de origem do addon Star Wars Universe."
+  },
+  "presets.starWarsUniverse.defaultTimeout": {
+    "source": "Default timeout for the Star Wars Universe addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon Star Wars Universe (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.starWarsUniverse.defaultUserAgent": {
+    "source": "Default User-Agent for the Star Wars Universe addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon Star Wars Universe. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.cinemeta.url": {
+    "source": "Upstream URL(s) for the Cinemeta addon.",
+    "translation": "URL(s) de origem do addon Cinemeta."
+  },
+  "presets.cinemeta.defaultTimeout": {
+    "source": "Default timeout for the Cinemeta addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon Cinemeta (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.cinemeta.defaultUserAgent": {
+    "source": "Default User-Agent for the Cinemeta addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon Cinemeta. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.animeKitsu.url": {
+    "source": "Upstream URL(s) for the Anime Kitsu addon.",
+    "translation": "URL(s) de origem do addon Anime Kitsu."
+  },
+  "presets.animeKitsu.defaultTimeout": {
+    "source": "Default timeout for the Anime Kitsu addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon Anime Kitsu (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.animeKitsu.defaultUserAgent": {
+    "source": "Default User-Agent for the Anime Kitsu addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon Anime Kitsu. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.nuvioStreams.url": {
+    "source": "Upstream URL(s) for the NuvioStreams addon.",
+    "translation": "URL(s) de origem do addon NuvioStreams."
+  },
+  "presets.nuvioStreams.defaultTimeout": {
+    "source": "Default timeout for the NuvioStreams addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon NuvioStreams (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.nuvioStreams.defaultUserAgent": {
+    "source": "Default User-Agent for the NuvioStreams addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon NuvioStreams. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.torrentCatalogs.url": {
+    "source": "Upstream URL(s) for the Torrent Catalogs addon.",
+    "translation": "URL(s) de origem do addon Torrent Catalogs."
+  },
+  "presets.torrentCatalogs.defaultTimeout": {
+    "source": "Default timeout for the Torrent Catalogs addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon Torrent Catalogs (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.torrentCatalogs.defaultUserAgent": {
+    "source": "Default User-Agent for the Torrent Catalogs addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon Torrent Catalogs. Aceita os marcadores `{version}`/`{random}`."
+  }
+}
