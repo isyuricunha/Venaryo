@@ -39,7 +39,10 @@ if (directory)
     // one loopback IP. Keep the normal limiter, but give the remote-device
     // contract test enough local sign-ins to exercise all identities.
     ...(process.argv.includes('--remote-devices')
-      ? { JELLYFIN_LOGIN_RATE_LIMIT_MAX_REQUESTS: '30', WATCH_STATE_REPORT_ENABLED: 'true' }
+      ? {
+          JELLYFIN_LOGIN_RATE_LIMIT_MAX_REQUESTS: '30',
+          WATCH_STATE_REPORT_ENABLED: 'true',
+        }
       : {}),
   });
 if (
@@ -462,18 +465,34 @@ try {
         if (command.newerPersisted) {
           // Simulate another replica committing newer progress after
           // stopPatch's read but before the timed stop's guarded write.
-          WatchStateRepository.upsert = async (scope, identity, patch, opts) => {
+          WatchStateRepository.upsert = async (
+            scope,
+            identity,
+            patch,
+            opts
+          ) => {
             await originalUpsert.call(WatchStateRepository, scope, identity, {
               ...patch,
               positionMs: command.newerPersisted,
               lastPlayedAt: Date.now(),
             });
-            return originalUpsert.call(WatchStateRepository, scope, identity, patch, opts);
+            return originalUpsert.call(
+              WatchStateRepository,
+              scope,
+              identity,
+              patch,
+              opts
+            );
           };
         }
         if (command.newerPendingAtWrite) {
           let injected = false;
-          WatchStateRepository.upsert = async (scope, identity, patch, opts) => {
+          WatchStateRepository.upsert = async (
+            scope,
+            identity,
+            patch,
+            opts
+          ) => {
             if (!injected) {
               injected = true;
               // The timed stop passed its pending check but has not yet
@@ -486,7 +505,13 @@ try {
                 durationMs: patch.durationMs,
               });
             }
-            return originalUpsert.call(WatchStateRepository, scope, identity, patch, opts);
+            return originalUpsert.call(
+              WatchStateRepository,
+              scope,
+              identity,
+              patch,
+              opts
+            );
           };
         }
         // Mutate the real SQLite row immediately before the compare-and-set.
@@ -496,16 +521,28 @@ try {
             if (snapshot.deviceId === command.deviceId) {
               const scope = { uuid, profile: '' };
               if (command.race === 'adopt') {
-                const client = { name: snapshot.client, deviceId: command.deviceId };
-                await checkInWatchSession({
-                  scope,
-                  user: snapshot.userProfile ?? snapshot.profile,
-                  client,
-                  sessionKey: sessionKeyFor(client, snapshot.userProfile ?? snapshot.profile),
-                }, { positionMs: command.positionMs });
+                const client = {
+                  name: snapshot.client,
+                  deviceId: command.deviceId,
+                };
+                await checkInWatchSession(
+                  {
+                    scope,
+                    user: snapshot.userProfile ?? snapshot.profile,
+                    client,
+                    sessionKey: sessionKeyFor(
+                      client,
+                      snapshot.userProfile ?? snapshot.profile
+                    ),
+                  },
+                  { positionMs: command.positionMs }
+                );
               } else {
                 await WatchSessionRepository.checkIn(
-                  scope, snapshot.sessionKey, Date.now(), {
+                  scope,
+                  snapshot.sessionKey,
+                  Date.now(),
+                  {
                     positionMs: command.positionMs,
                   }
                 );
@@ -517,15 +554,21 @@ try {
         provider.record = async function (scope, event) {
           if (event.type === 'stop') {
             stopCalls++;
-            if (command.failRecord) throw new Error('fixture failed history write');
+            if (command.failRecord)
+              throw new Error('fixture failed history write');
             if (command.equalHistory) {
               // The previous durable row has precisely the timestamp the
               // idle snapshot carries; it is not evidence that stop applied.
-              await originalUpsert.call(WatchStateRepository, scope, event.identity, {
-                positionMs: event.positionMs,
-                durationMs: event.durationMs,
-                lastPlayedAt: event.at,
-              });
+              await originalUpsert.call(
+                WatchStateRepository,
+                scope,
+                event.identity,
+                {
+                  positionMs: event.positionMs,
+                  durationMs: event.durationMs,
+                  lastPlayedAt: event.at,
+                }
+              );
             }
             if (command.newerPending) {
               await originalRecord.call(this, scope, {
