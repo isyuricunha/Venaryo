@@ -8,6 +8,9 @@ import { useSession } from './session';
 import { useFeature } from './server-info';
 import {
   canSendToDevice,
+  beginDeviceProof,
+  currentDeviceSnapshot,
+  deviceSessionScope,
   loadDeviceSnapshot,
   SAFE_EMPTY_DEVICE_SNAPSHOT,
   type DeviceSnapshot,
@@ -81,16 +84,18 @@ function useDeviceSnapshot(
   const queryClient = useQueryClient();
   const preferProof = useFeature('scopedDeviceSessions');
   const remote = purpose === 'remote';
-  return useQuery({
+  const scope = deviceSessionScope(client.base, user.Id, client.deviceId);
+  const query = useQuery({
     queryKey: [
       ...useKey(),
       remote ? REMOTE_DEVICES : OWN_SESSIONS,
       client.deviceId,
-      'response-proof-v1',
+      'response-proof-v2',
       preferProof,
     ],
     queryFn: async ({ signal, queryKey }) => {
       const connected = { ControllableByUserId: user.Id };
+      const flight = beginDeviceProof(queryClient, scope);
       const snapshot = await loadDeviceSnapshot({
         preferProof,
         scoped: () =>
@@ -105,37 +110,48 @@ function useDeviceSnapshot(
           (error instanceof JellyfinError &&
             (error.status === 404 || error.status === 405)),
         clear: () => {
-          if (!signal.aborted)
-            queryClient.setQueriesData<DeviceSnapshot>(
-              {
-                predicate: (q) =>
-                  q.queryKey[0] === queryKey[0] &&
-                  q.queryKey[1] === queryKey[1] &&
-                  q.queryKey[2] === queryKey[2] &&
-                  (q.queryKey[3] === REMOTE_DEVICES ||
-                    q.queryKey[3] === OWN_SESSIONS) &&
-                  q.queryKey[4] === queryKey[4] &&
-                  q.queryKey[5] === 'response-proof-v1',
-              },
-              (old) => (old?.playbackDetails ? SAFE_EMPTY_DEVICE_SNAPSHOT : old)
-            );
+          if (signal.aborted) return;
+          flight.revoke();
+          queryClient.setQueriesData<DeviceSnapshot>(
+            {
+              predicate: (q) =>
+                q.queryKey[0] === queryKey[0] &&
+                q.queryKey[1] === queryKey[1] &&
+                q.queryKey[2] === queryKey[2] &&
+                (q.queryKey[3] === REMOTE_DEVICES ||
+                  q.queryKey[3] === OWN_SESSIONS) &&
+                q.queryKey[4] === queryKey[4] &&
+                q.queryKey[5] === 'response-proof-v2',
+            },
+            (old) => (old?.playbackDetails ? SAFE_EMPTY_DEVICE_SNAPSHOT : old)
+          );
         },
         userId: user.Id,
       });
+      // A simultaneous poll may already have revoked proof in this scope.
+      // Never place a delayed, previously verified response into the cache.
+      if (snapshot.playbackDetails && !flight.current())
+        return SAFE_EMPTY_DEVICE_SNAPSHOT;
+      const stamped: DeviceSnapshot = snapshot.playbackDetails
+        ? { ...snapshot, proofGeneration: flight.generation }
+        : snapshot;
       return remote
         ? {
-            ...snapshot,
-            sessions: snapshot.sessions.filter((session) =>
+            ...stamped,
+            sessions: stamped.sessions.filter((session) =>
               canSendToDevice(session, client.deviceId)
             ),
           }
-        : snapshot;
+        : stamped;
     },
     staleTime: remote && !opts.pollMs ? 30_000 : 0,
     refetchInterval: opts.pollMs ?? false,
     enabled: (opts.enabled ?? true) && !!user.Id,
     retry: false,
   });
+  if (query.data === undefined) return query;
+  const data = currentDeviceSnapshot(queryClient, scope, query.data);
+  return data && data !== query.data ? { ...query, data } : query;
 }
 
 export function useOwnSessions(enabled: boolean) {

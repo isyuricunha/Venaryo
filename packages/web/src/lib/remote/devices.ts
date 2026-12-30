@@ -97,11 +97,55 @@ export function ownedFollowing(
 export interface DeviceSnapshot {
   sessions: SessionInfoDto[];
   playbackDetails: boolean;
+  proofGeneration?: number;
 }
 export const SAFE_EMPTY_DEVICE_SNAPSHOT: DeviceSnapshot = {
   sessions: [],
   playbackDetails: false,
 };
+
+// The QueryClient owns a generation per server/account/device. A rollback
+// observed by any device query revokes every older in-flight proof in scope.
+const proofGenerations = new WeakMap<object, Map<string, number>>();
+
+function proofMap(owner: object) {
+  let generations = proofGenerations.get(owner);
+  if (!generations) {
+    generations = new Map();
+    proofGenerations.set(owner, generations);
+  }
+  return generations;
+}
+
+export function beginDeviceProof(owner: object, scope: string) {
+  const generations = proofMap(owner);
+  const generation = generations.get(scope) ?? 0;
+  let revoked = false;
+  return {
+    generation,
+    current: () => !revoked && (generations.get(scope) ?? 0) === generation,
+    revoke: () => {
+      if (revoked) return;
+      revoked = true;
+      generations.set(scope, (generations.get(scope) ?? 0) + 1);
+    },
+  };
+}
+
+/** Check again when consuming cached data: revocation may happen between an
+ * async query's final check and the query library committing its result. */
+export function currentDeviceSnapshot(
+  owner: object,
+  scope: string,
+  snapshot: DeviceSnapshot | undefined
+): DeviceSnapshot | undefined {
+  if (
+    snapshot?.playbackDetails &&
+    snapshot.proofGeneration !== (proofMap(owner).get(scope) ?? 0)
+  )
+    return SAFE_EMPTY_DEVICE_SNAPSHOT;
+  return snapshot;
+}
 
 function sessionList(value: unknown): SessionInfoDto[] | null {
   if (

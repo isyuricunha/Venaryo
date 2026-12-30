@@ -9,6 +9,9 @@ import {
   scopedSessions,
   boundedRemoteSend,
   loadDeviceSnapshot,
+  beginDeviceProof,
+  currentDeviceSnapshot,
+  SAFE_EMPTY_DEVICE_SNAPSHOT,
   type DeviceSnapshot,
   RemoteSendUncertain,
 } from './devices';
@@ -223,4 +226,45 @@ test('legacy connected devices retain identity and target capabilities only, nev
     assert.equal(Object.hasOwn(result[0], prop), false);
   }
   assert(!JSON.stringify(result).includes('PRIVATE'));
+});
+
+test('a rollback observed by remote invalidates a delayed Activity proof, isolated by query client and device scope', async () => {
+  const client = {};
+  const scope = deviceSessionScope('https://same.test', 'A', 'this');
+  const otherScope = deviceSessionScope('https://same.test', 'B', 'this');
+  const activity = beginDeviceProof(client, scope);
+  const remote = beginDeviceProof(client, scope);
+  const unrelated = beginDeviceProof(client, otherScope);
+  const separateClient = beginDeviceProof({}, scope);
+  let release!: (snapshot: DeviceSnapshot) => void;
+  const slow = new Promise<DeviceSnapshot>((resolve) => {
+    release = resolve;
+  });
+  // While pre-rollback Activity is in flight, remote loses response proof.
+  remote.revoke();
+  remote.revoke(); // one request can call clear on both catch and fallback.
+  assert.equal(activity.current(), false);
+  assert.equal(unrelated.current(), true);
+  assert.equal(separateClient.current(), true);
+  const delayed = {
+    sessions: [tv],
+    playbackDetails: true,
+    proofGeneration: activity.generation,
+  };
+  release(delayed);
+  assert.equal(
+    currentDeviceSnapshot(client, scope, await slow),
+    SAFE_EMPTY_DEVICE_SNAPSHOT
+  );
+  const recovered = beginDeviceProof(client, scope);
+  assert.equal(recovered.generation, activity.generation + 1);
+  const fresh = { ...delayed, proofGeneration: recovered.generation };
+  assert.equal(currentDeviceSnapshot(client, scope, fresh), fresh);
+  assert.equal(
+    currentDeviceSnapshot(client, otherScope, {
+      ...delayed,
+      proofGeneration: unrelated.generation,
+    })?.playbackDetails,
+    true
+  );
 });

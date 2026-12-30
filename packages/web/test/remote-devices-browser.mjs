@@ -67,6 +67,8 @@ let tvOnline = true,
   failRemoteList = false;
 let legacyNative = false;
 let rolledBack = false;
+let holdNextActivity = false;
+let releaseHeldActivity = null;
 let fallbackCalls = 0;
 let proofCalls = 0;
 let activeLists = 0;
@@ -164,6 +166,22 @@ const server = createServer((req, res) => {
               : tablet,
             ...(remote ? [] : [recent]),
           ];
+    if (proof && !remote && holdNextActivity) {
+      holdNextActivity = false;
+      // The authenticated response was produced before rollback, but will be
+      // delivered after the other query observes loss of authority.
+      const delayed = sessions.map((session) =>
+        session.Id === 'tablet'
+          ? {
+              ...session,
+              ...pausedMovie,
+              NowPlayingItem: { ...movie, Name: 'DELAYED_VERIFIED_SENTINEL' },
+            }
+          : session
+      );
+      releaseHeldActivity = () => json({ version: 1, sessions: delayed });
+      return;
+    }
     if (proof) return json({ version: 1, sessions });
     return json(sessions);
   }
@@ -260,75 +278,9 @@ async function client(user, width) {
   const dialog = page.locator('[data-name=remote][role=dialog]');
   return { context, page, errors, card, dialog };
 }
-try {
-  const a = await client('A', 1366);
-  await a.card('Current A').waitFor();
-  await a.card('Living room TV').waitFor();
-  await a.card('Tablet A').waitFor();
-  await a.card('Recent A').waitFor();
-  assert.equal(
-    await a.page
-      .getByText('UNRELATED_DEVICE_SENTINEL', { exact: true })
-      .count(),
-    0
-  );
-  assert.equal(await a.card('Current A').getByRole('button').count(), 0);
-  assert.equal(await a.card('Recent A').getByRole('button').count(), 0);
-  await a.card('Living room TV').getByRole('button').click();
-  await a.dialog.locator('[data-ui=remote]').waitFor();
-  const unpause = a.page.waitForResponse((res) =>
-    res.url().includes('/tv/Playing/Unpause')
-  );
-  await a.dialog.getByRole('button', { name: /^(Reproduzir|Play)$/ }).click();
-  await unpause;
-  assert(
-    posts.some((p) => p.user === 'A' && p.path.endsWith('/tv/Playing/Unpause'))
-  );
-  tvOnline = false;
-  await a.dialog
-    .getByText(/não está mais conectado|no longer connected/i)
-    .waitFor({ timeout: 12000 });
-  assert.equal(await a.dialog.locator('[data-ui=remote]').count(), 0);
-  await a.page.keyboard.press('Escape');
-  await a.dialog.waitFor({ state: 'hidden' });
-
-  await a.page.goto(origin + '/jellyfin/web/#/item/movie');
-  await a.page.getByText(movie.Name, { exact: true }).first().waitFor();
-  const button = a.page
-    .locator('button[data-ui=item-action][data-name=play-on]')
-    .last();
-  if (!(await button.isVisible()))
-    await a.page.locator('button[data-name=more]').first().click();
-  await button.click();
-  const target = a.dialog.getByRole('button', { name: /Tablet A/ });
-  await target.waitFor();
-  const first = a.page.waitForResponse((r) =>
-    r.url().includes('/tablet/Playing')
-  );
-  await target.click();
-  assert.equal((await first).status(), 404);
-  const retry = a.page.waitForResponse((r) =>
-    r.url().includes('/tablet/Playing')
-  );
-  await target.click();
-  assert.equal((await retry).status(), 204);
-  await a.dialog.locator('[data-ui=remote]').waitFor();
-  const plays = posts.filter((p) => p.path.endsWith('/tablet/Playing'));
-  assert.equal(plays.length, 2);
-  for (const p of plays) {
-    assert.equal(p.query.playCommand, 'PlayNow');
-    assert.equal(p.query.itemIds, movie.Id);
-    assert.equal(
-      p.query.startPositionTicks,
-      String(movie.UserData.PlaybackPositionTicks)
-    );
-  }
-  assert.deepEqual(a.errors, []);
-  await a.context.close();
-
-  // Backend rollback occurs while the same page keeps the 5-minute native
-  // feature cache. The newly missing endpoint must revoke prior detailed data
-  // in both queries before the legacy response arrives.
+async function rollbackRace() {
+  // Keep a real pre-rollback response outstanding across another poll's
+  // revocation, then release it after the redacted fallback is visible.
   tablet = { ...tablet, ...pausedMovie };
   const rollback = await client('A', 1280);
   await rollback
@@ -337,6 +289,14 @@ try {
     .waitFor();
   await rollback.card('Tablet A').getByRole('button').click();
   await rollback.dialog.locator('[data-ui=remote]').waitFor();
+  holdNextActivity = true;
+  const deadline = Date.now() + 22000;
+  while (!releaseHeldActivity && Date.now() < deadline)
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  assert(
+    releaseHeldActivity,
+    'Activity response must be outstanding before rollback'
+  );
   const beforeProof = proofCalls;
   const beforeFallback = fallbackCalls;
   rolledBack = true;
@@ -351,7 +311,6 @@ try {
       .count(),
     0
   );
-  // The Activity cache is revoked by the remote poll rather than waiting 15s.
   assert.equal(
     await rollback
       .card('Tablet A')
@@ -359,192 +318,304 @@ try {
       .count(),
     0
   );
+  const delayed = rollback.page.waitForResponse(
+    (response) =>
+      response.url().includes('/Venaryo/DeviceSessions') &&
+      response.url().includes('ActiveWithinSeconds') &&
+      response.status() === 200
+  );
+  releaseHeldActivity();
+  releaseHeldActivity = null;
+  await (await delayed).finished();
+  await rollback.page.evaluate(
+    () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve))
+      )
+  );
+  assert.equal(
+    await rollback.page
+      .getByText('DELAYED_VERIFIED_SENTINEL', { exact: true })
+      .count(),
+    0
+  );
+  assert.equal(
+    await rollback.page
+      .locator('[data-ui=own-device] [role=progressbar]')
+      .count(),
+    0
+  );
+  assert.equal(await rollback.dialog.locator('[data-ui=remote]').count(), 0);
+  assert.deepEqual(rollback.errors, []);
   await rollback.context.close();
   rolledBack = false;
+}
 
-  // The old feature flag must never issue a history-bearing Sessions request.
-  legacyNative = true;
-  const activeBefore = activeLists;
-  const legacy = await client('A', 390);
-  await legacy.card('Current A').waitFor();
-  await legacy.card('Tablet A').waitFor();
-  assert.equal(activeLists, activeBefore);
-  assert.equal(
-    await legacy.page
-      .getByText('UNRELATED_DEVICE_SENTINEL', { exact: true })
-      .count(),
-    0
-  );
-  assert.equal(
-    await legacy.page
-      .getByText('CROSS_PROFILE_MOVIE_SENTINEL', { exact: true })
-      .count(),
-    0
-  );
-  assert.equal(
-    await legacy.card('Tablet A').getByRole('progressbar').count(),
-    0
-  );
-  await legacy.card('Tablet A').getByRole('button').click();
-  await legacy.dialog
-    .getByText(/Atualize o servidor|Playback details require a server update/)
-    .waitFor();
-  assert.equal(
-    await legacy.dialog
-      .getByText('CROSS_PROFILE_MOVIE_SENTINEL', { exact: true })
-      .count(),
-    0
-  );
-  assert.equal(await legacy.dialog.locator('[data-ui=remote]').count(), 0);
-  await legacy.page.keyboard.press('Escape');
-  await legacy.dialog.waitFor({ state: 'hidden' });
-  const lTarget = await openSend(legacy);
-  const safeSend = legacy.page.waitForResponse((r) =>
-    r.url().includes('/tablet/Playing')
-  );
-  await lTarget.click();
-  assert.equal((await safeSend).status(), 204);
-  await legacy.dialog
-    .getByText(/Atualize o servidor|Playback details require a server update/)
-    .waitFor();
-  assert.equal(
-    await legacy.dialog
-      .getByText('CROSS_PROFILE_MOVIE_SENTINEL', { exact: true })
-      .count(),
-    0
-  );
-  await legacy.context.close();
-  legacyNative = false;
+try {
+  if (process.env.REMOTE_DEVICES_ROLLBACK_ONLY === '1') {
+    await rollbackRace();
+    console.log(
+      'PASS: late authenticated Activity proof stayed hidden after remote detected rollback.'
+    );
+  } else {
+    const a = await client('A', 1366);
+    await a.card('Current A').waitFor();
+    await a.card('Living room TV').waitFor();
+    await a.card('Tablet A').waitFor();
+    await a.card('Recent A').waitFor();
+    assert.equal(
+      await a.page
+        .getByText('UNRELATED_DEVICE_SENTINEL', { exact: true })
+        .count(),
+      0
+    );
+    assert.equal(await a.card('Current A').getByRole('button').count(), 0);
+    assert.equal(await a.card('Recent A').getByRole('button').count(), 0);
+    await a.card('Living room TV').getByRole('button').click();
+    await a.dialog.locator('[data-ui=remote]').waitFor();
+    const unpause = a.page.waitForResponse((res) =>
+      res.url().includes('/tv/Playing/Unpause')
+    );
+    await a.dialog.getByRole('button', { name: /^(Reproduzir|Play)$/ }).click();
+    await unpause;
+    assert(
+      posts.some(
+        (p) => p.user === 'A' && p.path.endsWith('/tv/Playing/Unpause')
+      )
+    );
+    tvOnline = false;
+    await a.dialog
+      .getByText(/não está mais conectado|no longer connected/i)
+      .waitFor({ timeout: 12000 });
+    assert.equal(await a.dialog.locator('[data-ui=remote]').count(), 0);
+    await a.page.keyboard.press('Escape');
+    await a.dialog.waitFor({ state: 'hidden' });
 
-  async function openSend(client) {
-    await client.page.goto(origin + '/jellyfin/web/#/item/movie');
-    await client.page.getByText(movie.Name, { exact: true }).first().waitFor();
-    const button = client.page
+    await a.page.goto(origin + '/jellyfin/web/#/item/movie');
+    await a.page.getByText(movie.Name, { exact: true }).first().waitFor();
+    const button = a.page
       .locator('button[data-ui=item-action][data-name=play-on]')
       .last();
     if (!(await button.isVisible()))
-      await client.page.locator('button[data-name=more]').first().click();
+      await a.page.locator('button[data-name=more]').first().click();
     await button.click();
-    await client.dialog.getByRole('button', { name: /Tablet A/ }).waitFor();
-    return client.dialog.getByRole('button', { name: /Tablet A/ });
+    const target = a.dialog.getByRole('button', { name: /Tablet A/ });
+    await target.waitFor();
+    const first = a.page.waitForResponse((r) =>
+      r.url().includes('/tablet/Playing')
+    );
+    await target.click();
+    assert.equal((await first).status(), 404);
+    const retry = a.page.waitForResponse((r) =>
+      r.url().includes('/tablet/Playing')
+    );
+    await target.click();
+    assert.equal((await retry).status(), 204);
+    await a.dialog.locator('[data-ui=remote]').waitFor();
+    const plays = posts.filter((p) => p.path.endsWith('/tablet/Playing'));
+    assert.equal(plays.length, 2);
+    for (const p of plays) {
+      assert.equal(p.query.playCommand, 'PlayNow');
+      assert.equal(p.query.itemIds, movie.Id);
+      assert.equal(
+        p.query.startPositionTicks,
+        String(movie.UserData.PlaybackPositionTicks)
+      );
+    }
+    assert.deepEqual(a.errors, []);
+    await a.context.close();
+
+    await rollbackRace();
+
+    // The old feature flag must never issue a history-bearing Sessions request.
+    legacyNative = true;
+    const activeBefore = activeLists;
+    const legacy = await client('A', 390);
+    await legacy.card('Current A').waitFor();
+    await legacy.card('Tablet A').waitFor();
+    assert.equal(activeLists, activeBefore);
+    assert.equal(
+      await legacy.page
+        .getByText('UNRELATED_DEVICE_SENTINEL', { exact: true })
+        .count(),
+      0
+    );
+    assert.equal(
+      await legacy.page
+        .getByText('CROSS_PROFILE_MOVIE_SENTINEL', { exact: true })
+        .count(),
+      0
+    );
+    assert.equal(
+      await legacy.card('Tablet A').getByRole('progressbar').count(),
+      0
+    );
+    await legacy.card('Tablet A').getByRole('button').click();
+    await legacy.dialog
+      .getByText(/Atualize o servidor|Playback details require a server update/)
+      .waitFor();
+    assert.equal(
+      await legacy.dialog
+        .getByText('CROSS_PROFILE_MOVIE_SENTINEL', { exact: true })
+        .count(),
+      0
+    );
+    assert.equal(await legacy.dialog.locator('[data-ui=remote]').count(), 0);
+    await legacy.page.keyboard.press('Escape');
+    await legacy.dialog.waitFor({ state: 'hidden' });
+    const lTarget = await openSend(legacy);
+    const safeSend = legacy.page.waitForResponse((r) =>
+      r.url().includes('/tablet/Playing')
+    );
+    await lTarget.click();
+    assert.equal((await safeSend).status(), 204);
+    await legacy.dialog
+      .getByText(/Atualize o servidor|Playback details require a server update/)
+      .waitFor();
+    assert.equal(
+      await legacy.dialog
+        .getByText('CROSS_PROFILE_MOVIE_SENTINEL', { exact: true })
+        .count(),
+      0
+    );
+    await legacy.context.close();
+    legacyNative = false;
+
+    async function openSend(client) {
+      await client.page.goto(origin + '/jellyfin/web/#/item/movie');
+      await client.page
+        .getByText(movie.Name, { exact: true })
+        .first()
+        .waitFor();
+      const button = client.page
+        .locator('button[data-ui=item-action][data-name=play-on]')
+        .last();
+      if (!(await button.isVisible()))
+        await client.page.locator('button[data-name=more]').first().click();
+      await button.click();
+      await client.dialog.getByRole('button', { name: /Tablet A/ }).waitFor();
+      return client.dialog.getByRole('button', { name: /Tablet A/ });
+    }
+
+    // No response although target accepted it. Deadline restores the list, and
+    // the fresh matching reported playback opens controls without another POST.
+    tablet = owned('tablet', 'Tablet A', 'tablet-a');
+    hang = 'accepted-unreported';
+    const h = await client('A', 1366);
+    const hTarget = await openSend(h);
+    const postCount = posts.length;
+    await hTarget.click();
+    await h.dialog
+      .getByRole('alert')
+      .filter({ hasText: /confirmar|confirm/i })
+      .waitFor({ timeout: 21000 });
+    assert.equal(await hTarget.isEnabled(), true);
+    await hTarget.click();
+    await h.dialog
+      .getByRole('group', { name: /Confirmar reenvio|Confirm resend/ })
+      .waitFor();
+    failNextPlay = true;
+    const failedResend = h.page.waitForResponse((r) =>
+      r.url().includes('/tablet/Playing')
+    );
+    await h.dialog
+      .getByRole('button', { name: /^(Enviar novamente|Send again)$/ })
+      .click();
+    assert.equal((await failedResend).status(), 404);
+    await hTarget.click();
+    await h.dialog
+      .getByRole('group', { name: /Confirmar reenvio|Confirm resend/ })
+      .waitFor();
+    assert.equal(
+      posts.length,
+      postCount + 2,
+      'rejected resend must preserve first unknown command; third click cannot send'
+    );
+    // First command is now reported. Return to controls, not a third POST.
+    tablet = {
+      ...tablet,
+      ...pausedMovie,
+      LastPlaybackCheckIn: new Date().toISOString(),
+    };
+    await h.dialog
+      .getByRole('button', { name: /Tablet A.*Synthetic feature/ })
+      .waitFor({ timeout: 12000 });
+    await hTarget.click();
+    await h.dialog.locator('[data-ui=remote]').waitFor();
+    assert.equal(
+      posts.length,
+      postCount + 2,
+      'matching playback must not be sent again'
+    );
+    await h.context.close();
+
+    // Cancel while waiting, then reopen. Retrying requires explicit confirmation.
+    tablet = owned('tablet', 'Tablet A', 'tablet-a');
+    hang = 'unconfirmed';
+    const cancel = await client('A', 1280);
+    const cTarget = await openSend(cancel);
+    const cCount = posts.length;
+    const observed = cancel.page.waitForRequest((r) =>
+      r.url().includes('/tablet/Playing')
+    );
+    await cTarget.click();
+    await observed;
+    await cancel.page.keyboard.press('Escape');
+    await cancel.dialog.waitFor({ state: 'hidden' });
+    const more = cancel.page.locator('button[data-name=more]').first();
+    const again = cancel.page
+      .locator('button[data-ui=item-action][data-name=play-on]')
+      .last();
+    if (!(await again.isVisible())) await more.click();
+    await again.click();
+    const reopened = cancel.dialog.getByRole('button', { name: /Tablet A/ });
+    await reopened.click();
+    await cancel.dialog
+      .getByRole('group', { name: /Confirmar reenvio|Confirm resend/ })
+      .waitFor();
+    assert.equal(
+      posts.length,
+      cCount + 1,
+      'reopening must not send automatically'
+    );
+    const send = cancel.page.waitForResponse((r) =>
+      r.url().includes('/tablet/Playing')
+    );
+    await cancel.dialog
+      .getByRole('button', { name: /^(Enviar novamente|Send again)$/ })
+      .click();
+    assert.equal((await send).status(), 204);
+    await cancel.dialog.locator('[data-ui=remote]').waitFor();
+    assert.equal(posts.length, cCount + 2);
+    assert.deepEqual(cancel.errors, []);
+    await cancel.context.close();
+
+    const b = await client('B', 320);
+    await b.card('Current B').waitFor();
+    assert.equal(await b.page.locator('[data-ui=own-device]').count(), 1);
+    await b.page
+      .getByRole('button', { name: /^(Outros dispositivos|Other devices)$/ })
+      .click();
+    await b.dialog
+      .getByText(/Nenhum outro dispositivo|No other device/)
+      .waitFor();
+    assert.equal(await b.dialog.locator('[data-ui=remote-device]').count(), 0);
+    assert(
+      await b.dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 2)
+    );
+    assert(
+      await b.page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth + 2
+      )
+    );
+    failRemoteList = true;
+    await b.dialog.getByRole('alert').waitFor({ timeout: 12000 });
+    assert.deepEqual(b.errors, []);
+    await b.context.close();
+    console.log(
+      'PASS: own activity list, timeline, Unpause HTTP, revoked target, failed/retried PlayNow with position, same-context backend rollback and legacy media redaction, acknowledgement timeout and rejected resend without duplicate, close/reopen confirmation, empty/offline states, 320px containment, no uncaught errors.'
+    );
   }
-
-  // No response although target accepted it. Deadline restores the list, and
-  // the fresh matching reported playback opens controls without another POST.
-  tablet = owned('tablet', 'Tablet A', 'tablet-a');
-  hang = 'accepted-unreported';
-  const h = await client('A', 1366);
-  const hTarget = await openSend(h);
-  const postCount = posts.length;
-  await hTarget.click();
-  await h.dialog
-    .getByRole('alert')
-    .filter({ hasText: /confirmar|confirm/i })
-    .waitFor({ timeout: 21000 });
-  assert.equal(await hTarget.isEnabled(), true);
-  await hTarget.click();
-  await h.dialog
-    .getByRole('group', { name: /Confirmar reenvio|Confirm resend/ })
-    .waitFor();
-  failNextPlay = true;
-  const failedResend = h.page.waitForResponse((r) =>
-    r.url().includes('/tablet/Playing')
-  );
-  await h.dialog
-    .getByRole('button', { name: /^(Enviar novamente|Send again)$/ })
-    .click();
-  assert.equal((await failedResend).status(), 404);
-  await hTarget.click();
-  await h.dialog
-    .getByRole('group', { name: /Confirmar reenvio|Confirm resend/ })
-    .waitFor();
-  assert.equal(
-    posts.length,
-    postCount + 2,
-    'rejected resend must preserve first unknown command; third click cannot send'
-  );
-  // First command is now reported. Return to controls, not a third POST.
-  tablet = {
-    ...tablet,
-    ...pausedMovie,
-    LastPlaybackCheckIn: new Date().toISOString(),
-  };
-  await h.dialog
-    .getByRole('button', { name: /Tablet A.*Synthetic feature/ })
-    .waitFor({ timeout: 12000 });
-  await hTarget.click();
-  await h.dialog.locator('[data-ui=remote]').waitFor();
-  assert.equal(
-    posts.length,
-    postCount + 2,
-    'matching playback must not be sent again'
-  );
-  await h.context.close();
-
-  // Cancel while waiting, then reopen. Retrying requires explicit confirmation.
-  tablet = owned('tablet', 'Tablet A', 'tablet-a');
-  hang = 'unconfirmed';
-  const cancel = await client('A', 1280);
-  const cTarget = await openSend(cancel);
-  const cCount = posts.length;
-  const observed = cancel.page.waitForRequest((r) =>
-    r.url().includes('/tablet/Playing')
-  );
-  await cTarget.click();
-  await observed;
-  await cancel.page.keyboard.press('Escape');
-  await cancel.dialog.waitFor({ state: 'hidden' });
-  const more = cancel.page.locator('button[data-name=more]').first();
-  const again = cancel.page
-    .locator('button[data-ui=item-action][data-name=play-on]')
-    .last();
-  if (!(await again.isVisible())) await more.click();
-  await again.click();
-  const reopened = cancel.dialog.getByRole('button', { name: /Tablet A/ });
-  await reopened.click();
-  await cancel.dialog
-    .getByRole('group', { name: /Confirmar reenvio|Confirm resend/ })
-    .waitFor();
-  assert.equal(
-    posts.length,
-    cCount + 1,
-    'reopening must not send automatically'
-  );
-  const send = cancel.page.waitForResponse((r) =>
-    r.url().includes('/tablet/Playing')
-  );
-  await cancel.dialog
-    .getByRole('button', { name: /^(Enviar novamente|Send again)$/ })
-    .click();
-  assert.equal((await send).status(), 204);
-  await cancel.dialog.locator('[data-ui=remote]').waitFor();
-  assert.equal(posts.length, cCount + 2);
-  assert.deepEqual(cancel.errors, []);
-  await cancel.context.close();
-
-  const b = await client('B', 320);
-  await b.card('Current B').waitFor();
-  assert.equal(await b.page.locator('[data-ui=own-device]').count(), 1);
-  await b.page
-    .getByRole('button', { name: /^(Outros dispositivos|Other devices)$/ })
-    .click();
-  await b.dialog
-    .getByText(/Nenhum outro dispositivo|No other device/)
-    .waitFor();
-  assert.equal(await b.dialog.locator('[data-ui=remote-device]').count(), 0);
-  assert(await b.dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 2));
-  assert(
-    await b.page.evaluate(
-      () => document.documentElement.scrollWidth <= innerWidth + 2
-    )
-  );
-  failRemoteList = true;
-  await b.dialog.getByRole('alert').waitFor({ timeout: 12000 });
-  assert.deepEqual(b.errors, []);
-  await b.context.close();
-  console.log(
-    'PASS: own activity list, timeline, Unpause HTTP, revoked target, failed/retried PlayNow with position, same-context backend rollback and legacy media redaction, acknowledgement timeout and rejected resend without duplicate, close/reopen confirmation, empty/offline states, 320px containment, no uncaught errors.'
-  );
 } finally {
   await browser.close();
   await new Promise((resolve) => server.close(resolve));
