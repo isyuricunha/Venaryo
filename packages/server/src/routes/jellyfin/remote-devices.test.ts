@@ -1,4 +1,5 @@
 import { fork } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { WebSocket } from 'ws';
@@ -14,7 +15,7 @@ type Fixture = {
   ownerPin: string;
   apiKey: string;
 };
-type Login = { token: string; user: string; device: string };
+type Login = { token: string; user: string; device: string; client?: string };
 type Session = {
   Id: string;
   DeviceId: string;
@@ -55,18 +56,19 @@ it('discovers and controls only authorized account devices, with login-bound soc
         method: body === undefined ? 'GET' : 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `MediaBrowser Client="Fixture", Device="${login.device}", DeviceId="${login.device}", Version="1.0", Token="${login.token}"`,
+          Authorization: `MediaBrowser Client="${login.client ?? 'Fixture'}", Device="${login.device}", DeviceId="${login.device}", Version="1.0", Token="${login.token}"`,
         },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
     const signIn = async (
       name: string,
       password: string,
-      device: string
+      device: string,
+      client = 'Fixture'
     ): Promise<Login> => {
       const r = await send(
         '/Users/AuthenticateByName',
-        { token: '', user: '', device },
+        { token: '', user: '', device, client },
         { Username: name, Pw: password }
       );
       expect(r.status).toBe(200);
@@ -74,7 +76,12 @@ it('discovers and controls only authorized account devices, with login-bound soc
         AccessToken: string;
         User: { Id: string };
       };
-      return { token: result.AccessToken, user: result.User.Id, device };
+      return {
+        token: result.AccessToken,
+        user: result.User.Id,
+        device,
+        client,
+      };
     };
     const connect = async (login: Login, device = login.device) => {
       const ws = new WebSocket(
@@ -326,6 +333,45 @@ it('discovers and controls only authorized account devices, with login-bound soc
         timeout: 3000,
       })
       .toHaveLength(1);
+
+    // Under the old concatenated ID both (FixtureA, B) and (Fixture, AB)
+    // produced "FixtureAB" for the same user, replacing the first socket.
+    const a = await signIn(
+      f.uuid + '/Viewer',
+      f.password + '/' + f.current,
+      'B',
+      'FixtureA'
+    );
+    const b = await signIn(
+      f.uuid + '/Viewer',
+      f.password + '/' + f.current,
+      'AB',
+      'Fixture'
+    );
+    const aWs = await connect(a);
+    const bWs = await connect(b);
+    await register(a);
+    await register(b);
+    const choices = await list(viewer);
+    const first = choices.find((s) => s.DeviceId === 'B');
+    const second = choices.find((s) => s.DeviceId === 'AB');
+    expect(first).toBeDefined();
+    expect(second).toBeDefined();
+    expect(first!.Id).toMatch(/^[a-f0-9]{32}$/);
+    expect(second!.Id).toMatch(/^[a-f0-9]{32}$/);
+    expect(first!.Id).not.toBe(second!.Id);
+    const legacy = createHash('md5')
+      .update('FixtureAB' + viewer.user)
+      .digest('hex');
+    expect(first!.Id).not.toBe(legacy);
+    expect(second!.Id).not.toBe(legacy);
+    expect((await play(viewer, legacy)).status).toBe(404);
+    expect((await play(viewer, first!.Id)).status).toBe(204);
+    await expect.poll(() => aWs.plays(), { timeout: 3000 }).toHaveLength(1);
+    expect(bWs.plays()).toHaveLength(0);
+    expect((await play(viewer, second!.Id)).status).toBe(204);
+    await expect.poll(() => bWs.plays(), { timeout: 3000 }).toHaveLength(1);
+    expect(aWs.plays()).toHaveLength(1);
   } finally {
     for (const socket of sockets) socket.terminate();
     if (child.connected) child.send('stop');

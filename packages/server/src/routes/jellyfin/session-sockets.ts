@@ -36,11 +36,25 @@ export function remoteClientKey(
   );
 }
 
-/** The client's id in `/Sessions`, which commands to it name. */
+/**
+ * Opaque 32-hex Jellyfin session ID. Frame the fields before hashing so
+ * different client-name/DeviceId boundaries cannot alias another device.
+ * Older cached IDs are deliberately not accepted as aliases: clients discover
+ * the current ID from Sessions, and a capabilities re-post replaces any old
+ * login-bound record when the matching session socket reconnects.
+ */
 export function sessionIdOf(client: ClientInfo, userId: string): string {
-  return createHash('md5')
-    .update(`${client.name}${client.deviceId}${userId}`)
-    .digest('hex');
+  return createHash('sha256')
+    .update(
+      JSON.stringify([
+        'jellyfin-session-v2',
+        client.name,
+        client.deviceId.toLowerCase(),
+        userId,
+      ])
+    )
+    .digest('hex')
+    .slice(0, 32);
 }
 
 export function frame(MessageType: string, Data: unknown = null): string {
