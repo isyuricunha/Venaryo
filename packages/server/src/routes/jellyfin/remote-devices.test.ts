@@ -118,6 +118,18 @@ it('discovers and controls only authorized account devices, with login-bound soc
       expect(r.headers.get('cache-control')).toBe('private, no-store');
       return r.json() as Promise<Session[]>;
     };
+    const scoped = async (
+      login: Login,
+      query = '?ControllableByUserId=' + login.user
+    ): Promise<Session[]> => {
+      const r = await send('/Venaryo/DeviceSessions' + query, login);
+      expect(r.status).toBe(200);
+      expect(r.headers.get('cache-control')).toBe('private, no-store');
+      const body = (await r.json()) as { version: number; sessions: Session[] };
+      expect(body.version).toBe(1);
+      expect(Array.isArray(body.sessions)).toBe(true);
+      return body.sessions;
+    };
     const play = (login: Login, id: string, itemId = item) =>
       send(
         `/Sessions/${id}/Playing?` +
@@ -180,6 +192,33 @@ it('discovers and controls only authorized account devices, with login-bound soc
     expect(
       own.every((s) => s.UserId === viewer.user && s.SupportsRemoteControl)
     ).toBe(true);
+    const anonymousProof = await fetch(
+      f.origin + '/jellyfin/Venaryo/DeviceSessions'
+    );
+    expect(anonymousProof.status).toBe(401);
+    // The scoped proof and the result come from the same authenticated route.
+    // A stale feature flag after rollback cannot turn a legacy array into proof.
+    expect((await scoped(viewer)).map((r) => r.Id).sort()).toEqual(
+      own.map((r) => r.Id).sort()
+    );
+    expect(
+      await scoped(viewer, '?ControllableByUserId=' + sibling.user)
+    ).toEqual([]);
+    expect(
+      await scoped(owner, '?ControllableByUserId=' + inherited.user)
+    ).toEqual([]);
+    expect((await scoped(inherited)).map((r) => r.UserId)).toEqual([
+      inherited.user,
+    ]);
+    expect((await scoped(owner)).map((r) => r.UserId).sort()).toEqual(
+      [owner.user, viewer.user, viewer.user, sibling.user].sort()
+    );
+    expect(
+      await scoped(
+        viewer,
+        '?ControllableByUserId=' + viewer.user + '&DeviceId=SHARED-DEVICE'
+      )
+    ).toMatchObject([{ UserId: viewer.user, DeviceId: laptop.device }]);
     const target = own.find((s) => s.DeviceId === laptop.device)!;
     const siblingTarget = (await list(sibling))[0]!;
     const linkedTarget = (await list(inherited))[0]!;
@@ -241,6 +280,23 @@ it('discovers and controls only authorized account devices, with login-bound soc
       (await list(sibling)).find((s) => s.DeviceId === sibling.device)
         ?.PlayState?.PositionTicks
     ).toBe(450000000);
+
+    const scopedActivity = await scoped(viewer, '?ActiveWithinSeconds=960');
+    expect(scopedActivity.every((r) => r.UserId === viewer.user)).toBe(true);
+    expect(
+      scopedActivity.find((r) => r.DeviceId === laptop.device)?.PlayState
+        ?.PositionTicks
+    ).toBeUndefined();
+    expect(
+      (await scoped(sibling)).find((r) => r.DeviceId === sibling.device)
+        ?.PlayState?.PositionTicks
+    ).toBe(450000000);
+    expect(
+      (await scoped(owner, '?ActiveWithinSeconds=960')).some(
+        (r) =>
+          r.UserId === sibling.user && r.PlayState?.PositionTicks === 450000000
+      )
+    ).toBe(true);
 
     // A spoofed socket must not receive another login's commands. A new
     // valid login on the same physical device replaces its prior registration.

@@ -937,9 +937,10 @@ const send = (res: Response, body: unknown) =>
  * The account owner and API keys retain access to profiles of that account;
  * inherited sources do not make another configuration's sessions visible.
  */
-router.get(
-  '/Sessions',
+const sessionsHandler = (versioned: boolean) =>
   jf(async (req, res, ctx) => {
+    const respond = (sessions: unknown[]) =>
+      send(res, versioned ? { version: 1, sessions } : sessions);
     res.set('Cache-Control', 'private, no-store');
     const within = Number(qs(req, 'ActiveWithinSeconds'));
     const since = within > 0 ? Date.now() - within * 1000 : 0;
@@ -961,8 +962,7 @@ router.get(
       const allowed =
         controller &&
         (ctx.apiKey || isOwner(ctx.profile) || requested === ctx.userId);
-      send(
-        res,
+      respond(
         allowed
           ? await deviceSessions(
               ctx,
@@ -1021,7 +1021,7 @@ router.get(
               )
         );
       }
-      send(res, await withDevices(ctx, await Promise.all(sessions), devices));
+      respond(await withDevices(ctx, await Promise.all(sessions), devices));
       return;
     }
 
@@ -1062,9 +1062,14 @@ router.get(
       ...(own ? [own] : []),
       ...others.map((r) => sessionFromRow(ctx, r, ctx.profile, null)),
     ]);
-    send(res, await withDevices(ctx, sessions, devices));
-  })
-);
+    respond(await withDevices(ctx, sessions, devices));
+  });
+
+// The legacy Jellyfin endpoint stays an array. An authenticated Venaryo
+// client needs scoped-session proof in the actual data response, not a stale
+// cached /System/Info capability that could survive a server rollback.
+router.get('/Sessions', sessionsHandler(false));
+router.get('/Venaryo/DeviceSessions', sessionsHandler(true));
 router.post(
   ['/Sessions/Viewing', '/Sessions/Logout'],
   jfOptional(async (_req, res) => {
