@@ -22,6 +22,7 @@ export async function Document({ slug, locale }: { slug: string[]; locale: Local
 
   const MDX = page.data.body;
   const translated = locale === 'en' || page.path.endsWith('.pt-br.mdx');
+  const partial = locale === 'pt-br' && page.data.translationIncomplete === true;
   const relativeLink = createRelativeLink(source, page);
   function localHref(href: string | undefined) {
     // Localize document and index routes, but never static assets, API paths
@@ -52,6 +53,7 @@ export async function Document({ slug, locale }: { slug: string[]; locale: Local
         />
       </div>
       <DocsBody>
+        {partial && <p role="note" className="rounded-lg border p-3">Esta tradução está em andamento. Trechos ainda não traduzidos aparecem no idioma original.</p>}
         {!translated && <p role="note" className="rounded-lg border p-3">A tradução desta página ainda não está disponível. O texto original em inglês está abaixo.</p>}
         <div lang={translated ? (locale === 'pt-br' ? 'pt-BR' : 'en') : 'en'}>
         <MDX
@@ -74,11 +76,12 @@ export async function documentMetadata(slug: string[], locale: Locale): Promise<
   const page = source.getPage(slug, locale);
   if (!page) notFound();
   const translated = locale === 'en' || page.path.endsWith('.pt-br.mdx');
+  const partial = locale === 'pt-br' && page.data.translationIncomplete === true;
   return {
     title: page.data.title,
     description: page.data.description,
     alternates: localizedAlternates(page.url, locale),
-    robots: translated ? undefined : { index: false, follow: true },
+    robots: translated && !partial ? undefined : { index: false, follow: true },
     openGraph: {
       ...sharedOpenGraph,
       locale: locale === 'pt-br' ? 'pt_BR' : 'en_US',

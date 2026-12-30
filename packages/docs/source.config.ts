@@ -22,7 +22,7 @@ export const docs = defineDocs({
       'credits{,.pt-br}.mdx',
       'troubleshooting{,.pt-br}.mdx',
     ],
-    schema: pageSchema,
+    schema: pageSchema.extend({ translationIncomplete: z.boolean().optional() }),
     postprocess: {
       includeProcessedMarkdown: true,
     },

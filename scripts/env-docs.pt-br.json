@@ -1,0 +1,333 @@
+{
+  "bootstrapSourceSha256": "3835e7a7f3e453ca1d45c727107b1a6f34ae910ca67717d018fde1806d98be8c",
+  "bootstrap": {
+    "BASE_URL": "**Obrigatória.** URL pública da sua instância, incluindo o protocolo (ex.: `https://aiostreams.example.com`).",
+    "SECRET_KEY": "**Obrigatória.** Sequência hexadecimal de 64 caracteres usada para criptografar as configurações armazenadas. Gere com `openssl rand -hex 32`. Não pode ser alterada depois da primeira execução. O alias legado `SESSION_SECRET` ainda é aceito por uma versão minor.",
+    "PORT": "Porta na qual o servidor escuta.",
+    "DATABASE_URI": "URI de conexão do banco de dados. Suporta SQLite e PostgreSQL (`postgres://user:pass@host:port/db`).",
+    "DATABASE_POOL_SIZE": "Número máximo de conexões PostgreSQL que esta instância abre. Requisições, tarefas em segundo plano e a importação do estado de reprodução usam esse pool; uma instância que atende muitos clientes pode precisar de mais conexões do que o padrão. Ignorada para SQLite.",
+    "DISK_CACHE_DIR": "Diretório dos caches em disco (segmentos Usenet, NZBs obtidos, metadados de torrent). Defina para mover os caches para fora do diretório de dados, por exemplo, para armazenamento mais rápido ou não persistente.",
+    "REDIS_URI": "URI do Redis para cache compartilhado. Recomendada para implantações com várias instâncias; em um único contêiner, pode ficar sem definir.",
+    "REDIS_TIMEOUT": "Tempo limite de conexão do cliente Redis, em milissegundos.",
+    "SETTINGS_REFRESH_INTERVAL": "Intervalo em segundos com que cada instância verifica a versão das configurações no banco e recarrega as configurações em tempo de execução quando outra instância altera uma opção pelo painel. Mantém instalações com várias instâncias consistentes. Defina `0` para desativar em instalações de instância única.",
+    "INTERNAL_URL": "URL interna usada na comunicação com addons integrados. O padrão é adequado para quase todas as instalações.",
+    "AIOSTREAMS_AUTH": "Pares `username:password` separados por vírgula que definem todas as credenciais válidas. Ex.: `user1:pass1,user2:pass2`.",
+    "AIOSTREAMS_AUTH_PERMISSIONS": "Permissões por usuário, em entradas `username=perm1\\|perm2` separadas por vírgula. Permissões válidas: `admin` (painel e tudo mais), `createConfig` (criar novas configurações), `proxy` (proxy integrado), `service` (mecanismo Usenet integrado), `sabnzbd` (API compatível com SABnzbd), `qbittorrent` (API compatível com qBittorrent), `webdav` (compartilhamento WebDAV) ou `none` (somente login). Usuários não listados recebem `admin` por padrão. Uma entrada gravada antes da existência de `createConfig` não permite mais criar configurações; adicione essa permissão explicitamente. Ex.: `alice=admin,bob=proxy\\|service\\|createConfig`.",
+    "LOG_BUFFER_MAX_BYTES": "Máximo de bytes de linhas recentes de log mantidas na memória para a página Logs do painel.",
+    "LOG_BUFFER_MAX_ENTRIES": "Limite absoluto de linhas recentes de log mantidas na memória para a página Logs do painel.",
+    "NODE_ENV": "`production`, `development` ou `test`.",
+    "SYSTEM_LIFECYCLE_ENABLED": "Permite à página System do painel reiniciar ou interromper o processo AIOStreams.",
+    "VENARYO_HTTP_PLAYBACK_ENABLED": "Fallback nativo de navegador; opção do operador para desativar o processamento. A autorização da fonte deriva da resolução autenticada.",
+    "VENARYO_HTTP_PLAYBACK_ORIGINS": "Concessões opcionais de origens exatas de mídia privada protegida ou CAs de mídia pública direta, até 32 entradas. Streams públicas de addons não exigem entradas.",
+    "VENARYO_MEDIA_TLS_COMPATIBILITY": "Nova tentativa opcional de mídia pública HTTPS elegível resolvida pelo servidor após erros de cadeia de certificados, validade ou hostname. Sem cabeçalhos reutilizáveis Authorization, Cookie ou X-API-Key; a identidade da origem não é verificada no fallback.",
+    "VENARYO_FFMPEG_PATH": "Caminho POSIX absoluto para um executável confiável no ambiente da aplicação. A imagem do Venaryo define `/usr/bin/ffmpeg`; o target mínimo de produção não inclui FFmpeg. A sondagem de metadados usa o `FFPROBE_PATH` existente. Ambos os executáveis precisam estar disponíveis.",
+    "VENARYO_FFMPEG_MAX_CONCURRENT": "Número máximo de workers ativos por processo, de 1 a 4. O total de artefatos reservados, ativos e retidos fica limitado ao dobro desse valor.",
+    "VENARYO_FFMPEG_MAX_INPUT_BYTES": "Orçamento de entrada por tarefa, de 1 byte a 32 GiB. Aplica-se ao tamanho da fonte na admissão e à soma dos intervalos de entrada reservados.",
+    "VENARYO_FFMPEG_MAX_OUTPUT_BYTES": "Total cumulativo de gravações de saída por tarefa, de 1 byte a 8 GiB, incluindo cada regravação da playlist. As verificações do sistema de arquivos temporário reservam pelo menos 1 GiB; o orçamento configurado não garante a disponibilidade de espaço em disco.",
+    "audio-only": "Copia vídeo H.264 compatível e converte a faixa mono ou estéreo AC-3, E-AC-3, FLAC, MP3 ou Opus selecionada para AAC-LC.",
+    "video-only": "Codifica vídeo MPEG-2 ou HEVC Main SDR elegível como H.264 e copia a faixa mono ou estéreo AAC-LC compatível selecionada.",
+    "full": "Codifica vídeo MPEG-2 ou HEVC Main SDR elegível como H.264 e converte a faixa mono ou estéreo AC-3/E-AC-3 selecionada para AAC-LC. O modo `full` precisa estar permitido."
+  },
+  "runtime": {
+    "api.authRequired": {
+      "source": "When true, /stremio/configure requires a valid login session (any user in AIOSTREAMS_AUTH) and the config-write gate (CONFIG_ACCESS_KEY) is enforced. When false, the config page is public.",
+      "translation": "Quando true, `/stremio/configure` exige uma sessão de login válida (qualquer usuário em `AIOSTREAMS_AUTH`) e aplica a restrição de gravação de configurações (`CONFIG_ACCESS_KEY`). Quando false, a página de configuração é pública."
+    },
+    "api.configAccessKey": {
+      "source": "Single key embedded in a config and checked on create/update/serve. If unset while authRequired is true, one is generated and persisted automatically. Rotating it invalidates every existing config until re-saved.",
+      "translation": "Chave única incorporada à configuração e verificada ao criar, atualizar ou servir a configuração. Se não estiver definida enquanto authRequired estiver ativo, uma chave será gerada e persistida automaticamente. Alterá-la invalida todas as configurações existentes até que sejam salvas novamente."
+    },
+    "api.sessionTtlSeconds": {
+      "source": "Lifetime of a login session before the user must log in again. Defaults to 24 hours (1d).",
+      "translation": "Duração da sessão de login antes de o usuário precisar entrar novamente. Padrão: 24 horas (1d)."
+    },
+    "api.configSessionsEnabled": {
+      "source": "Lets someone stay signed in to their configuration after closing the tab, using a cookie the browser cannot read rather than a stored password. Turn it off to require the UUID and password every time.",
+      "translation": "Permite que a pessoa continue autenticada em sua configuração após fechar a aba, usando um cookie que o navegador não pode ler, em vez de uma senha armazenada. Desative para exigir o UUID e a senha a cada acesso."
+    },
+    "api.configSessionTtlSeconds": {
+      "source": "How long a remembered sign-in survives without being used. Every use pushes it forward again. Defaults to 30 days (30d).",
+      "translation": "Por quanto tempo um login lembrado continua válido sem uso. Cada utilização renova o prazo. Padrão: 30 dias (30d)."
+    },
+    "api.configSessionMaxTtlSeconds": {
+      "source": "Hard cap on a remembered sign-in, counted from when it was created and never extended by use. Defaults to 90 days (90d).",
+      "translation": "Limite absoluto de um login lembrado, contado a partir de sua criação e nunca prorrogado pelo uso. Padrão: 90 dias (90d)."
+    },
+    "api.aliasedConfigurations": {
+      "source": "Map of aliases to {uuid, password} accessible at /stremio/u/<alias>/manifest.json. Env-supplied form: comma-separated `alias:uuid:password` entries.",
+      "translation": "Mapa de aliases para {uuid, password} acessível em /stremio/u/<alias>/manifest.json. Formato via ambiente: entradas `alias:uuid:password` separadas por vírgula."
+    },
+    "api.enableSearchApi": {
+      "source": "When true, the /api/v1/search endpoint is mounted and reachable.",
+      "translation": "Quando true, o endpoint /api/v1/search é disponibilizado e pode ser acessado."
+    },
+    "api.enableNabApi": {
+      "source": "When true, the per-user /api/v1/newznab/api and /api/v1/torznab/api endpoints are mounted and reachable. These expose a user’s stream results to newznab/torznab clients (Prowlarr, Sonarr, Radarr) as an indexer, supporting ID and season/episode lookups only.",
+      "translation": "Quando true, os endpoints por usuário /api/v1/newznab/api e /api/v1/torznab/api são disponibilizados e acessíveis. Expõem os resultados de streams do usuário a clientes newznab/torznab (Prowlarr, Sonarr, Radarr) como indexador, com suporte somente a consultas por ID e temporada/episódio."
+    },
+    "api.provideStreamData": {
+      "source": "Whether stream metadata is included in Stremio stream responses. `null` (default) auto-detects from User-Agent (AIOStreams/* always gets it). `true`/`false` overrides for everyone. An IP list enables it only for matching request IPs.",
+      "translation": "Determina se os metadados das streams são incluídos nas respostas de streams do Stremio. `null` (padrão) detecta automaticamente pelo User-Agent (AIOStreams/* sempre os recebe). `true`/`false` sobrescreve para todos. Uma lista de IPs ativa somente para IPs de requisição correspondentes."
+    },
+    "api.exposeUserCount": {
+      "source": "Include the total user count on the public status endpoint.",
+      "translation": "Inclui a contagem total de usuários no endpoint público de status."
+    },
+    "api.stremioAddonsConfigIssuer": {
+      "source": "Issuer URL declared in the manifest for the Stremio Addons Config integration.",
+      "translation": "URL do emissor declarada no manifesto da integração Stremio Addons Config."
+    },
+    "api.stremioAddonsConfigSignature": {
+      "source": "Signed JWT for the Stremio Addons Config integration. Both issuer and signature must be set for the manifest field to be emitted.",
+      "translation": "JWT assinado para a integração Stremio Addons Config. Tanto o emissor quanto a assinatura precisam estar definidos para que o campo seja incluído no manifesto."
+    },
+    "api.trustedIps": {
+      "source": "Comma-separated list of trusted IPs, CIDR ranges, or the named ranges loopback, linklocal and uniquelocal (the default trusts any proxy on the same host or a private network). Forwarded headers (X-Forwarded-For, X-Forwarded-Proto, X-Forwarded-Host) are only honoured from these addresses, which decides the requesting IP used for rate limiting and whether session cookies are marked Secure. User IP is always trusted via headers regardless of this setting.",
+      "translation": "Lista separada por vírgulas de IPs confiáveis, intervalos CIDR ou intervalos nomeados loopback, linklocal e uniquelocal (por padrão, confia em proxies no mesmo host ou em rede privada). Cabeçalhos encaminhados (X-Forwarded-For, X-Forwarded-Proto, X-Forwarded-Host) só são considerados desses endereços, determinando o IP usado para limitação de requisições e se os cookies de sessão são marcados como Secure. O IP do usuário é sempre aceito via cabeçalhos, independentemente dessa configuração."
+    },
+    "api.maxJsonBodySize": {
+      "source": "Largest JSON request body the API accepts, which bounds saved configurations and uploaded templates. Raise it if large templates are refused with a 413.",
+      "translation": "Maior corpo de requisição JSON aceito pela API, que limita configurações salvas e modelos enviados. Aumente se modelos grandes forem recusados com 413."
+    },
+    "branding.addonName": {
+      "source": "Display name shown in the manifest and UI.",
+      "translation": "Nome de exibição apresentado no manifesto e na UI."
+    },
+    "branding.addonId": {
+      "source": "Reverse-DNS identifier published in the manifest.",
+      "translation": "Identificador DNS reverso publicado no manifesto."
+    },
+    "branding.customHtml": {
+      "source": "Optional HTML injected into the configuration page.",
+      "translation": "HTML opcional injetado na página de configuração."
+    },
+    "branding.appCustomCss": {
+      "source": "CSS the compatible apps apply for everyone signed in to this server. Each person's own custom CSS applies on top of it, and anyone can turn it off in the app's theme settings.",
+      "translation": "CSS aplicado pelos aplicativos compatíveis a todas as pessoas autenticadas neste servidor. O CSS personalizado de cada pessoa é aplicado sobre ele, e qualquer pessoa pode desativá-lo nas configurações de tema do aplicativo."
+    },
+    "branding.alternateDesign": {
+      "source": "Switches the frontend to the alternate design (different logo and theme).",
+      "translation": "Alterna o frontend para o design alternativo (logo e tema diferentes)."
+    },
+    "branding.publicTitlePages": {
+      "source": "Allow anonymous metadata-only title pages for public IMDb titles. Never exposes playback, private catalogs or user data. Requires a canonical BASE_URL.",
+      "translation": "Permite páginas anônimas contendo somente metadados de títulos públicos do IMDb. Nunca expõe reprodução, catálogos privados nem dados de usuários. Exige BASE_URL canônica."
+    },
+    "branding.allowSearchIndexing": {
+      "source": "Let search engines list this instance's pages. While it's off, every page asks them not to, so the instance stays out of search results.",
+      "translation": "Permite que mecanismos de busca indexem páginas desta instância. Quando desativado, todas as páginas solicitam que não sejam indexadas, mantendo a instância fora dos resultados."
+    },
+    "oidc.enabled": {
+      "source": "Allow operators to sign in with an OpenID Connect provider. This governs dashboard and config-page access only; it does not affect Stremio addon URLs.",
+      "translation": "Permite que operadores entrem com um provedor OpenID Connect. Controla apenas o acesso ao painel e à página de configuração; não afeta as URLs de addons do Stremio."
+    },
+    "oidc.issuer": {
+      "source": "OIDC issuer URL. Discovery is performed against {issuer}/.well-known/openid-configuration. Copy it exactly as your provider states it, including any trailing slash. Register <BASE_URL>/api/v1/auth/oidc/callback as an allowed redirect URI with your provider.",
+      "translation": "URL do emissor OIDC. A descoberta é realizada em {issuer}/.well-known/openid-configuration. Copie exatamente como informado pelo provedor, incluindo eventual barra final. Registre <BASE_URL>/api/v1/auth/oidc/callback como URI de redirecionamento permitida no provedor."
+    },
+    "oidc.clientId": {
+      "source": "OAuth client ID issued by your provider.",
+      "translation": "ID do cliente OAuth emitido pelo provedor."
+    },
+    "oidc.clientSecret": {
+      "source": "OAuth client secret issued by your provider.",
+      "translation": "Segredo do cliente OAuth emitido pelo provedor."
+    },
+    "oidc.scopes": {
+      "source": "Scopes requested at login. Add the scope that carries group membership (often `groups`) if your provider requires one; Google and Entra ID reject an unknown `groups` scope.",
+      "translation": "Escopos solicitados ao entrar. Adicione o escopo que carrega a associação a grupos (frequentemente `groups`) se o provedor exigir; Google e Entra ID rejeitam um escopo `groups` desconhecido."
+    },
+    "oidc.usernameClaim": {
+      "source": "Claim used as the AIOStreams username. Use `sub` if your provider lets users rename themselves, since a renamed user otherwise splits their audit history.",
+      "translation": "Claim usada como nome de usuário do AIOStreams. Use `sub` se o provedor permitir que usuários renomeiem a própria conta, pois um usuário renomeado poderia dividir seu histórico de auditoria."
+    },
+    "oidc.linkByUsername": {
+      "source": "Treat an SSO identity whose username matches an AIOSTREAMS_AUTH user as that user, rather than refusing the login. Such a session takes its permissions from AIOSTREAMS_AUTH_PERMISSIONS and the group mapping is not consulted, so the person is configured once rather than per login method. Only enable this if you control who can authenticate at your provider and who can change their own username there.",
+      "translation": "Trata uma identidade SSO cujo nome de usuário corresponde a um usuário de AIOSTREAMS_AUTH como esse usuário, em vez de recusar o login. Essa sessão obtém suas permissões de AIOSTREAMS_AUTH_PERMISSIONS e não consulta o mapeamento de grupos; assim, a pessoa é configurada uma única vez em vez de uma vez por método de login. Ative somente se você controla quem pode se autenticar no provedor e quem pode alterar seu próprio nome de usuário lá."
+    },
+    "oidc.usernamePrefix": {
+      "source": "Prepended to every SSO username. Set to something like `sso:` to make collisions with local AIOSTREAMS_AUTH users impossible.",
+      "translation": "Prefixo adicionado a todo nome de usuário SSO. Defina algo como `sso:` para impedir colisões com usuários locais de AIOSTREAMS_AUTH."
+    },
+    "oidc.groupsClaim": {
+      "source": "Claim carrying group membership. If absent from the ID token, the userinfo endpoint is consulted automatically.",
+      "translation": "Claim contendo a associação a grupos. Se não estiver presente no token de ID, o endpoint userinfo será consultado automaticamente."
+    },
+    "oidc.groupPermissions": {
+      "source": "Maps groups to permissions. Comma-separated `group=perm|perm` entries (valid: admin, proxy, service, sabnzbd, qbittorrent, webdav, createConfig, none). Group names containing \",\" or \"=\" (such as LDAP DNs) must use the JSON object form instead, e.g. {\"cn=admins,ou=groups,dc=example,dc=com\":\"admin\"}.",
+      "translation": "Mapeia grupos para permissões. Entradas `group=perm|perm` separadas por vírgula (válidas: admin, proxy, service, sabnzbd, qbittorrent, webdav, createConfig, none). Nomes de grupos contendo \",\" ou \"=\" (como DNs LDAP) precisam usar o formato de objeto JSON, por exemplo {\"cn=admins,ou=groups,dc=example,dc=com\":\"admin\"}."
+    },
+    "oidc.defaultPermissions": {
+      "source": "Permissions for an SSO user whose groups match nothing above. Empty means such a user is refused, which is the safe default. Set to `admin` only if every user your provider admits should administer this instance.",
+      "translation": "Permissões para um usuário SSO cujos grupos não correspondam aos mapeamentos acima. Vazio significa que o usuário será recusado, o padrão seguro. Defina `admin` somente se todos os usuários admitidos pelo seu provedor puderem administrar esta instância."
+    },
+    "oidc.allowLocalLogin": {
+      "source": "Keep the AIOSTREAMS_AUTH username/password form available alongside SSO. Turning this off means a provider outage locks everyone out; recover with AIOSTREAMS_OIDC_ENABLED=false and a restart.",
+      "translation": "Mantém o formulário de usuário/senha de AIOSTREAMS_AUTH disponível junto ao SSO. Desativar significa que uma indisponibilidade do provedor impede o acesso de todos; recupere com AIOSTREAMS_OIDC_ENABLED=false e reinicie."
+    },
+    "oidc.buttonLabel": {
+      "source": "Text on the SSO button on the login page.",
+      "translation": "Texto do botão SSO na página de login."
+    },
+    "oidc.autoRedirect": {
+      "source": "Skip the login page and go straight to the provider. Visit `/login?local=1` to reach the password form anyway.",
+      "translation": "Ignora a página de login e segue diretamente para o provedor. Acesse `/login?local=1` para abrir o formulário de senha mesmo assim."
+    },
+    "oidc.allowInsecureRequests": {
+      "source": "Permit a plain-http issuer URL. This exposes the client secret and tokens on the wire; use only on a trusted network.",
+      "translation": "Permite URL de emissor HTTP sem criptografia. Expõe o segredo do cliente e os tokens no tráfego; use somente em uma rede confiável."
+    },
+    "templates.featuredIds": {
+      "source": "Up to 2 template IDs featured on the about page. The first is also the one offered during first-time setup. Defaults to the first 2 available templates when unset.",
+      "translation": "Até dois IDs de modelos em destaque na página Sobre. O primeiro também é oferecido na configuração inicial. Se não estiver definido, usa os dois primeiros modelos disponíveis."
+    },
+    "templates.urls": {
+      "source": "Remote template URLs to fetch and cache locally. Templates are downloaded once and refreshed on the schedule below.",
+      "translation": "URLs de modelos remotos a buscar e armazenar em cache local. Os modelos são baixados uma vez e atualizados de acordo com o agendamento abaixo."
+    },
+    "templates.refreshInterval": {
+      "source": "How often remote templates are refreshed (accepts e.g. \"12h\", \"1d\"). Set to 0 to disable automatic refresh.",
+      "translation": "Frequência da atualização dos modelos remotos (aceita ex.: \"12h\", \"1d\"). Defina 0 para desativar a atualização automática."
+    },
+    "metadata.tmdb.accessToken": {
+      "source": "TMDB Read Access Token used for strict title matching.",
+      "translation": "Token de acesso de leitura do TMDB usado na correspondência estrita de títulos."
+    },
+    "metadata.tmdb.apiKey": {
+      "source": "TMDB API key used for strict title matching.",
+      "translation": "Chave de API do TMDB usada na correspondência estrita de títulos."
+    },
+    "metadata.tvdb.apiKey": {
+      "source": "TVDB API key used for fetching metadata.",
+      "translation": "Chave de API do TVDB usada na busca de metadados."
+    },
+    "metadata.trakt.clientId": {
+      "source": "Trakt client ID used for fetching aliases.",
+      "translation": "ID de cliente do Trakt usado na busca de aliases."
+    },
+    "metadata.trakt.fetchAliases": {
+      "source": "Enable fetching aliases from Trakt. Requires a client ID.",
+      "translation": "Ativa a busca de aliases do Trakt. Exige um ID de cliente."
+    },
+    "metadata.idMappings.enabled": {
+      "source": "Fetch a keyless cross-provider (imdb/tvdb/tmdb) ID mapping dataset used to fill missing ids without extra API calls and to enable the keyless metadata fallback.",
+      "translation": "Busca um dataset de mapeamento de IDs entre provedores (imdb/tvdb/tmdb) sem necessidade de chave, usado para preencher IDs ausentes sem chamadas adicionais à API e ativar o fallback de metadados sem chave."
+    },
+    "metadata.idMappings.tvUrl": {
+      "source": "URL of the TV ID mapping CSV.",
+      "translation": "URL do CSV de mapeamento de IDs de TV."
+    },
+    "metadata.idMappings.movieUrl": {
+      "source": "URL of the movie ID mapping CSV.",
+      "translation": "URL do CSV de mapeamento de IDs de filmes."
+    },
+    "metadata.idMappings.refreshInterval": {
+      "source": "Refresh interval for the ID mapping dataset.",
+      "translation": "Intervalo de atualização do dataset de mapeamento de IDs."
+    },
+    "metadata.titleConflicts.enabled": {
+      "source": "Detect same-name series (reboots and country variants, e.g. The Office UK vs US) via TMDB/TVDB search so queries and matching filters can disambiguate results.",
+      "translation": "Detecta séries com o mesmo nome (reboots e versões de países diferentes, ex.: The Office UK e US) pela busca no TMDB/TVDB, para que consultas e filtros de correspondência possam distinguir os resultados."
+    },
+    "metadata.sceneMappings.enabled": {
+      "source": "Fetch scene title mappings (e.g. \"Stephen Colbert\" for The Late Show) used for search queries and title matching.",
+      "translation": "Busca mapeamentos de títulos da scene (ex.: \"Stephen Colbert\" para The Late Show) usados em consultas de busca e correspondência de títulos."
+    },
+    "metadata.sceneMappings.url": {
+      "source": "URL of the scene mapping list.",
+      "translation": "URL da lista de mapeamentos da scene."
+    },
+    "metadata.sceneMappings.refreshInterval": {
+      "source": "Refresh interval for the scene mapping list.",
+      "translation": "Intervalo de atualização da lista de mapeamentos da scene."
+    },
+    "metadata.animeDb.levelOfDetail": {
+      "source": "\"none\" disables the anime DB; \"required\" loads only required mappings; \"full\" loads everything.",
+      "translation": "\"none\" desativa o banco de animes; \"required\" carrega somente os mapeamentos necessários; \"full\" carrega tudo."
+    },
+    "metadata.animeDb.refresh.fribbMappings": {
+      "source": "Refresh interval for the Fribb anime mappings (seconds; accepts e.g. \"1d\").",
+      "translation": "Intervalo de atualização dos mapeamentos de animes do Fribb (segundos; aceita ex.: \"1d\")."
+    },
+    "metadata.animeDb.refresh.manamiDb": {
+      "source": "Refresh interval for the anime offline database (cedya77 continuation of the Manami project).",
+      "translation": "Intervalo de atualização do banco offline de animes (continuação do projeto Manami por cedya77)."
+    },
+    "metadata.animeDb.refresh.kitsuImdbMapping": {
+      "source": "Refresh interval for the Kitsu↔IMDB mapping.",
+      "translation": "Intervalo de atualização do mapeamento Kitsu↔IMDB."
+    },
+    "metadata.animeDb.refresh.extendedAnitraktMovies": {
+      "source": "Refresh interval for the Extended Anitrakt movies dataset.",
+      "translation": "Intervalo de atualização do dataset de filmes Extended Anitrakt."
+    },
+    "metadata.animeDb.refresh.extendedAnitraktTv": {
+      "source": "Refresh interval for the Extended Anitrakt TV dataset.",
+      "translation": "Intervalo de atualização do dataset de TV Extended Anitrakt."
+    },
+    "metadata.animeDb.refresh.animeList": {
+      "source": "Refresh interval for the Anime List XML dataset.",
+      "translation": "Intervalo de atualização do dataset XML Anime List."
+    },
+    "metadata.animeDb.refresh.animeApi": {
+      "source": "Refresh interval for the nattadasu/animeApi dataset (anidb/anilist/mal/kitsu/imdb/tmdb/tvdb/trakt mappings).",
+      "translation": "Intervalo de atualização do dataset nattadasu/animeApi (mapeamentos anidb/anilist/mal/kitsu/imdb/tmdb/tvdb/trakt)."
+    },
+    "logging.logLevel": {
+      "source": "How much detail to log.",
+      "translation": "Nível de detalhe dos logs."
+    },
+    "logging.logFormat": {
+      "source": "How log lines are printed to the console. `json` is recommended for production.",
+      "translation": "Como as linhas de log são impressas no console. `json` é recomendado em produção."
+    },
+    "logging.logSensitiveInfo": {
+      "source": "When true, sensitive values may appear in logs. Use only for debugging.",
+      "translation": "Quando true, valores sensíveis podem aparecer nos logs. Use somente para depuração."
+    },
+    "http.defaultUserAgent": {
+      "source": "Default User-Agent header for outbound HTTP requests. Supports `{version}` and `{random}` placeholders.",
+      "translation": "Cabeçalho User-Agent padrão para requisições HTTP de saída. Suporta os placeholders `{version}` e `{random}`."
+    },
+    "http.aiostreamsUserAgent": {
+      "source": "User-Agent identifying AIOStreams to upstream services. Supports `{version}` and `{random}` placeholders.",
+      "translation": "User-Agent que identifica o AIOStreams perante serviços externos. Suporta os placeholders `{version}` e `{random}`."
+    },
+    "http.hostnameUserAgentOverrides": {
+      "source": "Per-key request header overrides. A key is a hostname (`host`, `*.host`, `*`) or a `[context]` label for a request purpose - `[nzb_grabs]`, `[torrent_grabs]`, `[newznab]`, `[torznab]`. A value is a literal User-Agent (which may use the `{version}` / `{random}` placeholders, like `DEFAULT_USER_AGENT`) or a `{preset}` reference to a built-in header set (`{sabnzbd}`, `{nzbget}`, `{sonarr}`, `{radarr}`, `{prowlarr}`, `{nzbhydra2}`, `{vlc}`, `{chrome}`). Env shape: `key1:value1,key2:value2,...`. When several keys match a request the most specific one wins - exact host, then wildcard host (`*.host`), then `[context]`, then global `*` - and the chosen value overrides the default user agent. Example: `[nzb_grabs]:{sabnzbd},indexer.com:{prowlarr}`. A preset also sends the request the way that client does, with its TLS and HTTP/2 fingerprint, when the `impersonate` program is available.",
+      "translation": "Sobrescritas de cabeçalhos de requisição por chave. A chave é um hostname (`host`, `*.host`, `*`) ou um rótulo `[context]` para a finalidade da requisição, como `[nzb_grabs]`, `[torrent_grabs]`, `[newznab]`, `[torznab]`. O valor é um User-Agent literal (que pode usar os placeholders `{version}` / `{random}`, como `DEFAULT_USER_AGENT`) ou uma referência `{preset}` a um conjunto de cabeçalhos integrado (`{sabnzbd}`, `{nzbget}`, `{sonarr}`, `{radarr}`, `{prowlarr}`, `{nzbhydra2}`, `{vlc}`, `{chrome}`). Formato via ambiente: `key1:value1,key2:value2,...`. Quando várias chaves correspondem à requisição, a mais específica prevalece: host exato, depois host com wildcard (`*.host`), depois `[context]`, depois `*` global; o valor escolhido sobrescreve o User-Agent padrão. Exemplo: `[nzb_grabs]:{sabnzbd},indexer.com:{prowlarr}`. Um preset também envia a requisição como aquele cliente, com a sua impressão digital TLS e HTTP/2, quando o programa `impersonate` está disponível."
+    },
+    "http.impersonationPath": {
+      "source": "The program that sends requests for `{preset}` overrides exactly as that client would. Leave it as **impersonate** to use the one on the PATH, which the Docker image includes. Without it, presets only change the headers.",
+      "translation": "Programa que envia requisições para sobrescritas `{preset}` exatamente como aquele cliente. Deixe como **impersonate** para usar o executável no PATH, incluído na imagem Docker. Sem ele, os presets só alteram os cabeçalhos."
+    },
+    "http.addonProxy": {
+      "source": "Outbound HTTP proxy URL(s) for this instance's own requests, such as to addons, indexers and metadata providers. Without **Addon proxy config**, every request uses the first one.",
+      "translation": "URL(s) do proxy HTTP de saída usado pelas requisições da própria instância, por exemplo a addons, indexadores e provedores de metadados. Sem **Addon proxy config**, todas as requisições usam o primeiro."
+    },
+    "http.addonProxyConfig": {
+      "source": "Per-key proxy enablement / index. A key is a hostname (`host`, `*.host`, `*`) or a `[context]` label (`[nzb_grabs]`, `[torrent_grabs]`, `[newznab]`, `[torznab]`). Env shape: `key1:bool|index,...` - `true`/`false` enable/disable, an index selects an `addonProxy` entry. When several keys match the most specific one wins - exact host, then wildcard host (`*.host`), then `[context]`, then global `*`. Example: `[newznab]:true`.",
+      "translation": "Ativação ou índice de proxy por chave. A chave é um hostname (`host`, `*.host`, `*`) ou um rótulo `[context]` (`[nzb_grabs]`, `[torrent_grabs]`, `[newznab]`, `[torznab]`). Formato via ambiente: `key1:bool|index,...` - `true`/`false` ativa/desativa, um índice seleciona uma entrada de `addonProxy`. Quando várias chaves correspondem, prevalece a mais específica: host exato, depois host com wildcard (`*.host`), depois `[context]`, depois `*` global. Exemplo: `[newznab]:true`."
+    },
+    "http.requestUrlMappings": {
+      "source": "Origin-level URL rewrites applied to outbound requests. JSON object of `{origin: replacement}` URLs.",
+      "translation": "Reescritas de URLs ao nível de origem aplicadas às requisições de saída. Objeto JSON de URLs `{origin: replacement}`."
+    },
+    "http.allowPrivateUrls": {
+      "source": "Let this server connect to private, loopback and link-local addresses, such as `http://addon:3000` on a Docker network, for any URL a user enters or an addon returns. Turn it off on a public instance, or anyone who can create a configuration can make this server send requests into your internal network. Addresses you set yourself in any setting or environment variable are always allowed.",
+      "translation": "Permite que este servidor se conecte a endereços privados, loopback e link-local, como `http://addon:3000` em uma rede Docker, para qualquer URL inserida por um usuário ou retornada por um addon. Desative em uma instância pública; caso contrário, qualquer pessoa que possa criar uma configuração poderá fazer com que este servidor envie requisições à sua rede interna. Endereços que você define em qualquer configuração ou variável de ambiente são sempre permitidos."
+    },
+    "proxy.encryption.mediaflow": {
+      "source": "Encrypt MediaFlow proxy URLs surfaced to clients.",
+      "translation": "Criptografa URLs do proxy MediaFlow fornecidas aos clientes."
+    },
+    "proxy.encryption.stremthru": {
+      "source": "Encrypt StremThru proxy URLs surfaced to clients.",
+      "translation": "Criptografa URLs do proxy StremThru fornecidas aos clientes."
+    },
+    "proxy.default.enabled": {
+      "source": "When set, used as the default proxy enabled state for new users.",
+      "translation": "Quando definida, é usada como estado padrão de ativação do proxy para novos usuários."
+    }
+  }
+}

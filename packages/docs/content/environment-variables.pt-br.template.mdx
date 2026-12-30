@@ -1,0 +1,102 @@
+---
+title: Variáveis de ambiente
+description: Referência completa das variáveis de ambiente e configurações de execução do Venaryo.
+translationIncomplete: true
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+
+O Venaryo tem dois tipos de configuração:
+
+- **Variáveis de inicialização (bootstrap)**: lidas **somente** do ambiente, antes de o banco de dados estar disponível. Configuram os recursos necessários para iniciar o processo (servidor, banco de dados, criptografia, autenticação de operadores e logs). **Devem** ser definidas como variáveis de ambiente e **não podem** ser alteradas pelo painel.
+- **Configurações em tempo de execução**: todas as outras. São armazenadas no banco de dados e **preferencialmente configuradas no painel**, na página Settings, onde podem ser editadas enquanto o serviço está em execução, validadas e alteradas sem um novo deploy. Cada configuração ainda possui uma variável de ambiente correspondente: **se ela estiver definida, o valor fica bloqueado**. O valor é imposto e o campo aparece como somente leitura. Deixe a variável sem definir para gerenciar a configuração pelo painel.
+
+<Callout type="info">
+  Recomendação: defina apenas as variáveis de **inicialização** no seu `.env` e configure o restante pelo painel. Por esse motivo, o [`.env.sample`](https://github.com/isyuricunha/Venaryo/blob/Venaryo/.env.sample) contém apenas as variáveis de inicialização. Use variáveis de ambiente para configurações em tempo de execução somente se precisar bloquear um valor.
+</Callout>
+
+Nomes como `AIOSTREAMS_AUTH` são chaves de compatibilidade. Use o nome apresentado na tabela, mesmo quando seu prefixo for diferente do nome do aplicativo. Algumas integrações opcionais têm URLs de terceiros como valores padrão. Por exemplo, `APP_REPORTS_FORWARD_TO` (encaminhamento opcional de relatos) e `PARTY_DEFAULT_RELAY` (relay opcional para sessões de reprodução compartilhadas entre servidores) apontam atualmente para um serviço do AIOStreams, não do Venaryo. Confira as configurações abaixo e verifique o destino antes de ativá-las em um servidor privado. Deixe o respectivo destino vazio se não quiser oferecer esse recurso.
+
+---
+
+## Variáveis de inicialização (somente ambiente) [#bootstrap-variables-environment-only]
+
+São validadas na inicialização e não podem ser definidas pelo painel.
+
+### Essenciais [#essential]
+
+{/* TABLE: Essential */}
+
+<Callout type="warn">
+  `SECRET_KEY` é obrigatória e deve ser uma sequência hexadecimal de 64 caracteres. Sem ela, o servidor AIOStreams se recusa a iniciar. Alterá-la depois da primeira execução impede a descriptografia das configurações criptografadas existentes.
+</Callout>
+
+### Autenticação do operador [#operator-authentication]
+
+{/* TABLE: Operator Authentication */}
+
+### Logs [#logging]
+
+Estas variáveis configuram o registro de logs.
+
+{/* TABLE: Logging */}
+
+### Execução e build [#runtime--build]
+
+{/* TABLE: Runtime / Build */}
+
+### Reprodução HTTP do Venaryo [#venaryo-http-playback]
+
+O Venaryo fornece um fallback experimental de HLS MPEG-TS no player web integrado do AIOStreams. Se o navegador rejeitar a reprodução original antes do início, o fallback tenta a mesma fonte uma vez. Primeiro tenta reempacotar faixas compatíveis sem recodificá-las (remux). Os modos de conversão por software abaixo permitem converter formatos específicos e verificados de áudio e vídeo. Se a fonte não for elegível ou o fallback falhar, o player mantém seu comportamento normal de reprodução e troca de fontes. Isso não adiciona suporte a clientes externos Jellyfin, Stremio ou aplicativos nativos.
+
+O recurso vem ativado por padrão, mas não concede acesso por conta própria. Exige um servidor compatível com Jellyfin, um usuário autenticado que utilize a mesma origem HTTPS do servidor e `BASE_URL` definida para a origem HTTPS **exata** (por exemplo, `https://player.example.com`; sem caminho, query ou fragmento). Um proxy reverso confiável deve preservar o host público e o esquema HTTPS percebidos pelo aplicativo. Alterar essas configurações exige reiniciar o processo. As opções `VENARYO_*` são reservadas ao operador e não podem ser definidas por um addon, player ou painel.
+
+{/* TABLE: Venaryo HTTP playback */}
+
+**Fontes públicas de addons não exigem concessões manuais.** O servidor resolve o item e a fonte exatos sob a configuração do usuário autenticado. Nunca aceita uma URL de mídia arbitrária enviada pelo player. A lista de origens opcional é reservada ao gateway separado de mídia privada protegida.
+
+**Restrições de fontes e mídia.** Arquivos progressivos públicos HTTP e HTTPS em portas padrão são elegíveis. Queries assinadas são preservadas. Cabeçalhos de requisição de provedores compatíveis, obtidos durante uma resolução de fonte autenticada e recente, ficam restritos à origem HTTPS original. O navegador autenticado do próprio serviço oferece versões elegíveis de filmes e episódios que dependem de cabeçalhos depois das versões nativas, usando um alias vinculado ao usuário e item em vez do ID de fonte legado, sem expor a URL ou credenciais da fonte. Ainda não são suportados o fornecimento de legendas externas para esses aliases, layouts de faixas sabidamente incompatíveis e entrada de manifestos. Registros em cache sem confirmação do estado dos cabeçalhos de resposta precisam ser resolvidos novamente antes de aparecer como versões intermediadas. A seleção de uma delas inicia diretamente a preparação HLS gerenciada da fonte exata. O pré-teste automático opcional do primeiro filme continua priorizando a reprodução nativa e exclui versões que dependem de cabeçalhos. Sobrescritas de resposta e cabeçalhos de provedores no fluxo de mídia privada protegida não são suportados. Um redirecionamento entre origens descarta todos os cabeçalhos do provedor e valida o novo destino.
+
+O fluxo público resolvido pelo servidor aceita transições de esquema HTTP/HTTPS e até cinco redirecionamentos. Os saltos HTTP transportam mídia sem criptografia; o navegador continua recebendo mídia autenticada via HTTPS. Concessões explícitas e privadas mantêm suas políticas mais restritivas de redirecionamento. O transporte verifica endereços DNS públicos na resolução de sockets, rejeita endereços privados e o host do próprio aplicativo, e limita redirecionamentos e leituras. Credenciais na URL (userinfo) e fragmentos são rejeitados.
+
+A fonte precisa fornecer intervalos de bytes que permitam busca (`206 Partial Content`) e um validador de representação estável durante a sondagem e reprodução. Fontes públicas sem ETag podem usar uma data HTTP Last-Modified canônica pelo menos 60 segundos anterior à data Date da resposta (RFC 9110 §8.8.2.2); os intervalos subsequentes enviam If-Unmodified-Since somente à URL final exata e precisam preservar o validador e o comprimento. ETags fracas ou malformadas, ausência de validadores, Range ignorado e representações instáveis não são elegíveis para reprodução por intervalos com múltiplas requisições. A reprodução pública explicitamente selecionada pode, em vez disso, abrir uma única resposta com Content-Length conhecido, usando um armazenamento temporário anônimo preenchido sob demanda e limitado pelo limite de entrada existente e o orçamento compartilhado de saída. A sondagem não pode ler além da janela limitada de metadados. Esse fallback não é usado no pré-teste automático nem suporta respostas de comprimento desconhecido ou manifestos. Mídia privada continua exigindo uma ETag forte.
+
+Streams via proxy e serviços, torrents, Usenet e fontes de transmissão ao vivo ou playlists permanecem fora desse fluxo.
+
+O navegador precisa suportar reprodução HLS MPEG-TS com os codecs emitidos. Remux e `audio-only` copiam vídeo H.264 medido independentemente (8 bits, 4:2:0, até 1080p e nível 4.1). O fluxo BT.709 estabelecido permanece disponível. Vídeo totalmente sem tags de cor também é elegível quando a sondagem não detecta marcadores de HDR ou transformação de exibição. Não se atribui um padrão de cor a metadados ausentes; vídeos parcialmente identificados não se qualificam nesse fluxo adicional.
+
+O remux pode copiar áudio AAC-LC mono ou estéreo compatível quando selecionado. Também pode copiar AAC-LC 5.1 medido a 48 kHz em MKV ou MPEG-TS caso o navegador confirme suporte à decodificação de seis canais e anuncie o limite de canais. Áudio surround MP4 e outros layouts permanecem fora desse fluxo. O modo somente áudio também suporta AC-3/E-AC-3 medido a 48 kHz `5.1(side)` em MKV, MPEG-TS ou MP4 para esse mesmo cliente compatível. Converte para AAC-LC 5.1 a 384 kb/s com mapeamento de canais um a um (par surround lateral para rótulos AAC traseiros), sem downmix. DTS core (perfil explícito `DTS`) e TrueHD com o mesmo layout e frequência exatos de canais são suportados somente em MKV. DTS-HD, saída de áudio lossless, preservação de metadados Dolby de objetos/Atmos e codificação surround completa estão excluídos. A reprodução direta original e as rotas legadas não mudam.
+
+#### Conversão nativa por software [#native-software-conversion]
+
+Os três modos de conversão vêm ativados por padrão. Os operadores podem restringir `VENARYO_SOFTWARE_TRANSCODE_MODES` a modos específicos e reiniciar o processo. Esvazie a lista e reinicie para desativar toda a codificação; o remux permanece disponível nas fontes elegíveis e autorizadas. Permitir `audio-only,video-only` **não** permite `full`.
+
+{/* TABLE: Native software conversion */}
+
+A codificação de vídeo é limitada a MPEG-2 Main identificado em MPEG-TS ou HEVC Main em MP4/MKV: progressivo SDR 8 bits 4:2:0, BT.709 de faixa limitada, pixels quadrados, proporção de exibição declarada correspondente, dimensões até 1280×720 e taxas nominal e média concordantes de no máximo 30 fps. O codificador usa H.264 Main no nível 4.0, com alvo de 4 Mb/s, limite de pico de 6 Mb/s e buffer de controle de taxa de 12 Mbit. Não redimensiona, altera a taxa de quadros nem gira a imagem. A conversão HEVC preserva a precisão temporal do demuxer em vez de arredondá-la ao período nominal do quadro.
+
+O servidor precisa verificar a fonte exata, o usuário autenticado, os limites do cliente, as faixas selecionadas e as capacidades do software local. Não estima a contagem de canais, não reduz áudio surround para menos canais, não substitui faixas, não aplica tone mapping HDR nem incorpora legendas no vídeo. HEVC fora do fluxo verificado Main SDR em MP4/MKV, HDR, vídeo entrelaçado e metadados de vídeo não reconhecidos ficam fora desse fluxo de codificação. Não há aceleração por hardware. Cada processo permite no máximo uma conversão por software ativa, respeitando os limites de workers, bytes e tempo existentes, mesmo se forem permitidos mais trabalhos de remux. Esse é um limite de concorrência, não um limite de CPU da máquina inteira.
+
+#### Preparar a primeira fonte de um filme no servidor [#prepare-the-first-movie-source-on-the-server]
+
+A preparação automática está ativada por padrão. A reprodução HTTP do Venaryo precisa permanecer ativada, e a fonte deve ser elegível sob a configuração do usuário autenticado. Não é necessária configuração no navegador ou entrada de origem pública. Os operadores podem desativar a preparação com `VENARYO_AUTO_MEDIATED_SELECTION_ENABLED=false` e reiniciar. A opção só se aplica quando **Play** inicia um filme do começo com a primeira versão, sem seleção explícita ou lembrada. Não é executada simplesmente ao abrir a página de um título nem durante uma reprodução ativa. O prazo de cinco segundos da requisição do navegador contempla a preparação, inclusive a resolução da fonte; se expirar, a reprodução nativa é retomada. A preparação automática exige Media Source Extensions (MSE) com suporte a H.264 e AAC-LC. Navegadores compatíveis que reproduzem HLS nativamente sem MSE conservam o fallback existente para determinada fonte quando a reprodução normal falha; não utilizam a preparação automática.
+
+O servidor tenta somente a primeira fonte da ordem de reprodução existente. Precisa identificar a fonte exata e verificar sua compatibilidade antes de realizar remux para HLS MPEG-TS sem recodificação. Esse fluxo não tenta outra fonte nem utiliza conversão por software, mesmo se os modos por software estiverem ativados. A reprodução continua no fluxo normal se a fonte contém legendas embutidas ou externas anexadas, ou se um addon de legendas configurado pode fornecer legendas para esse título ou não pode ser descartado com segurança. Se a primeira fonte não puder ser verificada ou preparada, o player usa seu fluxo existente com a ordem original. Reprodução direta comum, versões escolhidas manualmente e lembradas, retomadas e outros clientes permanecem inalterados. Para desligar, defina a opção do operador como `false` e reinicie. As outras opções de reprodução conservam suas próprias condições de ativação.
+
+Um intervalo repetido é novamente contabilizado no orçamento de entrada. A reserva de intervalo não é reembolsada se o FFmpeg interromper a leitura antes do fim; assim, um processamento pode esgotar o orçamento mesmo quando o arquivo de origem cabe nele. O orçamento de saída mede todos os bytes recebidos para armazenamento temporário, não só a playlist e os segmentos que permanecem no disco. Dimensione o volume temporário para todos os artefatos reservados, ativos e retidos. Sessões e segmentos temporários têm vida útil limitada e podem ser liberados antecipadamente; não são armazenamento permanente nem garantia de reprodução ininterrupta.
+
+Em uma instalação, verifique ambos os executáveis e um arquivo elegível representativo pelo navegador e proxy pretendidos. Uma flag ou um build bem-sucedido não comprovam compatibilidade ponta a ponta ou em produção. Para reverter, desative a flag e reinicie corretamente. Não é necessária migração do banco de configurações.
+
+---
+
+### Controle opcional de acesso pelo navegador para mídia do Vynaro [#optional-browser-gate-for-vynaro-media]
+
+`VENARYO_DIRECT_MEDIA_BROWSER_GATE_ENABLED` está desativado por padrão. Defina `true` e reinicie cada instância da aplicação antes de ativar a regra HTTPS correspondente no gateway de mídia protegida `/af/`. Essa flag sozinha não instala a regra nem protege nenhum endereço público. Entre novamente se um dispositivo já estava autenticado antes do registro de sessão de mídia. Implante e verifique as duas partes isoladamente antes de proteger o tráfego de produção. A reprodução nativa e o leitor do servidor usam a configuração separada `VENARYO_PRIVATE_MEDIA_HEADERS`.
+
+# Configurações em tempo de execução [#runtime-settings]
+
+Tudo abaixo é **armazenado no banco de dados e pode ser editado na página Settings do painel**. As seções, grupos e rótulos correspondem aos do painel. Defina a variável de ambiente apresentada apenas se quiser bloquear o valor (ele aparecerá como somente leitura na UI). Os valores padrão apresentados são os incorporados, usados quando não há uma variável de ambiente nem um valor armazenado.
+
+{/* BEGIN GENERATED ENV REFERENCE */}
+
+{/* END GENERATED ENV REFERENCE */}
