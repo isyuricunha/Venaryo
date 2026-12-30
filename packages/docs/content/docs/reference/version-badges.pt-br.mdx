@@ -1,0 +1,164 @@
+---
+title: Filtros e selos de versões
+description: Pesquise as versões de um título por palavras ou expressões regulares, salve pesquisas como filtros rápidos e identifique versões com selos.
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+
+Os aplicativos listam as versões de um título com o nome e a descrição gerados pelo seu [formatador](/reference/custom-formatter). Três recursos ajudam você a encontrar a versão desejada: a caixa de pesquisa, os filtros rápidos e os selos. Configure os filtros rápidos e os selos em **Configurações → Reprodução → Versões**. Eles são salvos na sua conta e acompanham você em todos os dispositivos, inclusive nas TVs.
+
+## O texto de uma versão [#what-a-versions-text-is]
+
+A pesquisa, os filtros rápidos e os selos leem o mesmo texto de cada versão: o nome e a descrição que seu formatador gera, linha por linha, seguidos dos campos abaixo, com os mesmos nomes utilizados pelo [formatador](/reference/custom-formatter):
+
+| Campo | O que é |
+| ----- | ---------- |
+| `name`, `description` | O que seu formatador gera |
+| `filename`, `folderName` | Nome do arquivo e da pasta |
+| `resolution`, `quality`, `encode` | Conforme identificados na release |
+| `visualTags`, `audioTags`, `audioChannels`, `languages`, `editions` | Da mesma forma, com um valor por linha |
+| `releaseGroup`, `indexer`, `addon`, `service` | Sua origem |
+| `seMatched`, `rseMatched` | Nomes das expressões de stream correspondentes, incluindo as de classificação |
+| `regexMatched`, `rankedRegexMatched` | O mesmo para expressões regulares |
+| `seadex` | `SeaDex` ou `SeaDex Best` para uma release marcada como melhor |
+
+Assim, uma pesquisa por `atmos` encontra versões com áudio Atmos, mesmo quando seu formatador só o exibe como ícone.
+
+O Venaryo herda esses campos do AIOStreams. Em outro servidor Jellyfin, a versão contém apenas seu nome, então os editores não oferecem esses campos e um filtro ou selo limitado a eles não encontra correspondências.
+
+## Pesquisa [#searching]
+
+A caixa de pesquisa aparece quando um título tem algumas versões. Você pode digitar:
+
+- **Palavras**, que devem estar todas presentes, em qualquer ordem: `remux 2160p`.
+- **Uma expressão regular entre barras**: `/2160p|4k/`. É possível usar flags após a barra de fechamento, como em `/remux.*atmos/s`.
+
+Em ambos os casos, não há distinção entre maiúsculas e minúsculas.
+
+## Filtros rápidos [#quick-filters]
+
+Um filtro rápido é uma pesquisa com um nome. Cada filtro aparece como um botão arredondado acima da lista de versões, junto da quantidade de versões encontradas. Selecione-o para mostrar apenas essas versões e selecione-o novamente, ou escolha **Todos**, para voltar. O filtro funciona em conjunto com o que está digitado na caixa de pesquisa.
+
+| Nome | Pesquisa |
+| ---- | ------ |
+| UHD | `/2160p\|4k/` |
+| Remux | `remux` |
+| Atmos | `/atmos/` |
+| Em cache | `/⚡/` |
+
+Um filtro rápido também pode ser limitado a determinados [campos](#what-a-versions-text-is), pesquisando apenas essas partes de uma versão. Um filtro chamado **Top picks** que busca `/^top tier$/` em `seMatched` e `rseMatched` mostra as versões selecionadas pelas suas próprias expressões de stream com esse nome, e não versões que simplesmente o mencionam.
+
+Nas TVs, onde não há caixa de pesquisa, os filtros rápidos servem para reduzir a lista de versões.
+
+### Compartilhamento de filtros rápidos [#sharing-quick-filters]
+
+No editor, a opção **Copiar como JSON** copia seus filtros rápidos. A opção **Importar** adiciona filtros rápidos a partir de JSON colado ou do endereço de um arquivo que os contém, lido uma única vez:
+
+```json
+{
+  "quickFilters": [
+    { "name": "UHD", "query": "/2160p|4k/" },
+    { "name": "Top picks", "query": "/^top tier$/", "fields": ["seMatched", "rseMatched"] }
+  ]
+}
+```
+
+Também é possível importar uma lista simples de filtros ou um único filtro. Um filtro sem `name` e `query`, ou cujo `fields` não contém nenhum campo conhecido pelo aplicativo, é ignorado.
+
+## Selos [#badges]
+
+Um selo é um pequeno rótulo exibido na versão quando seu texto corresponde ao padrão do selo. Os selos têm duas origens:
+
+- **Pacotes**, vinculados por endereço. O aplicativo consulta o pacote novamente de tempos em tempos, de modo que as alterações do autor cheguem até você, e mantém uma cópia para uso offline.
+- **Seus selos**, criados no aplicativo ou colados como JSON. A opção **Copiar como JSON** copia os selos no formato abaixo, para compartilhar ou mover para outra conta.
+
+Primeiro aparecem seus selos e, depois, os de cada pacote, na ordem em que você os listou. Quando dois selos correspondentes têm o mesmo rótulo ou a mesma imagem, a versão mostra apenas o primeiro. Dessa forma, um de seus selos pode substituir o de um pacote.
+
+### O formato [#the-format]
+
+Um arquivo de selos é um objeto JSON com uma lista `badges`:
+
+```json
+{
+  "badges": [
+    {
+      "label": "4K",
+      "match": "\\b(2160p|4k|uhd)\\b",
+      "group": "resolution"
+    },
+    {
+      "label": "1080p",
+      "match": "\\b1080p\\b",
+      "group": "resolution"
+    },
+    {
+      "label": "Dolby Vision",
+      "match": "\\b(dv|dovi|dolby ?vision)\\b",
+      "image": "https://example.com/badges/dolby-vision.png",
+      "background": "#000000",
+      "border": "#ffffff"
+    },
+    {
+      "label": "Atmos",
+      "match": "atmos",
+      "color": "#000000",
+      "background": "#ffffff"
+    }
+  ]
+}
+```
+
+| Campo | Obrigatório | O que faz |
+| ----- | -------- | ------------ |
+| `label` | Sim | Texto exibido no selo ou descrição da imagem, quando houver uma. |
+| `match` | Sim | Expressão regular testada contra o texto da versão. Não faz distinção entre maiúsculas e minúsculas. |
+| `image` | Não | Endereço `http` ou `https` de uma imagem, exibida no lugar do rótulo. |
+| `color` | Não | Cor do rótulo. |
+| `background` | Não | Cor de preenchimento. Sem ela, o selo não tem preenchimento. |
+| `border` | Não | Cor do contorno. Se não for definida, um rótulo recebe um contorno claro e uma imagem fica sem contorno. |
+| `group` | Não | Selos do mesmo grupo são alternativas: somente o primeiro correspondente é exibido. |
+| `fields` | Não | Lista de [campos](#what-a-versions-text-is) a comparar, em vez do texto inteiro. |
+
+As cores podem ser hexadecimais (`#fff`, `#ffffff`, `#ffffff80`), `transparent` ou `rgb()`/`rgba()`. Um campo que o aplicativo não consegue ler é omitido e um selo sem `label` e `match` é ignorado.
+
+Os grupos facilitam a classificação de selos: coloque a melhor correspondência primeiro. No exemplo acima, uma versão que contenha `2160p` e `1080p` no texto mostra apenas **4K**.
+
+`fields` limita um selo aos dados pretendidos. Para identificar versões selecionadas pelas suas próprias expressões de stream, faça a correspondência com os nomes delas em `seMatched` e `rseMatched`, onde nenhum outro texto poderá corresponder por engano:
+
+```json
+{
+  "label": "Top pick",
+  "match": "^top tier$",
+  "fields": ["seMatched", "rseMatched"]
+}
+```
+
+Um selo cujo `fields` não inclui nenhum campo conhecido pelo aplicativo é ignorado.
+
+### Padrões [#patterns]
+
+Os padrões são expressões regulares JavaScript. Um padrão pode começar com flags embutidas como `(?i)` ou `(?s)`, comuns em padrões escritos para outros aplicativos. O aplicativo converte essas flags nas flags da própria expressão. O padrão é testado contra o texto completo, com as linhas unidas por espaços; quando utiliza `^` ou `$`, também é testado individualmente contra cada linha.
+
+<Callout type="warn">
+  Um padrão que este dispositivo não consegue compilar é ignorado. JavaScript
+  não oferece quantificadores possessivos nem grupos atômicos, e navegadores e TVs
+  mais antigos (Safari anterior ao 16.4, Chrome anterior ao 62) não oferecem lookbehind, `(?<=…)` e `(?<!…)`.
+</Callout>
+
+### Pacotes do Fusion e Nuvio [#fusion-and-nuvio-packs]
+
+Os pacotes feitos para o Fusion, que o Nuvio também lê, funcionam como estão: vincule ou cole um deles. O aplicativo lê esses pacotes e converte para seu próprio formato:
+
+| Fusion | Este aplicativo |
+| ------ | -------- |
+| `name` | `label` |
+| `pattern` | `match` |
+| `imageURL` | `image` |
+| `textColor` | `color` |
+| `tagColor`, quando `tagStyle` é `filled` | `background` |
+| `borderColor` | `border` |
+| `isEnabled: false` | o selo é ignorado |
+
+O Fusion representa cores de oito dígitos com o canal alfa primeiro (`#AARRGGBB`); o aplicativo as lê dessa forma. Os `groups` de um pacote são categorias para seu editor, não alternativas, por isso não se tornam grupos aqui. Os pacotes com classificação já ordenam nos próprios padrões. As configurações exportadas do Nuvio também funcionam: o aplicativo lê o pacote ativo nelas.
+
+Alguns pacotes só correspondem ao texto gerado por seus próprios formatadores, como caracteres marcadores ocultos. Esses selos só aparecem com o respectivo formatador.

@@ -1,0 +1,476 @@
+---
+title: Modelos
+description: Formato de modelos do AIOStreams compatível com o Venaryo.
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+import { Steps, Step } from 'fumadocs-ui/components/steps';
+import { Tabs, Tab } from 'fumadocs-ui/components/tabs';
+
+Um modelo é um arquivo JSON compartilhável que altera configurações específicas. O Venaryo utiliza o formato do AIOStreams, incluindo expressões, campos de entrada e condições específicas de cada serviço.
+
+---
+
+## Estrutura do modelo [#template-structure]
+
+```json
+{
+  "metadata": { ... },
+  "config": { ... }
+}
+```
+
+- **`metadata`** — descreve o modelo (nome, autor, entradas etc.).
+- **`config`** — um objeto `UserData` **parcial**. Somente as chaves incluídas são aplicadas; as chaves ausentes permanecem inalteradas na configuração existente do usuário.
+
+Todas as expressões dinâmicas de `config` são avaliadas no momento do carregamento, antes de mesclar a configuração.
+
+---
+
+## Campos de `metadata` [#metadata-fields]
+
+| Campo | Tipo | Obrigatório | Descrição |
+| ---------------------- | ----------------------------------------- | -------- | -------------------------------------------------------------------------------------- |
+| `id` | string (1–100) | Não | Identificador exclusivo. Gera automaticamente um UUID se omitido. Use a forma com namespace: `author.my-template` |
+| `name` | string (1–100) | **Sim** | Nome exibido no navegador de modelos |
+| `description` | string (1–1000) | **Sim** | Aceita Markdown (links, negrito, listas) |
+| `author` | string (1–20) | **Sim** | Nome ou identificador do autor |
+| `source` | `"builtin"` \| `"custom"` \| `"external"` | Não | O padrão é `"builtin"`. Use `"external"` para modelos remotos importados pelo usuário |
+| `version` | string semver | Não | O padrão é `"1.0.0"`. Usada para comparar versões em atualizações |
+| `category` | string (1–20) | **Sim** | Exibida na barra de filtros do navegador (por exemplo, `"Debrid"`, `"Usenet"`) |
+| `services` | `ServiceId[]` | Não | Controla a tela de seleção de serviços. Consulte [Gerenciamento de serviços](#service-handling) |
+| `serviceRequired` | boolean | Não | Define se é obrigatório selecionar um serviço antes de aplicar |
+| `setToSaveInstallMenu` | boolean | Não | Abre a página de instalação após o carregamento. O padrão é `true` |
+| `sourceUrl` | string de URL | Não | URL de origem do modelo, que habilita atualizações automáticas |
+| `changelog` | `ChangelogEntry[]` | Não | Histórico de versões incorporado. Consulte [Histórico de alterações](#changelog) |
+| `changelogUrl` | string de URL | Não | URL para um `CHANGELOG.md` remoto. Consulte [Histórico de alterações](#changelog) |
+| `inputs` | `InputDefinition[]` | Não | Opções que o usuário pode preencher antes do carregamento. Consulte [Entradas do modelo](#template-inputs) |
+
+---
+
+## Gerenciamento de serviços [#service-handling]
+
+O campo `services` controla se o usuário deve selecionar um serviço debrid e de que forma essa seleção acontece.
+
+| Cenário | Comportamento |
+| ---------------------------------------- | ------------------------------------------------------------------------------ |
+| `services` não definido | Todos os serviços são exibidos na tela de seleção |
+| `services: []` | A seleção de serviços é totalmente ignorada |
+| `services: ["realdebrid", "torbox"]` | Somente os serviços listados são exibidos |
+| Um serviço + `serviceRequired: true` | A seleção é ignorada; as credenciais desse serviço são solicitadas diretamente |
+| `serviceRequired` ausente ou `false` | É exibido um botão "Pular" |
+
+No momento do carregamento, os serviços selecionados ficam disponíveis via `services.<serviceId>`. A referência isolada `services` (sem ID de serviço) é avaliada como verdadeira se pelo menos um serviço estiver selecionado e como falsa se nenhum estiver. Essa é a forma canônica de distinguir o modo debrid do modo P2P/sem serviço.
+
+---
+
+## Entradas do modelo [#template-inputs]
+
+As entradas são definidas em `metadata.inputs` e aparecem em uma caixa de diálogo antes do carregamento do modelo. Os valores podem ser acessados em todo o `config` via `inputs.<id>`.
+
+### Campos de entrada [#input-fields]
+
+| Campo | Tipo | Obrigatório | Descrição |
+| ------------------ | ---------------------------- | --------------------------- | --------------------------------------------------------------------------- |
+| `id` | string | **Sim** | Identificador usado nas referências `inputs.<id>` |
+| `name` | string | **Sim** | Rótulo mostrado na interface |
+| `description` | string | **Sim** | Texto de ajuda (aceita Markdown) |
+| `type` | veja abaixo | **Sim** | Controla o componente da interface |
+| `required` | boolean | Não | Impede a continuação se o campo estiver vazio |
+| `default` | any | Não | Valor preenchido inicialmente |
+| `options` | `{ value, label }[]` | Para `select`/`multi-select` | Lista de opções |
+| `showInSimpleMode` | boolean | Não | Defina como `false` para ocultar no modo Simples. O padrão é `true` |
+| `advanced` | boolean | Não | Forma abreviada de `showInSimpleMode: false` |
+| `constraints` | `{ min?, max?, forceInUi? }` | Não | Limites mínimo/máximo para strings (tamanho) ou números (valor) |
+| `__if` | string | Não | Oculta esta entrada quando a condição é falsa. Aceita somente `services.<id>` |
+| `intent` | consulte Alerta | Para `alert` | Controla a cor e o ícone do banner de alerta |
+| `socials` | `{ id, url }[]` | Para `socials` | Links sociais a exibir |
+
+### Tipos de entrada [#input-types]
+
+| Tipo | Componente | Observações |
+| -------------------- | --------------- | ---------------------------------------------------- |
+| `string` | Entrada de texto | |
+| `password` | Entrada mascarada | Não é armazenada em texto simples após a importação |
+| `number` | Entrada numérica | Retorna um número; em branco, retorna `undefined` |
+| `boolean` | Interruptor | Retorna `true` ou `false` |
+| `select` | Lista suspensa | Requer `options` |
+| `select-with-custom` | Lista suspensa + texto | Igual a `select`, com a opção "Personalizado" que permite texto livre |
+| `multi-select` | Seleção múltipla | Requer `options`. Retorna um array |
+| `url` | Entrada de URL | Validação de formato no cliente |
+| `alert` | Banner estilizado | Exibe informações, avisos ou erros. Consulte a seção Alerta |
+| `socials` | Linha de ícones | Exibe ícones com links para redes sociais. Consulte a seção Links sociais |
+| `subsection` | Botão → modal | Agrupa subentradas. Consulte a seção Subseções |
+| `nab-endpoint` | URL + chave + teste | Par de endpoint Newznab/Torznab. Consulte a seção Endpoints Nab |
+
+#### Endpoints Nab [#nab-endpoints]
+
+Uma entrada `nab-endpoint` exibe juntos a URL e a chave de API de um indexador Newznab/Torznab, com um botão que testa o endpoint e informa se ele funciona. Como uma `subsection`, o valor é um objeto cujas chaves são definidas em `subOptions`, acessado com notação de ponto.
+
+São esperadas exatamente duas `subOptions`: `url` (o endpoint **completo**, incluindo seu caminho, que normalmente termina em `/api`) e `apiKey`. Forneça `options` na subopção `url` para oferecer uma lista de indexadores conhecidos; omita esse campo para exibir uma entrada de texto simples.
+
+O campo `nab` indica ao botão de teste o que verificar: `namespace` escolhe o protocolo e `preset` permite que o servidor utilize uma instância preconfigurada se a URL estiver em branco.
+
+```json
+{
+  "id": "api",
+  "name": "Newznab Endpoint",
+  "type": "nab-endpoint",
+  "nab": { "namespace": "newznab", "preset": "newznab" },
+  "subOptions": [
+    {
+      "id": "url",
+      "name": "Newznab URL",
+      "type": "select-with-custom",
+      "required": true,
+      "options": [{ "label": "NZBgeek", "value": "https://api.nzbgeek.info/api" }]
+    },
+    { "id": "apiKey", "name": "API Key", "type": "password" }
+  ]
+}
+```
+
+Use na configuração como `{{inputs.api.url}}` e `{{inputs.api.apiKey}}`.
+
+O teste é executado no servidor, e não no navegador: a maioria dos indexadores não envia cabeçalhos CORS e os auto-hospedados muitas vezes utilizam `http` simples. Uma requisição direta da página falharia por motivos não relacionados à validade da configuração.
+
+#### Subseções [#subsections]
+
+Uma `subsection` aparece como um botão que abre um modal contendo `subOptions`. Os valores são acessados com notação de ponto: `inputs.<subsectionId>.<subOptionId>`.
+
+```json
+{
+  "id": "proxy",
+  "name": "Proxy Settings",
+  "description": "Optional proxy configuration.",
+  "type": "subsection",
+  "subOptions": [
+    { "id": "url", "name": "Proxy URL", "type": "url" },
+    { "id": "id", "name": "Proxy Service", "type": "select", "options": [...] }
+  ]
+}
+```
+
+Use na configuração como `{{inputs.proxy.url}}`.
+
+O campo opcional `subsectionIntent` controla a aparência do botão:
+
+| Valor | Aparência |
+| --- | --- |
+| `"default"` (ou omitido) | Cartão cinza com um botão de ícone de engrenagem à direita |
+| `"block"` | Painel clicável de largura total, com nome em negrito e descrição em cinza abaixo |
+| `"inline"` | Nome e descrição à esquerda, botão compacto **Abrir** à direita. Segue o estilo de outros tipos de opção |
+| `"pill"` | Botão arredondado de largura total com o nome da opção e a descrição abaixo |
+| `"link"` | Link de texto sublinhado na cor da marca, com uma pequena seta e sem cartão ou fundo. Ideal para subseções opcionais ou secundárias que não devem chamar atenção |
+| `"banner"` | Cartão de largura total com borda lateral esquerda na cor da marca e uma seta à direita. Visualmente destacado sem ser tão pesado quanto um botão |
+
+Para intents que renderizam um `Button` (`"inline"` e `"pill"`), o campo opcional `buttonIntent` substitui a cor e o estilo do botão. Aceita qualquer valor de intent do Button (por exemplo, `"primary"`, `"gray-outline"`, `"white-subtle"`). O padrão é `"white"` para `inline` e `"white-subtle"` para `pill`.
+
+```json
+{
+  "id": "advanced",
+  "name": "Advanced Settings",
+  "type": "subsection",
+  "subsectionIntent": "pill",
+  "buttonIntent": "primary-subtle",
+  "subOptions": [...]
+}
+```
+
+```json
+{
+  "id": "proxy",
+  "name": "Proxy Settings",
+  "description": "Optional proxy configuration.",
+  "type": "subsection",
+  "subsectionIntent": "inline",
+  "subOptions": [...]
+}
+```
+
+#### Alerta [#alert]
+
+Exibe um banner estilizado, útil para informações importantes antes de o usuário preencher as opções. Não captura nenhum valor.
+
+```json
+{
+  "id": "notice",
+  "name": "Important",
+  "description": "This template requires an active RealDebrid subscription.",
+  "type": "alert",
+  "intent": "warning"
+}
+```
+
+Valores de `intent`: `info`, `success`, `warning`, `alert` (fundo preenchido), `info-basic`, `success-basic`, `warning-basic`, `alert-basic` (cartão neutro com ícone colorido).
+
+#### Links sociais [#socials]
+
+Exibe uma linha de ícones com links sociais. Não captura nenhum valor.
+
+```json
+{
+  "id": "credits",
+  "name": "Credits",
+  "type": "socials",
+  "socials": [
+    { "id": "github", "url": "https://github.com/yourname" },
+    { "id": "ko-fi", "url": "https://ko-fi.com/yourname" }
+  ]
+}
+```
+
+Valores de `id` aceitos: `website` · `github` · `discord` · `ko-fi` · `patreon` · `buymeacoffee` · `github-sponsors` · `donate`
+
+---
+
+## Expressões dinâmicas [#dynamic-expressions]
+
+### `{{}}` — Interpolação de strings [#--string-interpolation]
+
+Use dentro de qualquer valor de string para substituí-lo durante o carregamento:
+
+```json
+{
+  "addonLogo": "{{inputs.logoUrl}}",
+  "preferredLanguages": ["{{inputs.languages}}", "Original", "Unknown"]
+}
+```
+
+**Preservação de tipos:** quando todo o valor da string é um único token `{{...}}`, o valor bruto é retornado (arrays continuam sendo arrays, booleanos continuam sendo booleanos). Arrays são expandidos no array pai.
+
+**Referências de credenciais:** `{{services.<id>.<key>}}` injeta uma credencial informada pelo usuário na configuração do serviço. É resolvida na etapa final de salvamento.
+
+```json
+{ "apiKey": "{{services.torbox.apiKey}}" }
+```
+
+`{{services}}` é resolvido para o array de todos os IDs de serviços selecionados (ou uma string separada por vírgulas, quando estiver dentro de uma string maior).
+
+### `__if` — Itens condicionais de um array [#__if--conditional-array-items]
+
+Adicione `"__if": "<condition>"` a qualquer **objeto dentro de um array**. O objeto é incluído quando a condição é verdadeira e omitido quando é falsa.
+
+```json
+{
+  "excludedStreamExpressions": [
+    {
+      "__if": "inputs.torboxTier == nonPro",
+      "expression": "/*TB Non-Pro Download Limit*/ size(uncached(streams), '200GB')",
+      "enabled": true
+    }
+  ]
+}
+```
+
+#### Sintaxe das condições [#condition-syntax]
+
+| Forma | Exemplo | Significado |
+| ------------------------------- | ----------------------------------------------- | ---------------------------------------------------------------- |
+| Referência isolada | `inputs.enableFeature` | Avaliada como verdadeira se não for `false`, `null`, `""` ou `[]`; `0` **é avaliado como verdadeiro** |
+| Negação | `!inputs.enableFeature` | NOT lógico |
+| Igualdade | `inputs.tier == premium` | String igual a `"premium"` |
+| Desigualdade | `inputs.tier != none` | String diferente de `"none"` |
+| Array inclui | `inputs.optionalFilters includes dvPassthrough` | O array contém a string |
+| Numérico `>` / `>=` / `<` / `<=` | `inputs.count > 5` | Comparação numérica |
+| Qualquer serviço (debrid) | `services` | Verdadeiro quando algum serviço está selecionado |
+| Sem serviço (P2P) | `!services` | Verdadeiro quando nenhum serviço está selecionado |
+| Verificação de serviço | `services.realdebrid` | O serviço específico está habilitado |
+| Subseção aninhada | `inputs.proxy.url` | A subopção está preenchida |
+| Composto `and` | `inputs.flag and inputs.tier == pro` | Ambas as subcondições são verdadeiras |
+| Composto `or` | `services.torbox or services.realdebrid` | Pelo menos uma subcondição é verdadeira |
+| Composto `xor` | `inputs.a xor inputs.b` | Exatamente uma subcondição é verdadeira |
+
+**Precedência:** `and` > `xor` > `or`
+
+#### No nível das chaves do objeto [#at-the-object-key-level]
+
+Usar `{ "__if": "cond", "__value": X }` como _valor_ de uma chave de configuração inclui ou remove a chave de forma condicional:
+
+```json
+{
+  "formatter": {
+    "__if": "!inputs.retainFormatter",
+    "__value": { "id": "tamtaro" }
+  }
+}
+```
+
+- Condição verdadeira → a chave recebe o valor `X`
+- Condição falsa → a chave fica ausente da configuração aplicada (o valor do usuário é mantido)
+
+### `__switch` — Substituição de objetos [#__switch--object-replacement]
+
+Substitui um objeto inteiro por outro, dependendo de um valor de entrada:
+
+```json
+"formatter": {
+  "__switch": "inputs.formatterStyle",
+  "cases": {
+    "torrentio": { "id": "torrentio" },
+    "gdrive":    { "id": "gdrive" }
+  },
+  "default": { "id": "prism" }
+}
+```
+
+Use `__switch: "services"` com `""` como chave do caso P2P (o valor resolvido é uma string com os IDs de serviços separados por vírgulas):
+
+```json
+"preferredStreamTypes": {
+  "__switch": "services",
+  "cases": { "": ["p2p"] },
+  "default": ["cached", "usenet"]
+}
+```
+
+### `__value` — Valores condicionais de um array [#__value--conditional-array-values]
+
+Injeta valores diretamente em um array pai em vez de inserir um objeto:
+
+```json
+{
+  "excludedVisualTags": [
+    "3D",
+    { "__if": "inputs.excludeDV", "__value": "DV" },
+    { "__if": "inputs.excludeHdr", "__value": ["HDR", "HDR10", "HDR10+"] }
+  ]
+}
+```
+
+### `__remove` — Remoção de uma chave de configuração [#__remove--drop-a-config-key]
+
+Remove incondicionalmente uma chave da configuração aplicada (mantém intacto o valor existente do usuário):
+
+```json
+{ "formatter": { "__remove": true } }
+```
+
+É especialmente útil como valor de um caso de `__switch` quando "deixar inalterado" é uma opção selecionável.
+
+---
+
+## Placeholders do modelo [#template-placeholders]
+
+Para campos que o usuário deve preencher por conta própria após o carregamento:
+
+| Placeholder | Significado |
+| ----------------------------------- | ---------------------------- |
+| `"<template_placeholder>"` | Obrigatório: deve ser preenchido |
+| `"<required_template_placeholder>"` | Igual ao anterior |
+| `"<optional_template_placeholder>"` | Opcional: pode ficar em branco |
+
+Um placeholder pode ser usado em qualquer campo de string da configuração, incluindo opções aninhadas de addons. Cada um se torna uma entrada na etapa de credenciais, com o tipo correspondente ao campo substituído: senhas são mascaradas, campos de URL recebem uma URL e outros campos recebem texto simples. Placeholders dentro de `__switch` ou `__value` são identificados depois que as opções do modelo forem resolvidas.
+
+As credenciais de serviço são sempre solicitadas para cada serviço selecionado; deixe `services[].credentials` vazio em vez de utilizar um placeholder nesse campo.
+
+---
+
+## Regras de validação [#validation-rules]
+
+### Erros (impedem o carregamento) [#errors-block-loading]
+
+- `metadata.name`, `description`, `author`, `category` precisam ser strings não vazias
+- `metadata.version` deve ser uma string semver válida
+- `metadata.source` deve ser `"builtin"`, `"custom"` ou `"external"`
+- A condição de `__if` deve ser uma string não vazia
+- O namespace de `__if` deve ser `inputs` ou `services`
+- A referência de `__switch` deve começar com `inputs.` ou `services.`
+
+### Avisos (permitidos, mas sinalizados) [#warnings-allowed-but-flagged]
+
+- `{{inputs.<id>}}` referencia um ID não declarado em `metadata.inputs`
+- `__if` referencia um `inputs.<id>` que não está em `metadata.inputs`
+- `__switch` referencia uma entrada que não está em `metadata.inputs`
+- Está faltando um objeto `cases` em `__switch`
+
+---
+
+## Histórico de alterações [#changelog]
+
+Os modelos podem disponibilizar um histórico de versões que é exibido aos usuários e usado nas notificações de atualização.
+
+### Incorporado (`changelog`) [#inline-changelog]
+
+```json
+"changelog": [
+  {
+    "version": "1.2.0",
+    "date": "2026-03-01",
+    "content": "- Added support for multi-audio streams\n- Fixed sort order bug"
+  },
+  {
+    "version": "1.1.0",
+    "date": "2025-12-01",
+    "content": "- Initial release"
+  }
+]
+```
+
+Liste as entradas em **ordem cronológica inversa** (mais recentes primeiro).
+
+### Remoto (`changelogUrl`) [#remote-changelogurl]
+
+```json
+"metadata": {
+  "sourceUrl": "https://raw.githubusercontent.com/you/repo/main/template.json",
+  "changelogUrl": "https://raw.githubusercontent.com/you/repo/main/CHANGELOG.md"
+}
+```
+
+Quando `changelogUrl` está presente, ele tem prioridade absoluta; o `changelog` incorporado é ignorado.
+
+### Formato de `CHANGELOG.md` [#changelogmd-format]
+
+O AIOStreams interpreta esse arquivo com um formato rigoroso:
+
+```markdown
+# Changelog
+
+## 1.3.0 (2026-03-04)
+
+### What's new
+
+- Rewrote sort logic for better performance
+
+## 1.2.0 (2026-01-20)
+
+- Added language passthrough option
+```
+
+Regras:
+
+- O arquivo deve começar com `# Changelog` (h1)
+- Os títulos das versões devem ser `## <semver> (<YYYY-MM-DD>)`, sem nada além disso na linha
+- Use `###` ou níveis inferiores para subtítulos dentro do conteúdo da entrada; **nunca `##`** dentro das entradas
+- As entradas devem estar em **ordem cronológica inversa**
+
+---
+
+## Compartilhamento de modelos [#sharing-templates]
+
+### Adição a uma instância [#adding-to-an-instance]
+
+Os responsáveis pela hospedagem da instância podem adicionar modelos por meio de:
+
+- A pasta `templates` no diretório de dados (em `/app/data/templates` no contêiner Docker)
+- A variável de ambiente `TEMPLATE_URLS`, um array JSON de URLs que apontam para arquivos JSON de modelos
+
+### Link direto [#deep-link]
+
+Direcione o usuário diretamente à importação de modelos acrescentando parâmetros de consulta a qualquer URL do AIOStreams:
+
+```
+https://your-aiostreams.example.com/stremio/configure?template=https://example.com/my-template.json
+```
+
+Com um modelo específico pré-selecionado em um arquivo com múltiplos modelos:
+
+```
+https://your-aiostreams.example.com/stremio/configure?template=https://example.com/templates.json&templateId=author.my-template
+```
+
+<Callout type="warn">
+  Os usuários recebem um aviso quando um modelo é importado via link direto.
+  Lembre-os em sua documentação de importar modelos somente de fontes confiáveis.
+</Callout>

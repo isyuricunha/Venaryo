@@ -1,0 +1,760 @@
+---
+title: Temas e CSS personalizado do aplicativo web
+description: Altere as cores do aplicativo web, personalize-o com seu próprio CSS e consulte os seletores para estilizar seus componentes.
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+
+As configurações de **Tema** do aplicativo web, em **Configurações → Tema**, alteram a aparência em todos os dispositivos em que você inicia sessão. Cada usuário de um servidor tem suas próprias configurações.
+
+- **Temas predefinidos** definem juntas uma cor de destaque e uma cor de fundo.
+- **Cor de destaque** colore os botões, as barras de progresso e os destaques.
+- **Plano de fundo** colore as páginas e os painéis, que derivam suas tonalidades dessa cor. Cores escuras favorecem a leitura.
+- **CSS personalizado** sobrepõe-se ao tema naquilo que as cores não abrangem.
+
+## Adicionando CSS personalizado [#adding-custom-css]
+
+Escreva seu CSS na caixa **CSS personalizado** e pressione **Aplicar CSS**. Em seguida, uma mensagem pergunta se você deseja mantê-lo: pressione **Manter**, ou as alterações serão desfeitas após 15 segundos. Assim, um CSS que oculte a página ou o botão não impede seu acesso ao aplicativo. O texto continua na caixa em ambos os casos, permitindo corrigir e tentar novamente.
+
+Ao manter a alteração, ela é salva em sua conta e aplicada a todos os dispositivos em que você entra. Ela não afeta as telas de autenticação, pois ainda não há ninguém conectado.
+
+<Callout type="tip">
+  Se seu CSS comprometer o funcionamento do aplicativo em algum dispositivo, adicione `?safe` ao endereço
+  (por exemplo, `https://example.com/web/?safe`). O CSS personalizado fica desativado nessa
+  visita, permitindo corrigir ou limpar o código nas configurações.
+</Callout>
+
+## CSS do próprio servidor [#a-servers-own-css]
+
+O proprietário de um servidor pode estilizar o aplicativo para todos os usuários conectados com **CSS personalizado do aplicativo**, nas configurações de identidade visual do painel administrativo, ou `APP_CUSTOM_CSS`. Esse CSS também se aplica às telas de autenticação e antecede o CSS personalizado de cada usuário, então o seu continua tendo prioridade. Para desativá-lo apenas para você, desligue **Usar o CSS deste servidor** em **Configurações → Tema**. O parâmetro `?safe` também o desativa durante a visita.
+
+## Identificando o que estilizar [#finding-what-to-style]
+
+Os componentes do aplicativo possuem um atributo `data-ui` que identifica o que são, e outros atributos `data-*` que indicam qual elemento ou estado representam. Direcione seu CSS a esses atributos, em vez de usar nomes de classes que mudam entre versões.
+
+Para descobrir o nome de um componente, clique nele com o botão direito no navegador e escolha **Inspecionar**. Em seguida, veja o `data-ui` dele ou dos elementos ao redor. A [referência](#selectors) abaixo lista todos eles.
+
+```css
+/* Every progress bar */
+[data-ui='progress-bar-fill'] {
+  background: hotpink;
+}
+
+/* Only those in the continue watching row */
+[data-row='resume'] [data-ui='progress-bar-fill'] {
+  background: hotpink;
+}
+```
+
+## Exemplos [#examples]
+
+### Preto verdadeiro [#true-black]
+
+A configuração **Plano de fundo** é a melhor maneira de obter esse resultado, pois os painéis derivam suas tonalidades dela. Com CSS:
+
+```css
+:root {
+  --background: #000;
+  --paper: #000;
+  --color-gray-950: 0 0 0;
+  --color-gray-900: 10 10 10;
+}
+```
+
+### Cantos mais quadrados [#squarer-corners]
+
+```css
+[data-ui='poster-card-image'],
+[data-ui='wide-card-image'],
+[data-ui='episode-image'] {
+  border-radius: 0.25rem;
+}
+```
+
+### Escurecer o que você já assistiu [#dim-what-youve-watched]
+
+```css
+:is([data-ui='poster-card'], [data-ui='wide-card'])[data-watched]
+  [data-ui='artwork'] {
+  opacity: 0.4;
+}
+```
+
+### Sem ampliação ao passar o mouse [#no-zoom-on-hover]
+
+```css
+[data-ui='poster-card']:is(:hover, :focus-visible) [data-ui='artwork'],
+[data-ui='wide-card']:hover [data-ui='artwork'],
+[data-ui='wide-card'] :focus-visible [data-ui='artwork'] {
+  transform: none;
+}
+```
+
+### Pôsteres maiores nas fileiras [#bigger-posters-in-rows]
+
+```css
+[data-ui='media-row'][data-shape='poster'] [data-ui='media-row-item'] {
+  flex-basis: 14rem;
+}
+```
+
+### Ocultar uma fileira na página inicial [#hide-a-row-on-the-home-page]
+
+```css
+[data-row='upcoming'] {
+  display: none;
+}
+```
+
+O nome da fileira de um catálogo é composto por `view:` seguido de seu ID. Para encontrar o ID, abra o catálogo clicando no título da fileira: o ID é a parte do endereço depois de `/discover/`.
+
+```css
+[data-row='view:abc123'] {
+  display: none;
+}
+```
+
+Para ocultar o banner de destaques, defina **Em destaque na página inicial** como **Nada** em **Configurações → Navegação**.
+
+### Ocultar o que um catálogo contém [#hide-what-a-catalog-holds]
+
+A fileira de um catálogo na página inicial indica o que ele contém, como **Séries** ou **Filmes**, ao lado do seu título.
+
+```css
+[data-ui='media-row'][data-row^='view:'] [data-ui='media-row-title'] a > span {
+  display: none;
+}
+```
+
+### Marcar seus favoritos [#mark-your-favourites]
+
+```css
+[data-ui='poster-card'][data-favourite] [data-ui='poster-card-image']::after {
+  content: '♥';
+  position: absolute;
+  top: 0.5rem;
+  left: 0.5rem;
+  z-index: 2;
+  color: #f43f5e;
+  font-size: 1.25rem;
+  text-shadow: 0 1px 4px rgb(0 0 0 / 0.6);
+}
+```
+
+### Ocultar spoilers [#hide-spoilers]
+
+Isso não exige CSS: ative **Desfocar episódios que você ainda não começou** em **Configurações → Navegação → Episódios**. A configuração afeta as páginas de títulos, a lista de episódios do player e as fileiras Continuar assistindo, A seguir e Em breve.
+
+### Ocultar botões nas páginas dos títulos [#hide-buttons-on-title-pages]
+
+```css
+[data-ui='item-action']:is([data-name='trailer'], [data-name='drop']) {
+  display: none;
+}
+```
+
+### Mais botões ao lado de Reproduzir no celular [#more-buttons-beside-play-on-a-phone]
+
+No celular, a página de um título exibe três ações ao lado de Mais, que lista todas as ações. São as
+três primeiras que o título oferece entre `trailer`, `watched`, `favourite`, `download`, `rating`,
+`add-to-playlist`, `random`, `party`, `play-on` e `drop`, e possuem o atributo `data-shown`. Para trazer
+outra ação para fora do menu, indique seu nome:
+
+```css
+[data-ui='item-quick-action'][data-name='party'] {
+  display: flex;
+}
+[data-ui='item-more-action'][data-name='party'] {
+  display: none;
+}
+```
+
+### Páginas na barra inferior [#pages-in-the-bottom-bar]
+
+A barra exibe Início, Explorar, Pesquisar e Favoritos, e lista as demais páginas em Você. Cada página está
+nos dois lugares, com `data-shown` nas que aparecem na barra. Para trocar Favoritos por TV ao vivo:
+
+```css
+[data-ui='mobile-nav-item'][data-name='live'] {
+  display: flex;
+}
+[data-ui='mobile-nav-item'][data-name='favourites'],
+[data-ui='account-menu-page'][data-name='live'] {
+  display: none;
+}
+[data-ui='account-menu-page'][data-name='favourites'] {
+  display: flex;
+}
+```
+
+As páginas são `home`, `discover`, `search`, `favourites`, `live`, `calendar`, `activity`, `playlists`,
+`party` e `downloads`. TV ao vivo aparece somente em um servidor com canais ao vivo.
+
+### Ícones menores na barra inferior [#smaller-icons-in-the-bottom-bar]
+
+Sem nomes, os ícones da barra ficam um pouco maiores. Para deixá-los menores e mais espaçados:
+
+```css
+[data-ui='mobile-nav'][data-names='hidden'] [data-ui='mobile-nav-item'] {
+  width: 3.5rem;
+  padding-block: 0.875rem;
+}
+[data-ui='mobile-nav'][data-names='hidden'] [data-ui='mobile-nav-item'] svg {
+  font-size: 1.25rem;
+}
+```
+
+### Páginas na barra superior [#pages-in-the-top-bar]
+
+Com a navegação no topo, a barra exibe Início, Explorar, Pesquisar e Favoritos, seguidos de quantas
+outras páginas couberem, em ordem. O menu sob sua foto lista as demais. Quando todas estão na
+barra, sua foto permite trocar de perfil diretamente. Cada página está nos dois lugares, com `data-shown`
+nas que a barra exibe.
+
+Em uma janela larga, todas as páginas cabem. Para manter algumas no menu independentemente da largura, como
+Playlists e Downloads:
+
+```css
+[data-ui='top-tabs'] [data-ui='nav-item'][data-name='playlists'],
+[data-ui='top-tabs'] [data-ui='nav-item'][data-name='downloads'] {
+  display: none;
+}
+[data-ui='top-menu-page'][data-name='playlists'],
+[data-ui='top-menu-page'][data-name='downloads'] {
+  display: flex;
+}
+```
+
+As páginas têm os mesmos nomes que na barra inferior. Cada barra possui seu próprio menu, portanto o exemplo mantém
+a barra inferior inalterada.
+
+### Sem paralaxe [#no-parallax]
+
+O plano de fundo do título e o banner de destaques giratório rolam à metade da velocidade da página. Para mantê-los junto
+dela:
+
+```css
+:is([data-ui='item-backdrop'], [data-ui='hero-backdrops']) {
+  animation: none;
+}
+```
+
+### Ocultar a nota e o ponto que a precede [#hide-the-score-and-the-dot-before-it]
+
+```css
+[data-ui='item-meta'] [data-name='score'],
+[data-ui='meta-separator']:has(+ [data-name='score']) {
+  display: none;
+}
+```
+
+### Episódios sem suas datas de exibição [#episodes-without-their-air-dates]
+
+```css
+[data-ui='episode-meta'] [data-name='aired'],
+[data-ui='episode-meta'] [data-name='aired'] + [data-ui='meta-separator'] {
+  display: none;
+}
+```
+
+### Temporadas sem a barra [#seasons-without-the-bar]
+
+Marque a temporada aberta apenas com seu pôster mais claro e seu nome em negrito:
+
+```css
+[data-ui='season-indicator'] {
+  display: none;
+}
+[data-ui='season-poster'][data-selected] [data-ui='season-name'] {
+  font-weight: 600;
+}
+```
+
+### Apenas algumas avaliações [#only-some-ratings]
+
+Mantenha a avaliação do IMDb e a nota da crítica do Rotten Tomatoes onde as avaliações de um título são exibidas:
+
+```css
+[data-ui='score']:not([data-source='imdb'], [data-source='tomatoes']) {
+  display: none;
+}
+```
+
+### Fotos quadradas do elenco [#square-cast-photos]
+
+```css
+[data-ui='person-card-image'] {
+  border-radius: 0.75rem;
+}
+```
+
+### Versões [#versions]
+
+```css
+/* Mark cached versions */
+[data-ui='version'][data-cached] {
+  border-color: rgb(var(--color-brand-500) / 0.6);
+  background: rgb(var(--color-brand-500) / 0.08);
+}
+
+/* Ring the top version, since the list is sorted best first */
+[data-ui='version']:nth-child(1 of [data-ui='version']) {
+  box-shadow: 0 0 0 1px rgb(var(--color-brand-400));
+}
+
+/* Names in a fixed-width font, for formats laid out in columns */
+[data-ui='version-name'],
+[data-ui='version-description'] {
+  font-family: ui-monospace, monospace;
+}
+
+/* A wider list on big screens */
+[data-ui='dialog'][data-name='versions'] {
+  max-width: 72rem;
+}
+
+/* Hide quick filters that find nothing for this title */
+[data-ui='versions-quick-filter'][data-empty] {
+  display: none;
+}
+
+/* Bigger badges */
+[data-ui='version-badge'] {
+  height: 1.75rem;
+  font-size: 0.8125rem;
+}
+```
+
+Deixe a seleção das versões que aparecem a cargo dos filtros, em vez de ocultar algumas com CSS. As versões ocultas ainda são contabilizadas, e a reprodução imediata ou a continuação para o próximo episódio ainda pode selecioná-las.
+
+### Player [#the-player]
+
+```css
+/* A red timeline, thicker on hover */
+[data-ui='seek-bar-progress'] {
+  background: #e50914;
+}
+[data-ui='seek-bar-track'] {
+  height: 6px;
+}
+[data-ui='seek-bar']:hover [data-ui='seek-bar-track'] {
+  height: 10px;
+}
+
+/* Drop buttons you never use */
+[data-ui='player-button']:is([data-name='speed'], [data-name='fit']) {
+  display: none;
+}
+
+/* Bigger track lists, with the chosen one in the accent colour */
+[data-ui='player-menu-item'] {
+  font-size: 1.1rem;
+}
+[data-ui='player-menu-item'][data-selected] {
+  color: rgb(var(--color-brand-300));
+}
+```
+
+Para alterar a aparência das legendas no navegador, estilize `video::cue`. Os aplicativos Desktop e Android renderizam suas próprias legendas, portanto use **Configurações → Legendas** nesses aplicativos.
+
+```css
+video::cue {
+  font-family: 'Trebuchet MS', sans-serif;
+}
+```
+
+### Sua própria fonte tipográfica [#your-own-font]
+
+`@import` precisa ser a primeira instrução da caixa.
+
+```css
+@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700&display=swap');
+
+body {
+  font-family: 'Outfit', sans-serif;
+}
+```
+
+### Seu próprio logotipo [#your-own-logo]
+
+```css
+[data-ui='brand-logo'] {
+  content: url('https://example.com/logo.png');
+}
+```
+
+### Ocultar a barra de rolagem [#hide-the-scrollbar]
+
+```css
+html {
+  scrollbar-width: none;
+}
+::-webkit-scrollbar {
+  display: none;
+}
+```
+
+### Mensagens no canto inferior direito [#messages-in-the-bottom-right]
+
+No celular, elas permanecem no topo, onde ocupam a largura da tela.
+
+```css
+@media (min-width: 640px) {
+  [data-sonner-toaster] {
+    top: auto !important;
+    bottom: 24px !important;
+    left: auto !important;
+    right: 24px !important;
+    transform: none !important;
+  }
+
+  /* Each message sits at the bottom, with older ones stacked above */
+  [data-sonner-toast] {
+    top: auto !important;
+    bottom: 0 !important;
+    --lift: -1 !important;
+    --lift-amount: calc(-1 * var(--gap)) !important;
+  }
+}
+```
+
+### Sem transições de entrada [#no-fade-ins]
+
+```css
+[data-page],
+[data-ui='media-row-item'] > div,
+[data-ui='card-grid'] > div,
+[data-ui='episode-list'] > div > div {
+  opacity: 1 !important;
+  transform: none !important;
+  top: 0 !important;
+}
+```
+
+### Uma cor da arte de fundo [#one-colour-from-the-artwork]
+
+Com **Fundo com imagem do título** ativo, as páginas e a lista de versões podem usar a cor da arte em vez da imagem desfocada.
+
+```css
+[data-ui='art-wash'] canvas {
+  display: none;
+}
+[data-ui='art-wash'] {
+  background-color: var(--art-tint);
+}
+```
+
+### Botões da janela em um grupo próprio [#window-buttons-in-a-pill-of-their-own]
+
+Com a navegação pelo topo, o aplicativo Desktop posiciona os botões da janela no final do último grupo arredondado. Para dar a eles um grupo próprio:
+
+```css
+[data-ui='top-tabs'][data-style='pill'] [data-ui='top-tabs-end'] {
+  gap: 1.5rem;
+  padding: 0;
+  border: none;
+  background: none;
+  box-shadow: none;
+  backdrop-filter: none !important;
+}
+[data-ui='top-tabs'][data-style='pill'] [data-ui='top-tabs-divider'] {
+  display: none;
+}
+[data-ui='top-tabs'][data-style='pill']
+  :is([data-ui='top-tabs-actions'], [data-ui='top-window-buttons']) {
+  padding: 0.375rem;
+  border: 1px solid rgb(255 255 255 / 0.1);
+  border-radius: 9999px;
+  background-color: rgb(14 14 18 / 0.55);
+  backdrop-filter: blur(24px) saturate(1.8);
+  box-shadow: 0 12px 32px -12px rgb(0 0 0 / 0.7);
+}
+```
+
+### Apenas em um aplicativo [#only-in-one-app]
+
+```css
+/* A bigger timeline in the desktop app only */
+html[data-host='desktop'] [data-ui='seek-bar-track'] {
+  height: 8px;
+}
+
+/* No suggestions under the search box in the Android app on a TV */
+html[data-host='android-app'][data-tv] [data-ui='search-suggestions'] {
+  display: none;
+}
+```
+
+## Quando uma regra não funciona [#when-a-rule-doesnt-take]
+
+Seu CSS vem depois do CSS do aplicativo, então uma regra com especificidade igual à do aplicativo tem prioridade. Quando isso não acontece:
+
+- **Estilos de hover e foco** exigem que o seletor contenha o mesmo estado. A ampliação de um pôster ao passar o mouse, por exemplo, só é desfeita por `[data-ui='poster-card']:hover [data-ui='artwork']`.
+- **Animações** definem estilos diretamente no elemento, que só podem ser sobrepostos por `!important`. As transições de entrada e as mensagens pop-up funcionam assim.
+- **Nomes de classes** mudam entre versões; uma regra voltada a uma delas pode parar de funcionar após uma atualização. Os nomes de `data-ui` e as [classes dos componentes compartilhados](#shared-components) são mantidos estáveis.
+
+## O que o CSS não pode alterar [#what-css-cant-change]
+
+- **Legendas nos aplicativos Desktop e Android**, que são renderizadas pelo player. Use **Configurações → Legendas**.
+- **A página enquanto um vídeo é reproduzido no aplicativo Desktop.** Ela precisa permanecer transparente para exibir o vídeo abaixo, portanto o CSS personalizado não pode atribuir um fundo a ela nesse momento.
+- **O vídeo do miniplayer nos aplicativos Desktop e Android**, que o próprio aplicativo desenha no local em que a página posiciona o cartão. Mover ou redimensionar `mini-player` com CSS mantém o vídeo onde estava.
+- **As telas de autenticação**, antes que alguém inicie sessão.
+
+## Seletores [#selectors]
+
+Estados são atributos definidos somente enquanto forem verdadeiros, como `data-watched`. Faça a correspondência com `[data-watched]` ou use `:not([data-watched])` para o estado oposto.
+
+### A página inteira [#the-whole-page]
+
+| Seletor | O que é |
+| ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `html[data-host]` | Em qual aplicativo você está: `browser`, `desktop` (Venaryo Desktop), `android-app` (Venaryo para Android), `webos` ou `tizen` (os aplicativos de TV), `jellyfin-desktop`, `android` ou `jellyfin-app` (outro aplicativo Jellyfin que carrega o cliente web) |
+| `html[data-platform]` | No aplicativo Desktop, o sistema: `windows`, `linux` ou `macos` |
+| `html[data-tv]` | Definido em uma TV: nos aplicativos LG e Samsung e no aplicativo Android em um Android TV |
+| `html[data-nav]` | Navegação em tela larga: `sidebar`; em tela de toque, `rail` ou `bar`; em TV, `tv-rail` ou `tv-top`. Em uma tela estreita, a barra fica sempre na parte inferior |
+| `html[data-in-rows]` | Definido quando o foco está nas fileiras sob um banner que acompanha o cartão selecionado |
+| `html[data-pointer-focus]` | Definido quando o foco veio do mouse ou de um toque, e não de teclas, controle remoto ou gamepad |
+| `html[data-art-wash]` | Definido enquanto Fundo com imagem do título coloca a arte de um título atrás das páginas |
+| `html[data-art-glass]` | Definido enquanto **Painéis de vidro** está ativo: `frosted` ou `liquid`, conforme a configuração **Estilo da superfície** |
+| `html.playing` | Definido quando o player preenche a janela, não no miniplayer |
+| `html[data-blur-spoilers]` | Definido enquanto **Desfocar episódios que você ainda não começou** está ativo |
+| `[data-page]` | O contêiner de cada página: `home`, `discover`, `library` (um catálogo), `search`, `favourites`, `live`, `calendar`, `history`, `downloads`, `settings`, `item`, `person`, `player` ou `sign-in`. O player de trailer é `player` com `data-name="trailer"` |
+| `[data-page='sign-in']` | As telas anteriores à autenticação; `data-name` é `sign-in`, `quick-connect`, `user-picker`, `servers` ou `unreachable` |
+| `page-background` | A cor por trás de todas as páginas |
+| `art-wash` | A arte desfocada por trás das páginas e da lista de versões, com `--art-tint` definido nela |
+| `shell` | As páginas e a navegação, mantidas sob o player enquanto um vídeo é reproduzido |
+| `page-body`, `page-header`, `page-title` | A coluna com espaçamento da página, a linha do cabeçalho e seu título |
+| `page-message` | Uma mensagem que ocupa a página, como quando não há catálogos. A mensagem em si é `[data-luffy-error]` (veja [componentes compartilhados](#shared-components)) |
+| `section`, `section-title` | Uma seção com título em uma página; `data-name` é `episodes`, `collection`, `details` ou `filmography` |
+| `sidebar` | A barra lateral. Seus itens são `.UI-VerticalMenu__item`, com `data-name` (`home`, `discover`, `search`, `favourites`, `live`, `calendar`, `activity`, `downloads`, `party`, `settings`, `account`) e `data-current="true"` na página atual |
+| `sidebar-logo`, `brand-logo` | O logotipo na barra lateral e o próprio logotipo (também nas telas de autenticação) |
+| `sidebar-history` | Os botões Voltar e Avançar na barra lateral, onde o navegador não os oferece; `data-name` é `back` ou `forward` |
+| `mobile-nav`, `mobile-nav-item` | A barra inferior no celular e em telas de toque configuradas para usá-la; `data-names` é `shown` ou `hidden`. Cada página é um item, com `data-name` como na barra lateral, `data-shown` nas que aparecem na barra e `aria-current` na página atual |
+| `touch-rail`, `rail-item` | A barra lateral em uma tela de toque e seus itens; `data-shape="floating"` quando flutua sobre a página |
+| `tv-rail` | A navegação lateral de uma TV; `data-shape="floating"` quando flutua sobre a página |
+| `top-tabs`, `top-tabs-pages`, `top-history` | A navegação superior, em uma TV ou janela larga configurada para ela; `data-style` é `pill`, `bar` ou `fade`. `top-tabs-pages` contém suas abas: cada página é um `nav-item` dentro dele, com `data-shown` nas que a barra exibe. `top-history` contém os botões Voltar e Avançar, onde o navegador não os oferece |
+| `top-tabs-end`, `top-tabs-actions`, `top-tabs-divider`, `top-window-buttons` | Seu grupo no final (o último grupo arredondado no estilo `pill`); Configurações e sua foto nele, que abre `top-menu` enquanto houver uma página fora da barra; e, no Desktop, a linha e os botões da janela depois deles |
+| `top-menu`, `top-menu-page`, `top-menu-profile` | O menu aberto por sua foto na barra superior: expande-se a partir do grupo final no estilo `pill` ou desce sob a barra nos demais estilos. Cada página é um `top-menu-page` dentro dele, com `data-shown` nas que a barra exibe. `top-menu-profile` troca de perfil, ou abre sua conta quando há somente um perfil |
+| `corner-menu` | A navegação reduzida a um botão no canto superior; `data-open` enquanto estiver aberta |
+| `nav-item` | Um item em `tv-rail`, `top-tabs`, `top-menu` e `corner-menu`; `data-name` como na barra lateral e `aria-current` na página atual |
+| `download-ring` | O anel ao redor de sua foto enquanto downloads são executados |
+| `account-menu` | O menu sob sua foto; seus itens têm `data-name`: `settings`, `switch-user`, `configure`, `change-server`, `sign-out`. Na barra inferior, ele também lista cada página como `account-menu-page`, com `data-shown` nas que a barra exibe |
+| `connection-note`, `connection-note-downloads`, `connection-note-dismiss` | O aviso enquanto o servidor está inacessível, seu botão **Downloads** e seu botão de fechar; `data-state="small"` depois de reduzido a um ícone |
+| `update-toast` | A mensagem indicando uma atualização pronta do aplicativo. Em TVs, é uma caixa de diálogo |
+| `window-controls` | Os botões da janela no aplicativo Desktop; cada um tem `data-name`: `minimise`, `maximise`, `fullscreen` ou `close`, e `data-fullscreen` é definido enquanto a janela está em tela cheia |
+| `pill-tabs`, `pill-tab` | Uma linha de opções como Filmes / Séries; `data-name` indica qual linha, `data-selected` marca a opção escolhida |
+| `dialog` | Uma caixa de diálogo; `data-name` é `versions`, `overview`, `all-episodes`, `episodes` e `chapters` (do player), `calendar-day`, `unaired` (pergunta antes de reproduzir ou baixar um episódio não exibido), `sync-to-line`, `external-player`, `trailers`, `update`, `party`, `send-report`, `crash-report`, ou `quick-filters` e `badges` (seus editores nas configurações) |
+| `avatar` | A foto ou inicial de um usuário |
+
+### Fileiras, grades e cartões [#rows-grids-and-cards]
+
+| Seletor | O que é |
+| ------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `home-rows` | Tudo abaixo do banner de destaques na página inicial |
+| `media-row` | Uma fileira rolável. `data-row` a identifica: `resume`, `next-up`, `upcoming`, `now-playing`, `similar`, `cast`, `crew`, `seasons`, `episodes:<season id>`, `sub-collections`, `search:movies`, `search:shows`, `search:people`, ou `view:<id>` para um catálogo. `data-shape` é `poster`, `wide` ou `square` |
+| `media-row-title`, `media-row-action`, `media-row-nav`, `media-row-item` | O título da fileira, o botão ao lado (como **Atividade**), suas setas e o espaço de cada cartão |
+| `card-grid` | Uma grade de cartões; `data-shape` é `poster` ou `wide`, `data-size` é a configuração de tamanho do pôster (`small`, `medium`, `large`) |
+| `poster-card`, `poster-card-image`, `poster-card-shade`, `poster-card-animated`, `poster-card-text`, `poster-card-title`, `poster-card-subtitle` | Um pôster, sua imagem, a sombra ao passar o mouse, o pôster animado reproduzido enquanto está selecionado e as linhas abaixo dele. `data-shape` é `poster`, `landscape` ou `square`, e `data-type` indica o que ele representa, como `Movie`, `Series` ou `BoxSet`. Estados: `data-watched`, `data-favourite`, `data-in-progress` |
+| `wide-card`, `wide-card-image`, `wide-card-play`, `wide-card-badge`, `wide-card-text`, `wide-card-title`, `wide-card-subtitle`, `wide-card-meta` | Um cartão horizontal, como em Continuar assistindo, com seu ícone de reprodução e selo no canto. Estados: `data-watched`, `data-in-progress`, `data-highlighted`, `data-dimmed`, `data-unavailable` |
+| `artwork`, `artwork-fallback` | A imagem de um cartão e o título exibido quando não há imagem |
+| `progress-bar`, `progress-bar-fill` | O progresso da reprodução de um conteúdo |
+| `watched-badge`, `unwatched-count` | A marca de seleção em conteúdo assistido e a quantidade de episódios restantes em uma série |
+| `focus-ring`, `opened-pulse` | O anel do cartão focado pelo teclado, controle remoto ou gamepad e o anel temporário no episódio em que uma página foi aberta |
+| `item-menu` | O menu que um cartão abre ao clicar com o botão direito ou manter pressionado; seus itens têm `data-name`: `play`, `play-now`, `choose-version`, `details`, `open`, `watched`, `watched-up-to`, `remove-resume`, `favourite`, `download`, `downloads` |
+| `card-preview` | A prévia ampliada de um cartão da página inicial enquanto o ponteiro ou foco permanece sobre ele; `data-type` indica o tipo. Oculte com `display: none` ou desative em **Configurações → Navegação → Pôsteres e grades** |
+| `card-preview-logo`, `card-preview-title`, `card-preview-episode`, `card-preview-genres`, `card-preview-overview` | Seu logotipo ou título, o episódio, os gêneros e a descrição |
+| `score` | Uma avaliação em uma linha de informações, nas páginas de títulos, no banner de destaques e nas prévias de cartões. `data-source` é `imdb`, `tomatoes`, `tomatoesAudience`, `metacritic`, `letterboxd`, `rogerebert`, `trakt`, `tmdb`, `mal` ou `community` para a avaliação do próprio servidor |
+| `card-preview-meta` | Sua linha de informações; cada uma tem `data-name` (`year`, ou `aired` para um episódio, `score`, `length`, `rating`), com um `meta-separator` entre elas |
+| `open-card`, `open-card-poster` | Um cartão aberto na própria fileira no lugar de uma prévia, e o pôster que desaparece gradualmente da parte inicial ao abrir. Seu slide (`media-row-item`) tem `data-open`, `data-opening` enquanto abre e `data-trailer` enquanto um trailer é reproduzido nele |
+| `trailer-preview-video`, `trailer-preview-embed` | Um trailer sendo reproduzido sozinho em um cartão, banner ou página de título, onde o dispositivo não possui um player próprio sob a página |
+
+### O banner de destaques [#the-featured-banner]
+
+| Seletor | O que é |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `hero` | O banner; `data-follow` quando acompanha o cartão selecionado, `data-loading` enquanto carrega |
+| `hero-backdrop`, `backdrop-frame`, `hero-backdrops` | A imagem, a caixa que a contém e a camada de todas as imagens no banner giratório, que rola à metade da velocidade |
+| `hero-art` | A caixa fixa ao redor da imagem, que suaviza suas bordas |
+| `hero-shade` | A sombra sobre a imagem; `data-name` é `side` ou `bottom` |
+| `hero-content`, `hero-logo`, `hero-title`, `hero-overview` | A parte de texto, o logotipo ou título e a descrição |
+| `hero-meta` | A linha de informações; cada uma tem `data-name` (`year` ou `episode`, `score`, `genres`), com um `meta-separator` entre elas |
+| `hero-actions`, `hero-action` | Os botões; `data-name` é `play` ou `info` |
+| `hero-dots`, `hero-dot` | Os pontos de cada título; `data-current` marca o título exibido |
+| `hero-rows` | As fileiras que rolam sob o banner quando ele acompanha o cartão selecionado |
+| `hero-corner` | A imagem no canto superior, quando o banner permanece nesse canto |
+| `hero-trailer` | A caixa em que o trailer de um título é reproduzido, no final do banner |
+
+### Páginas dos títulos [#title-pages]
+
+| Seletor | O que é |
+| ---------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `item-page` | A página; `data-type` é `Movie`, `Series` ou `BoxSet`. Estados: `data-watched`, `data-favourite` |
+| `item-backdrop`, `item-backdrop-image`, `item-backdrop-shade` | O plano de fundo, sua imagem (`data-wash` quando um pôster desfocado a substitui) e sua sombra (`data-name` é `side` ou `bottom`) |
+| `item-trailer`, `item-trailer-hint` | O trailer do título sendo reproduzido atrás de toda a página, com sua sombra e a linha sobre ela indicando o título (`data-name` `playing`) e como abrir o player (`data-name` `controls`) |
+| `item-body`, `item-header` | Tudo sobre o plano de fundo e a parte superior |
+| `item-poster`, `item-logo`, `item-title`, `item-tagline`, `item-next-airing`, `item-genres`, `item-genre`, `item-details`, `item-detail` | As partes do cabeçalho e a lista de detalhes; cada detalhe tem `data-name` (`studios`, `released`, `airs`, `country`) |
+| `item-meta` | A linha de informações; cada uma tem `data-name` (`year`, `age-rating`, `runtime`, `score`, `status`), com um `meta-separator` entre elas |
+| `item-actions`, `item-action` | Os botões; `data-name` é `play`, `restart`, `trailer`, `random`, `party`, `play-on`, `add-to-playlist`, `watched`, `favourite`, `drop`, `rating`, `download` (de uma série) ou `more`, e `data-active` marca conteúdos assistidos, favoritos, abandonados ou avaliados |
+| `item-quick-actions`, `item-quick-action`, `item-more-action` | No celular, a fileira abaixo de Reproduzir e cada ação rotulada nela, pelo mesmo `data-name` (`data-shown` nas três exibidas), e as ações na lista Mais |
+| `download-button`, `download-menu` | O botão de download de um filme ou episódio e o menu de downloads de uma série. `data-state` no botão é `finding`, `needs-version`, `queued`, `downloading`, `paused`, `failed`, `done` ou `sent` quando existe um download |
+| `rating-picker`, `inline-rating` | A caixa de avaliação de um título e a avaliação de uma temporada ao lado de seu resumo; `data-active` depois de avaliada |
+| `item-actions-divider` | A linha anterior aos links para outros sites |
+| `overview`, `overview-more`, `overview-popover`, `overview-banner`, `overview-text` | Uma descrição, seu link **Mais** e o texto completo que ele abre |
+| `external-links`, `external-link` | Os links para outros sites e cada link; `data-name` é o site, como `imdb`, `tmdb`, `thetvdb`, `trakt`, `anidb` ou `myanimelist` |
+| `season-poster`, `season-name`, `season-indicator`, `season-pills`, `season-pill` | Uma temporada para escolher, seu nome e a barra abaixo do nome da temporada aberta, e a linha de botões das temporadas; `data-selected` marca a aberta |
+| `season-summary`, `season-overview` | O ano e a quantidade de episódios da temporada e sua descrição |
+| `episode-card`, `episode-list-item`, `episode-list` | Um episódio em uma fileira ou lista. Estados: `data-watched`, `data-in-progress`, `data-highlighted` (aquele a que você chegou), `data-unaired` (ainda não exibido, independentemente de poder ser reproduzido) e `data-unavailable` (`unaired` ou `missing`, para aquele que não pode) |
+| `episode-image`, `episode-play`, `episode-number`, `episode-status`, `episode-head`, `episode-title`, `episode-synopsis` | As partes de um episódio |
+| `episode-meta` | A linha de informações abaixo do título; cada uma tem `data-name` (`aired`, `length`, `rating`), com um `meta-separator` entre elas |
+| `episode-actions`, `episode-action` | O botão ao lado do título do episódio que abre seu menu (`data-name` é `menu`), com seu `download-button` quando possui download. Em uma TV, um episódio que ainda não pode ser reproduzido usa `details` |
+| `person-card`, `person-card-image`, `person-card-name`, `person-card-role` | Uma pessoa do elenco ou da equipe |
+| `person-header`, `person-photo`, `person-dates` | A página de uma pessoa |
+
+### Versões [#versions-1]
+
+| Seletor | O que é |
+| ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dialog[data-name='versions']` | A caixa de diálogo da lista de versões |
+| `versions-banner`, `versions-header`, `versions-count`, `versions-list` | As partes da lista |
+| `versions-action` | Os botões na parte superior; `data-name` é `details` ou `search-again` |
+| `versions-start`, `versions-filter`, `versions-download-hint` | A escolha entre retomar e recomeçar, a caixa de filtro de versões e o aviso quando você escolhe uma versão para baixar |
+| `version` | Uma versão; `data-playing` marca a que está em reprodução, `data-cached` uma que está em cache |
+| `version-play`, `version-play-icon` | A parte que você pressiona para reproduzir e seu ícone de reprodução |
+| `version-name`, `version-description`, `version-playing` | Seu título, as linhas abaixo dele e o rótulo **Assistindo agora** |
+| `version-action`, `version-menu` | Seus botões e o menu que os reúne no celular; `data-name` é `copy-link` ou `download` |
+| `version-notice` | Uma mensagem no lugar de uma versão; `data-type` indica o tipo |
+| `versions-quick`, `versions-quick-filter` | A linha de [filtros rápidos](/reference/version-badges#quick-filters) e um de seus itens; `aria-selected` marca o escolhido, `data-count` contém quantas versões o filtro encontra e `data-empty` marca aquele que não encontra nenhuma |
+| `version-badges`, `version-badge` | Os [selos](/reference/version-badges#badges) de uma versão e um de seus itens |
+
+### Player [#player]
+
+| Seletor | O que é |
+| ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `video` | O vídeo, no navegador |
+| `player-controls` | Tudo sobre o vídeo. Estados: `data-visible` enquanto os controles aparecem, `data-paused`, `data-waiting` enquanto carrega |
+| `player-top-bar`, `player-title`, `player-bottom-bar`, `player-middle`, `player-time`, `player-clock` | As barras e os botões centrais, e a hora do dia na barra superior. As linhas do título têm `data-name`: `name` e `detail` abaixo dele, para um episódio ou trailer |
+| `player-top-end`, `player-window-buttons` | O grupo no final da barra superior e, dentro dele, no aplicativo Desktop, os botões da janela, que substituem `window-controls` exceto se o player estiver em tela cheia ou se houver um diálogo aberto; cada um tem `data-name` como nesse elemento |
+| `player-button` | Um botão nas barras; `data-name` é `exit`, `mini-player`, `lock`, `play`, `back`, `forward`, `previous`, `next`, `mute`, `episodes`, `subtitles`, `chapters`, `versions`, `audio`, `speed`, `fit`, `statistics`, `party` ou `fullscreen` |
+| `player-middle-button` | Um botão no centro, em celulares e telas de toque; `data-name` conforme acima |
+| `player-menu`, `player-menu-item` | A lista que um botão abre; `data-name` indica qual (`subtitles`, `audio`, `speed`, `statistics`), e `data-selected` marca o item escolhido. Uma faixa de áudio ou legenda exibe seu idioma e tipo; seu título próprio, frequentemente o nome da release, é a linha com `data-name="detail"` |
+| `player-menu-action`, `player-menu-pages` | Um item ao lado das alternativas de uma lista (`data-name` é `add-file`, `more` para os idiomas ausentes das suas configurações, ou a página que ele abre), e as fileiras de páginas acima da lista |
+| `player-menu-page` | Uma página aberta por uma lista; `data-name` é `timing` ou `style` para as legendas, `sound` para o áudio. Seu botão Voltar é `player-menu-action` com `data-name="back"` |
+| `player-sync-status` | Como as legendas foram sincronizadas, na página de ajuste de tempo; `data-status` é `hand`, `synced`, `retimed`, `unmatched` ou `speed` |
+| `volume` | O botão e o controle deslizante de volume |
+| `volume-bar`, `volume-track`, `volume-level`, `volume-thumb`, `volume-value` | O controle deslizante, sua parte preenchida, seu cursor e o nível em números |
+| `volume-boost`, `volume-boost-level` | Acima de 100%, onde o aplicativo Desktop consegue aumentar o volume, e o vermelho que cobre a parte preenchida e se intensifica conforme o volume aumenta |
+| `seek-bar`, `seek-bar-track`, `seek-bar-buffered`, `seek-bar-progress`, `seek-bar-thumb`, `seek-bar-tooltip` | A linha do tempo |
+| `seek-bar-thumbnail` | Nos aplicativos, a imagem sobre a linha do tempo referente à posição selecionada |
+| `seek-bar-segment`, `skip-segment` | Uma marca de abertura, recapitulação ou créditos e o botão para pular; `data-type` é `Intro`, `Recap`, `Outro`, `Preview` ou `Commercial` |
+| `seek-bar-chapter` | Uma marca no início de um capítulo, no aplicativo Desktop |
+| `play-flash`, `seek-flash`, `player-notice` | O que aparece ao reproduzir, pausar, pular e alterar legendas |
+| `player-scrub`, `player-held-speed` | Em uma tela de toque, o tempo enquanto você desliza para mudar a posição e a velocidade enquanto mantém pressionado para acelerar a reprodução |
+| `player-lock`, `player-unlock` | A tela bloqueada em uma tela de toque e seu botão de desbloqueio |
+| `next-episode-card`, `next-episode-image`, `next-episode-action`, `next-episode-countdown` | O cartão do próximo episódio perto do final; seus botões têm `data-name` `play` ou `hide` |
+| `still-watching`, `still-watching-image`, `still-watching-action` | A confirmação de que você ainda está assistindo; seus botões têm `data-name` `continue` ou `back` |
+| `player-episodes-header`, `player-episodes-seasons`, `player-episodes-list`, `player-episode` | A lista de episódios do player, `dialog[data-name='episodes']`; `data-current` marca o episódio em reprodução, e cada um tem os estados de `episode-card` e contém um `episode-image` e um `episode-title` |
+| `player-chapters-header`, `player-chapters-list`, `player-chapter`, `player-chapter-image` | A lista de capítulos do player, `dialog[data-name='chapters']`, com uma imagem de cada capítulo quando o aplicativo as gera; `data-current` marca o que está em reprodução |
+| `sync-by-ear`, `sync-lines`, `sync-line` | Sincronização de legendas; `data-closest` marca a linha mais próxima do momento atual |
+| `player-cover`, `player-cover-image`, `player-error` | O que aparece enquanto um vídeo carrega e quando falha |
+| `player-cover-logo`, `player-cover-title`, `player-cover-detail`, `player-cover-bar` | Nessa tela de carregamento, o logotipo, ou o título quando não há logotipo, a linha do episódio abaixo dele e a barra de carregamento |
+| `pause-screen` | O que aparece sobre a imagem escurecida depois que o vídeo permanece pausado por alguns segundos; `data-visible` enquanto aparece |
+| `pause-logo`, `pause-title`, `pause-episode`, `pause-episode-title`, `pause-overview` | Nela, o logotipo, ou o título quando não há logotipo, a temporada e o número do episódio, seu título e a sinopse |
+| `player-stats` | As estatísticas no aplicativo Android durante reprodução com ExoPlayer, que não renderiza estatísticas próprias |
+| `player-subtitle` | Legendas no aplicativo Samsung TV, onde a página as renderiza |
+| `subtitle-drop` | O que aparece enquanto um arquivo é arrastado sobre o player |
+| `player-external` | No aplicativo Desktop, o aviso de que o vídeo é reproduzido na janela do seu próprio player |
+| `mini-player` | O miniplayer, sobre as páginas; `data-mode` é `card`, em um canto (`data-corner` é `top-start`, `top-end`, `bottom-start` ou `bottom-end`), ou `bar`, acima da navegação em telas estreitas |
+| `mini-player-video`, `mini-player-image` | Onde o vídeo aparece e a imagem do título nesse local antes de iniciar ou enquanto algo o cobre |
+| `mini-player-strip`, `mini-player-title` | A parte sob o vídeo, ou ao lado dele na barra, e o título dentro dela, que abre novamente o player; suas linhas têm `data-name` `name` e `detail` |
+| `mini-player-button` | Seus botões; `data-name` é `play`, `pause` ou `close` |
+| `mini-player-progress`, `mini-player-progress-fill` | O progresso da reprodução do vídeo e a parte preenchida |
+
+### Sessões compartilhadas [#watch-parties]
+
+| Seletor | O que é |
+| ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dialog[data-name='party']` | O painel da sessão compartilhada |
+| `party-section` | Uma parte do painel; `data-name` é `start`, `join`, `preview`, `invite`, `now-playing`, `members`, `host`, `overlay` ou `leave` |
+| `party-relay`, `party-listing`, `party-preview` | Antes de entrar: um relay em que iniciar, uma sessão em seu servidor e a sessão encontrada por um código |
+| `party-tabs`, `party-unread` | As abas **Bate-papo** e **Participantes e convite** (`data-name` é `chat` ou `party`) e a quantidade de mensagens não lidas |
+| `party-connection`, `party-watch-along` | O aviso enquanto a sessão conecta ou reconecta, e aquele para voltar ao que o grupo está assistindo |
+| `party-code`, `party-qr` | O código de convite e seu código QR |
+| `party-member` | Uma pessoa na sessão. Estados: `data-you`, `data-host`, `data-away` (a conexão caiu), `data-buffering` |
+| `party-chat`, `party-message`, `party-reaction` | O chat, uma mensagem nele e um botão de reação. Uma mensagem tem `data-you` quando é sua e `data-status` (`sending` ou `failed`) até ser enviada |
+| `party-layer`, `party-status`, `party-action` | O que aparece sobre o vídeo: por quem a sessão está aguardando e quem pausou, avançou ou iniciou algum conteúdo |
+| `party-bubbles`, `party-bubble`, `party-reactions`, `party-reaction-sent` | As mensagens sobre o vídeo e cada uma delas, as reações que sobem sobre ele e cada uma delas |
+
+### Outras páginas [#other-pages]
+
+| Seletor | O que é |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `search-header`, `search-field`, `search-input`, `search-clear`, `search-voice`, `search-link` | O campo de pesquisa, seus botões de limpar e de voz (`data-listening` enquanto escuta) e a ação exibida para um link colado. |
+| `search-suggestions`, `search-suggestion`, `search-suggestions-more`, `search-history`, `search-history-item`, `search-history-menu` | Títulos sugeridos, o botão para expandir a lista, pesquisas recentes e seus menus. |
+| `search-results`, `search-toolbar`, `search-filters`, `search-filter`, `search-count`, `search-sort`, `search-view`, `search-pages` | Resultados, filtros por `data-kind`, contagens, ordenação, botões de visualização (`data-view="grid"` ou `"list"`) e paginação. O filtro e a visualização escolhidos têm `aria-pressed="true"`. |
+| `search-list`, `search-list-item`, `search-preview`, `search-preview-close`, `search-details`, `search-favourite` | Lista com prévia, botão de fechar, link para o título e botão de favorito. O item escolhido da lista tem `aria-pressed="true"`. |
+| `trailers-list`, `trailer`, `trailer-bar`, `trailer-embed` | Os trailers de um título em sua caixa de diálogo e, no navegador, a barra acima do player do YouTube e o próprio player. Os botões da barra têm `data-name` `exit`, `previous` ou `next` |
+| `discover-label`, `discover-count` | Ao lado do título Explorar, o tipo ou gênero exibido e a quantidade de títulos |
+| `discover-filters`, `catalog-picker`, `genre-pills`, `genre-pill`, `genre-picker` | Os filtros de Explorar: o seletor de catálogos e os gêneros como botões ou, quando há muitos, como um seletor |
+| `calendar-grid`, `calendar-agenda`, `calendar-day`, `calendar-entry` | O calendário em forma de mês ou lista; `data-today` marca o dia de hoje, `data-watched` um episódio assistido |
+| `calendar-nav`, `calendar-month`, `calendar-today` | Os botões do mês (`data-name` é `previous` ou `next`), o mês exibido e **Hoje** |
+| `live-tv`, `channel-list`, `channel-row`, `live-side`, `live-preview`, `channel-details`, `live-watch`, `live-favourite`, `channel-later`, `docked-player` | TV ao vivo: os canais de um grupo (`data-active` naquele em que as teclas estão focadas, `data-playing` naquele sendo reproduzido), a prévia preenchida pelo vídeo em reprodução e a programação do canal |
+| `guide`, `guide-ruler`, `guide-row`, `guide-channel`, `guide-cell`, `guide-now`, `live-top`, `programme-details` | Guia de TV ao vivo: um dia de programação por canal (`data-airing` e `data-active` nas células), a linha do momento atual e o programa acima dela |
+| `live-group-picker` | A lista pesquisável dos grupos de um addon, quando são muitos para botões arredondados. Os botões são `pill-tabs` chamados `live-group` e `live-view` |
+| `live-from-start`, `live-day-picker` | A opção de assistir desde o início de um programa armazenado por seu canal (sua célula no guia tem `data-catchup`), e a lista dos dias do guia |
+| `player-live`, `live-pill`, `channel-number`, `previous-channel` | Um canal no player: o programa no lugar da barra de progresso, o botão Ao vivo (`data-behind` depois de uma pausa), um número digitado e o painel de canais (um `dialog` chamado `channels`) |
+| `live-remind` | Lembrar-me de um programa posterior (`data-active` quando ativado); sua célula no guia tem `data-reminder` e o lembrete exibido quando começa é um `dialog` chamado `reminder` |
+| `channel-number` | O número do canal digitado com as teclas numéricas do controle remoto, sobre o player ou a TV ao vivo |
+| `history-day`, `history-tiles`, `history-tile`, `history-entry`, `history-entry-menu`, `history-table`, `history-view`, `user-chips` | A página de atividade; `data-open` marca um cartão expandido |
+| `downloads-summary`, `downloads-action` | O tamanho e a pasta da página de downloads e seus botões; `data-name` é `open-folder`, `change-folder`, `open-app`, `pause-all`, `resume-all` ou `delete-all` |
+| `downloads-section`, `downloads-show` | Um grupo de downloads (`data-name` é `running`, `attention`, `sent` ou `done`) e os episódios de uma série dentro dele |
+| `download`, `download-image`, `download-title`, `download-version`, `download-status` | Um download e suas partes; `data-state` como em `download-button` |
+| `download-action` | Os botões de um download; `data-name` é `pause`, `resume`, `retry`, `pick`, `folder` ou `more` |
+| `settings-search`, `settings-tabs`, `settings-tab-group`, `settings-tab`, `settings-panel`, `back-button`, `settings-donate` | A caixa de pesquisa das configurações, as abas, seus grupos (`data-name` é `watching`, `look` ou `app`), cada aba e sua página (`data-name` como `playback`, `player`, `subtitles`, `theme` ou `about`), o botão redondo para voltar de uma página em uma tela estreita, onde as abas são uma lista, e **Doar** |
+| `settings-results`, `settings-no-results` | O que a pesquisa de configurações encontrou, como um `settings-panel` para cada aba com uma correspondência, e a linha exibida quando nada corresponde |
+| `settings-header`, `settings-header-description`, `settings-card`, `settings-card-title`, `settings-card-description`, `settings-card-body`, `settings-card-item`, `theme-preset`, `custom-css-editor`, `language-list` | A página de uma aba. Cada cartão tem um `data-name` derivado do seu título, como `next-episode`, e cada linha dentro dele é um `settings-card-item` |
+| `auth-card`, `user-picker`, `user-picker-user`, `servers`, `server`, `server-status`, `sign-in-links`, `quick-connect-code` | Autenticação, escolha de usuário e escolha de servidor; os botões para as demais telas e o código de Conexão rápida |
+| `no-catalogs-tip` | A dica de onde encontrar catálogos, quando você não tem nenhum |
+| `no-details`, `no-details-tip` | O que a página de um título exibe quando nenhum addon possui detalhes sobre ele e a dica de onde encontrar um |
+| `report-sent`, `report-code` | Após enviar um relatório, a mensagem e o código para repassar |
+| `quick-filter`, `quick-filter-import`, `badge-packs`, `badge-pack`, `own-badges`, `own-badge`, `badge-import`, `badge-try`, `badge-form` | Nos editores de [filtros rápidos e selos](/reference/version-badges): um filtro, adição de filtros a partir de texto, os pacotes de selos e cada um deles, seus próprios selos e cada um deles, adição de selos a partir de texto, teste de selos em um nome e o formulário para editar um selo |
+| `shortcuts-help`, `shortcut-keys`, `key-caps` | A lista de atalhos que `?` abre, as teclas de um atalho nas configurações e as teclas exibidas para ele |
+
+### Componentes compartilhados [#shared-components]
+
+Menus, caixas de diálogo, botões e controles de formulário vêm de um conjunto compartilhado de componentes. Suas partes têm uma classe chamada `UI-<Component>__<part>`, mantida estável como os nomes de `data-ui`:
+
+| Classe | O que é |
+| ------------------------------------------------------------------------------------ | ----------------------------------- |
+| `.UI-Modal__content`, `__overlay`, `__header`, `__title`, `__description`, `__close` | Uma caixa de diálogo e suas partes |
+| `.UI-DropdownMenu__root`, `__item`, `__label`, `__separator` | Um menu |
+| `.UI-ContextMenu__root`, `__item`, `__label`, `__separator` | Um menu de contexto (clique com o botão direito) |
+| `.UI-Tooltip__root`, `.UI-Popover__root`, `.UI-HoverCard__root` | Dicas flutuantes e pop-ups |
+| `.UI-Button__root`, `.UI-IconButton__root` | Botões |
+| `.UI-Badge__root` | Um pequeno rótulo, como um gênero |
+| `.UI-Input__root`, `.UI-Textarea__root`, `.UI-Select__root`, `.UI-Switch__root` | Controles de formulário |
+| `.UI-Card__root` | Um painel |
+| `.UI-VerticalMenu__item` | Um item da barra lateral |
+| `.UI-Carousel__item` | O espaço de um cartão em uma fileira |
+| `.UI-Skeleton__root` | Um elemento de preenchimento durante o carregamento |
+
+Uma mensagem que ocupa uma página ou fileira, como um erro ou catálogo vazio, é `[data-luffy-error]`, com `[data-luffy-error-image]`, `[data-luffy-error-title]` e `[data-luffy-error-content]` para suas partes.
+
+As mensagens pop-up utilizam `[data-sonner-toaster]` para o contêiner e `[data-sonner-toast]` para cada uma delas, com `data-type` definido como `success`, `error`, `warning` ou `info`.
+
+## Cores [#colours]
+
+As cores do tema são variáveis CSS, que você também pode definir em seu CSS. As que contêm uma tripla `R G B` são usadas como `rgb(var(--color-brand-500))` ou `rgb(var(--color-brand-500) / 0.5)` para torná-las translúcidas.
+
+| Variável | O que é |
+| ----------------------------------------------------- | ------------------------------------------------------------ |
+| `--color-brand-50` a `--color-brand-950` | As tonalidades da cor de destaque, como `R G B` |
+| `--color-gray-50` a `--color-gray-950` | As tonalidades do fundo, usadas por painéis e texto, como `R G B` |
+| `--background` | A cor da página |
+| `--paper` | A cor dos menus e das caixas de diálogo |
+| `--art-tint` | A cor da arte onde encontra a página, em `art-wash` |
+| `--foreground`, `--muted`, `--muted-highlight` | Texto, texto atenuado e texto atenuado ao passar o mouse |
+| `--border`, `--ring` | Bordas e o anel ao redor do elemento que tem foco do teclado |
+| `--subtle`, `--subtle-highlight` | Preenchimentos sutis, como atrás de um item sobre o qual o mouse passa |
+| `--brand` | Texto na cor de destaque |
+| `--radius`, `--radius-md` | Arredondamento dos cantos dos menus e campos de entrada |
+| `--red`, `--orange`, `--green`, `--blue` e similares | Cores com nome para texto |
