@@ -1,0 +1,678 @@
+{
+  "builtins.eztv.maxPages": {
+    "source": "Maximum pages fetched when paginating EZTV results.",
+    "translation": "Quantidade máxima de páginas consultadas ao paginar resultados do EZTV."
+  },
+  "builtins.therarbg.url": {
+    "source": "Base URL for the TheRARBG built-in addon.",
+    "translation": "URL base do addon integrado TheRARBG."
+  },
+  "builtins.therarbg.defaultTimeout": {
+    "source": "Default timeout for TheRARBG requests.",
+    "translation": "Tempo limite padrão para requisições ao TheRARBG."
+  },
+  "builtins.therarbg.searchTimeout": {
+    "source": "Timeout for TheRARBG search requests.",
+    "translation": "Tempo limite para requisições de pesquisa ao TheRARBG."
+  },
+  "builtins.therarbg.searchCacheTtl": {
+    "source": "Cache TTL for TheRARBG search results.",
+    "translation": "TTL do cache de resultados de pesquisa do TheRARBG."
+  },
+  "builtins.therarbg.pageLimit": {
+    "source": "Maximum pages fetched when paginating TheRARBG results.",
+    "translation": "Quantidade máxima de páginas consultadas ao paginar resultados do TheRARBG."
+  },
+  "builtins.thePirateBay.url": {
+    "source": "Base URL for The Pirate Bay built-in addon.",
+    "translation": "URL base do addon integrado The Pirate Bay."
+  },
+  "builtins.thePirateBay.defaultTimeout": {
+    "source": "Default timeout for The Pirate Bay requests.",
+    "translation": "Tempo limite padrão para requisições ao The Pirate Bay."
+  },
+  "builtins.thePirateBay.searchTimeout": {
+    "source": "Timeout for The Pirate Bay search requests.",
+    "translation": "Tempo limite para requisições de pesquisa ao The Pirate Bay."
+  },
+  "builtins.thePirateBay.searchCacheTtl": {
+    "source": "Cache TTL for The Pirate Bay search results.",
+    "translation": "TTL do cache de resultados de pesquisa do The Pirate Bay."
+  },
+  "builtins.tsukihime.url": {
+    "source": "Base URL for the TsukiHime built-in addon.",
+    "translation": "URL base do addon integrado TsukiHime."
+  },
+  "builtins.tsukihime.storageUrl": {
+    "source": "Base URL that TsukiHime NZB files are served from.",
+    "translation": "URL base de onde os arquivos NZB do TsukiHime são servidos."
+  },
+  "builtins.tsukihime.defaultTimeout": {
+    "source": "Default timeout for TsukiHime requests.",
+    "translation": "Tempo limite padrão para requisições ao TsukiHime."
+  },
+  "builtins.tsukihime.searchTimeout": {
+    "source": "Timeout for TsukiHime search requests.",
+    "translation": "Tempo limite para requisições de pesquisa ao TsukiHime."
+  },
+  "builtins.tsukihime.searchCacheTtl": {
+    "source": "Cache TTL for TsukiHime search results.",
+    "translation": "TTL do cache de resultados de pesquisa do TsukiHime."
+  },
+  "builtins.tsukihime.pageLimit": {
+    "source": "Maximum pages fetched when paginating TsukiHime results.",
+    "translation": "Quantidade máxima de páginas consultadas ao paginar resultados do TsukiHime."
+  },
+  "builtins.xtream.timeout": {
+    "source": "How long a request to an Xtream server may take. Channel lists of large providers run to several megabytes.",
+    "translation": "Tempo máximo de uma requisição a um servidor Xtream. As listas de canais de grandes provedores chegam a vários megabytes."
+  },
+  "builtins.xtream.userAgent": {
+    "source": "User-Agent sent to Xtream servers, for providers that only answer known players.",
+    "translation": "User-Agent enviado aos servidores Xtream, para provedores que só respondem a players conhecidos."
+  },
+  "builtins.xtream.hostConcurrency": {
+    "source": "Requests sent to one Xtream server at once, across every user of this instance. The rest wait their turn.",
+    "translation": "Quantidade de requisições simultâneas enviadas a um servidor Xtream, considerando todos os usuários desta instância. As demais aguardam sua vez."
+  },
+  "builtins.xtream.pageWait": {
+    "source": "How long a guide page waits for its channels' programmes. Programmes that arrive later appear on the next request. Keep it under the addon's timeout.",
+    "translation": "Tempo que uma página do guia aguarda a programação de seus canais. A programação que chegar depois aparecerá na próxima requisição. Mantenha esse tempo abaixo do limite do addon."
+  },
+  "builtins.xtream.lineupTtl": {
+    "source": "How old an account's channel list gets before it is fetched again. The old list keeps answering while the new one loads.",
+    "translation": "Tempo até que a lista de canais de uma conta seja consultada novamente. A lista antiga continua atendendo às requisições enquanto a nova carrega."
+  },
+  "builtins.xtream.guideTtl": {
+    "source": "How old a channel's programmes get before they are fetched again. The old ones keep answering while the new ones load.",
+    "translation": "Tempo até que a programação de um canal seja consultada novamente. A programação antiga continua atendendo às requisições enquanto a nova carrega."
+  },
+  "builtins.xtream.lineupMemory": {
+    "source": "Memory for accounts' channel lists, the least recently used leaving first. A provider with 50,000 channels takes about 5 MB. Lists that leave are read back from Redis, or the database without it.",
+    "translation": "Memória destinada às listas de canais das contas, com remoção das menos recentemente usadas primeiro. Um provedor com 50.000 canais ocupa aproximadamente 5 MB. As listas removidas são lidas novamente do Redis ou, sem ele, do banco de dados."
+  },
+  "builtins.xtream.guideMemory": {
+    "source": "Memory for channels' programmes, shared by every account on the same server. A channel's week takes around 100 KB. Guides that leave are read back from Redis, or the database without it.",
+    "translation": "Memória destinada à programação dos canais, compartilhada entre todas as contas no mesmo servidor. Uma semana de programação de um canal ocupa cerca de 100 KB. Os guias removidos são lidos novamente do Redis ou, sem ele, do banco de dados."
+  },
+  "builtins.m3u.timeout": {
+    "source": "How long downloading an M3U playlist may take.",
+    "translation": "Tempo máximo para baixar uma playlist M3U."
+  },
+  "builtins.m3u.userAgent": {
+    "source": "User-Agent sent when downloading playlists and guides, for providers that only answer known players.",
+    "translation": "User-Agent enviado ao baixar playlists e guias, para provedores que só respondem a players conhecidos."
+  },
+  "builtins.m3u.playlistMaxBytes": {
+    "source": "The largest playlist downloaded, after decompression. Larger ones are refused. A provider's movies and series count, though only its channels are kept.",
+    "translation": "Tamanho máximo de uma playlist baixada, após a descompressão. Playlists maiores são recusadas. Filmes e séries do provedor contam nesse tamanho, embora somente os canais sejam mantidos."
+  },
+  "builtins.m3u.lineupTtl": {
+    "source": "How old a playlist gets before it is downloaded again. The old one keeps answering while the new one loads.",
+    "translation": "Tempo até que uma playlist seja baixada novamente. A playlist antiga continua atendendo às requisições enquanto a nova carrega."
+  },
+  "builtins.m3u.lineupMemory": {
+    "source": "Memory for playlists' channels, shared by every user of the same playlist, the least recently used leaving first. 10,000 channels take about 7 MB. Playlists that leave are read back from the database.",
+    "translation": "Memória destinada aos canais das playlists, compartilhada entre todos os usuários da mesma playlist, com remoção das menos recentemente usadas primeiro. 10.000 canais ocupam aproximadamente 7 MB. As playlists removidas são lidas novamente do banco de dados."
+  },
+  "builtins.m3u.guideTimeout": {
+    "source": "How long downloading and reading one XMLTV guide may take.",
+    "translation": "Tempo máximo para baixar e ler um guia XMLTV."
+  },
+  "builtins.m3u.guideMaxBytes": {
+    "source": "The largest XMLTV guide read, after decompression. Larger ones are refused, and tried again after the guide refresh.",
+    "translation": "Tamanho máximo de um guia XMLTV lido, após a descompressão. Guias maiores são recusados, com uma nova tentativa após a atualização do guia."
+  },
+  "builtins.m3u.guideMaxProgrammes": {
+    "source": "Programmes one read of an XMLTV guide holds. A guide with more is read per playlist instead, which leaves out the rest. Each takes around 500 bytes of memory while the guide is read.",
+    "translation": "Quantidade de programas mantidos em uma leitura de um guia XMLTV. Um guia com mais programas é lido separadamente por playlist, omitindo-se os demais. Cada programa ocupa cerca de 500 bytes de memória durante a leitura do guia."
+  },
+  "builtins.m3u.guideUrls": {
+    "source": "XMLTV guides read for one playlist, in the order it lists them, up to 128; the rest are left out. Playlists take turns reading theirs, so one listing many slows only itself.",
+    "translation": "Guias XMLTV lidos para uma playlist, na ordem em que ela os lista, até 128; os demais são omitidos. As playlists se alternam na leitura de seus guias, de modo que uma playlist que liste muitos guias só retarda a si própria."
+  },
+  "builtins.m3u.guideConcurrency": {
+    "source": "XMLTV guides downloaded and read at once by this instance. The rest wait, playlists taking turns.",
+    "translation": "Quantidade de guias XMLTV baixados e lidos simultaneamente por esta instância. Os demais aguardam, com as playlists se alternando."
+  },
+  "builtins.m3u.guideTtl": {
+    "source": "How old a guide gets before it is downloaded again. The old one keeps answering while the new one loads.",
+    "translation": "Tempo até que um guia seja baixado novamente. O guia antigo continua atendendo às requisições enquanto o novo carrega."
+  },
+  "builtins.m3u.guideMemory": {
+    "source": "Memory for channels' programmes, shared by every playlist using the same guide. A channel's week takes around 100 KB. Programmes that leave are read back from the database.",
+    "translation": "Memória destinada à programação dos canais, compartilhada entre todas as playlists que utilizam o mesmo guia. Uma semana de programação de um canal ocupa cerca de 100 KB. Os programas removidos são lidos novamente do banco de dados."
+  },
+  "builtins.m3u.pageWait": {
+    "source": "How long a guide page waits for guides being read. Programmes that arrive later appear on the next request. Keep it under the addon's timeout.",
+    "translation": "Tempo que uma página do guia aguarda os guias em leitura. A programação que chegar depois aparecerá na próxima requisição. Mantenha esse tempo abaixo do limite do addon."
+  },
+  "poster.apiKeyValidityCacheTtl": {
+    "source": "How long an RPDB / poster-API key validity check is cached (seconds).",
+    "translation": "Tempo durante o qual uma verificação de validade da chave de API do RPDB / pôsteres permanece no cache (segundos)."
+  },
+  "resources.streamUrlMappings": {
+    "source": "Origin-level rewrites applied to stream URLs returned to clients. JSON object of `{origin: replacement}` URLs.",
+    "translation": "Reescrita das URLs de streams enviados aos clientes no nível da origem. Objeto JSON de URLs no formato `{origin: replacement}`."
+  },
+  "resources.repostSuffixes": {
+    "source": "Tags that reposters and indexers add after the release group, such as `-FTP` or `-AsRequested`. They are ignored when parsing file and folder names, so the real release group is found. End an entry with `*` to match anything that starts with it, e.g. `Rakuv*`.",
+    "translation": "Marcadores adicionados por republicadores e indexadores após o grupo da release, como `-FTP` ou `-AsRequested`. Eles são ignorados na análise de nomes de arquivos e pastas, para identificar o grupo real da release. Termine uma entrada com `*` para corresponder a tudo que começa com ela, por exemplo, `Rakuv*`."
+  },
+  "resources.timeouts.manifest": {
+    "source": "Timeout for `/manifest.json` fetches (milliseconds). Slower manifest operations use the increased timeout below.",
+    "translation": "Tempo limite para requisições de `/manifest.json` (milissegundos). Operações de manifesto mais lentas usam o limite ampliado abaixo."
+  },
+  "resources.timeouts.manifestIncreased": {
+    "source": "Extended timeout used during slower manifest operations (milliseconds).",
+    "translation": "Tempo limite ampliado usado em operações de manifesto mais lentas (milissegundos)."
+  },
+  "resources.timeouts.meta": {
+    "source": "Timeout for `/meta` requests (milliseconds).",
+    "translation": "Tempo limite para requisições de `/meta` (milissegundos)."
+  },
+  "resources.timeouts.catalog": {
+    "source": "Timeout for `/catalog/*` fetches (milliseconds).",
+    "translation": "Tempo limite para requisições de `/catalog/*` (milissegundos)."
+  },
+  "resources.precache.nextEpisodeMinInterval": {
+    "source": "Minimum interval before re-attempting to precache the same next episode (accepts e.g. \"30m\", \"1h\").",
+    "translation": "Intervalo mínimo antes de tentar novamente o pré-cache do mesmo próximo episódio (aceita, por exemplo, \"30m\", \"1h\")."
+  },
+  "resources.preload.minInterval": {
+    "source": "Minimum interval between preload operations for the same item per user (0 disables the cooldown).",
+    "translation": "Intervalo mínimo entre operações de pré-carregamento do mesmo item por usuário (0 desativa o intervalo de espera)."
+  },
+  "resources.preload.streamsConcurrency": {
+    "source": "Maximum simultaneous stream preload requests.",
+    "translation": "Quantidade máxima de requisições simultâneas de pré-carregamento de streams."
+  },
+  "resources.background.enabled": {
+    "source": "Issue resource requests in the background to keep caches warm.",
+    "translation": "Emite requisições de recursos em segundo plano para manter os caches aquecidos."
+  },
+  "resources.background.timeout": {
+    "source": "Timeout for background resource requests (milliseconds). When unset, the maximum HTTP timeout is used.",
+    "translation": "Tempo limite para requisições de recursos em segundo plano (milissegundos). Quando não definido, usa-se o tempo limite HTTP máximo."
+  },
+  "resources.background.maxConcurrent": {
+    "source": "Maximum resource requests allowed to keep running after the client has already timed out. Beyond this, an abandoned request is cancelled instead of being left to warm the cache, which bounds how many connections a client that retries without backoff can tie up.",
+    "translation": "Quantidade máxima de requisições de recursos que podem continuar em execução após o cliente já ter atingido o tempo limite. Acima disso, uma requisição abandonada é cancelada em vez de continuar aquecendo o cache, o que limita quantas conexões um cliente que repete tentativas sem backoff pode ocupar."
+  },
+  "resources.warm.profile": {
+    "source": "Aggressive and maximum increase default coverage and cache lifetimes, preload Cinemeta suggestions and index warmed titles in local RAM. Explicit settings take precedence.",
+    "translation": "Os perfis Aggressive e maximum aumentam a cobertura padrão e a vida útil dos caches, pré-carregam sugestões do Cinemeta e indexam na RAM local os títulos com cache aquecido. Configurações explícitas têm prioridade."
+  },
+  "resources.warm.indexMiB": {
+    "source": "Per-process estimated title index budget alongside Redis. Zero disables the index.",
+    "translation": "Orçamento estimado por processo para o índice de títulos, além do Redis. Zero desativa o índice."
+  },
+  "resources.warm.enabled": {
+    "source": "Opt-in metadata-only maintenance for explicitly selected configuration aliases. No streams are resolved or downloaded.",
+    "translation": "Manutenção opcional apenas de metadados para aliases de configuração selecionados explicitamente. Nenhum stream é resolvido ou baixado."
+  },
+  "resources.warm.aliases": {
+    "source": "Explicit allowlist of existing configuration aliases. An empty list warms nothing. No credentials are stored by the warmer.",
+    "translation": "Lista de permissões explícita de aliases de configuração existentes. Uma lista vazia não aquece nada. O processo de aquecimento não armazena credenciais."
+  },
+  "resources.warm.intervalSeconds": {
+    "source": "Time between bounded runs. Configurations and non-priority catalogs rotate fairly.",
+    "translation": "Tempo entre execuções limitadas. As configurações e os catálogos não prioritários se alternam de forma justa."
+  },
+  "resources.warm.budgetSeconds": {
+    "source": "Deadline for new outbound resource requests in each run.",
+    "translation": "Prazo limite para emitir novas requisições de recursos externas em cada execução."
+  },
+  "resources.warm.maxRequests": {
+    "source": "Maximum upstream manifest, catalog and meta fetches combined. Warm requests are serial.",
+    "translation": "Quantidade máxima combinada de consultas de manifestos, catálogos e metadados aos provedores de origem. As requisições de aquecimento são sequenciais."
+  },
+  "resources.warm.requestTimeoutMs": {
+    "source": "Cancellation deadline for each metadata-only request. Never lengthens foreground timeouts.",
+    "translation": "Prazo de cancelamento de cada requisição apenas de metadados. Nunca aumenta os tempos limite das operações em primeiro plano."
+  },
+  "resources.warm.refreshBeforeSeconds": {
+    "source": "Refresh only when remaining TTL is at most this value or one quarter of the configured TTL, whichever is smaller.",
+    "translation": "Atualiza somente quando o TTL restante é no máximo este valor ou um quarto do TTL configurado, o que for menor."
+  },
+  "resources.warm.catalogsPerRun": {
+    "source": "Maximum first pages checked per run. No deep paging or search queries.",
+    "translation": "Quantidade máxima de primeiras páginas verificadas por execução. Não há paginação profunda nem consultas de pesquisa."
+  },
+  "resources.warm.titlesPerCatalog": {
+    "source": "Maximum metadata candidates taken from one first page.",
+    "translation": "Quantidade máxima de candidatos a metadados extraídos de uma primeira página."
+  },
+  "resources.warm.metadataPerRun": {
+    "source": "Maximum distinct title IDs considered for metadata warming.",
+    "translation": "Quantidade máxima de IDs distintos de títulos considerados para aquecimento do cache de metadados."
+  },
+  "resources.warm.includeWatchState": {
+    "source": "Use bounded watch-state reads for unlocked, visible profiles of selected aliases. Hidden or PIN-protected profiles are excluded.",
+    "translation": "Usa leituras limitadas do estado de reprodução de perfis visíveis e desbloqueados dos aliases selecionados. Perfis ocultos ou protegidos por PIN são excluídos."
+  },
+  "resources.cache.defaultMaxSize": {
+    "source": "Default maximum number of items per cache instance.",
+    "translation": "Quantidade máxima padrão de itens por instância de cache."
+  },
+  "resources.cache.sqlMaxSize": {
+    "source": "Maximum number of items in the shared SQL cache.",
+    "translation": "Quantidade máxima de itens no cache SQL compartilhado."
+  },
+  "resources.cache.maxValueBytes": {
+    "source": "Largest single value written to the Redis or SQL cache (`0` disables the limit). On Redis this is the stored size, so values large enough to be compressed are measured after compression. Oversized entries are skipped rather than stored. A skipped entry is recomputed on each request, so raising this trades memory for CPU. Accepts plain bytes or `2MB`-style strings.",
+    "translation": "Tamanho máximo de um único valor gravado no cache Redis ou SQL (`0` desativa o limite). No Redis, considera-se o tamanho armazenado, portanto valores grandes o suficiente para serem comprimidos são medidos após a compressão. Entradas acima do limite são ignoradas em vez de armazenadas. Uma entrada ignorada é recalculada a cada requisição, então aumentar esse valor troca consumo de memória por menos uso de CPU. Aceita bytes simples ou strings no formato `2MB`."
+  },
+  "resources.cache.manifest.ttl": {
+    "source": "Per-key cache TTL for manifest responses (seconds; -1 disables). Env shape: integer or `key:value,...`.",
+    "translation": "TTL do cache por chave para respostas de manifestos (segundos; -1 desativa). Formato da variável de ambiente: inteiro ou `key:value,...`."
+  },
+  "resources.cache.manifest.maxSize": {
+    "source": "Maximum number of cached manifests.",
+    "translation": "Quantidade máxima de manifestos em cache."
+  },
+  "resources.cache.manifest.failureTtl": {
+    "source": "How long a failed manifest fetch is remembered (seconds; 0 disables). Without this, an addon whose manifest has never succeeded is re-fetched on every request and costs a full manifest timeout each time. A successful fetch clears the entry immediately, and saving a configuration always re-checks.",
+    "translation": "Tempo durante o qual uma falha na requisição de manifesto é lembrada (segundos; 0 desativa). Sem isso, um addon cujo manifesto nunca foi consultado com sucesso é consultado novamente a cada requisição, consumindo todo o tempo limite de manifesto. Uma consulta bem-sucedida limpa a entrada imediatamente, e salvar uma configuração sempre executa nova verificação."
+  },
+  "resources.cache.subtitle.ttl": {
+    "source": "Per-key cache TTL for subtitle responses (seconds; -1 disables).",
+    "translation": "TTL do cache por chave para respostas de legendas (segundos; -1 desativa)."
+  },
+  "resources.cache.subtitle.maxSize": {
+    "source": "Maximum number of cached subtitle responses.",
+    "translation": "Quantidade máxima de respostas de legendas em cache."
+  },
+  "resources.cache.stream.ttl": {
+    "source": "Per-key cache TTL for stream responses (seconds; -1 disables, the default).",
+    "translation": "TTL do cache por chave para respostas de streams (segundos; -1 desativa, que é o padrão)."
+  },
+  "resources.cache.stream.maxSize": {
+    "source": "Maximum number of cached stream responses.",
+    "translation": "Quantidade máxima de respostas de streams em cache."
+  },
+  "resources.cache.pipeline.ttl": {
+    "source": "TTL for the full-pipeline result cache (seconds). Caches the final processed response (streams, statistics and errors) for a whole request, keyed per user. Unlike the per-addon stream cache, this returns the previous response verbatim, including any partial errors, and does not re-fetch or retry failed addons within the TTL. Set to 0 to disable.",
+    "translation": "TTL do cache de resultados de todo o pipeline (segundos). Armazena a resposta final processada (streams, estatísticas e erros) de uma requisição completa, com chave por usuário. Diferentemente do cache de streams por addon, retorna a resposta anterior literalmente, incluindo eventuais erros parciais, e não consulta novamente nem repete tentativas de addons que falharam durante o TTL. Defina como 0 para desativar."
+  },
+  "resources.cache.pipeline.maxSize": {
+    "source": "Maximum number of cached pipeline results.",
+    "translation": "Quantidade máxima de resultados do pipeline em cache."
+  },
+  "resources.cache.catalog.ttl": {
+    "source": "Per-key cache TTL for catalog responses (seconds; -1 disables).",
+    "translation": "TTL do cache por chave para respostas de catálogo (segundos; -1 desativa)."
+  },
+  "resources.cache.catalog.maxSize": {
+    "source": "Maximum number of cached catalog responses.",
+    "translation": "Quantidade máxima de respostas de catálogo em cache."
+  },
+  "resources.cache.meta.ttl": {
+    "source": "Per-key cache TTL for meta responses (seconds; -1 disables).",
+    "translation": "TTL do cache por chave para respostas de metadados (segundos; -1 desativa)."
+  },
+  "resources.cache.meta.maxSize": {
+    "source": "Maximum number of cached meta responses.",
+    "translation": "Quantidade máxima de respostas de metadados em cache."
+  },
+  "resources.cache.addonCatalog.ttl": {
+    "source": "Per-key cache TTL for addon-catalog responses (seconds; -1 disables).",
+    "translation": "TTL do cache por chave para respostas de catálogo de addons (segundos; -1 desativa)."
+  },
+  "resources.cache.addonCatalog.maxSize": {
+    "source": "Maximum number of cached addon-catalog responses.",
+    "translation": "Quantidade máxima de respostas de catálogo de addons em cache."
+  },
+  "userLimits.maxAddons": {
+    "source": "Maximum number of addons a user configuration can install.",
+    "translation": "Quantidade máxima de addons que uma configuração de usuário pode instalar."
+  },
+  "userLimits.maxKeywordFilters": {
+    "source": "Maximum number of keyword filters per keyword filter group.",
+    "translation": "Quantidade máxima de filtros de palavras-chave por grupo de filtros de palavras-chave."
+  },
+  "userLimits.maxFormatterTemplateLength": {
+    "source": "Maximum length (characters) of a single formatter template string. Enforced during config validation.",
+    "translation": "Comprimento máximo (em caracteres) de uma string de modelo de formatador. Aplicado durante a validação da configuração."
+  },
+  "userLimits.maxFailoverAttempts": {
+    "source": "Maximum total failover attempts (after de-duplication) a user can configure.",
+    "translation": "Quantidade máxima total de tentativas de failover (após remover duplicatas) que um usuário pode configurar."
+  },
+  "userLimits.maxParallelAttempts": {
+    "source": "Maximum concurrent failover attempts a user can configure. Caps load on upstream providers.",
+    "translation": "Quantidade máxima de tentativas de failover simultâneas que um usuário pode configurar. Limita a carga nos provedores de origem."
+  },
+  "userLimits.maxGroups": {
+    "source": "Maximum number of stream groups in a user configuration.",
+    "translation": "Quantidade máxima de grupos de streams em uma configuração de usuário."
+  },
+  "userLimits.maxMergedCatalogSources": {
+    "source": "Maximum source catalogs in a single merged catalog.",
+    "translation": "Quantidade máxima de catálogos de origem em um único catálogo mesclado."
+  },
+  "userLimits.maxBackgroundPings": {
+    "source": "Maximum streams pinged in a background preload/precache operation.",
+    "translation": "Quantidade máxima de streams verificados em uma operação de pré-carregamento ou pré-cache em segundo plano."
+  },
+  "userLimits.timeouts.minTimeout": {
+    "source": "Lower bound (milliseconds) for any user-configurable HTTP timeout.",
+    "translation": "Limite inferior (milissegundos) de qualquer tempo limite HTTP configurável pelo usuário."
+  },
+  "userLimits.timeouts.maxTimeout": {
+    "source": "Upper bound (milliseconds) for any user-configurable HTTP timeout.",
+    "translation": "Limite superior (milissegundos) de qualquer tempo limite HTTP configurável pelo usuário."
+  },
+  "userLimits.regex.access": {
+    "source": "Who can use regex filters: \"none\", \"trusted\" (only trusted UUIDs), or \"all\".",
+    "translation": "Quem pode usar filtros regex: \"none\", \"trusted\" (somente UUIDs confiáveis) ou \"all\"."
+  },
+  "userLimits.regex.patterns": {
+    "source": "Regex patterns whitelisted for non-trusted users.",
+    "translation": "Padrões regex incluídos na lista de permissões para usuários não confiáveis."
+  },
+  "userLimits.regex.patternsUrls": {
+    "source": "URLs from which to fetch additional whitelisted regex patterns periodically.",
+    "translation": "URLs das quais são consultados periodicamente padrões regex adicionais para a lista de permissões."
+  },
+  "userLimits.regex.patternsDescription": {
+    "source": "Free-form description shown alongside the whitelisted regex patterns.",
+    "translation": "Descrição de texto livre exibida ao lado dos padrões regex da lista de permissões."
+  },
+  "userLimits.sel.access": {
+    "source": "\"all\" = anyone can sync from any URL; \"trusted\" = non-trusted users limited to whitelisted SEL URLs.",
+    "translation": "\"all\" = qualquer pessoa pode sincronizar de qualquer URL; \"trusted\" = usuários não confiáveis ficam limitados às URLs SEL incluídas na lista de permissões."
+  },
+  "userLimits.sel.urls": {
+    "source": "Stream Expression Language sync URLs that non-trusted users may use.",
+    "translation": "URLs de sincronização da Stream Expression Language que usuários não confiáveis podem utilizar."
+  },
+  "userLimits.sel.maxExpressions": {
+    "source": "Maximum total stream expressions across all filter types.",
+    "translation": "Quantidade máxima total de expressões de stream em todos os tipos de filtros."
+  },
+  "userLimits.sel.maxExpressionCharacters": {
+    "source": "Maximum total character count across all stream expressions.",
+    "translation": "Quantidade máxima total de caracteres em todas as expressões de stream."
+  },
+  "userLimits.sel.maxExpressionLength": {
+    "source": "Maximum length (characters) of a single stream expression. Enforced during config validation.",
+    "translation": "Comprimento máximo (em caracteres) de uma expressão de stream individual. Aplicado durante a validação da configuração."
+  },
+  "userLimits.variants.access": {
+    "source": "Who may define config variants. \"all\" = everyone, \"trusted\" = trusted users only, \"none\" = the feature is disabled.",
+    "translation": "Quem pode definir variantes de configuração. \"all\" = todos, \"trusted\" = apenas usuários confiáveis, \"none\" = o recurso está desativado."
+  },
+  "userLimits.variants.max": {
+    "source": "Maximum number of config variants a configuration may define. Saving checks each one on its own, and every request checks the conditions of those that activate themselves, so both cost more as this grows.",
+    "translation": "Quantidade máxima de variantes que uma configuração pode definir. Ao salvar, cada uma é verificada separadamente e, a cada requisição, as condições das variantes que se ativam automaticamente são verificadas; ambas as operações ficam mais custosas à medida que esse número aumenta."
+  },
+  "userLimits.variants.maxWork": {
+    "source": "How much work the variants applied to one request may do. Each instruction costs one, plus one for every config entry it looks through and every value it writes, so long scripts, large lists and \"use variant\" chains are all covered. Anything past it is skipped.",
+    "translation": "Quantidade de trabalho que as variantes aplicadas a uma requisição podem realizar. Cada instrução custa uma unidade, mais uma para cada entrada de configuração que examina e cada valor que grava, abrangendo scripts longos, listas grandes e cadeias de \"use variant\". Tudo que ultrapassa esse limite é ignorado."
+  },
+  "userLimits.healthChecks.access": {
+    "source": "Who may define health checks, the URLs polled to decide whether a service is up. \"all\" = everyone, \"trusted\" = trusted users only, \"none\" = the feature is disabled.",
+    "translation": "Quem pode definir verificações de integridade, ou seja, as URLs consultadas para determinar se um serviço está ativo. \"all\" = todos, \"trusted\" = apenas usuários confiáveis, \"none\" = o recurso está desativado."
+  },
+  "userLimits.healthChecks.max": {
+    "source": "Maximum number of health checks a user may define.",
+    "translation": "Quantidade máxima de verificações de integridade que um usuário pode definir."
+  },
+  "userLimits.healthChecks.minTtl": {
+    "source": "Shortest interval a health check result may be reused for. A user asking for less is raised to this (accepts e.g. \"5m\", \"1h\").",
+    "translation": "Menor intervalo durante o qual o resultado de uma verificação de integridade pode ser reutilizado. Se um usuário solicitar um intervalo menor, ele será elevado a este valor (aceita, por exemplo, \"5m\", \"1h\")."
+  },
+  "userLimits.healthChecks.maxTimeout": {
+    "source": "Longest a health check may wait for a response. The first request needing a fresh result waits this long at worst.",
+    "translation": "Tempo máximo que uma verificação de integridade pode esperar por uma resposta. Na pior hipótese, a primeira requisição que precisar de um resultado recente aguardará esse tempo."
+  },
+  "userLimits.healthChecks.maxBytes": {
+    "source": "How much of a health check response is read before giving up on it.",
+    "translation": "Quantidade máxima de dados lidos de uma resposta de verificação de integridade antes de desistir dela."
+  },
+  "userLimits.sync.refreshInterval": {
+    "source": "How often whitelisted regex/SEL sync URLs are refreshed (accepts e.g. \"5m\", \"1h\"). Also how long a URL only one user is allowed to use is cached for.",
+    "translation": "Frequência de atualização das URLs de sincronização regex/SEL incluídas na lista de permissões (aceita, por exemplo, \"5m\", \"1h\"). Também define por quanto tempo uma URL que apenas um usuário pode acessar permanece em cache."
+  },
+  "userLimits.disabled.addons": {
+    "source": "Map of disabled addon IDs to a reason. Env-supplied form: comma-separated \"addon:reason\" entries.",
+    "translation": "Mapa de IDs de addons desabilitados com seus respectivos motivos. Formato fornecido pela variável de ambiente: entradas \"addon:reason\" separadas por vírgulas."
+  },
+  "userLimits.disabled.removedAddons": {
+    "source": "Map of removed addon IDs (hidden from marketplace; errors on save) to a reason. Env-supplied form: comma-separated \"addon:reason\" entries.",
+    "translation": "Mapa de IDs de addons removidos (ocultos na loja de addons e com erro ao salvar) com seus respectivos motivos. Formato fornecido pela variável de ambiente: entradas \"addon:reason\" separadas por vírgulas."
+  },
+  "userLimits.disabled.services": {
+    "source": "Map of disabled service IDs to a reason, which the configure page shows beside the service. Env-supplied form: comma-separated \"service:reason\" entries.",
+    "translation": "Mapa de IDs de serviços desabilitados com seus respectivos motivos, que a página de configuração exibe ao lado do serviço. Formato fornecido pela variável de ambiente: entradas \"service:reason\" separadas por vírgulas."
+  },
+  "userLimits.disabled.hosts": {
+    "source": "Map of disabled hostnames to a reason. Env-supplied form: comma-separated \"host:reason\" entries.",
+    "translation": "Mapa de nomes de hosts desabilitados com seus respectivos motivos. Formato fornecido pela variável de ambiente: entradas \"host:reason\" separadas por vírgulas."
+  },
+  "userLimits.disabled.streamTypes": {
+    "source": "Stream types that should never be returned to clients (e.g. p2p, http, live).",
+    "translation": "Tipos de stream que nunca devem ser retornados aos clientes (por exemplo, p2p, http, live)."
+  },
+  "userLimits.selfScraping.disabled": {
+    "source": "When true, addons cannot scrape the same AIOStreams instance.",
+    "translation": "Quando verdadeiro, os addons não podem coletar dados da mesma instância do AIOStreams."
+  },
+  "userLimits.trusted.uuids": {
+    "source": "Comma-separated list of trusted user UUIDs. Trusted users may use regex filters and bypass certain access policies.",
+    "translation": "Lista de UUIDs de usuários confiáveis separada por vírgulas. Usuários confiáveis podem utilizar filtros regex e ignorar determinadas políticas de acesso."
+  },
+  "recursion.thresholdLimit": {
+    "source": "Maximum number of requests to the same URL within the threshold window before marking the chain as recursive.",
+    "translation": "Quantidade máxima de requisições à mesma URL dentro da janela do limite antes de marcar a cadeia como recursiva."
+  },
+  "recursion.thresholdWindow": {
+    "source": "Time window for the recursion threshold (seconds; accepts e.g. \"30s\", \"1m\").",
+    "translation": "Janela de tempo do limite de recursão (segundos; aceita, por exemplo, \"30s\", \"1m\")."
+  },
+  "tasks.pruning.interval": {
+    "source": "How often to run the inactive-user pruning task (accepts e.g. \"12h\", \"1d\").",
+    "translation": "Frequência de execução da tarefa de remoção de usuários inativos (aceita, por exemplo, \"12h\", \"1d\")."
+  },
+  "tasks.pruning.maxDays": {
+    "source": "Days of inactivity before a user is pruned. Use -1 to disable pruning entirely.",
+    "translation": "Dias de inatividade antes que um usuário seja removido. Use -1 para desativar completamente a remoção."
+  },
+  "analytics.enabled": {
+    "source": "When false, all request analytics collection is disabled — zero events are written.",
+    "translation": "Quando falso, toda a coleta de dados analíticos de requisições é desativada; nenhum evento é gravado."
+  },
+  "analytics.userAnalyticsEnabled": {
+    "source": "When enabled, the configure-page \"Stats\" tab is available to every authenticated user. Adds one event per addon per stream request.",
+    "translation": "Quando habilitado, a aba \"Stats\" da página de configuração fica disponível para todos os usuários autenticados. Adiciona um evento por addon a cada requisição de streams."
+  },
+  "analytics.eventRetentionDays": {
+    "source": "How many days of raw per-request analytics events to keep before the rollup task prunes them. The per-user Stats tab is limited to this window.",
+    "translation": "Quantidade de dias de retenção dos eventos brutos de análise por requisição antes de serem removidos pela tarefa de agregação. A aba Stats de cada usuário fica limitada a esse período."
+  },
+  "analytics.dailyRetentionDays": {
+    "source": "How many days of aggregated daily analytics to keep.",
+    "translation": "Quantidade de dias de retenção dos dados analíticos diários agregados."
+  },
+  "appReports.accept": {
+    "source": "Which reports this server keeps, for its admins to read in the dashboard. **off**: none, and the apps offer no way to send one here. **users**: those its own users send from the apps. **public**: those too, and any another server passes on, for a developer's server.",
+    "translation": "Quais relatórios este servidor mantém para os administradores consultarem no painel. **off**: nenhum, e os aplicativos não oferecem opção de enviá-los para este servidor. **users**: os relatórios enviados pelos próprios usuários nos aplicativos. **public**: esses relatórios e quaisquer encaminhados por outros servidores, para o servidor de um desenvolvedor."
+  },
+  "appReports.forwardTo": {
+    "source": "Where a report goes when its sender also sends it to the developer: the address of an AIOStreams server that keeps reports from everyone. Passwords, tokens and configuration ids are taken out first. Leave it empty to offer no such choice; the developer's own server offers none either.",
+    "translation": "Destino do relatório quando seu remetente também o envia ao desenvolvedor: endereço de um servidor AIOStreams que mantém relatórios de todos. Senhas, tokens e IDs de configuração são removidos antes do envio. Deixe vazio para não oferecer essa opção; o servidor do próprio desenvolvedor também não a oferece."
+  },
+  "appReports.max": {
+    "source": "How many reports are kept at most; each new one past it deletes the oldest.",
+    "translation": "Quantidade máxima de relatórios mantidos; cada novo relatório acima do limite exclui o mais antigo."
+  },
+  "appReports.retention": {
+    "source": "How long reports are kept before they are deleted.",
+    "translation": "Tempo durante o qual os relatórios são mantidos antes de serem excluídos."
+  },
+  "arr.mountDir": {
+    "source": "Absolute path at which Sonarr/Radarr (and your media server) see the rclone mount of `/webdav`, e.g. `/mnt/aiostreams`. It is reported back through the SABnzbd API as the completed-download folder and used as the target of the symlinks the arr imports, so it must be the same absolute path in every container that reads the mount. Leave empty to keep the SABnzbd API metadata-only (grabs work, imports do not).",
+    "translation": "Caminho absoluto em que Sonarr/Radarr (e seu servidor de mídia) enxergam a montagem rclone de `/webdav`, por exemplo, `/mnt/aiostreams`. Esse caminho é informado pela API SABnzbd como pasta de downloads concluídos e usado como destino dos links simbólicos importados pelo arr, portanto precisa ser o mesmo caminho absoluto em todos os contêineres que leem essa montagem. Deixe vazio para manter a API SABnzbd limitada a metadados (a obtenção de releases funciona, a importação não)."
+  },
+  "arr.importMode": {
+    "source": "What the arr finds in the completed folder. `symlink` serves `.rclonelink` files that an rclone mount with `--links` turns into symlinks to the streamed file (Plex, Jellyfin and Emby all follow them). `strm` serves `.strm` files holding a stream URL, for Jellyfin and Emby without FUSE. `content` exposes the media bytes directly; the arr then copies the whole release through usenet on import.",
+    "translation": "O que o arr encontra na pasta de concluídos. `symlink` serve arquivos `.rclonelink` que uma montagem rclone com `--links` converte em links simbólicos para o arquivo transmitido (Plex, Jellyfin e Emby seguem esses links). `strm` serve arquivos `.strm` que contêm uma URL de stream, para Jellyfin e Emby sem FUSE. `content` expõe diretamente os bytes da mídia; o arr então copia toda a release via Usenet na importação."
+  },
+  "arr.instances": {
+    "source": "JSON array of `{ \"id\", \"name\", \"type\": \"sonarr\"|\"radarr\", \"url\", \"apiKey\", \"enabled\", \"categories\" }` objects. `categories` limits the instance to those download-client categories; omit for any. Every listed category is advertised through the SABnzbd API and gets a folder under `completed/`, so spell it exactly as the arr’s download client does.",
+    "translation": "Array JSON de objetos no formato `{ \"id\", \"name\", \"type\": \"sonarr\"|\"radarr\", \"url\", \"apiKey\", \"enabled\", \"categories\" }`. `categories` limita a instância às categorias do cliente de download indicadas; omita para aceitar qualquer categoria. Cada categoria listada é anunciada pela API SABnzbd e recebe uma pasta em `completed/`, então escreva seu nome exatamente como no cliente de download do arr."
+  },
+  "arr.searchAfterRepair": {
+    "source": "After marking a dead release failed, ask the arr to search for a replacement. Turn this on if you have the arr’s own \"Redownload Failed\" setting off but still want dead releases replaced, or if you grab interactively — the arr does not automatically redownload those. With \"Redownload Failed\" on, the arr already searches and this would be a second, identical search.",
+    "translation": "Após marcar uma release indisponível como falha, solicita ao arr que pesquise uma alternativa. Ative se a configuração \"Redownload Failed\" do próprio arr estiver desativada, mas você ainda quiser substituir releases indisponíveis, ou se obtiver releases interativamente, pois o arr não baixa essas novamente de forma automática. Com \"Redownload Failed\" ativado, o arr já realiza a pesquisa e esta opção faria uma segunda pesquisa idêntica."
+  },
+  "arr.autoRepair": {
+    "source": "Act on a dead release: remove the file record the import produced and mark the grab failed, so the arr blocklists it and looks again. Off still marks entries failed and shows them in the library, but leaves your arr untouched — useful to watch what this would do before letting it, or if you would rather handle replacements yourself. The library entry’s \"Retry repair\" button works either way.",
+    "translation": "Age sobre uma release indisponível: remove o registro de arquivo produzido pela importação e marca a obtenção como falha, para que o arr a bloqueie e pesquise novamente. Desativado, ainda marca as entradas como falhas e as exibe na biblioteca, mas deixa o arr intacto; útil para observar o comportamento antes de permiti-lo ou se preferir gerenciar as substituições por conta própria. O botão \"Retry repair\" da entrada na biblioteca funciona em ambos os casos."
+  },
+  "arr.maxRepairsPerItem": {
+    "source": "How many dead releases to replace for the same episode or movie before giving up on it. Every replacement is a fresh grab, so a title whose releases all come from one dead poster would otherwise churn indefinitely and burn indexer grabs. At the limit the release is blocklisted without another search and the item is unmonitored, so the arr stops re-grabbing it. Counting resets once something imports and stays healthy. 0 disables the limit.",
+    "translation": "Quantidade de releases indisponíveis a substituir para o mesmo episódio ou filme antes de desistir. Cada substituição é uma nova obtenção, então um título cujas releases vieram todas de um mesmo publicador indisponível entraria em um ciclo infinito e desperdiçaria obtenções do indexador. Ao atingir o limite, a release é bloqueada sem outra pesquisa e o monitoramento do item é desativado para que o arr pare de obtê-lo novamente. A contagem é zerada quando algo é importado e permanece íntegro. 0 desativa o limite."
+  },
+  "arr.queueCleanup.enabled": {
+    "source": "Watch the queues of your configured Sonarr/Radarr instances for downloads of ours they could not import, and act on the reason they gave: replace a bad release, nudge an import through, or clear a stale entry. Without this, a failed import sits in the arr’s queue until someone notices. Only items AIOStreams handed over are ever touched.",
+    "translation": "Monitora as filas das instâncias Sonarr/Radarr configuradas em busca de downloads nossos que elas não conseguiram importar e age de acordo com o motivo informado: substitui uma release ruim, impulsiona uma importação ou limpa uma entrada obsoleta. Sem isso, uma importação com falha permanece na fila do arr até alguém perceber. Somente itens encaminhados pelo AIOStreams são afetados."
+  },
+  "arr.queueCleanup.graceMinutes": {
+    "source": "How long an item must stay stuck before anything is done to it, so a warning the arr clears on its own is left alone. Stale entries for downloads that are already imported skip the wait.",
+    "translation": "Tempo que um item precisa permanecer travado antes de qualquer ação, para deixar em paz avisos que o próprio arr resolve. Entradas obsoletas de downloads já importados ignoram essa espera."
+  },
+  "arr.queueCleanup.rules": {
+    "source": "JSON array of `{ \"id\", \"enabled\", \"action\" }`, where `action` is `remove`, `blocklist`, `blocklist_search` or `import`. Omitted rules keep their shipped defaults.",
+    "translation": "Array JSON de `{ \"id\", \"enabled\", \"action\" }`, em que `action` é `remove`, `blocklist`, `blocklist_search` ou `import`. Regras omitidas mantêm os valores padrão distribuídos."
+  },
+  "community.formatters": {
+    "source": "Whether users can share formatters with everyone on this instance. **off** hides the feature, **open** publishes submissions immediately, **approval** holds them until an admin approves them in the dashboard. Names, descriptions and tags are free text shown to everyone, so approval is the safe default.",
+    "translation": "Define se os usuários podem compartilhar formatadores com todos nesta instância. **off** oculta o recurso, **open** publica os envios imediatamente, **approval** os retém até que um administrador os aprove no painel. Nomes, descrições e tags são textos livres exibidos a todos, portanto a aprovação é o padrão seguro."
+  },
+  "community.templates": {
+    "source": "Whether users can share configuration templates with everyone on this instance. **off** hides the feature, **open** publishes submissions immediately, **approval** holds them until an admin reviews them in the dashboard. Templates can point addons at arbitrary hosts, so approval is the safe default.",
+    "translation": "Define se os usuários podem compartilhar modelos de configuração com todos nesta instância. **off** oculta o recurso, **open** publica os envios imediatamente, **approval** os retém até que um administrador os revise no painel. Modelos podem apontar addons para hosts arbitrários, portanto a aprovação é o padrão seguro."
+  },
+  "community.minAccountAge": {
+    "source": "How old a configuration must be before it can submit or like community items. Raises the cost of creating throwaway configurations to skew likes.",
+    "translation": "Idade mínima de uma configuração antes que ela possa enviar ou curtir itens da comunidade. Aumenta o custo de criar configurações descartáveis para distorcer as curtidas."
+  },
+  "community.maxSubmissionsPerDay": {
+    "source": "How many community items (new or updated) one configuration may submit within 24 hours. 0 blocks submissions entirely while keeping the browser available.",
+    "translation": "Quantidade de itens da comunidade (novos ou atualizados) que uma configuração pode enviar em 24 horas. 0 bloqueia completamente os envios, mantendo o navegador disponível."
+  },
+  "community.remoteSources": {
+    "source": "Other AIOStreams instances whose approved community items are shown here read-only. Give the instance URL or its `/community/export.json` directly. Items from remote sources cannot be liked.",
+    "translation": "Outras instâncias AIOStreams cujos itens aprovados da comunidade são exibidos aqui somente para leitura. Informe a URL da instância ou diretamente seu `/community/export.json`. Itens de origens remotas não podem receber curtidas."
+  },
+  "community.remoteRefreshInterval": {
+    "source": "How often remote community sources are re-fetched. Set to 0 to disable automatic refresh.",
+    "translation": "Frequência de nova consulta às origens remotas da comunidade. Defina como 0 para desativar a atualização automática."
+  },
+  "community.publicExport": {
+    "source": "Serve this instance's approved community items at `/community/export.json` so other instances can list them as a remote source.",
+    "translation": "Disponibiliza os itens aprovados da comunidade desta instância em `/community/export.json`, para que outras instâncias possam listá-los como origem remota."
+  },
+  "discord.enabled": {
+    "source": "When on, the player login screen offers \"Sign in with Discord\". Members of the guild below holding an allowed role get a login-only profile inheriting this configuration.",
+    "translation": "Quando ativado, a tela de autenticação do player oferece \"Entrar com Discord\". Membros do servidor Discord indicado abaixo que possuem um cargo permitido recebem um perfil exclusivo de autenticação que herda esta configuração."
+  },
+  "discord.clientId": {
+    "source": "Application client ID from discord.com/developers/applications.",
+    "translation": "ID de cliente do aplicativo obtido em discord.com/developers/applications."
+  },
+  "discord.clientSecret": {
+    "source": "Stored encrypted with the instance key; managed by the Discord settings editor.",
+    "translation": "Armazenado criptografado com a chave da instância; gerenciado pelo editor de configurações do Discord."
+  },
+  "discord.guildId": {
+    "source": "The ONLY Discord server whose members may sign in. Members of other guilds are refused regardless of roles.",
+    "translation": "O ÚNICO servidor Discord cujos membros podem entrar. Membros de outros servidores são recusados independentemente dos cargos."
+  },
+  "discord.allowedRoleIds": {
+    "source": "Comma-separated Discord role IDs; holding any of them grants access. Leave empty to allow every member of the guild.",
+    "translation": "IDs de cargos do Discord separados por vírgulas; possuir qualquer um deles concede acesso. Deixe vazio para permitir todos os membros do servidor."
+  },
+  "discord.maxAccounts": {
+    "source": "Hard cap of Discord-linked profiles (0 = unlimited). Sign-in is refused once the cap is reached.",
+    "translation": "Limite rígido de perfis vinculados ao Discord (0 = ilimitado). A autenticação é recusada ao atingir o limite."
+  },
+  "engine.path": {
+    "source": "The program that streams torrents and usenet releases. Leave it as **aiostreams-engine** to use the one on the PATH, which the Docker image includes.",
+    "translation": "O programa que transmite torrents e releases Usenet. Deixe como **aiostreams-engine** para usar aquele disponível no PATH, incluído na imagem Docker."
+  },
+  "jellyfin.maintenance": {
+    "source": "Temporarily restrict access to the source owner and administrators.",
+    "translation": "Restringe temporariamente o acesso ao proprietário da fonte e aos administradores."
+  },
+  "jellyfin.deniedViewers": {
+    "source": "Blocked accounts and individual profiles.",
+    "translation": "Contas e perfis individuais bloqueados."
+  },
+  "jellyfin.catalogHook": {
+    "source": "Encrypted Discord webhook for catalog updates.",
+    "translation": "Webhook Discord criptografado para atualizações de catálogo."
+  },
+  "jellyfin.episodeCheckMinutes": {
+    "source": "Minutes between personal episode checks. Zero pauses monitoring.",
+    "translation": "Minutos entre verificações pessoais de episódios. Zero pausa o monitoramento."
+  },
+  "jellyfin.notifyCatalogs": {
+    "source": "Notify Discord of new titles and episodes.",
+    "translation": "Notifica o Discord sobre novos títulos e episódios."
+  },
+  "jellyfin.enabled": {
+    "source": "Presents every configuration as a Jellyfin-compatible server at /jellyfin, for the AIOStreams web and desktop app and for Jellyfin apps. Apps sign in with the configuration UUID or alias and its password, or approve a Quick Connect code from the configuration page.",
+    "translation": "Apresenta cada configuração como um servidor compatível com Jellyfin em /jellyfin, para os aplicativos web e Desktop do AIOStreams e os aplicativos Jellyfin. Os aplicativos entram com o UUID ou alias da configuração e sua senha, ou aprovam um código de Quick Connect pela página de configuração."
+  },
+  "jellyfin.version": {
+    "source": "Version returned by /System/Info. Clients parse it as numbers, so keep the dotted numeric form; lower it (for example 10.11.9) only if a client misbehaves with the current release.",
+    "translation": "Versão retornada por /System/Info. Os clientes a interpretam como números, então mantenha o formato numérico com pontos; reduza-a (por exemplo, 10.11.9) somente se algum cliente apresentar comportamento incorreto com a release atual."
+  },
+  "jellyfin.imageDelivery": {
+    "source": "**redirect** answers artwork requests with a 302 to the image URL so no image bytes pass through this server; **relay** fetches and pipes every image; **never-relay** redirects even the clients that need a relay. Infuse does not follow image redirects, so it receives a relay under **redirect** and blank artwork under **never-relay**.",
+    "translation": "**redirect** responde às requisições de arte com um 302 para a URL da imagem, de modo que nenhum byte da imagem passe por este servidor; **relay** consulta e transmite todas as imagens; **never-relay** redireciona até mesmo clientes que precisam da retransmissão. O Infuse não segue redirecionamentos de imagens, portanto recebe uma retransmissão com **redirect** e imagens em branco com **never-relay**."
+  },
+  "jellyfin.imageMaxRelayBytes": {
+    "source": "Images bigger than this are redirected to instead of being piped through the server. Relayed artwork is already asked for at display size, so anything above this is an image that ignored that.",
+    "translation": "Imagens maiores que este limite são redirecionadas em vez de transmitidas pelo servidor. A arte retransmitida já é solicitada no tamanho de exibição, então qualquer imagem acima desse valor ignorou a solicitação."
+  },
+  "jellyfin.imageRelayConcurrency": {
+    "source": "How many images this server pipes at once. A cold home screen asks for every poster at the same time, and each relay in flight holds a connection open; requests over the limit are redirected instead of queued.",
+    "translation": "Quantidade de imagens que este servidor transmite simultaneamente. Uma tela inicial com cache frio solicita todos os pôsteres de uma só vez e cada retransmissão em andamento mantém uma conexão aberta; requisições acima do limite são redirecionadas em vez de entrar na fila."
+  },
+  "jellyfin.maxCatalogItems": {
+    "source": "How deep a Jellyfin client may page into one catalog. Library crawlers (Infuse sync, Kodi) walk every library to this cap, and each addon page of 20 items is one upstream request, so 250 costs at most ~13 requests per library and keeps a whole configuration inside the catalog cache. 0 disables the cap.",
+    "translation": "Quantidade de itens até onde um cliente Jellyfin pode paginar um catálogo. Varredores de bibliotecas (sincronização Infuse, Kodi) percorrem cada biblioteca até esse limite e cada página de addon de 20 itens representa uma requisição ao provedor de origem, então 250 custa no máximo cerca de 13 requisições por biblioteca e mantém uma configuração inteira no cache de catálogo. 0 desativa o limite."
+  },
+  "jellyfin.maxLibraries": {
+    "source": "How many of a configuration's catalogs appear as Jellyfin libraries, in the configuration's own catalog order. Catalogs past the limit are not shown as libraries. Never more than 500, which 0 also means.",
+    "translation": "Quantidade de catálogos de uma configuração que aparecem como bibliotecas Jellyfin, na ordem dos catálogos da própria configuração. Catálogos acima do limite não são exibidos como bibliotecas. Nunca mais de 500, valor que 0 também representa."
+  },
+  "jellyfin.startupSources": {
+    "source": "Total distinct sources including the first on a fresh automatic Play action. Set to 1 to disable alternate starts.",
+    "translation": "Quantidade total de fontes distintas, incluindo a primeira, em uma nova ação automática de Reproduzir. Defina como 1 para desativar tentativas de início em fontes alternativas."
+  },
+  "jellyfin.searchConcurrency": {
+    "source": "Maximum catalogs per search, also subject to the shared catalog concurrency limit.",
+    "translation": "Quantidade máxima de catálogos por pesquisa, também sujeita ao limite compartilhado de simultaneidade de catálogos."
+  },
+  "jellyfin.catalogConcurrency": {
+    "source": "How many catalog requests one configuration's media server sends to its addons at once. Most Jellyfin apps load every library's latest row together when the home screen opens; the rest wait their turn.",
+    "translation": "Quantidade de requisições de catálogo que o servidor de mídia de uma configuração envia simultaneamente aos seus addons. A maioria dos aplicativos Jellyfin carrega ao mesmo tempo a fileira de novidades de todas as bibliotecas ao abrir a tela inicial; as demais requisições aguardam sua vez."
+  },
+  "jellyfin.upcomingDays": {
+    "source": "How far ahead the Upcoming row looks for the next episode of each show you follow.",
+    "translation": "Até quanto tempo no futuro a fileira Em breve procura pelo próximo episódio de cada série que você acompanha."
+  },
+  "jellyfin.maxVersions": {
+    "source": "Upper bound on how many streams an item offers as versions in Jellyfin apps. Configurations can pick a lower number. Neither applies to the AIOStreams app, which has its own limit below.",
+    "translation": "Limite superior de quantos streams um item oferece como versões nos aplicativos Jellyfin. As configurações podem escolher um número menor. Nenhum desses limites se aplica ao aplicativo AIOStreams, que tem seu próprio limite abaixo."
+  },
+  "jellyfin.maxAppVersions": {
+    "source": "How many versions the AIOStreams app lists for a title, whatever Max versions per item is set to. Those past that limit are kept only for a few minutes, so they cost far less, but each one still adds to the search and to the reply. Configurations limit their results with Result Limits.",
+    "translation": "Quantidade de versões que o aplicativo AIOStreams lista para um título, independentemente do valor definido em Max versions per item. As que ultrapassam esse limite são mantidas por apenas alguns minutos, então são muito menos custosas, mas cada uma ainda aumenta a pesquisa e a resposta. As configurações limitam seus resultados por meio de Result Limits."
+  }
+}
