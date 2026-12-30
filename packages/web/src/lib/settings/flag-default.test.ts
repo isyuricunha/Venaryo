@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   profileOptIn,
+  profileFlag,
   syncedFlag,
   syncPreferences,
   type Layer,
@@ -348,4 +349,103 @@ test('a GET completing after logout cannot republish settings or send a pending 
     leave();
     mem.restore();
   }
+});
+
+test('default-on reviews wait for hydration, preserve opt-out and never inherit across profiles', async () => {
+  const mem = temporaryStorage();
+  const feature = profileFlag('fixtureReviewDefaultOn', true);
+  const reply = deferred<Prefs>();
+  const conn = connection('https://review-default.example', reply.promise);
+  const leave = syncPreferences(conn.client, 'a');
+  try {
+    assert.equal(feature.read(), false, 'do not translate before hydration');
+    reply.resolve({ CustomPrefs: { saved: '1' } });
+    await settle();
+    assert.equal(feature.read(), true);
+    feature.write(false);
+    assert.equal(feature.read(), false);
+    assert.equal(
+      (await conn.posted.promise).CustomPrefs.fixtureReviewDefaultOn,
+      '0'
+    );
+    assert.deepEqual(
+      JSON.parse(
+        mem.values.get(
+          'venaryo-profile-opt-ins:' + JSON.stringify([conn.client.base, 'a'])
+        )!
+      ),
+      { fixtureReviewDefaultOn: '0' }
+    );
+    leave();
+
+    const first = connection(
+      conn.client.base,
+      Promise.resolve({
+        CustomPrefs: { saved: '1', fixtureReviewDefaultOn: '0' },
+      })
+    );
+    const leaveFirst = syncPreferences(first.client, 'a');
+    try {
+      await settle();
+      assert.equal(feature.read(), false);
+      assert.equal(first.posts.length, 0);
+      feature.write(true);
+      assert.equal(feature.read(), true);
+      assert.equal(
+        (await first.posted.promise).CustomPrefs.fixtureReviewDefaultOn,
+        '1'
+      );
+    } finally {
+      leaveFirst();
+    }
+
+    const b = connection(
+      conn.client.base,
+      Promise.resolve({
+        CustomPrefs: { saved: '1' },
+      })
+    );
+    const leaveB = syncPreferences(b.client, 'b');
+    try {
+      assert.equal(feature.read(), false);
+      await settle();
+      assert.equal(feature.read(), true);
+      assert.equal(b.posts.length, 0);
+    } finally {
+      leaveB();
+    }
+
+    const sameIdElsewhere = connection(
+      'https://another-review.example',
+      Promise.resolve({
+        CustomPrefs: { saved: '1', fixtureReviewDefaultOn: '0' },
+      })
+    );
+    const leaveElsewhere = syncPreferences(sameIdElsewhere.client, 'a');
+    try {
+      assert.equal(feature.read(), false);
+      await settle();
+      assert.equal(feature.read(), false);
+      assert.equal(sameIdElsewhere.posts.length, 0);
+    } finally {
+      leaveElsewhere();
+    }
+    assert.equal(feature.read(), false);
+  } finally {
+    leave();
+    mem.restore();
+  }
+});
+
+test('default-on review settings remain explicit and are not server-wide controls', () => {
+  const feature = profileFlag(key, true);
+  const layer = fixture(undefined, '0');
+  assert.equal(feature.read(layer), true);
+  feature.write(false, layer);
+  assert.equal(layer.own()[key], '0');
+  assert.equal(feature.read(layer), false);
+  const everyone = { ...fixture(), everyone: true };
+  assert.equal(feature.read(everyone), false);
+  feature.write(true, everyone);
+  assert.deepEqual(everyone.own(), {});
 });

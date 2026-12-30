@@ -12,7 +12,7 @@ import {
   group,
   local,
   record,
-  profileOptIn,
+  profileFlag,
   synced,
   syncedChoice,
   syncedColor,
@@ -440,8 +440,8 @@ export const settings = {
         return lines.length ? lines.join(',') : 'none';
       }
     ),
-    reviews: profileOptIn('titleReviews'),
-    translateReviews: profileOptIn('translateReviews'),
+    reviews: profileFlag('titleReviews', true),
+    translateReviews: profileFlag('translateReviews', true),
     mergeNextUp: syncedFlag('mergeNextUp'),
     combineSearch: syncedFlag('combineSearch', true, [], false),
     blurSpoilers: syncedFlag('blurSpoilers'),

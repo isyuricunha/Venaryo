@@ -216,8 +216,8 @@ function publish(next: Synced) {
       optInCacheKey(session.client.base, session.userId),
       Object.fromEntries(
         [...PROFILE_OPT_INS]
-          .filter((key) => next[key] === '1')
-          .map((key) => [key, '1'])
+          .filter((key) => ['0', '1', BUILT_IN].includes(next[key] ?? ''))
+          .map((key) => [key, next[key]])
       )
     );
   }
@@ -306,7 +306,9 @@ export function syncPreferences(
   // Never bootstrap an external-service opt-in from an unverified cache.
   const verified = storage.get<Synced>(optInCacheKey(client.base, userId));
   for (const key of PROFILE_OPT_INS) {
-    if (verified?.[key] === '1') current[key] = '1';
+    const value = verified?.[key];
+    if (value === '0' || value === '1' || value === BUILT_IN)
+      current[key] = value;
     else delete current[key];
   }
   target.document = applyEdits(current, edits);
@@ -476,17 +478,26 @@ export function synced<T>(
 }
 
 /** An explicit per-profile choice, never inherited from the server-wide defaults. */
-export function profileOptIn(key: string): Setting<boolean> {
+export function profileFlag(key: string, fallback = false): Setting<boolean> {
   SYNCED_KEYS.add(key);
   PROFILE_OPT_INS.add(key);
   return {
     kind: 'synced',
-    read: (layer = live) => !layer.everyone && layer.own()[key] === '1',
+    read(layer = live) {
+      if (layer.everyone) return false;
+      const value = layer.own()[key];
+      if (fallback && layer === live && !session?.hydrated) return false; // Never start an automatic external request before hydration.
+      return value === undefined ? fallback : value === '1';
+    },
     write(value, layer = live) {
-      if (!layer.everyone) layer.set(key, value ? '1' : undefined);
+      // An explicit opt-out must survive profile switches and default changes.
+      if (!layer.everyone)
+        layer.set(key, value ? '1' : fallback ? '0' : undefined);
     },
   };
 }
+
+export const profileOptIn = (key: string) => profileFlag(key);
 
 export const syncedFlag = (
   key: string,

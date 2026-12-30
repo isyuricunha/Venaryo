@@ -108,6 +108,37 @@ it('uses 450 code points, shares a complete short review and separates revisions
   expect(provider).toHaveBeenCalledTimes(4);
 });
 
+it('translates only unread text after expanding a long review, including after restarting the service', async () => {
+  const persisted = new Map<string, string>();
+  const cache = {
+    get: vi.fn(async (key: string) => persisted.get(key)),
+    set: vi.fn(async (key: string, value: string, _ttl: number) => {
+      persisted.set(key, value);
+    }),
+  };
+  const provider = vi.fn(async (s: string) => s.toUpperCase());
+  const text = 'public review '.repeat(500).trim();
+  const first = reviewTranslator(cache, provider);
+  const prefix = await first(text, opts);
+  expect(prefix.length).toBeLessThanOrEqual(450);
+  expect(prefix.endsWith(' ')).toBe(false);
+  expect(text[prefix.length]).toBe(' ');
+  expect(provider).toHaveBeenCalledTimes(1);
+  expect(provider.mock.calls[0]![0]).toBe(text.slice(0, prefix.length));
+  await vi.waitFor(() => expect(persisted.size).toBe(1));
+
+  const restarted = reviewTranslator(cache, provider);
+  const full = { ...opts, preview: false };
+  expect(await restarted(text, full)).toBe(text.toUpperCase());
+  const tail = provider.mock.calls.slice(1).map(([part]) => part);
+  expect(tail.join(' ').replaceAll(/\s+/g, ' ')).toBe(
+    text.slice(prefix.length).trim().replaceAll(/\s+/g, ' ')
+  );
+  expect(await restarted(text, full)).toBe(text.toUpperCase());
+  expect(await restarted(text, opts)).toBe(prefix);
+  expect(provider).toHaveBeenCalledTimes(tail.length + 1);
+});
+
 it('sanitizes provider errors, enforces a shared 429 cooldown, but serves cached results and permits later retry', async () => {
   vi.useFakeTimers();
   const cache = store(),

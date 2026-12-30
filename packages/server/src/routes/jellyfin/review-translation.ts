@@ -73,7 +73,16 @@ function previewOf(text: string) {
     if (count++ === 450) break;
     end += point.length;
   }
-  return text.slice(0, end);
+  const prefix = text.slice(0, end);
+  const boundary = /\s+\S*$/u.exec(prefix)?.index;
+  const cut =
+    end < text.length &&
+    !/\s/u.test(text[end]!) &&
+    boundary !== undefined &&
+    boundary >= 300
+      ? boundary
+      : end;
+  return text.slice(0, cut);
 }
 
 export function chunks(text: string) {
@@ -211,7 +220,13 @@ export function reviewTranslator(store: Store, provide: Provider = google) {
     });
   }
 
-  async function run(input: string, to: string, key: string, flight: Flight) {
+  async function run(
+    input: string,
+    to: string,
+    key: string,
+    flight: Flight,
+    prefix?: { input: string; key: string }
+  ) {
     const { signal } = flight.controller;
     const cached = await store.get(key).catch(() => undefined);
     signal.throwIfAborted();
@@ -223,11 +238,28 @@ export function reviewTranslator(store: Store, provide: Provider = google) {
       hot.set(key, cached);
       return cached;
     }
+    let output = '';
+    if (prefix) {
+      // An expanded review may already have a translated preview. Reuse it
+      // and submit only unread text, including after the process cache expires.
+      const translated =
+        hot.get(prefix.key) ??
+        (await store.get(prefix.key).catch(() => undefined));
+      signal.throwIfAborted();
+      if (
+        typeof translated === 'string' &&
+        translated.trim() &&
+        translated.length < MAX_RESULT
+      ) {
+        output = translated;
+        hot.set(prefix.key, translated);
+        input = input.slice(prefix.input.length);
+      }
+    }
     await acquire(signal);
     try {
       checkProvider(signal);
       charge(flight.owner);
-      let output = '';
       for (const part of chunks(input)) {
         checkProvider(signal);
         const body = part.trim();
@@ -277,13 +309,19 @@ export function reviewTranslator(store: Store, provide: Provider = google) {
     signal?.throwIfAborted();
     if (!text.length || (!preview && text.length > MAX_INPUT))
       throw new Unavailable();
-    const input = preview ? previewOf(text) : text;
-    const key = [
-      'v2',
-      revision,
-      language,
-      input.length < text.length ? 'short' : 'full',
-    ].join(':');
+    const prefixInput = previewOf(text);
+    const input = preview ? prefixInput : text;
+    // A new short-key version is required because the preview boundary can
+    // now move to a complete word. Existing full translations remain valid.
+    const prefixKey = ['v3', revision, language, 'short'].join(':');
+    const key =
+      input.length < text.length
+        ? prefixKey
+        : ['v2', revision, language, 'full'].join(':');
+    const prefix =
+      !preview && prefixInput.length < text.length
+        ? { input: prefixInput, key: prefixKey }
+        : undefined;
     const cached = hot.get(key);
     if (cached !== undefined) return cached;
     let existing = pending.get(key);
@@ -316,7 +354,7 @@ export function reviewTranslator(store: Store, provide: Provider = google) {
         notify(result);
       };
       // Do not free this slot until the underlying I/O settles, even on abort.
-      void run(input, language, key, flight).then(
+      void run(input, language, key, flight, prefix).then(
         (value) => finish({ text: value }),
         (error) => finish({ error })
       );

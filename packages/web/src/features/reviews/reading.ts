@@ -4,7 +4,15 @@ export function reviewPreview(text: string) {
   let end = 0;
   let length = 0;
   for (const point of text) {
-    if (length++ === 450) return { text: text.slice(0, end), clipped: true };
+    if (length++ === 450) {
+      const prefix = text.slice(0, end);
+      const boundary = /\s+\S*$/u.exec(prefix)?.index;
+      const cut =
+        !/\s/u.test(point) && boundary !== undefined && boundary >= 300
+          ? boundary
+          : end;
+      return { text: text.slice(0, cut), clipped: true };
+    }
     end += point.length;
   }
   return { text, clipped: false };

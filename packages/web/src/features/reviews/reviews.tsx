@@ -36,6 +36,9 @@ import { makeTranslationQueue, reviewPreview } from './reading';
 
 const path = '/Venaryo/Reviews';
 const windowSize = 8;
+// One bounded provider chunk can be translated once, even when only its
+// preview is visible. Very long reviews still defer their unread tail.
+const automaticFullLimit = 4000;
 type Queue = ReturnType<typeof makeTranslationQueue>;
 const action =
   'min-h-11 rounded-md px-1 text-sm font-medium text-brand-400 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:text-[--muted] aria-disabled:text-[--muted]';
@@ -128,7 +131,7 @@ function Body({
   const desired = manual ?? auto;
   const requestNow = desired && (manual === true || reading);
   const { kind, source, id, page } = request;
-  const queryKey = React.useMemo(
+  const baseKey = React.useMemo(
     () => [
       ...scope,
       'review-translation',
@@ -139,10 +142,20 @@ function Body({
       item.id,
       item.revision,
       language,
-      preview,
     ],
-    [scope, kind, source, id, page, item.id, item.revision, language, preview]
+    [scope, kind, source, id, page, item.id, item.revision, language]
   );
+  const fullKey = React.useMemo(() => [...baseKey, false], [baseKey]);
+  const previewKey = React.useMemo(() => [...baseKey, true], [baseKey]);
+  // If the short request is already running, let it finish on expansion.
+  // The server can then reuse the prefix rather than restarting it.
+  const previewBusy =
+    queryClient.getQueryState(previewKey)?.fetchStatus === 'fetching';
+  const serverPreview =
+    (preview || previewBusy) &&
+    item.text.length > automaticFullLimit &&
+    !queryClient.getQueryData<{ text: string }>(fullKey);
+  const queryKey = serverPreview ? previewKey : fullKey;
   const translation = useQuery<{ text: string }>({
     queryKey,
     enabled: (q) => requestNow && q.state.status !== 'error',
@@ -150,12 +163,14 @@ function Body({
     retryOnMount: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
-    staleTime: 60 * 60_000,
+    // The server verifies this exact immutable review revision and language.
+    // Opening or collapsing the same text never makes its translation stale.
+    staleTime: Infinity,
     queryFn: ({ signal }) =>
       queue(signal, () =>
         client.request<{ text: string }>('POST', path + '/Translation', {
           query: request,
-          body: { language, revision: item.revision, preview },
+          body: { language, revision: item.revision, preview: serverPreview },
           signal,
           connectivity: false,
         })
@@ -166,7 +181,16 @@ function Body({
   React.useEffect(() => {
     if (!requestNow) void queryClient.cancelQueries({ queryKey, exact: true });
   }, [requestNow, queryClient, queryKey]);
-  const translated = desired && translation.data?.text;
+  const translated =
+    desired && (preview || !serverPreview) && translation.data?.text;
+  const translatedPreview =
+    translated && preview && !serverPreview
+      ? reviewPreview(translated)
+      : undefined;
+  const shown = translatedPreview
+    ? translatedPreview.text
+    : translated || original;
+  const clipped = translatedPreview ? translatedPreview.clipped : preview;
   const busy = desired && translation.isFetching;
   const failed = desired && translation.isError && !translated;
   const delayed = useRetryDelay(translation.error, translation.errorUpdatedAt);
@@ -179,8 +203,8 @@ function Body({
         lang={translated ? language : undefined}
         className="select-text whitespace-pre-line text-sm leading-relaxed [overflow-wrap:anywhere] sm:text-base"
       >
-        {translated || original}
-        {preview ? '…' : ''}
+        {shown}
+        {clipped ? '…' : ''}
       </p>
       <div className="mt-1 flex flex-wrap items-center gap-x-4 text-xs text-[--muted]">
         <span role="status">
@@ -189,7 +213,7 @@ function Body({
             : busy
               ? t`Translating…`
               : translated
-                ? translated === original
+                ? shown === original
                   ? t`Translation matches the original.`
                   : t`Machine translation`
                 : null}
