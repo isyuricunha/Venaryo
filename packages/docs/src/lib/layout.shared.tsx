@@ -1,3 +1,4 @@
+import { localizedPath, text, type Locale } from './i18n';
 import type { BaseLayoutProps, LinkItemType } from 'fumadocs-ui/layouts/shared';
 
 export const gitConfig = {
@@ -6,17 +7,18 @@ export const gitConfig = {
   branch: 'Venaryo',
 };
 
-export function sidebarLinks(crossLink: LinkItemType): LinkItemType[] {
+export function sidebarLinks(crossLink: LinkItemType, locale: Locale = 'en'): LinkItemType[] {
   return [
     crossLink,
-    { type: 'main', text: 'Downloads', url: '/download' },
-    { type: 'main', text: 'Project credits', url: '/credits' },
+    { type: 'main', text: text(locale, 'Downloads', 'Downloads'), url: localizedPath('/download', locale) },
+    { type: 'main', text: text(locale, 'Project credits', 'Créditos do projeto'), url: localizedPath('/credits', locale) },
   ];
 }
 
-export function baseOptions(): BaseLayoutProps {
+export function baseOptions(locale: Locale = 'en'): BaseLayoutProps {
   return {
     nav: {
+      url: localizedPath('/', locale),
       title: (
         <>
           <svg
@@ -33,9 +35,9 @@ export function baseOptions(): BaseLayoutProps {
     },
     githubUrl: `https://github.com/${gitConfig.user}/${gitConfig.repo}`,
     links: [
-      { type: 'main', text: 'Guides', url: '/getting-started', active: 'none' },
-      { type: 'main', text: 'Downloads', url: '/download' },
-      { type: 'main', text: 'Releases', url: '/changelog' },
+      { type: 'main', text: text(locale, 'Guides', 'Guias'), url: localizedPath('/getting-started', locale), active: 'none' },
+      { type: 'main', text: text(locale, 'Downloads', 'Downloads'), url: localizedPath('/download', locale) },
+      { type: 'main', text: text(locale, 'Releases', 'Versões'), url: localizedPath('/changelog', locale) },
     ],
   };
 }

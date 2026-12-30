@@ -1,4 +1,5 @@
 'use client';
+import { text, type Locale } from '@/lib/i18n';
 import { useMemo, useState } from 'react';
 import {
   FaCheck,
@@ -22,9 +23,10 @@ export function LLMCopyButton({
   /**
    * A URL to fetch the raw Markdown/MDX content of page
    */
-  markdownUrl,
+  markdownUrl, locale = 'en',
 }: {
   markdownUrl: string;
+  locale?: Locale;
 }) {
   const [isLoading, setLoading] = useState(false);
   const [checked, onClick] = useCopyButton(async () => {
@@ -62,14 +64,14 @@ export function LLMCopyButton({
       onClick={onClick}
     >
       {checked ? <FaCheck /> : <FaCopy />}
-      Copy Markdown
+      {text(locale,'Copy Markdown','Copiar Markdown')}
     </button>
   );
 }
 
 export function ViewOptions({
   markdownUrl,
-  githubUrl,
+  githubUrl, locale = 'en',
 }: {
   /**
    * A URL to the raw Markdown/MDX content of page
@@ -80,15 +82,16 @@ export function ViewOptions({
    * Source file URL on GitHub
    */
   githubUrl: string;
+  locale?: Locale;
 }) {
   const items = useMemo(() => {
     const pageUrl =
       typeof window !== 'undefined' ? window.location.href : 'loading';
-    const q = `Read ${pageUrl}, I want to ask questions about it.`;
+    const q = text(locale,`Read ${pageUrl}, I want to ask questions about it.`,`Leia ${pageUrl}, quero fazer perguntas sobre essa página.`);
 
     return [
       {
-        title: 'Open in GitHub',
+        title: text(locale,'Open in GitHub','Abrir no GitHub'),
         href: githubUrl,
         icon: (
           <svg fill="currentColor" role="img" viewBox="0 0 24 24">
@@ -98,12 +101,12 @@ export function ViewOptions({
         ),
       },
       {
-        title: 'View as Markdown',
+        title: text(locale,'View as Markdown','Ver como Markdown'),
         href: markdownUrl,
         icon: <FaFileAlt />,
       },
       {
-        title: 'Open in Scira AI',
+        title: text(locale,'Open in Scira AI','Abrir no Scira AI'),
         href: `https://scira.ai/?${new URLSearchParams({
           q,
         })}`,
@@ -167,7 +170,7 @@ export function ViewOptions({
         ),
       },
       {
-        title: 'Open in ChatGPT',
+        title: text(locale,'Open in ChatGPT','Abrir no ChatGPT'),
         href: `https://chatgpt.com/?${new URLSearchParams({
           hints: 'search',
           q,
@@ -185,7 +188,7 @@ export function ViewOptions({
         ),
       },
       {
-        title: 'Open in Claude',
+        title: text(locale,'Open in Claude','Abrir no Claude'),
         href: `https://claude.ai/new?${new URLSearchParams({
           q,
         })}`,
@@ -202,7 +205,7 @@ export function ViewOptions({
         ),
       },
       {
-        title: 'Open in Cursor',
+        title: text(locale,'Open in Cursor','Abrir no Cursor'),
         icon: (
           <svg
             fill="currentColor"
@@ -219,7 +222,7 @@ export function ViewOptions({
         })}`,
       },
     ];
-  }, [githubUrl, markdownUrl]);
+  }, [githubUrl, markdownUrl, locale]);
 
   return (
     <Popover>
@@ -232,7 +235,7 @@ export function ViewOptions({
           })
         )}
       >
-        Open
+        {text(locale,'Open','Abrir')}
         <FaChevronDown className="size-3.5 text-fd-muted-foreground" />
       </PopoverTrigger>
       <PopoverContent className="flex flex-col">

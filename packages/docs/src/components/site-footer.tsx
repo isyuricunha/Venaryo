@@ -1,37 +1,38 @@
+import { localizedPath, text, type Locale } from '@/lib/i18n';
 import Link from 'next/link';
 
-export function SiteFooter() {
+export function SiteFooter({ locale = 'en' }: { locale?: Locale }) {
   return (
     <footer className="border-t border-fd-border">
       <div className="mx-auto w-full max-w-5xl px-5 py-8 text-sm text-fd-muted-foreground sm:px-8">
         <p>
-          Venaryo is an independent fork of{' '}
+          {text(locale, 'Venaryo is an independent fork of', 'Venaryo é um fork independente do')}{' '}
           <a
             href="https://github.com/Viren070/AIOStreams"
             className="underline underline-offset-4"
           >
-            AIOStreams by Viren070 and contributors
+            {text(locale, 'AIOStreams by Viren070 and contributors', 'AIOStreams de Viren070 e colaboradores')}
           </a>
           .
         </p>
         <nav
-          aria-label="Project information"
+          aria-label={text(locale, 'Project information', 'Informações sobre o projeto')}
           className="mt-3 flex flex-wrap gap-x-5 gap-y-3"
         >
-          <Link href="/credits" className="hover:underline">
-            Credits and license
+          <Link href={localizedPath('/credits', locale)} className="hover:underline">
+            {text(locale, 'Credits and license', 'Créditos e licença')}
           </Link>
-          <Link href="/privacy" className="hover:underline">
-            Privacy
+          <Link href={localizedPath('/privacy', locale)} className="hover:underline">
+            {text(locale, 'Privacy', 'Privacidade')}
           </Link>
-          <Link href="/troubleshooting" className="hover:underline">
-            Support
+          <Link href={localizedPath('/troubleshooting', locale)} className="hover:underline">
+            {text(locale, 'Support', 'Suporte')}
           </Link>
           <a
             href="https://github.com/isyuricunha/Venaryo"
             className="hover:underline"
           >
-            Venaryo on GitHub
+            {text(locale, 'Venaryo on GitHub', 'Venaryo no GitHub')}
           </a>
         </nav>
       </div>

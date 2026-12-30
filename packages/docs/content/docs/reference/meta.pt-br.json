@@ -1,0 +1,12 @@
+{
+  "title": "Referência",
+  "pages": [
+    "version-badges",
+    "web-app-css",
+    "stream-expressions",
+    "config-expressions",
+    "custom-formatter",
+    "templates",
+    "addon-protocol"
+  ]
+}

@@ -13,14 +13,14 @@ export const docs = defineDocs({
   docs: {
     // Keep upstream history in Git without publishing it as Venaryo guidance.
     files: [
-      'getting-started/{index,deployment}.mdx',
-      'apps/{index,desktop,android,smart-tv,jellyfin,playback}.mdx',
-      'configuration/{accounts,setup,announcements,environment-variables}.mdx',
-      'reference/{config-expressions,custom-formatter,stream-expressions,templates,version-badges,web-app-css}.mdx',
-      'reference/addon-protocol/**/*.mdx',
-      'guides/{groups,addon-development}.mdx',
-      'credits.mdx',
-      'troubleshooting.mdx',
+      'getting-started/{index,deployment}{,.pt-br}.mdx',
+      'apps/{index,desktop,android,smart-tv,jellyfin,playback}{,.pt-br}.mdx',
+      'configuration/{accounts,setup,announcements,environment-variables}{,.pt-br}.mdx',
+      'reference/{config-expressions,custom-formatter,stream-expressions,templates,version-badges,web-app-css}{,.pt-br}.mdx',
+      'reference/addon-protocol/**/*{,.pt-br}.mdx',
+      'guides/{groups,addon-development}{,.pt-br}.mdx',
+      'credits{,.pt-br}.mdx',
+      'troubleshooting{,.pt-br}.mdx',
     ],
     schema: pageSchema,
     postprocess: {
@@ -29,9 +29,9 @@ export const docs = defineDocs({
   },
   meta: {
     files: [
-      'meta.json',
-      '{getting-started,apps,configuration,guides,reference}/meta.json',
-      'reference/addon-protocol/meta.json',
+      'meta{,.pt-br}.json',
+      '{getting-started,apps,configuration,guides,reference}/meta{,.pt-br}.json',
+      'reference/addon-protocol/meta{,.pt-br}.json',
     ],
     schema: metaSchema,
   },

@@ -1,0 +1,11 @@
+{
+  "title": "Assistir",
+  "pages": [
+    "index",
+    "desktop",
+    "android",
+    "smart-tv",
+    "jellyfin",
+    "playback"
+  ]
+}

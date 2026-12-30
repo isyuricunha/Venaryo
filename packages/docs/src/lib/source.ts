@@ -1,3 +1,4 @@
+import { i18n } from './i18n';
 import { changelog, docs } from 'fumadocs-mdx:collections/server';
 import { type InferPageType, loader } from 'fumadocs-core/source';
 import { toFumadocsSource } from 'fumadocs-mdx/runtime/server';
@@ -5,6 +6,7 @@ import { toFumadocsSource } from 'fumadocs-mdx/runtime/server';
 // See https://fumadocs.dev/docs/headless/source-api for more info
 export const source = loader({
   baseUrl: '/',
+  i18n,
   source: docs.toFumadocsSource(),
   plugins: [],
 });
@@ -29,8 +31,8 @@ export function getChangelogEntries(): ChangelogEntry[] {
     );
 }
 
-export function formatChangelogDate(date: string | Date): string {
-  return new Date(date).toLocaleDateString('en-GB', {
+export function formatChangelogDate(date: string | Date, locale: 'en' | 'pt-br' = 'en'): string {
+  return new Date(date).toLocaleDateString(locale === 'pt-br' ? 'pt-BR' : 'en-GB', {
     day: 'numeric',
     month: 'long',
     year: 'numeric',
@@ -43,7 +45,7 @@ export function getPageImage(page: InferPageType<typeof source>) {
 
   return {
     segments,
-    url: `/og/${segments.join('/')}`,
+    url: `${page.locale === 'pt-br' ? '/pt-br' : ''}/og/${segments.join('/')}`,
   };
 }
 
