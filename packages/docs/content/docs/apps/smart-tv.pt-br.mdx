@@ -1,0 +1,92 @@
+---
+title: Aplicativos para smart TV
+description: Escolha o pacote correto para Android TV, LG webOS, Samsung Tizen ou Roku OS.
+---
+
+Escolha o **dispositivo que executa o aplicativo**, não a marca da tela. Uma TV Box Android TV ou Google TV conectada a uma televisão Samsung ou LG usa a [edição dedicada para Android TV](/apps/android#on-a-tv). Um dispositivo Amazon Fire TV com Fire OS compatível baseado em Android também usa esses APKs ARM (consulte o [guia do Fire TV](/apps/android#amazon-fire-tv)); o Vega OS não. Use o guia abaixo para executar o Venaryo na própria TV ou em um dispositivo Roku.
+
+| Seu dispositivo | Pacote | Antes de instalar |
+| --- | --- | --- |
+| Android TV, Google TV, TV Box ARM ou Fire OS compatível | `.apk` dedicado | Android API 24+, ARMv7/ARM64, WebView compatível e permissão para instalar. Consulte o [guia de instalação da edição Android TV](/apps/android#on-a-tv). |
+| TV LG com webOS | `.ipk` | O aplicativo é voltado ao webOS 23 ou posterior. Habilite o modo de desenvolvedor e mantenha sua sessão ativa. |
+| TV Samsung com Tizen | `.wgt` | O aplicativo é voltado ao Tizen 7 ou posterior. Assine o pacote para sua TV. |
+| Roku TV, stick ou dispositivo com Roku OS | `.zip` | Atualize o Roku OS antes do teste. Use o instalador de desenvolvimento, que permite um aplicativo instalado manualmente de cada vez. |
+
+São instalações de desenvolvedor em um dispositivo de sua propriedade ou que você tenha permissão para testar. Não exigem root, jailbreak ou publicação em loja. Os requisitos acima descrevem as plataformas-alvo dos clientes; não garantem compatibilidade com um modelo específico. Uma compilação bem-sucedida não comprova o funcionamento do controle remoto, da imagem, do som ou da retomada em hardware real.
+
+## Obtenha o pacote correto [#get-the-right-package]
+
+### Versões estáveis para TV [#stable-tv-releases]
+
+Escolha o seu pacote na [página de downloads do Venaryo](/download). As novas versões publicadas do **Venaryo TV** agrupam os APKs dedicados para Android TV e os outros três pacotes nativos sob uma única tag estável, `venaryo-tv-vX.Y.Z`. As versões anteriores incluem apenas LG, Samsung e Roku. A página de downloads aponta para os arquivos exatos que foram publicados; o [histórico de versões](/changelog) aponta para as respectivas notas de lançamento.
+
+| Dispositivo | Arquivo da versão publicada |
+| --- | --- |
+| [Android TV](/download/#android-tv) | `venaryo-android-tv-arm64-v8a-X.Y.Z.apk`, `venaryo-android-tv-armeabi-v7a-X.Y.Z.apk` ou `venaryo-android-tv-universal-X.Y.Z.apk` |
+| [LG webOS](/download/#lg) | `venaryo-webos-X.Y.Z.ipk` |
+| [Samsung Tizen](/download/#samsung) | `venaryo-tizen-X.Y.Z-unsigned.wgt` |
+| [Roku OS](/download/#roku) | `venaryo-roku-X.Y.Z.zip` |
+
+O pipeline de lançamento agrupado verifica os digests dos pacotes antes da publicação. Versões antigas podem fornecer um arquivo separado de checksums; as versões futuras não exigem o download desse arquivo. O atualizador Android TV verifica os hashes de seu manifesto de atualização. O arquivo Samsung ainda precisa ser assinado especificamente para sua TV. Mantenha o ZIP do Roku intacto. As versões TV são independentes das versões do servidor, do Android móvel e do desktop. O APK Android TV dedicado tem um atualizador estável próprio que utiliza o manifesto `android-tv-update.json` da versão agrupada. LG, Samsung e Roku continuam usando o processo de instalação manual específico de cada dispositivo. Não há publicação em lojas de aplicativos para TV.
+
+### Compilações de teste [#test-builds]
+
+Se precisar de uma revisão específica de desenvolvimento, em vez da versão estável, abra **Actions → Venaryo TV packages** no [repositório do Venaryo](https://github.com/isyuricunha/Venaryo/actions). Selecione uma execução bem-sucedida, baixe o artefato da sua plataforma e extraia uma única vez o **ZIP externo do artefato do GitHub**. Mantenha o arquivo nativo resultante intacto e verifique seu checksum. Artefatos de teste não são versões estáveis e expiram após o período de retenção. Um pacote AIOStreams é um aplicativo diferente, não uma atualização do Venaryo.
+
+### Compile a partir do código-fonte [#build-from-source]
+
+Se nenhum artefato estiver disponível para a revisão desejada, faça o checkout dessa revisão. Para LG ou Samsung, instale as dependências do workspace conforme a [configuração do repositório](https://github.com/isyuricunha/Venaryo/tree/Venaryo#development). O empacotamento para LG e Roku também exige Python 3 (o empacotador da LG utiliza `py -3` no Windows). Execute o comando correspondente à sua TV a partir da raiz do repositório:
+
+| Plataforma | Comando | Onde encontrar |
+| --- | --- | --- |
+| LG webOS | `pnpm -F @venaryo/smart-tv build:webos` | Um IPK em `packages/smart-tv/out/` |
+| Samsung Tizen | `pnpm -F @venaryo/smart-tv build:tizen` | `packages/smart-tv/out/Venaryo.wgt`; sem assinatura, a menos que compilado com um perfil de assinatura |
+| Roku | `python3 packages/roku/tools/package.py` | `packages/roku/out/venaryo-roku.zip` |
+
+Defina `VENARYO_TV_VERSION` com a mesma versão estável antes de compilar cada pacote, caso necessite de uma versão TV compartilhada específica. Sem essa variável, a compilação utiliza a versão declarada no código-fonte da revisão selecionada.
+
+## TVs LG [#lg-tvs]
+
+1. Conecte um computador e a TV à mesma rede de confiança. Instale o aplicativo **Developer Mode** em **Apps** na TV, entre com sua conta LG Developer, habilite **Dev Mode Status** e deixe a TV reiniciar.
+2. No computador, instale a [CLI do webOS](https://webostv.developer.lge.com/develop/tools/cli-installation). Registre a TV com `ares-setup-device`: informe o endereço IP, a porta `9922` e o usuário `prisoner`. Nos comandos a seguir, substitua `livingroom` pelo nome do seu dispositivo.
+3. Abra **Developer Mode → Key Server** na TV. No computador, execute `ares-novacom --device livingroom --getkey` e informe a frase de segurança mostrada na TV.
+4. Execute `ares-install --device livingroom path/to/venaryo.ipk`, utilizando o caminho real do seu pacote. Abra o **Venaryo** na lista de aplicativos da TV.
+
+**Se o aplicativo desaparecer:** confira o **Remain Session** no Developer Mode. Use **Extend** enquanto a TV estiver online, antes de o contador chegar ao fim. Desabilitar o Developer Mode remove os aplicativos instalados dessa forma; habilite-o novamente e reinstale, se necessário. Consulte o [guia da LG sobre configuração do dispositivo e renovação](https://webostv.developer.lge.com/develop/getting-started/developer-mode-app).
+
+## TVs Samsung [#samsung-tvs]
+
+1. Instale o Tizen Studio com o **Samsung TV SDK** e a **Samsung Certificate Extension** no computador. Coloque o computador e a TV na mesma rede de confiança.
+2. Habilite o modo de desenvolvedor na seção **Apps** da TV, informe o endereço IP local do computador e reinicie a TV. Adicione o endereço IP da TV no **Device Manager** do Tizen Studio e conecte-se. O [guia de dispositivos da Samsung](https://developer.samsung.com/smarttv/develop/getting-started/using-sdk/tv-device.html) mostra os passos para diferentes anos de fabricação.
+3. No **Certificate Manager**, crie um perfil de certificado de TV **Samsung**. Inclua o identificador (DUID) da TV de destino no certificado de distribuidor. Use **Permit to install applications** na TV conectada no Device Manager. Mantenha o certificado de autor e sua senha privados e com backup; utilize o mesmo certificado de autor para atualizações futuras. Consulte o [guia de certificados](https://developer.samsung.com/smarttv/develop/getting-started/setting-up-sdk/creating-certificates.html).
+4. O WGT da CI está **sem assinatura**. No computador, extraia o conteúdo do WGT em uma pasta vazia, de forma que o arquivo `config.xml` esteja na raiz. Utilize a CLI do Tizen para criar um **novo WGT assinado** a partir dessa pasta e instale esse arquivo, não o download da CI:
+
+```sh
+# Replace MyProfile, the paths and TV name with your own values.
+tizen package -t wgt -s MyProfile -o ./signed -- ./unpacked-widget
+tizen install -n Venaryo.wgt -t MyTV -- ./signed
+```
+
+Use o nome real do arquivo exibido por `tizen package` caso seja diferente. O nome do dispositivo vem de `sdb devices`. Abra o **Venaryo** entre os aplicativos da TV. Se a instalação for recusada, confira se o certificado de distribuidor inclui essa TV e se o pacote não foi modificado após a assinatura. Consulte a [referência da CLI da Samsung](https://developer.samsung.com/smarttv/develop/getting-started/using-sdk/command-line-interface.html).
+
+## Roku [#roku]
+
+1. Inscreva-se no programa de desenvolvedores Roku. No controle remoto, pressione **Home** três vezes, **cima** duas vezes e, em seguida, **direita, esquerda, direita, esquerda, direita**. Habilite o instalador de desenvolvimento, anote a URL local exibida na TV e defina uma senha de desenvolvedor. O Roku reiniciará.
+2. Em um computador conectado à mesma rede de confiança, abra essa URL. Entre como `rokudev` com a senha recém-configurada. Essa é a senha do instalador do dispositivo, não a senha do Venaryo.
+3. Selecione **Upload**, escolha o **ZIP do Venaryo Roku** e selecione **Install**. Não extraia o ZIP nativo nem envie o arquivo externo de artefato de teste do GitHub. Se outro aplicativo já tiver sido instalado manualmente, a instalação do Venaryo o substituirá. Consulte o [guia de instalação para desenvolvedores do Roku](https://developer.roku.com/dev/docs/developer-setup).
+
+O cliente Roku usa SceneGraph e BrightScript; não requer o SDK experimental TypeScript. A compatibilidade com modelos físicos de Roku não foi certificada.
+
+## Primeira reprodução [#first-playback]
+
+Use uma conta de usuário no servidor em que pretende assistir. Ao trocar de servidor, informe o **endereço de conexão completo do player** fornecido pelo administrador, incluindo o caminho. Prefira HTTPS; o Roku o exige. Uma URL de documentação, um convite do Discord ou um manifesto do Stremio não é um endereço de conexão do player. Consulte [acesso à conta](/apps) e [dados de conexão](/apps/jellyfin).
+
+Você pode entrar com as credenciais aceitas pelo servidor ou usar a Conexão rápida (**Conexão rápida** no LG/Samsung, **Entrar com código** no Roku). Abra a tela de aprovação do código de acesso em um celular ou computador que já esteja autenticado no mesmo servidor e confirme o código curto exibido na TV. Usuários que entram pelo Discord podem usar esse método de pareamento no Roku, que não incorpora a tela de login do Discord.
+
+### Compatibilidade de reprodução [#playback-compatibility]
+
+As TVs possuem diferentes mecanismos de reprodução de mídia. Uma fonte que funciona em um navegador de desktop pode não reproduzir nativamente na TV, e o cliente instalado na TV não herda os cookies autenticados de acesso à mídia do navegador. Concessões de acesso à mídia exclusivas do navegador (incluindo mídias privadas em `/af/`), cabeçalhos de requisição específicos do provedor e formatos ou codecs não suportados pelo dispositivo podem limitar a reprodução. O Roku tenta apenas fontes diretas compatíveis; ele não realiza a intermediação via navegador. Ele considera até seis versões distintas do mesmo título, na ordem recebida do servidor. Caso outra versão possa diferir da que já está em reprodução, o Roku pergunta se deve retomar no ponto salvo ou reproduzir essa versão desde o início.
+
+Mantenha habilitada a proteção de acesso à mídia do servidor. Tente outra versão compatível do mesmo título, se disponível; não contorne uma falha de fonte desabilitando a autenticação.
+
+No controle remoto, navegue entre os títulos pelas setas, selecione com **OK** e volte com **Back** (Voltar). Experimente um filme ou episódio que tenha autorização para reproduzir: verifique a imagem e o som, troque de faixa de legenda se disponível, avance na linha do tempo, depois saia e retome. Ao relatar um problema, informe o modelo da TV, a versão do sistema operacional, a versão do pacote e a etapa que falhou. Não inclua informações de conta, códigos de pareamento nem URLs privadas de reprodução no relato.

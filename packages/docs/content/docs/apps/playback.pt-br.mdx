@@ -1,0 +1,20 @@
+---
+title: Reproduzir, trocar e retomar
+description: Escolha uma versão de um título e entenda o que acontece quando ela falha.
+---
+
+Abra um filme ou episódio e escolha **Reproduzir**. Seu servidor pode selecionar a primeira versão da lista de prioridades ou exibir uma lista. Para escolher por conta própria, abra **Versões**. Confira o idioma do áudio, as legendas e a resolução na listagem. A ausência de um indicador de idioma significa que o addon não identificou o idioma, e não que o áudio esteja em inglês.
+
+Uma entrada no catálogo comprova que o catálogo conhece determinado título. Isso não garante que exista uma versão reproduzível. Uma data futura de episódio no calendário não é uma fonte de vídeo.
+
+## Quando uma versão trava [#when-a-version-stalls]
+
+Se a recuperação automática estiver habilitada, uma sessão web compatível poderá tentar outra versão quando uma delas não abrir. O player dá tempo para uma fonte lenta iniciar, mas interrompe após um número limitado de tentativas. Versões escolhidas manualmente, players externos e TV ao vivo nem sempre seguem essa política. Se o player oferecer **Tentar novamente** ou **Outras versões**, escolha uma delas em vez de esperar indefinidamente.
+
+**Continuar assistindo** usa a posição salva pelo seu perfil. Uma versão substituta pode ter uma edição ou duração diferente, portanto confira a posição após a troca. As faixas de áudio e legenda também variam de versão para versão.
+
+## O que o servidor pode alterar [#what-the-server-can-change]
+
+Na reprodução direta, o cliente lê a mídia original. Um intermediário encaminha os bytes. Um remux altera o contêiner sem recodificar as faixas; uma transcodificação converte o áudio ou o vídeo. Os dois últimos processos exigem suporte do servidor e uma fonte compatível. Nenhum deles torna reproduzível um arquivo ausente ou uma requisição sem autorização.
+
+Para conhecer as regras de seleção, consulte [filtros e selos de versões](/reference/version-badges). Os administradores podem consultar o [guia de recuperação](https://github.com/isyuricunha/Venaryo/blob/Venaryo/docs/playback-recovery.md) para conhecer os critérios de elegibilidade e limites de tempo.

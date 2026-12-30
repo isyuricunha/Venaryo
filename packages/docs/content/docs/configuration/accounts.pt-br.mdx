@@ -1,0 +1,30 @@
+---
+title: Contas de usuários e perfis
+description: Compartilhe seu catálogo sem compartilhar o login administrativo.
+---
+
+Uma configuração salva é responsável pelos catálogos e pelas fontes. Uma conta de usuário acessa o que o administrador compartilha; um perfil mantém seu próprio histórico, favoritos e posição de reprodução. Não entregue sua senha administrativa a alguém só para permitir que passe pela tela de login.
+
+## Perfis e PINs [#profiles-and-pins]
+
+Abra **Profiles** (Perfis) no editor de configuração para gerenciar nomes e PINs opcionais. O PIN desbloqueia seu perfil; não é a senha da conta nem uma credencial administrativa. Use **Profiles → Users & access** (Perfis → Usuários e acesso) para administrar contas e perfis. Remover o acesso é diferente de excluir o histórico de um usuário.
+
+## Convide um usuário [#invite-a-viewer]
+
+Em **Mail** (E-mail), escolha a configuração de fontes salva que as contas vão herdar. Abra **Invites** (Convites) e selecione **Copy link** (Copiar link) para criar um convite privado com validade de 1 a 168 horas. Não é necessário configurar SMTP. Copie o link enquanto ele estiver sendo exibido; o token de acesso original não fica armazenado no servidor. Compartilhe-o de forma privada, pois qualquer pessoa que possua o link pode resgatar o convite. Convites pendentes podem ser revogados. Se você tiver configurado um serviço SMTP, também poderá escolher **Send by email** (Enviar por e-mail).
+
+O usuário abre o convite, escolhe um nome de usuário e uma senha e entra pelo player comum. Contas criadas apenas por link não têm endereço de e-mail verificado nem recuperação de senha por e-mail. Links usados, revogados ou expirados exigem um novo convite. A redefinição de senha por e-mail exige uma conta com caixa de entrada associada e um serviço de entrega funcionando.
+
+## Habilite o Discord [#enable-discord]
+
+Em **Discord**, use o endereço de callback indicado para sua origem pública HTTPS. Configure o aplicativo Discord, os requisitos de participação no servidor, os cargos permitidos e o limite de contas antes de habilitar a autenticação. Uma lista de cargos vazia permite o acesso a membros que atendam aos outros requisitos; um limite igual a zero remove o limite de contas Discord. Não deixe o segredo do cliente aparecer em capturas de tela e relatórios.
+
+Entre com uma conta de usuário separada e confirme que ela acessa o catálogo esperado e somente seu histórico de reprodução. O **login pelo Discord** autentica um usuário. A opção de atividade ou presença do Discord no desktop não autentica ninguém.
+
+## Avisos [#announcements]
+
+Use o painel administrativo para [publicar avisos](/configuration/announcements) para todos os usuários ou exibir advertências sobre títulos específicos. Cada perfil mantém seu próprio estado de leitura da caixa de entrada.
+
+## Preferências de reprodução de contas vinculadas [#linked-playback-preferences]
+
+Os usuários vinculados herdam as opções **Reproduzir automaticamente a primeira versão** e **Buscar versões ao abrir um título** da configuração de fontes. Os filtros rápidos e os selos individuais continuam sendo pessoais. Consulte o [guia de migração de contas](https://github.com/isyuricunha/Venaryo/blob/Venaryo/docs/account-upgrade.md) antes de alterar uma instalação existente.

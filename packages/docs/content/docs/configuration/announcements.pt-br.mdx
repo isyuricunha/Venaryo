@@ -1,0 +1,51 @@
+---
+title: Avisos
+description: Compartilhe uma novidade com seus usuários ou associe um aviso a determinado título.
+---
+
+## Para os usuários [#for-viewers]
+
+O sino de **Avisos** no player abre sua caixa de entrada. Selecione **Marcar como lido** para confirmar a leitura de um aviso. A contagem de avisos não lidos pertence ao perfil. Portanto, marcar um aviso como lido em um dispositivo não o marca para outro perfil. O aviso não lido mais recente selecionado para exibir um banner também pode aparecer acima do catálogo. Marcá-lo como lido remove esse banner do perfil.
+
+Um aviso relativo a determinado filme, série ou anime aparece nas informações daquele título. Ele permanece visível enquanto estiver ativo, mesmo após ser lido. Esses avisos explicam problemas conhecidos sem bloquear a reprodução, alterar suas fontes ou afetar seu histórico.
+
+## Publique um aviso [#publish-an-announcement]
+
+Entre como administrador do servidor e abra **Users → Announcements** (Usuários → Avisos) no painel administrativo.
+
+1. Crie um **New notice** (Novo aviso), escreva um título e uma mensagem e escolha o nível: informativo, advertência ou crítico. A mensagem é texto simples; mantenha-a útil e evite incluir informações de contas ou URLs de fontes.
+2. Escolha onde exibi-lo.
+   - **Everyone** (Todos) adiciona o aviso à caixa de entrada de cada usuário. Selecione **Show a banner** (Exibir banner) para também destacá-lo acima do catálogo. Selecione **Send device notifications** (Enviar notificações aos dispositivos) para alertar os usuários que ativaram o recebimento. Você pode habilitar uma das opções, ambas ou nenhuma. Deixe as duas desabilitadas para enviar somente à caixa de entrada.
+   - **One title** (Um título) exibe o aviso nas informações do título correspondente, e não na caixa de entrada de todos. É útil quando uma fonte aponta para um filme, uma série ou um episódio incorreto, mas as outras não são afetadas.
+3. Opcionalmente, escolha as datas e horários de início e término. O editor usa o fuso horário do seu dispositivo. Sem horário de início, o aviso fica visível ao ser publicado. Sem horário de término, permanece ativo até ser retirado.
+4. Confira a prévia e selecione **Save draft** (Salvar rascunho). Na lista de avisos, escolha **Publish** (Publicar) e revise o público e o agendamento antes de confirmar. Salvar apenas o rascunho não notifica os usuários.
+
+Para corrigir um aviso publicado, edite-o e revise as mudanças antes de salvar. Um aviso atualizado pode voltar a aparecer como não lido. Para removê-lo do player, escolha **Withdraw** (Retirar). Use **Delete** (Excluir) nos avisos que não precisa mais guardar. Avisos expirados desaparecem do player sem precisar ser excluídos.
+
+## Selecione o título correto [#target-the-right-title]
+
+Pesquise seu catálogo local no editor de avisos. Confira o título, o ano de lançamento, o tipo de mídia, o provedor e o ID antes de selecionar um resultado. Para animes, escolha filme ou série de acordo com a entrada real no catálogo.
+
+Se o catálogo ainda não indexou o título, **Enter an exact catalog ID** (Informar ID exato do catálogo) permite selecionar o tipo de mídia e o provedor e inserir o ID. Use o identificador da entrada real no catálogo do Venaryo, e não apenas um título parecido ou um link externo sem relação. O Venaryo verifica o tipo, o provedor e o ID exatos do catálogo; não deduz a identidade pelo nome de exibição nem associa automaticamente IDs de provedores diferentes. Um aviso sobre uma série aparece nas informações dessa série, inclusive quando um de seus episódios é aberto.
+
+## Compatibilidade com dispositivos [#device-compatibility]
+
+Os avisos são um recurso interno do player Venaryo. Tanto o servidor quanto o player instalado precisam ser compatíveis com eles. Se você usa [Venaryo Desktop, Android, LG webOS ou Samsung Tizen](/apps), instale uma versão atual do aplicativo pela [página de downloads](/download), além de atualizar o servidor. O Roku possui uma interface nativa separada e não oferece todos os recursos de avisos. Outros clientes, como Jellyfin ou Stremio, podem não exibir esses avisos específicos do Venaryo.
+
+## Notificações nos dispositivos [#device-notifications]
+
+No aplicativo Android ou desktop, conecte-se por HTTPS, abra **Avisos** e habilite **Notificações neste dispositivo**. Permita as notificações nas configurações do sistema. Essa ativação é específica do perfil e do dispositivo ativos. Trocar de perfil ou sair da conta interrompe essas verificações. O navegador continua usando a caixa de entrada e o banner.
+
+Os aplicativos entram em contato diretamente com o Venaryo, sem usar Firebase. O Android agenda verificações aproximadamente a cada 15 minutos. Restrições de bateria ou uma interrupção forçada podem atrasá-las até que o aplicativo seja reaberto. No desktop, um processo auxiliar em segundo plano é iniciado no login e verifica novidades a cada cinco minutos enquanto sua sessão estiver ativa, mesmo após fechar a janela. Desabilite a opção para interrompê-lo e remover a inicialização automática. A manutenção e as recusas temporárias de acesso interrompem a entrega sem alterar sua preferência. Se o servidor rejeitar sua sessão, entre novamente e reative as notificações em **Avisos**.
+
+Cada verificação do dispositivo considera até 50 alertas não lidos elegíveis no total, combinando avisos globais selecionados para entrega no dispositivo com os alertas pessoais de episódios do perfil ativo. A lista é ordenada pelo momento em que os alertas se tornaram disponíveis, do mais recente ao mais antigo. Uma mensagem que expire entre as verificações pode nunca gerar um alerta. Um dispositivo exibe cada revisão uma única vez. Abrir a notificação leva você à caixa de entrada, onde pode marcá-la como lida. Uma notificação já entregue pelo sistema operacional pode permanecer visível após ser retirada. Evite informações sensíveis nas notificações, pois elas podem aparecer na tela de bloqueio.
+
+## Alertas pessoais de episódios [#personal-episode-alerts]
+
+Em um servidor atualizado com monitoramento de episódios habilitado, abra uma série e selecione **Mais → Seguir série**. Seguir uma série é opcional e pertence ao seu perfil. Selecione **Mais → Alertas de episódios** para abrir a caixa de entrada de Avisos, onde poderá definir o idioma de áudio e a resolução de sua preferência. Os dois filtros precisam corresponder à mesma versão disponível. O servidor verifica os episódios lançados recentemente, ainda não assistidos, desde que você começou a seguir a série, dentro dos últimos 30 dias. Uma versão correspondente não garante compatibilidade de reprodução no seu dispositivo.
+
+O monitoramento de episódios ocorre a cada cinco minutos por padrão; um administrador pode alterar o intervalo ou pausar essas verificações. Os alertas pessoais aparecem na caixa de entrada sem exigir um serviço externo. Para também recebê-los em segundo plano, ative as **Notificações neste dispositivo** no aplicativo nativo. Na caixa de entrada, **Assistir agora** abre as versões disponíveis do episódio.
+
+A entrega pelo Discord é opcional e independente das notificações nos dispositivos. Para receber alertas de episódios em um canal do Discord, configure o **Webhook do Discord (opcional)** do canal e selecione **Salvar**. Qualquer pessoa com acesso ao canal pode ver o título e as informações do episódio. Para interromper a entrega pelo Discord, selecione **Desconectar Discord** e salve a alteração. Você pode deixar de seguir uma série a qualquer momento.
+
+Se precisar voltar a uma versão anterior do servidor, siga os [passos para backup e reversão](/getting-started/deployment#update-an-existing-server).

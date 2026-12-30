@@ -1,0 +1,46 @@
+---
+title: Aplicativo Android
+description: Instale o APK correto e atualize-o sem limpar os dados do seu perfil.
+---
+
+Escolha o APK móvel para [celulares e tablets Android](/download/#android). Para uma TV ou TV Box, use a [edição separada para Android TV](/download/#android-tv) descrita abaixo. Ambas as edições exigem Android 7.0 (nível de API 24) ou mais recente, além de um WebView de sistema compatível (Chromium 109 ou mais recente, com a bridge do aplicativo disponível).
+
+| APK | Geralmente utilizado em |
+| --- | --- |
+| `arm64-v8a` | A maioria dos celulares e tablets recentes. |
+| `armeabi-v7a` | Celulares e tablets com sistema operacional ARM de 32 bits. |
+| `x86_64` | Dispositivos e emuladores x86_64 compatíveis. |
+
+Abra o APK baixado. Se o Android impedir a instalação, confira se o arquivo foi baixado de uma versão do Venaryo e permita a instalação por esse aplicativo caso isso esteja de acordo com a política do dispositivo. Abra o Venaryo, informe o endereço do servidor e [entre](/apps).
+
+## Em uma TV [#on-a-tv]
+
+Use o [download dedicado para Android TV](/download/#android-tv) em Android TV, Google TV e TV Boxes ARM compatíveis. Essa edição foi projetada para navegação com controle remoto, uso reduzido de memória (incluindo aparelhos com 1 a 2 GB de RAM), menor custo de efeitos visuais e reprodução de vídeo pelos decodificadores nativos do dispositivo. Ela é voltada a aparelhos compatíveis com 720p, 1080p e 4K. Essas são metas de projeto, não garantias de que toda TV ou codec funcione nessas resoluções. O consumo de memória, a inicialização, a reprodução e o comportamento das atualizações de cada dispositivo devem ser testados fisicamente.
+
+| APK para TV | Escolha quando |
+| --- | --- |
+| `arm64-v8a` | O sistema operacional da TV executa Android ARM de 64 bits. |
+| `armeabi-v7a` | O sistema operacional da TV executa Android ARM de 32 bits, inclusive em alguns processadores de 64 bits. |
+| `universal` | Não se sabe se o dispositivo ARM compatível usa 32 ou 64 bits; este APK maior inclui as duas ABIs ARM. |
+
+A edição dedicada não publica APK para x86 nem pacote para Vega OS. Seu identificador de aplicativo é `io.github.isyuricunha.venaryo.tv`, separado do aplicativo Android móvel existente (`io.github.isyuricunha.venaryo`). Instalações compatíveis do aplicativo móvel em TVs podem continuar a utilizá-lo. Os pacotes ARMv7, ARM64 e x86_64, os artefatos comprimidos APK.XZ, a identidade de assinatura, o feed estável e as atualizações desse aplicativo permanecem inalterados com a edição dedicada.
+
+**Migre com segurança para a edição TV:** instale-a junto ao aplicativo antigo. Entre novamente e confirme o servidor, o perfil, o progresso, a reprodução e a verificação de atualizações. Só remova o aplicativo anterior quando estiver satisfeito. O Android não consegue migrar automaticamente o armazenamento local de um aplicativo ou atualizar um identificador de pacote diferente no lugar do antigo. O novo aplicativo não copia senhas, tokens, configurações, cache ou arquivos baixados do aplicativo anterior. Configure suas preferências locais novamente. A conta, os perfis, os favoritos, o histórico e o progresso permanecem no servidor. Use as credenciais aceitas pelo administrador ou a Conexão rápida quando o servidor oferecer esse recurso. Em uma conta que usa apenas o Discord, aprove o código de Conexão rápida da TV pela sessão autenticada que já está aberta em um aplicativo móvel ou navegador no mesmo servidor. Essa edição dedicada para TV não depende de abrir o Discord em um navegador externo nem de receber um callback de OAuth na televisão. Se a Conexão rápida estiver indisponível e você não tiver credenciais de entrada aceitas, continue usando o aplicativo móvel compatível ou solicite ajuda ao administrador do servidor. Se não houver APK para TV na versão agrupada publicada, continue usando seu aplicativo compatível ou aguarde um download verificado; a página de downloads não inventa uma URL para o pacote.
+
+Nem toda smart TV usa Android. Para LG webOS, Samsung Tizen e Roku, use os [pacotes nativos para TV](/apps/smart-tv). Este APK não pode ser instalado na Apple TV.
+
+### Reprodução e memória na TV [#tv-playback-and-memory]
+
+Prefira a reprodução direta (Direct Play) quando o dispositivo for compatível com o contêiner, as faixas e os codecs da fonte. A edição TV prioriza o player nativo e os mecanismos compatíveis de recuperação. Algumas fontes exigem um intermediário compatível, remux ou conversão de áudio ou vídeo no servidor. Um indicador de resolução, por si só, não garante decodificação por hardware, reprodução sem travamentos ou legendas. Uma fonte lenta ou indisponível ainda pode falhar. Para mais informações sobre reprodução e recuperação, consulte [Reproduzir, trocar e retomar](/apps/playback).
+
+### Amazon Fire TV [#amazon-fire-tv]
+
+Verifique o sistema operacional do dispositivo antes de escolher o download. Os dispositivos Fire TV que executam **Fire OS** baseado em Android podem usar APKs Android compatíveis; o Venaryo exige nível de API 24 ou posterior (o Fire OS 5, baseado na API 22, é antigo demais; as versões mais recentes do Fire OS só são candidatas se o WebView e a decodificação nativa atenderem aos requisitos). Escolha a arquitetura ARM correspondente à informada pelo dispositivo ou o APK ARM universal se souber que o dispositivo usa ARM, mas não souber a quantidade de bits do sistema operacional. Modelos que executam **Vega OS** exigem outro formato de pacote nativo, que o Venaryo não publica. Consulte a [referência do Fire OS](https://developer.amazon.com/docs/fire-tv/fire-os-overview) e as [especificações dos dispositivos](https://developer.amazon.com/docs/device-specs/identify-fire-tv-devices) da Amazon em vez de escolher somente pelo nome do produto.
+
+O APK universal inclui ARMv7 e ARM64; não é um pacote para Vega OS ou x86. Para um dispositivo Fire OS compatível, siga o [guia oficial de conexão pelo ADB](https://developer.amazon.com/docs/fire-tv/connecting-adb-to-device) e as [instruções de instalação de APKs](https://developer.amazon.com/docs/fire-tv/installing-and-running-your-app) da Amazon. Instale apenas em dispositivos que sejam seus ou que você tenha autorização para configurar. Desabilite a depuração ao terminar. Trata-se de uma instalação manual, não de uma publicação na Amazon Appstore. Os modelos individuais de Fire TV e os formatos de reprodução não foram certificados pelo Venaryo.
+
+## Atualizações [#updates]
+
+Abra as configurações de atualização do aplicativo para procurar uma versão estável mais recente. O Android móvel utiliza seu feed Android existente. A edição TV dedicada utiliza a versão agrupada Venaryo TV e seu manifesto de atualização Android TV, que identificam a versão publicada, o identificador correspondente do aplicativo TV, a arquitetura, o tamanho do arquivo e o SHA-256. Um APK móvel, um pacote de outra ABI ou uma versão sem o manifesto de atualização TV não podem ser utilizados para atualizar a edição TV. Para atualizar a instalação existente, o aplicativo dedicado precisa ser assinado com a chave de lançamento já utilizada pelo Venaryo. O Android ainda verifica o certificado de assinatura do pacote e pode solicitar permissão ou confirmação de instalação. Se uma atualização falhar, compare primeiro o pacote e a arquitetura. Limpar os dados do aplicativo não corrige uma incompatibilidade de assinatura.
+
+O Venaryo e o APK do AIOStreams original possuem identificadores de aplicativo diferentes. Instale o Venaryo junto ao aplicativo antigo e entre novamente; o Android não converterá a instalação antiga no lugar.

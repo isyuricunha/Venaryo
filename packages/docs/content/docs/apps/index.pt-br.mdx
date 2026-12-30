@@ -1,0 +1,51 @@
+---
+title: Aplicativos e login
+description: Escolha um player e conecte-o ao seu servidor.
+---
+
+## No navegador [#in-a-browser]
+
+Abra o endereço do player fornecido pelo administrador do servidor. Se você for o administrador, use o link do player disponível na configuração salva. O endereço deste site de documentação **não** é um endereço de servidor.
+
+## Baixe o aplicativo [#get-the-app]
+
+Escolha o [download estável do Venaryo](/download) para o seu dispositivo:
+
+- [Desktop](/apps/desktop): Windows, macOS e Linux.
+- [Android](/apps/android): celulares e tablets compatíveis.
+- [Edição dedicada para Android TV](/apps/android#on-a-tv): Android TV, Google TV, TV Boxes ARM e dispositivos Fire OS baseados em Android compatíveis.
+- [Aplicativos nativos para TV](/apps/smart-tv): LG webOS, Samsung Tizen e Roku. As novas versões agrupadas para TV incluem a edição dedicada para Android TV e esses pacotes nativos sob uma única versão.
+
+O aplicativo desktop e o Android para dispositivos móveis têm feeds de atualização próprios. A edição dedicada para Android TV é atualizada separadamente do Android para dispositivos móveis pelo canal agrupado Venaryo TV. Os pacotes de desenvolvedor para LG, Samsung e Roku são instalados manualmente. Atualizar o servidor não substitui a interface que já está instalada em um dispositivo.
+
+## Como entrar [#signing-in]
+
+Use o endereço de servidor fornecido pelo administrador. Se recebeu um convite, conclua a criação da conta no navegador antes de entrar no servidor. Em um aplicativo móvel ou desktop compatível, se o servidor oferecer a opção **Discord**, prossiga no navegador do sistema e permita que ele retorne ao aplicativo instalado. O login pelo Discord só funciona se o administrador o habilitou e você atende aos requisitos de participação no servidor do Discord. A edição dedicada para Android TV, o LG webOS, o Samsung Tizen e o Roku usam os métodos de entrada disponíveis para TV. Para uma conta que usa apenas o Discord, entre primeiro em um aplicativo móvel ou navegador compatível e aprove o código curto da TV usando a **Conexão rápida** na sessão já autenticada, se o servidor oferecer esse recurso. Não é preciso abrir uma janela externa nem receber um callback de OAuth na televisão. Se a Conexão rápida não estiver disponível e você não tiver credenciais aceitas pelo servidor, continue usando um aplicativo compatível ou solicite acesso ao administrador.
+
+Seu perfil mantém o próprio histórico e seus favoritos. O PIN serve para desbloquear esse perfil; não é uma senha administrativa. Se o convite expirou ou o servidor incorreto foi aberto, solicite o link atual ao administrador, em vez de inserir suas credenciais em outro site.
+
+## Gerencie dispositivos e sessões [#manage-devices-and-sessions]
+
+Em servidores Venaryo compatíveis, no aplicativo, abra **Configurações → Conta → Dispositivos e sessões**. Você pode revogar o acesso de outro dispositivo ou encerrar as outras sessões sem sair da atual. O progresso e os favoritos do perfil são independentes da lista de dispositivos ativos.
+
+## Assista offline [#watch-offline]
+
+Os aplicativos desktop e Android permitem baixar conteúdo para assistir offline em dispositivos compatíveis. Quando uma opção falha, o download pode tentar até 12 versões distintas do mesmo título ou episódio solicitado, respeitando a autorização, o formato, o armazenamento e os limites do servidor. Nem toda fonte pode ser baixada. Formatos incompatíveis, falta de autorização ou falhas na preparação pelo servidor ainda exigem outra fonte compatível. Navegadores e os pacotes de desenvolvedor para LG, Samsung e Roku não possuem o recurso nativo de download offline.
+
+## Avisos [#notices]
+
+Use o sino de **Avisos** para ler os comunicados do administrador do servidor. Se houver um problema conhecido com determinado título, procure um aviso nas informações dele. Consulte [avisos](/configuration/announcements) para saber mais.
+
+## Avisos de lançamento no cinema [#cinema-release-notices]
+
+O selo **Cinema** identifica um lançamento recente nos cinemas para o qual os metadados do filme ainda não registram um lançamento digital ou físico. Ele se baseia no calendário de lançamentos registrado, não em um teste da fonte de vídeo ou de sua qualidade. Não garante a disponibilidade de uma determinada versão no seu país. Uma data futura de lançamento doméstico é informativa e pode mudar. Se os metadados estiverem temporariamente indisponíveis, o aplicativo não trata essa situação como uma ausência confirmada de aviso.
+
+## Críticas e traduções [#reviews-and-translations]
+
+Em servidores Venaryo compatíveis, abra **Configurações → Navegação → Críticas** e habilite **Mostrar críticas** no perfil atual. As críticas são opcionais e só são consultadas quando você as abre na página de um título. As fontes e as quantidades disponíveis podem variar por título; a indisponibilidade de uma fonte não invalida as demais. O texto com spoilers fica oculto até que você decida revelá-lo.
+
+**Traduzir críticas automaticamente** é uma preferência separada do perfil. Ela envia ao Google Tradutor o texto verificado de críticas públicas para traduzi-lo ao idioma de exibição. O original continua disponível caso a tradução falhe. As traduções e as páginas de críticas são compartilhadas e armazenadas em cache, com limites de requisições para evitar trabalho repetido. Pode não haver críticas de terceiros para todos os títulos. Os limites de requisições de cada provedor são respeitados, sem insistir em tentativas contínuas.
+
+## Outros clientes [#other-clients]
+
+O Venaryo disponibiliza uma [conexão compatível com Jellyfin e um addon para Stremio](/apps/jellyfin). Use os dados de conexão da sua própria configuração. O suporte a codecs e os controles disponíveis dependem do cliente. A página de [downloads do Venaryo](/download) lista os pacotes nativos publicados por este fork.

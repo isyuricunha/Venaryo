@@ -1,0 +1,39 @@
+---
+title: Instalação e atualização do servidor
+description: Execute uma instalação local com Docker e faça um backup antes de atualizar.
+---
+
+A configuração inicial funciona no Linux amd64 ou arm64 com Docker Compose v2. Ela utiliza SQLite e publica a porta 3000 na interface de loopback. Você precisa do Docker, do curl e do OpenSSL.
+
+## Inicie uma nova instância [#start-a-new-instance]
+
+Execute os comandos a partir do diretório em que deseja manter uma **nova** instalação. Se já tiver uma instância, preserve sua chave original e vá para **Atualize um servidor existente**.
+
+```sh
+(
+  set -eu
+  umask 077
+  mkdir venaryo
+  cd venaryo
+  curl -fsSL https://raw.githubusercontent.com/isyuricunha/Venaryo/Venaryo/compose.quickstart.yaml -o compose.yaml
+  printf 'SECRET_KEY=%s\n' "$(openssl rand -hex 32)" > .env
+  docker compose up -d --wait
+)
+```
+
+Nesse servidor, abra `http://localhost:3000/stremio/configure` e [configure um catálogo](/configuration/setup). O volume em `./data` contém o banco de dados. Guarde-o junto da `SECRET_KEY` correspondente em um backup privado. Não gere outra chave durante uma atualização: as configurações criptografadas dependem dela.
+
+## Permita o acesso de outro dispositivo [#give-another-device-access]
+
+Em um celular, `localhost` se refere ao próprio celular. Forneça aos usuários o endereço HTTPS do servidor. Defina `BASE_URL` com a origem externa exata. Mantenha a porta 3000 privada, atrás de seu proxy reverso de confiança, e habilite as duas opções comentadas de autenticação administrativa no [arquivo Compose inicial](https://github.com/isyuricunha/Venaryo/blob/Venaryo/compose.quickstart.yaml). Atribua permissões explícitas a cada operador: quando são omitidas, o operador recebe permissões administrativas por padrão. Apenas as variáveis repassadas no ambiente do serviço chegam ao contêiner.
+
+Depois de alterar o Compose, execute `docker compose up -d --wait` a partir do diretório de instalação. Em um navegador sem sessão iniciada, confirme que o acesso de usuário funciona e que a configuração continua exigindo credenciais administrativas antes de compartilhar o endereço.
+
+## Atualize um servidor existente [#update-an-existing-server]
+
+1. Leia o [histórico de versões do Venaryo](/changelog). As tags do servidor seguem o padrão `venaryo-vX.Y.Z`; a imagem correspondente é `ghcr.io/isyuricunha/venaryo:vX.Y.Z`. As versões dos clientes têm tags separadas.
+2. Anote o digest da imagem em funcionamento. Faça um backup consistente do banco de dados e preserve a chave correspondente e a configuração do Compose. Pare o serviço antes de copiar os arquivos SQLite ou utilize o recurso de backup online do SQLite. Verifique a restauração do backup em um volume separado.
+3. Fixe a nova versão ou o digest multiplataforma no Compose. Execute `docker compose pull && docker compose up -d --wait`. Inicie uma sessão como usuário, abra um título conhecido e verifique o áudio, a navegação na linha do tempo e a retomada.
+4. Caso a reversão exija desfazer uma migração, restaure juntos o banco de dados, a chave e a imagem anteriores. Nunca execute duas versões usando o mesmo banco de dados ativo.
+
+Leia as [notas de migração de contas](https://github.com/isyuricunha/Venaryo/blob/Venaryo/docs/account-upgrade.md) antes de atualizar uma instalação que já possui contas de usuários.

@@ -1,0 +1,21 @@
+---
+title: Solução de problemas e suporte
+description: Identifique em que etapa a reprodução ou a autenticação é interrompida antes de relatar um problema.
+---
+
+| Sintoma | O que verificar primeiro |
+| --- | --- |
+| O aplicativo pede um servidor | Digite o endereço de conexão do player fornecido pelo administrador, incluindo o caminho. As URLs da documentação e dos downloads do GitHub não são endereços de servidor. |
+| O Discord retorna à tela de login | Confira a origem HTTPS e o callback configurados, a participação da conta no servidor do Discord e os cargos permitidos. No Windows, use o aplicativo instalado para que o link de retorno do navegador funcione. |
+| Uma seção do catálogo está vazia | Confira se o catálogo retornou títulos e se seus IDs correspondem aos da fonte de metadados. |
+| Um título não tem versões | Confira as fontes configuradas para aquele filme ou episódio específico. Uma entrada no catálogo não comprova disponibilidade. |
+| Uma versão abre, mas não tem imagem ou áudio ou não permite avançar | Compare com outra versão e depois teste a mesma versão em outro cliente. O transporte, o contêiner e os codecs são verificações distintas. |
+| O aplicativo permanece na versão antiga | Abra as configurações do aplicativo para procurar atualizações. O servidor web e cada aplicativo nativo possuem versões de lançamento independentes. No Linux, atualize o pacote Debian manualmente. Para os pacotes de desenvolvedor para TV, use o [guia de instalação nativa para TV](/apps/smart-tv) e os [downloads estáveis](/download) para instalar a próxima versão do seu dispositivo. |
+
+Os administradores podem consultar o [diagnóstico de reprodução](https://github.com/isyuricunha/Venaryo/blob/Venaryo/docs/playback-diagnostics.md) para diferenciar uma falha de consulta de fontes de uma falha na requisição da mídia. Uma verificação de saúde bem-sucedida não comprova que um título pode ser reproduzido.
+
+## Relate um problema [#report-a-problem]
+
+Use as [issues do Venaryo](https://github.com/isyuricunha/Venaryo/issues) para relatar problemas deste fork. Inclua a versão do aplicativo, o dispositivo, o sistema operacional, a versão do servidor, se conhecida, a última etapa que funcionou e o que você esperava que acontecesse a seguir. Em problemas de reprodução, informe se outro título ou versão funciona. Relate problemas de acesso a servidores privados primeiramente ao administrador do servidor.
+
+Remova senhas, tokens de sessão, links de convite, URLs privadas de manifestos, URLs de mídia assinadas, URLs de webhooks e identificadores pessoais antes de anexar uma captura de tela ou registro. Nunca envie uma exportação de banco de dados ou configuração sem remover os dados sensíveis.
