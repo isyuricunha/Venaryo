@@ -233,9 +233,22 @@ class AppLinks(unittest.TestCase):
                 newest = max(history, key=lambda item: tuple(map(int, item["version"].split("."))))
                 self.assertEqual(release["tag"], newest["tag"])
                 self.assertEqual(release["version"], newest["version"])
-        page = source("packages/docs/src/app/(home)/download/page.tsx")
+        page = source("packages/docs/src/components/download-page.tsx")
         self.assertIn("import snapshot from '@/lib/releases.generated.json'", page)
         self.assertIn("buildDownloads(snapshot)", page)
+        # Both locale routes must use the same verified catalog consumer.
+        # Do not allow either language to silently switch to a fixed URL list.
+        for locale, route in (
+            ("en", "packages/docs/src/app/(en)/(home)/download/page.tsx"),
+            ("pt-br", "packages/docs/src/app/pt-br/(home)/download/page.tsx"),
+        ):
+            with self.subTest(locale=locale):
+                localized_page = source(route)
+                self.assertIn(
+                    "from '@/components/download-page'", localized_page
+                )
+                self.assertIn(f'<DownloadPage locale="{locale}" />', localized_page)
+                self.assertIn(f"downloadMetadata('{locale}')", localized_page)
         self.assertIn("release.assets[name] === url ? url : undefined", docs)
         self.assertNotIn("aiostreams-android-", docs)
         self.assertNotIn("aiostreams-desktop-", docs)
