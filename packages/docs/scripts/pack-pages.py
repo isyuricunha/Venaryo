@@ -15,16 +15,26 @@ PUBLIC_FILES = {
     "logo.png", "logo-dark.png", "logo-light.png",
     "web-app-manifest-192x192.png", "web-app-manifest-512x512.png",
 }
+# Explicit legacy redirects are authored and tested by Venaryo; do not expose
+# arbitrary HTML from the upstream public tree.
+LEGACY_REDIRECTS = {
+    f"{locale}{route}/index.html"
+    for locale in ("", "pt-br/")
+    for route in ("guides/app", "guides/desktop-app", "guides/jellyfin",
+                  "guides/media-server", "apps/media-server")
+}
 SAFE_ASSET_TYPES = {".svg", ".webp", ".png", ".jpg", ".jpeg", ".avif", ".woff2"}
 # Next consumes these public build artifacts, including hashed static JS/RSC data.
 FORBIDDEN_NAMES = {"CNAME", ".env", ".git", "node_modules", ".next", "credentials.json"}
 FORBIDDEN_SUFFIXES = {".map", ".pem", ".key", ".p12", ".sqlite", ".sqlite3", ".db", ".log"}
 REQUIRED = ("index.html", "apps/index.html", "reference/web-app-css/index.html",
-            "reference/version-badges/index.html", "api/search", "sitemap.xml", "404.html")
+            "reference/version-badges/index.html", "api/search", "sitemap.xml", "404.html",
+            "pt-br/index.html", "pt-br/apps/index.html", "pt-br/download/index.html",
+            "api/search-pt-br", "pt-br/llms.mdx/apps/index.mdx", "pt-br/og/apps/image.webp")
 
 
 def public_asset(relative: Path) -> bool:
-    return relative.as_posix() in PUBLIC_FILES or (
+    return relative.as_posix() in PUBLIC_FILES | LEGACY_REDIRECTS or (
         relative.parts[0] == "venaryo" and relative.suffix.lower() in SAFE_ASSET_TYPES
     )
 
@@ -34,15 +44,18 @@ def exported_file(relative: Path) -> bool:
     if relative.as_posix() in {
         "404.html", "favicon.ico", "icon0.svg", "icon1.png", "apple-icon.png",
         "manifest.json", "robots.txt", "sitemap.xml", "llms.txt", "llms-full.txt",
-        "api/search", "api/changelog.json",
+        "api/search", "api/search-pt-br", "api/changelog.json",
     }:
         return True
     if parts[:2] == ("_next", "static"):
         return relative.suffix.lower() in SAFE_ASSET_TYPES | {".js", ".css", ".ico", ".jpg"}
+    # Localized og and Markdown outputs are produced by the same compiler.
+    # Do not broaden public assets or allow arbitrary static JSON files.
+    localized = parts[1:] if parts[0] == "pt-br" else parts
     return (name in {"index.html", "index.txt"}
             or (name.startswith("__next.") and name.endswith(".txt"))
-            or (parts[0] == "og" and relative.suffix == ".webp")
-            or (parts[0] == "llms.mdx" and name == "index.mdx"))
+            or (localized and localized[0] == "og" and relative.suffix == ".webp")
+            or (localized and localized[0] == "llms.mdx" and name == "index.mdx"))
 
 
 def pack(out: Path, public: Path, dest: Path, project: str):

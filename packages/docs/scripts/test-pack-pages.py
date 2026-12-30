@@ -32,17 +32,33 @@ class ArtifactTest(unittest.TestCase):
 
     def test_project_artifact(self):
         for name in ("logo.png", "venaryo/diagram.svg", "changelog/v1/demo.mp4",
-                     "apps/tablet.webp", "private.txt"):
+                     "apps/tablet.webp", "private.txt", "private/redirect.html"):
             self.write(self.out, name)
             self.write(self.public, name)
         self.pack()
         self.assertTrue((self.dest / ".nojekyll").exists())
         self.assertIn('href="/Venaryo/docs/"', (self.dest / "index.html").read_text())
         self.assertEqual((self.dest / "404.html").read_text(), "fixture")
-        for name in ("logo.png", "venaryo/diagram.svg", "apps/index.html"):
+        for name in ("logo.png", "venaryo/diagram.svg", "apps/index.html",
+                     "api/search-pt-br", "pt-br/og/apps/image.webp",
+                     "pt-br/llms.mdx/apps/index.mdx"):
             self.assertTrue((self.dest / "docs" / name).is_file())
-        for name in ("changelog/v1/demo.mp4", "apps/tablet.webp", "private.txt"):
+        for name in ("changelog/v1/demo.mp4", "apps/tablet.webp", "private.txt", "private/redirect.html"):
             self.assertFalse((self.dest / "docs" / name).exists())
+
+    def test_allows_only_reviewed_legacy_redirects(self):
+        for file in pages.LEGACY_REDIRECTS | {"guides/private/index.html"}:
+            self.write(self.out, file)
+            self.write(self.public, file)
+        self.pack()
+        for file in pages.LEGACY_REDIRECTS:
+            self.assertTrue((self.dest / "docs" / file).is_file())
+        self.assertFalse((self.dest / "docs/guides/private/index.html").exists())
+
+    def test_missing_portuguese_index(self):
+        (self.out / "api/search-pt-br").unlink()
+        with self.assertRaisesRegex(ValueError, "Incomplete"):
+            self.pack()
 
     def test_missing_app_guide(self):
         (self.out / "apps/index.html").unlink()

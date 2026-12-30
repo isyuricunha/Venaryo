@@ -12,6 +12,30 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { changed, owns } from './scope.mjs';
 
+const localizedDocsInputs = [
+  'scripts/env-docs-i18n.ts',
+  'scripts/env-docs-i18n.test.ts',
+  'scripts/env-docs.pt-br.json',
+  'scripts/env-docs-pt-br/runtime-075-243.json',
+  'packages/docs/scripts/check-doc-i18n.py',
+];
+for (const file of localizedDocsInputs) {
+  for (const scope of [
+    'server',
+    'desktop',
+    'android',
+    'tv',
+    'server-validation',
+    'container-validation',
+  ]) {
+    assert.equal(
+      owns(scope, file),
+      false,
+      'Localized docs must not trigger ' + scope + ': ' + file
+    );
+  }
+}
+
 const infrastructureFixtures = [
   '.github/scripts/test-venaryo-discord-app-handoff.py',
   'packages/desktop/scripts/test-linux-callback.py',
@@ -361,6 +385,10 @@ try {
     '.github/workflows/venaryo-demo-pages.yml',
     'demo/index.html',
     'scripts/gen-env-docs.ts',
+    'scripts/env-docs-i18n.ts',
+    'scripts/env-docs-i18n.test.ts',
+    'scripts/env-docs.pt-br.json',
+    'scripts/env-docs-pt-br/runtime-75-243.json',
     '.github/ISSUE_TEMPLATE/1-app.yml',
     '.github/FUNDING.yml',
     '.vscode/settings.json',

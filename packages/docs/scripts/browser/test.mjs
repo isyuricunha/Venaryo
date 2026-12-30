@@ -87,6 +87,27 @@ try {
         'Missing ' + u.pathname + u.hash
       );
   }
+  for (const route of initial) {
+    const u = new URL(docs + 'pt-br/' + route, origin);
+    const response = await fetch(u);
+    assert.equal(response.status, 200, u.pathname);
+    const body = await response.text();
+    assert.match(body, /<html[^>]*lang="pt-BR"/, u.pathname + ' language');
+    assert.doesNotMatch(
+      body,
+      /A tradução desta página ainda não está disponível|Esta tradução está em andamento/
+    );
+    if (u.hash)
+      assert.ok(
+        body.includes('id="' + u.hash.slice(1) + '"'),
+        'Missing Portuguese anchor ' + u.pathname + u.hash
+      );
+  }
+  const localizedIndex = await (
+    await fetch(origin + docs + 'api/search-pt-br')
+  ).json();
+  assert.equal(localizedIndex.type, 'advanced');
+  assert.match(JSON.stringify(localizedIndex), /\/pt-br\//);
   const index = await (await fetch(origin + docs + 'api/search')).json();
   assert.equal(
     index.type,
@@ -109,6 +130,8 @@ try {
     const context = await browser.newContext({
       viewport,
       reducedMotion: 'reduce',
+      hasTouch: name === 'mobile',
+      isMobile: name === 'mobile',
     });
     const page = await context.newPage();
     const errors = [],
@@ -214,6 +237,89 @@ try {
         .getByRole('heading', { level: 1, name: /credits and license/i })
         .waitFor();
     }
+    // Both languages work at the actual Pages mount. On mobile the switch is
+    // visible outside the navigation popover and must work with touch input.
+    await page.goto(origin + docs + 'download/?verify=locale#category-tv');
+    const switchToPt = page
+      .getByRole('button', { name: 'Switch to Portuguese (Brazil)' })
+      .first();
+    if (name === 'mobile') await switchToPt.tap();
+    else await switchToPt.click();
+    await page.waitForURL(
+      (url) =>
+        url.pathname === docs + 'pt-br/download/' &&
+        url.search === '?verify=locale' &&
+        url.hash === '#category-tv'
+    );
+    assert.equal(await page.locator('html').getAttribute('lang'), 'pt-BR');
+    assert.ok(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth + 1
+      ),
+      name + ': Portuguese overflow'
+    );
+    await page
+      .getByRole('heading', { level: 1, name: /Baixe o Venaryo/ })
+      .waitFor();
+    if (process.env.DOCS_EVIDENCE_DIR)
+      await page.screenshot({
+        path: resolve(
+          process.env.DOCS_EVIDENCE_DIR,
+          name + '-download-ptbr.png'
+        ),
+      });
+    const switchToEn = page
+      .getByRole('button', { name: 'Mudar para inglês' })
+      .first();
+    if (name === 'mobile') await switchToEn.tap();
+    else await switchToEn.click();
+    await page.waitForURL(
+      (url) =>
+        url.pathname === docs + 'download/' &&
+        url.search === '?verify=locale' &&
+        url.hash === '#category-tv'
+    );
+    assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+
+    await page.goto(origin + docs + 'pt-br/apps/android/');
+    if (name === 'desktop') await page.keyboard.press('Control+k');
+    else
+      await page
+        .getByRole('button', { name: /abrir busca/i })
+        .first()
+        .tap();
+    const localizedDialog = page.getByRole('dialog');
+    await localizedDialog.locator('input').first().fill('primeiros passos');
+    const localizedResult = localizedDialog
+      .getByRole('option')
+      .filter({ hasText: /primeiros passos/i })
+      .first();
+    await localizedResult.waitFor({ timeout: 12000 });
+    await localizedResult.click();
+    await page.waitForURL(
+      (url) => url.pathname === docs + 'pt-br/getting-started/'
+    );
+    await localizedDialog.waitFor({ state: 'hidden' });
+
+    // Existing redirects retain the project mount and mapped heading.
+    await page.goto(origin + docs + 'guides/media-server/#profiles-and-pins');
+    await page.waitForURL(
+      (url) =>
+        url.pathname === docs + 'configuration/accounts/' &&
+        url.hash === '#profiles-and-pins'
+    );
+    await page.goto(
+      origin + docs + 'pt-br/guides/media-server/#profiles-and-pins'
+    );
+    await page.waitForURL(
+      (url) =>
+        url.pathname === docs + 'pt-br/configuration/accounts/' &&
+        url.hash === '#profiles-and-pins'
+    );
+    console.log(
+      name +
+        ': localized download, search, language switching and redirects passed'
+    );
     assert.deepEqual(errors, [], name + ': browser exceptions');
     assert.deepEqual(
       [...new Set(missed)],

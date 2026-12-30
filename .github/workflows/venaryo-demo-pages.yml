@@ -6,6 +6,10 @@ on:
     paths: &docs_paths
       - 'packages/docs/**'
       - 'scripts/gen-env-docs.ts'
+      - 'scripts/env-docs-i18n.ts'
+      - 'scripts/env-docs-i18n.test.ts'
+      - 'scripts/env-docs.pt-br.json'
+      - 'scripts/env-docs-pt-br/**'
       - 'packages/core/**'
       - 'packages/crypto/**'
       - 'package.json'
@@ -25,7 +29,8 @@ on:
     paths: *docs_paths
   workflow_dispatch:
   workflow_run:
-    workflows: [Venaryo release, Android Release, Desktop Release, Venaryo TV Release]
+    workflows:
+      [Venaryo release, Android Release, Desktop Release, Venaryo TV Release]
     types: [completed]
     branches: [Venaryo]
 
@@ -146,6 +151,10 @@ jobs:
           corepack enable
           pnpm --filter docs --filter aiostreams --filter @aiostreams/core... install --frozen-lockfile
           npm ci --prefix packages/docs/scripts/browser --ignore-scripts --no-fund --no-audit
+      - name: Validate localized environment reference coverage
+        run: |
+          node --import tsx --test scripts/env-docs-i18n.test.ts
+          node --import tsx scripts/gen-env-docs.ts --translation-check --require-complete
       - name: Validate the stable release catalog generator
         run: python3 -B packages/docs/scripts/test-release-snapshot.py
       - name: Refresh public release versions, downloads and changelogs
@@ -180,6 +189,7 @@ jobs:
           python3 -B packages/docs/scripts/test-pack-pages.py
           python3 -B packages/docs/scripts/pack-pages.py "$RUNNER_TEMP/venaryo-pages"
           python3 -B packages/docs/scripts/check-doc-links.py "$RUNNER_TEMP/venaryo-pages"
+          python3 -B packages/docs/scripts/check-doc-i18n.py "$RUNNER_TEMP/venaryo-pages/docs" --base-path /Venaryo/docs --require-complete
           DOCS_CHROME=/usr/bin/google-chrome npm --prefix packages/docs/scripts/browser test -- "$RUNNER_TEMP/venaryo-pages"
       - name: Record the exact commit and artifact name
         id: artifact_source
@@ -246,7 +256,9 @@ jobs:
           git cat-file -e "$current^{commit}"
           git merge-base --is-ancestor "$ARTIFACT_COMMIT" "$current"
           if ! git diff --no-renames --no-ext-diff --no-textconv --quiet "$ARTIFACT_COMMIT" "$current" -- \
-            packages/docs scripts/gen-env-docs.ts packages/core packages/crypto \
+            packages/docs scripts/gen-env-docs.ts scripts/env-docs-i18n.ts \
+            scripts/env-docs-i18n.test.ts scripts/env-docs.pt-br.json scripts/env-docs-pt-br \
+            packages/core packages/crypto \
             package.json pnpm-lock.yaml pnpm-workspace.yaml patches 'tsconfig*.json' \
             .prettierrc .npmrc README.md docs .github/workflows/docs.yml \
             .github/workflows/venaryo-demo-pages.yml .github/release/release_index.py; then

@@ -161,11 +161,15 @@ const docsFiles = new Set([
   '.github/workflows/docs.yml',
   '.github/workflows/venaryo-demo-pages.yml',
   'scripts/gen-env-docs.ts',
+  'scripts/env-docs-i18n.ts',
+  'scripts/env-docs-i18n.test.ts',
+  'scripts/env-docs.pt-br.json',
 ]);
 
 function documentationOnly(file) {
   return (
     docsFiles.has(file) ||
+    file.startsWith('scripts/env-docs-pt-br/') ||
     /^(?:packages\/docs|docs|demo|branding|\.vscode|\.github\/ISSUE_TEMPLATE)\//.test(
       file
     )
