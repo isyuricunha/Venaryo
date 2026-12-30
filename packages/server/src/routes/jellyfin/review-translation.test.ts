@@ -139,6 +139,213 @@ it('translates only unread text after expanding a long review, including after r
   expect(provider).toHaveBeenCalledTimes(tail.length + 1);
 });
 
+it('coalesces an in-flight preview across viewers without blocking a provider slot or losing the surviving reader', async () => {
+  const cache = store();
+  const release = Promise.withResolvers<void>();
+  const previewReader = new AbortController();
+  const fullReader = new AbortController();
+  const text = 'public review '.repeat(500).trim();
+  const provider = vi.fn(
+    async (s: string, _to: string, signal: AbortSignal) => {
+      if (provider.mock.calls.length === 1) await release.promise;
+      signal.throwIfAborted();
+      return s.toUpperCase();
+    }
+  );
+  const translate = reviewTranslator(cache, provider);
+  const prefix = translate(text, opts, {
+    viewer: 'preview',
+    signal: previewReader.signal,
+  });
+  await vi.waitFor(() => expect(provider).toHaveBeenCalledTimes(1));
+  const previewInput = provider.mock.calls[0]![0];
+  const full = translate(
+    text,
+    { ...opts, preview: false },
+    { viewer: 'full', signal: fullReader.signal }
+  );
+  // The full job should subscribe to the existing preview, not occupy the
+  // second provider slot or start a separate read of that prefix.
+  await vi.waitFor(() => expect(cache.get).toHaveBeenCalledTimes(2));
+  expect(await translate('unrelated', option(9), { viewer: 'third' })).toBe(
+    'UNRELATED'
+  );
+  expect(provider).toHaveBeenCalledTimes(2);
+  previewReader.abort();
+  await expect(prefix).rejects.toMatchObject({ name: 'AbortError' });
+  expect(provider.mock.calls[0]![2].aborted).toBe(false);
+  release.resolve();
+  expect(await full).toBe(text.toUpperCase());
+  const requests = provider.mock.calls.slice(2).map(([part]) => part);
+  expect(requests.join(' ').replaceAll(/\s+/g, ' ')).toBe(
+    text.slice(previewInput.length).trim().replaceAll(/\s+/g, ' ')
+  );
+});
+
+it('cancelling a full translation does not stop another profile’s preview', async () => {
+  const cache = store();
+  const release = Promise.withResolvers<void>();
+  const fullReader = new AbortController();
+  const text = 'a public review '.repeat(90).trim();
+  const provider = vi.fn(
+    async (s: string, _to: string, signal: AbortSignal) => {
+      await release.promise;
+      signal.throwIfAborted();
+      return s;
+    }
+  );
+  const translate = reviewTranslator(cache, provider);
+  const preview = translate(text, opts, { viewer: 'preview' });
+  await vi.waitFor(() => expect(provider).toHaveBeenCalledTimes(1));
+  const full = translate(
+    text,
+    { ...opts, preview: false },
+    { viewer: 'full', signal: fullReader.signal }
+  );
+  await vi.waitFor(() => expect(cache.get).toHaveBeenCalledTimes(2));
+  fullReader.abort();
+  await expect(full).rejects.toMatchObject({ name: 'AbortError' });
+  expect(provider.mock.calls[0]![2].aborted).toBe(false);
+  release.resolve();
+  await expect(preview).resolves.toBe(provider.mock.calls[0]![0]);
+  expect(provider).toHaveBeenCalledTimes(1);
+});
+
+it('aborts the shared provider only when the preview and full readers both leave', async () => {
+  const cache = store();
+  const previewReader = new AbortController();
+  const fullReader = new AbortController();
+  const text = 'public review '.repeat(90).trim();
+  const provider = vi.fn(
+    (_s: string, _to: string, signal: AbortSignal) =>
+      new Promise<string>((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), {
+          once: true,
+        });
+      })
+  );
+  const translate = reviewTranslator(cache, provider);
+  const preview = translate(text, opts, {
+    viewer: 'preview',
+    signal: previewReader.signal,
+  });
+  await vi.waitFor(() => expect(provider).toHaveBeenCalledTimes(1));
+  const full = translate(
+    text,
+    { ...opts, preview: false },
+    { viewer: 'full', signal: fullReader.signal }
+  );
+  await vi.waitFor(() => expect(cache.get).toHaveBeenCalledTimes(2));
+  previewReader.abort();
+  await expect(preview).rejects.toMatchObject({ name: 'AbortError' });
+  expect(provider.mock.calls[0]![2].aborted).toBe(false);
+  fullReader.abort();
+  await expect(full).rejects.toMatchObject({ name: 'AbortError' });
+  expect(provider.mock.calls[0]![2].aborted).toBe(true);
+  expect(provider).toHaveBeenCalledTimes(1);
+  expect(cache.set).not.toHaveBeenCalled();
+});
+
+it('falls back to translating the full review if a shared preview fails without a provider cooldown', async () => {
+  const cache = store();
+  const fail = Promise.withResolvers<string>();
+  const text = 'public review '.repeat(80).trim();
+  const provider = vi
+    .fn(async (s: string) => s)
+    .mockImplementationOnce(() => fail.promise);
+  const translate = reviewTranslator(cache, provider);
+  const preview = translate(text, opts, { viewer: 'preview' }).catch(
+    (e: unknown) => e
+  );
+  await vi.waitFor(() => expect(provider).toHaveBeenCalledTimes(1));
+  const full = translate(text, { ...opts, preview: false }, { viewer: 'full' });
+  await vi.waitFor(() => expect(cache.get).toHaveBeenCalledTimes(2));
+  fail.reject(Error('unavailable'));
+  expect(await preview).toMatchObject({ message: 'Translation unavailable' });
+  await expect(full).resolves.toBe(text);
+  expect(provider).toHaveBeenCalledTimes(2);
+  expect(provider.mock.calls[1]![0]).toBe(text);
+});
+
+it('releases an early preview subscription when the full cache returns a complete result', async () => {
+  const cache = store();
+  const fullCache = Promise.withResolvers<string | undefined>();
+  cache.get.mockImplementation((key) =>
+    key.endsWith(':full') ? fullCache.promise : Promise.resolve(undefined)
+  );
+  const previewReader = new AbortController();
+  const provider = vi.fn(
+    (_s: string, _to: string, signal: AbortSignal) =>
+      new Promise<string>((_resolve, reject) =>
+        signal.addEventListener('abort', () => reject(signal.reason), {
+          once: true,
+        })
+      )
+  );
+  const text = 'public review '.repeat(80).trim();
+  const translate = reviewTranslator(cache, provider);
+  const preview = translate(text, opts, {
+    viewer: 'preview',
+    signal: previewReader.signal,
+  });
+  await vi.waitFor(() => expect(provider).toHaveBeenCalledTimes(1));
+  const full = translate(text, { ...opts, preview: false }, { viewer: 'full' });
+  previewReader.abort();
+  await expect(preview).rejects.toMatchObject({ name: 'AbortError' });
+  expect(provider.mock.calls[0]![2].aborted).toBe(false);
+  fullCache.resolve('cached complete result');
+  expect(await full).toBe('cached complete result');
+  expect(provider.mock.calls[0]![2].aborted).toBe(true);
+  expect(provider).toHaveBeenCalledTimes(1);
+});
+
+it('honors a shared preview rate limit without submitting the full text again', async () => {
+  const cache = store();
+  const fail = Promise.withResolvers<string>();
+  const provider = vi
+    .fn(async (s: string) => s)
+    .mockImplementationOnce(() => fail.promise);
+  const text = 'public review '.repeat(80).trim();
+  const translate = reviewTranslator(cache, provider);
+  const preview = translate(text, opts, { viewer: 'preview' }).catch(
+    (e: unknown) => e
+  );
+  await vi.waitFor(() => expect(provider).toHaveBeenCalledTimes(1));
+  const full = translate(
+    text,
+    { ...opts, preview: false },
+    { viewer: 'full' }
+  ).catch((e: unknown) => e);
+  fail.reject(Object.assign(Error('rate limited'), { status: 429 }));
+  expect(reviewTranslationRetryAfter(await preview)).toBe(60);
+  expect(reviewTranslationRetryAfter(await full)).toBe(60);
+  expect(provider).toHaveBeenCalledTimes(1);
+});
+
+it('never stitches partial words, URLs or unbroken Unicode sequences across an unsafe preview boundary', async () => {
+  for (const [i, text] of [
+    'x'.repeat(500),
+    'intro '.repeat(20) + 'https://fictional.invalid/' + 'abcdef'.repeat(100),
+    '漢字'.repeat(300),
+    '👩‍💻'.repeat(200),
+  ].entries()) {
+    const cache = store();
+    const provider = vi.fn(async (s: string) =>
+      s === text ? 'complete translation' : 'partial translation'
+    );
+    const translate = reviewTranslator(cache, provider);
+    const next = option(i + 80);
+    expect(await translate(text, next)).toBe('partial translation');
+    expect(provider.mock.calls[0]![0].isWellFormed()).toBe(true);
+    expect(await translate(text, { ...next, preview: false })).toBe(
+      'complete translation'
+    );
+    expect(provider).toHaveBeenCalledTimes(2);
+    expect(provider.mock.calls[1]![0]).toBe(text);
+    expect(cache.get).toHaveBeenCalledTimes(2);
+  }
+});
+
 it('sanitizes provider errors, enforces a shared 429 cooldown, but serves cached results and permits later retry', async () => {
   vi.useFakeTimers();
   const cache = store(),

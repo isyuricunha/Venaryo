@@ -220,6 +220,25 @@ export function reviewTranslator(store: Store, provide: Provider = google) {
     });
   }
 
+  function joinPreview(key: string, signal: AbortSignal) {
+    const flight = pending.get(key);
+    if (!flight || flight.controller.signal.aborted) return undefined;
+    if (flight.waiters.size >= 256) return { kind: 'busy' } as const;
+    const controller = new AbortController();
+    const result = subscribe(
+      flight,
+      AbortSignal.any([signal, controller.signal])
+    ).then<Outcome, Outcome>(
+      (text) => ({ text }),
+      (error) => ({ error })
+    );
+    return {
+      kind: 'joined',
+      result,
+      cancel: () => controller.abort(),
+    } as const;
+  }
+
   async function run(
     input: string,
     to: string,
@@ -228,33 +247,57 @@ export function reviewTranslator(store: Store, provide: Provider = google) {
     prefix?: { input: string; key: string }
   ) {
     const { signal } = flight.controller;
-    const cached = await store.get(key).catch(() => undefined);
-    signal.throwIfAborted();
-    if (
-      typeof cached === 'string' &&
-      cached.length &&
-      cached.length <= MAX_RESULT
-    ) {
-      hot.set(key, cached);
-      return cached;
-    }
+    // Subscribe before the first SQL await: a preview viewer may leave while
+    // the full request is checking its cache. A full cache hit cancels the
+    // subscription immediately.
+    let joined =
+      prefix && hot.get(prefix.key) === undefined
+        ? joinPreview(prefix.key, signal)
+        : undefined;
     let output = '';
-    if (prefix) {
-      // An expanded review may already have a translated preview. Reuse it
-      // and submit only unread text, including after the process cache expires.
-      const translated =
-        hot.get(prefix.key) ??
-        (await store.get(prefix.key).catch(() => undefined));
+    try {
+      const cached = await store.get(key).catch(() => undefined);
       signal.throwIfAborted();
       if (
-        typeof translated === 'string' &&
-        translated.trim() &&
-        translated.length < MAX_RESULT
+        typeof cached === 'string' &&
+        cached.length &&
+        cached.length <= MAX_RESULT
       ) {
-        output = translated;
-        hot.set(prefix.key, translated);
-        input = input.slice(prefix.input.length);
+        hot.set(key, cached);
+        return cached;
       }
+      if (prefix) {
+        // An expanded review may already have a translated preview. Reuse it
+        // and submit only unread text, including across concurrent viewers.
+        let translated = hot.get(prefix.key);
+        if (translated === undefined) {
+          // A preview might also have begun during the full cache read.
+          joined ??= joinPreview(prefix.key, signal);
+          if (joined?.kind === 'busy') throw new Unavailable(BUSY_RETRY);
+          if (joined?.kind === 'joined') {
+            const outcome = await joined.result;
+            signal.throwIfAborted();
+            if ('text' in outcome) translated = outcome.text;
+            // A failed preview does not forbid a full translation. The shared
+            // provider cooldown and deadline still apply to the fallback.
+          }
+        }
+        translated ??=
+          hot.get(prefix.key) ??
+          (await store.get(prefix.key).catch(() => undefined));
+        signal.throwIfAborted();
+        if (
+          typeof translated === 'string' &&
+          translated.trim() &&
+          translated.length < MAX_RESULT
+        ) {
+          output = translated;
+          hot.set(prefix.key, translated);
+          input = input.slice(prefix.input.length);
+        }
+      }
+    } finally {
+      if (joined?.kind === 'joined') joined.cancel();
     }
     await acquire(signal);
     try {
@@ -299,6 +342,26 @@ export function reviewTranslator(store: Store, provide: Provider = google) {
     }
   }
 
+  function subscribe(flight: Flight, signal?: AbortSignal) {
+    signal?.throwIfAborted();
+    if (flight.controller.signal.aborted || flight.waiters.size >= 256)
+      throw new Unavailable(BUSY_RETRY);
+    return new Promise<string>((resolve, reject) => {
+      const deliver = (result: Outcome) => {
+        signal?.removeEventListener('abort', abandon);
+        flight.waiters.delete(deliver);
+        if ('error' in result) reject(result.error);
+        else resolve(result.text);
+      };
+      const abandon = () => {
+        deliver({ error: signal!.reason });
+        if (!flight.waiters.size) flight.controller.abort(new Unavailable());
+      };
+      flight.waiters.add(deliver);
+      signal?.addEventListener('abort', abandon, { once: true });
+    });
+  }
+
   // The route supplies only a server-resolved public review and its revision.
   // Viewer identity is local admission state, never a cache key or provider input.
   return async (
@@ -318,8 +381,13 @@ export function reviewTranslator(store: Store, provide: Provider = google) {
       input.length < text.length
         ? prefixKey
         : ['v2', revision, language, 'full'].join(':');
+    const boundary = prefixInput.length;
+    // Previewing an unbroken word, URL, CJK text or emoji sequence may need a
+    // hard cut. Do not concatenate two translations across an unsafe boundary.
+    const safeBoundary =
+      /\s/u.test(text[boundary] ?? '') || /\s/u.test(text[boundary - 1] ?? '');
     const prefix =
-      !preview && prefixInput.length < text.length
+      !preview && boundary < text.length && safeBoundary
         ? { input: prefixInput, key: prefixKey }
         : undefined;
     const cached = hot.get(key);
@@ -360,22 +428,6 @@ export function reviewTranslator(store: Store, provide: Provider = google) {
       );
       existing = flight;
     }
-    const flight = existing;
-    if (flight.controller.signal.aborted || flight.waiters.size >= 256)
-      throw new Unavailable(BUSY_RETRY);
-    return new Promise<string>((resolve, reject) => {
-      const deliver = (result: Outcome) => {
-        signal?.removeEventListener('abort', abandon);
-        flight.waiters.delete(deliver);
-        if ('error' in result) reject(result.error);
-        else resolve(result.text);
-      };
-      const abandon = () => {
-        deliver({ error: signal!.reason });
-        if (!flight.waiters.size) flight.controller.abort(new Unavailable());
-      };
-      flight.waiters.add(deliver);
-      signal?.addEventListener('abort', abandon, { once: true });
-    });
+    return subscribe(existing, signal);
   };
 }
