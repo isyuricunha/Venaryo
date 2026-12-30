@@ -136,6 +136,8 @@ export {
 } from './repositories/watch-air-times.js';
 export {
   WatchSessionRepository,
+  watchDeviceMatches,
+  type WatchDeviceIdentity,
   type PlayingTracks,
   type WatchSessionRow,
   type WatchSessionUpsert,

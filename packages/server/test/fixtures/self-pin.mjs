@@ -1,6 +1,6 @@
 // Disposable real Venaryo app server(s) for the HTTP and Chromium PIN tests.
 import { fork } from 'node:child_process';
-import { randomBytes, randomInt, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -35,6 +35,12 @@ if (directory)
       : 'false',
     LOG_LEVEL: 'info',
     JELLYFIN_PIN_SIGN_IN: 'true',
+    // This fixture represents many independent devices authenticating through
+    // one loopback IP. Keep the normal limiter, but give the remote-device
+    // contract test enough local sign-ins to exercise all identities.
+    ...(process.argv.includes('--remote-devices')
+      ? { JELLYFIN_LOGIN_RATE_LIMIT_MAX_REQUESTS: '30' }
+      : {}),
   });
 if (
   process.argv.includes('--gateway-fixture') &&
@@ -351,27 +357,36 @@ try {
       }
       if (command?.type === 'seed-remote-watch') {
         try {
-          const { WatchSessionRepository, sessionKeyFor } =
+          const { WatchSessionRepository, sessionKeyFor, getDb, sql } =
             await import('@aiostreams/core');
-          const client = { name: 'Fixture', deviceId: command.deviceId };
-          await WatchSessionRepository.open(
-            { uuid, profile: '' },
-            sessionKeyFor(client),
-            {
-              itemKey: 'm|tt9000998',
-              kind: 'movie',
-              mediaType: 'movie',
-              baseId: 'tt9000998',
-              positionMs: command.positionMs,
-              durationMs: 120000,
-              paused: false,
-              userProfile: command.profile,
-              client: client.name,
-              deviceId: client.deviceId,
-              deviceName: command.deviceId,
-              appVersion: '1.0',
-            }
-          );
+          const client = {
+            name: command.client ?? 'Fixture',
+            deviceId: command.deviceId,
+          };
+          const key = command.legacy
+            ? createHash('sha1')
+                .update(`${client.name}|${client.deviceId}`)
+                .digest('hex')
+                .slice(0, 24)
+            : sessionKeyFor(client, command.profile);
+          await WatchSessionRepository.open({ uuid, profile: '' }, key, {
+            itemKey: 'm|tt9000998',
+            kind: 'movie',
+            mediaType: 'movie',
+            baseId: 'tt9000998',
+            positionMs: command.positionMs,
+            durationMs: 120000,
+            paused: false,
+            userProfile: command.profile,
+            client: client.name,
+            deviceId: client.deviceId,
+            deviceName: command.deviceId,
+            appVersion: '1.0',
+          });
+          if (command.ageMs)
+            await getDb()
+              .exec(sql`UPDATE watch_sessions SET last_checkin_at = ${Date.now() - command.ageMs}
+              WHERE uuid = ${uuid} AND persona = '' AND session_key = ${key}`);
           process.send?.('remote-watch-seeded');
         } catch (error) {
           process.send?.({
@@ -379,6 +394,60 @@ try {
             err: error.message,
           });
         }
+      }
+      if (command?.type === 'advance-remote-watch') {
+        try {
+          const { checkInWatchSession, closeWatchSession, sessionKeyFor } =
+            await import('@aiostreams/core');
+          const client = {
+            name: command.client ?? 'Fixture',
+            deviceId: command.deviceId,
+          };
+          const context = {
+            scope: { uuid, profile: '' },
+            user: command.profile,
+            client,
+            sessionKey: sessionKeyFor(client, command.profile),
+          };
+          const row = command.stop
+            ? await closeWatchSession(context)
+            : (
+                await checkInWatchSession(context, {
+                  positionMs: command.positionMs,
+                })
+              ).row;
+          process.send?.({
+            type: 'remote-watch-advanced',
+            previous: row?.positionMs ?? null,
+          });
+        } catch (error) {
+          process.send?.({
+            type: 'remote-watch-advance-failed',
+            err: error.message,
+          });
+        }
+      }
+      if (command?.type === 'sweep-remote-watch') {
+        const { sweepIdleWatchSessions } = await import('@aiostreams/core');
+        process.send?.({
+          type: 'remote-watch-swept',
+          ...(await sweepIdleWatchSessions()),
+        });
+      }
+      if (command?.type === 'inspect-remote-watch') {
+        const { WatchSessionRepository } = await import('@aiostreams/core');
+        const rows = await WatchSessionRepository.listForUuid(uuid, 50);
+        process.send?.({
+          type: 'remote-watch-rows',
+          rows: rows.map((r) => ({
+            client: r.client,
+            deviceId: r.deviceId,
+            profile: r.userProfile,
+            positionMs: r.positionMs,
+            endedAt: r.endedAt,
+            key: r.sessionKey,
+          })),
+        });
       }
       if (command?.type === 'seed-watch-history') {
         try {

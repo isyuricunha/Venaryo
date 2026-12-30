@@ -8,7 +8,6 @@ import {
   isGuidLike,
   isSeparate,
   msToTicks,
-  sessionKeyFor,
   sharedBackend,
   SharedTx,
   syncId,
@@ -404,10 +403,15 @@ function requestFor(action: string, req: Request): GroupRequest | null {
 async function playingOf(
   ctx: JellyfinRequestContext
 ): Promise<PlayingOnCreate | undefined> {
-  const row = await WatchSessionRepository.get(
-    ctx.watch,
-    sessionKeyFor(ctx.client)
-  ).catch(() => null);
+  const row = await WatchSessionRepository.listForDevices(ctx.watch, [
+    {
+      name: ctx.client.name,
+      deviceId: ctx.client.deviceId,
+      userProfile: ctx.profile.id,
+    },
+  ])
+    .then((rows) => rows[0])
+    .catch(() => null);
   if (!row || row.endedAt != null) return undefined;
   const age = Date.now() - row.lastCheckinAt;
   if (age > PLAYING_FRESH_MS) return undefined;

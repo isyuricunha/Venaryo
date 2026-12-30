@@ -382,6 +382,189 @@ it('discovers and controls only authorized account devices, with login-bound soc
     expect((await play(viewer, second!.Id)).status).toBe(204);
     await expect.poll(() => bWs.plays(), { timeout: 3000 }).toHaveLength(1);
     expect(aWs.plays()).toHaveLength(1);
+
+    const fixtureCommand = async (command: Record<string, unknown>) => {
+      const response = once(child, 'message');
+      child.send(command);
+      return (await response)[0];
+    };
+    const seed = async (
+      deviceId: string,
+      positionMs: number,
+      legacy = false,
+      client = 'Fixture'
+    ) =>
+      expect(
+        await fixtureCommand({
+          type: 'seed-remote-watch',
+          profile: 'viewer',
+          deviceId,
+          positionMs,
+          legacy,
+          client,
+        })
+      ).toBe('remote-watch-seeded');
+
+    // A change in casing must not duplicate the physical device. Adopt the
+    // freshest legacy state and do not close a different signed-in profile.
+    const caseDevice = await signIn(
+      f.uuid + '/Viewer',
+      f.password + '/' + f.current,
+      'ABC'
+    );
+    const caseWs = await connect(caseDevice);
+    await register(caseDevice);
+    await seed('ABC', 11000, true);
+    await delay(5);
+    await seed('abc', 22000, true);
+    const ownCase = (await list(viewer, '?ActiveWithinSeconds=960')).filter(
+      (r) => r.DeviceId.toLowerCase() === 'abc'
+    );
+    expect(ownCase).toHaveLength(1);
+    expect(ownCase[0]!.PlayState?.PositionTicks).toBe(220000000);
+    const remoteCase = (await list(viewer)).filter(
+      (r) => r.DeviceId.toLowerCase() === 'abc'
+    );
+    expect(remoteCase).toHaveLength(1);
+    expect(remoteCase[0]!.PlayState?.PositionTicks).toBe(220000000);
+    expect((await play(viewer, remoteCase[0]!.Id)).status).toBe(204);
+    await expect.poll(() => caseWs.plays(), { timeout: 3000 }).toHaveLength(1);
+    expect(
+      await fixtureCommand({
+        type: 'advance-remote-watch',
+        profile: 'viewer',
+        deviceId: 'ABC',
+        positionMs: 33000,
+      })
+    ).toMatchObject({ type: 'remote-watch-advanced', previous: 22000 });
+    expect(
+      (await list(viewer, '?ActiveWithinSeconds=960')).filter(
+        (r) => r.DeviceId.toLowerCase() === 'abc'
+      )
+    ).toHaveLength(1);
+    expect(
+      (await list(viewer)).find((r) => r.DeviceId.toLowerCase() === 'abc')
+        ?.PlayState?.PositionTicks
+    ).toBe(330000000);
+    const snapshot = (await fixtureCommand({
+      type: 'inspect-remote-watch',
+    })) as {
+      rows: {
+        deviceId: string;
+        endedAt: number | null;
+        positionMs: number;
+        profile: string;
+        key: string;
+        client: string;
+      }[];
+    };
+    const variants = snapshot.rows.filter(
+      (r) => r.profile === 'viewer' && r.deviceId?.toLowerCase() === 'abc'
+    );
+    expect(variants).toHaveLength(2);
+    expect(
+      variants.filter((r) => r.endedAt === null).map((r) => r.positionMs)
+    ).toEqual([33000]);
+    expect(
+      await fixtureCommand({
+        type: 'advance-remote-watch',
+        profile: 'viewer',
+        deviceId: 'abc',
+        stop: true,
+      })
+    ).toMatchObject({ type: 'remote-watch-advanced', previous: 33000 });
+    expect(
+      (await list(viewer)).find((r) => r.DeviceId.toLowerCase() === 'abc')
+        ?.PlayState?.PositionTicks
+    ).toBeUndefined();
+
+    // A mixed-version idle sweep must retire an old duplicate quietly and
+    // preserve the real canonical playback's recency instead of making the
+    // closed duplicate look newer.
+    expect(
+      await fixtureCommand({
+        type: 'seed-remote-watch',
+        profile: 'viewer',
+        deviceId: 'abc',
+        positionMs: 2000,
+        legacy: true,
+        ageMs: 3600000,
+      })
+    ).toBe('remote-watch-seeded');
+    await seed('ABC', 35000);
+    expect(await fixtureCommand({ type: 'sweep-remote-watch' })).toMatchObject({
+      type: 'remote-watch-swept',
+      closed: 1,
+      reported: 0,
+    });
+    const afterSweep = (await list(viewer, '?ActiveWithinSeconds=960')).filter(
+      (r) => r.DeviceId.toLowerCase() === 'abc'
+    );
+    expect(afterSweep).toHaveLength(1);
+    expect(afterSweep[0]!.PlayState?.PositionTicks).toBe(350000000);
+
+    // The former name|DeviceId key also aliased distinct delimiters. A
+    // progress report must not adopt another device's legacy row, and framed
+    // state plus command targets must remain independent.
+    const pipeA = await signIn(
+      f.uuid + '/Viewer',
+      f.password + '/' + f.current,
+      'C',
+      'A|B'
+    );
+    const pipeB = await signIn(
+      f.uuid + '/Viewer',
+      f.password + '/' + f.current,
+      'B|C',
+      'A'
+    );
+    const pipeAWs = await connect(pipeA);
+    const pipeBWs = await connect(pipeB);
+    await register(pipeA);
+    await register(pipeB);
+    await seed('C', 44000, true, 'A|B');
+    expect(
+      await fixtureCommand({
+        type: 'advance-remote-watch',
+        profile: 'viewer',
+        client: 'A',
+        deviceId: 'B|C',
+        positionMs: 99000,
+      })
+    ).toMatchObject({ type: 'remote-watch-advanced', previous: null });
+    await seed('B|C', 55000, false, 'A');
+    const pipeList = await list(viewer);
+    const pipeFirst = pipeList.find((r) => r.DeviceId === 'C')!;
+    const pipeSecond = pipeList.find((r) => r.DeviceId === 'B|C')!;
+    expect(pipeFirst.Id).not.toBe(pipeSecond.Id);
+    expect(pipeFirst.PlayState?.PositionTicks).toBe(440000000);
+    expect(pipeSecond.PlayState?.PositionTicks).toBe(550000000);
+    expect((await play(viewer, pipeFirst.Id)).status).toBe(204);
+    await expect.poll(() => pipeAWs.plays(), { timeout: 3000 }).toHaveLength(1);
+    expect(pipeBWs.plays()).toHaveLength(0);
+    expect((await play(viewer, pipeSecond.Id)).status).toBe(204);
+    await expect.poll(() => pipeBWs.plays(), { timeout: 3000 }).toHaveLength(1);
+    expect(pipeAWs.plays()).toHaveLength(1);
+    expect(
+      await fixtureCommand({
+        type: 'advance-remote-watch',
+        profile: 'viewer',
+        client: 'A|B',
+        deviceId: 'C',
+        positionMs: 66000,
+      })
+    ).toMatchObject({ type: 'remote-watch-advanced', previous: 44000 });
+    const currentPipe = await list(viewer);
+    expect(
+      currentPipe.find((r) => r.DeviceId === 'C')?.PlayState?.PositionTicks
+    ).toBe(660000000);
+    expect(
+      currentPipe.find((r) => r.DeviceId === 'B|C')?.PlayState?.PositionTicks
+    ).toBe(550000000);
+    expect(
+      (await list(sibling)).find((r) => r.DeviceId === sibling.device)
+        ?.PlayState?.PositionTicks
+    ).toBe(450000000);
   } finally {
     for (const socket of sockets) socket.terminate();
     if (child.connected) child.send('stop');

@@ -24,6 +24,7 @@ import {
   sessionKeyFor,
   msToTicks,
   WatchSessionRepository,
+  watchDeviceMatches,
   buildMediaStreams,
   resolveByItem,
   resolveByPlaySession,
@@ -726,6 +727,36 @@ async function playingStreams(
     : undefined;
 }
 
+function rowClient(row: WatchSessionRow): ClientInfo {
+  return {
+    name: row.client ?? '',
+    device: row.deviceName ?? row.client ?? '',
+    deviceId: row.deviceId ?? '',
+    version: row.appVersion ?? '',
+  };
+}
+
+/** Legacy case variants can still have multiple rows. Choose the newest
+ * verified profile/device row before building any metadata or remote IDs.
+ */
+function uniqueDeviceRows(rows: WatchSessionRow[]): WatchSessionRow[] {
+  const selected = new Map<string, WatchSessionRow>();
+  for (const row of rows) {
+    const profile = row.userProfile ?? row.profile;
+    const client = rowClient(row);
+    const id = sessionIdOf(client, profileUserId(row.uuid, profile));
+    const previous = selected.get(id);
+    if (
+      !previous ||
+      previous.lastCheckinAt < row.lastCheckinAt ||
+      (previous.lastCheckinAt === row.lastCheckinAt &&
+        row.sessionKey === sessionKeyFor(client, profile))
+    )
+      selected.set(id, row);
+  }
+  return [...selected.values()];
+}
+
 /** The caller's own session is the one this request is from, so it is active now. */
 export async function sessionFromRow(
   ctx: JellyfinRequestContext,
@@ -734,14 +765,7 @@ export async function sessionFromRow(
   own: { remoteIp: string | undefined } | null,
   opts: { streams?: boolean; uuid?: string } = {}
 ) {
-  const client: ClientInfo = own
-    ? ctx.client
-    : {
-        name: row.client ?? '',
-        device: row.deviceName ?? row.client ?? '',
-        deviceId: row.deviceId ?? '',
-        version: row.appVersion ?? '',
-      };
+  const client = own ? ctx.client : rowClient(row);
   const session = sessionInfo(
     // A linked account's session ids and user id key off its own uuid; the
     // profile's own name wins over the caller's addon name.
@@ -817,18 +841,37 @@ async function deviceSessions(
     const user = profileById(ctx.userData, device.profile);
     if (!user) return [];
     const scope = watchScopeOf(ctx.uuid, user);
-    const key = sessionKeyFor(device.client);
-    return [{ device, user, scope, key, at: `${scope.profile}|${key}` }];
+    const key = sessionKeyFor(device.client, user.id);
+    return [
+      {
+        device,
+        user,
+        scope,
+        identity: {
+          name: device.client.name,
+          deviceId: device.client.deviceId,
+          userProfile: user.id,
+        },
+        at: JSON.stringify([scope.profile, key]),
+      },
+    ];
   });
   const scopes = new Map(found.map((f) => [f.scope.profile, f.scope]));
   const rows = new Map<string, WatchSessionRow>();
   await Promise.all(
     [...scopes.values()].map(async (scope) => {
-      const keys = found
+      const identities = found
         .filter((f) => f.scope.profile === scope.profile)
-        .map((f) => f.key);
-      for (const row of await WatchSessionRepository.getMany(scope, keys))
-        rows.set(`${scope.profile}|${row.sessionKey}`, row);
+        .map((f) => f.identity);
+      for (const row of uniqueDeviceRows(
+        await WatchSessionRepository.listForDevices(scope, identities)
+      )) {
+        const key = sessionKeyFor(
+          rowClient(row),
+          row.userProfile ?? row.profile
+        );
+        rows.set(JSON.stringify([scope.profile, key]), row);
+      }
     })
   );
   return Promise.all(
@@ -861,10 +904,15 @@ export function withControls<S extends ReturnType<typeof sessionInfo>>(
   sessions: S[],
   devices: RemoteDevice[]
 ): S[] {
-  return sessions.map((s) => {
+  const selected = new Map<string, S>();
+  for (const s of sessions) {
     const device = devices.find((d) => sameDevice(s, d));
-    return device ? withRemote(s, device) : s;
-  });
+    const session = device ? withRemote(s, device) : s;
+    const previous = selected.get(session.Id);
+    if (!previous || previous.LastPlaybackCheckIn < session.LastPlaybackCheckIn)
+      selected.set(session.Id, session);
+  }
+  return [...selected.values()];
 }
 
 async function withDevices<S extends ReturnType<typeof sessionInfo>>(
@@ -927,22 +975,24 @@ router.get(
       return;
     }
 
+    const ownIdentity = {
+      name: ctx.client.name,
+      deviceId: ctx.client.deviceId,
+      userProfile: ctx.profile.id,
+    };
+
     if (ctx.apiKey || isOwner(ctx.profile)) {
       const rows = await WatchSessionRepository.listForUuid(
         ctx.uuid,
         SESSIONS_LIMIT
       );
       const sessions = [];
-      const ownKey = sessionKeyFor(ctx.client);
       let own = false;
-      for (const row of rows) {
+      for (const row of uniqueDeviceRows(rows)) {
         if (row.lastCheckinAt < since || !onDevice(row.deviceId)) continue;
         const user = profileById(ctx.userData, row.userProfile ?? row.profile);
         if (!user) continue;
-        const current =
-          !ctx.apiKey &&
-          user.id === ctx.profile.id &&
-          row.sessionKey === ownKey;
+        const current = !ctx.apiKey && watchDeviceMatches(row, ownIdentity);
         own ||= current;
         sessions.push(
           sessionFromRow(
@@ -953,41 +1003,46 @@ router.get(
           )
         );
       }
-      if (!ctx.apiKey && !own && onDevice(ctx.client.deviceId))
+      if (!ctx.apiKey && !own && onDevice(ctx.client.deviceId)) {
+        const row = uniqueDeviceRows(
+          await WatchSessionRepository.listForDevices(ctx.watch, [ownIdentity])
+        )[0];
         sessions.unshift(
-          Promise.resolve(
-            sessionInfo(
-              ctx.uuid,
-              ctx.userData,
-              ctx.profile,
-              ctx.client,
-              req.userIp
-            )
-          )
+          row
+            ? sessionFromRow(ctx, row, ctx.profile, { remoteIp: req.userIp })
+            : Promise.resolve(
+                sessionInfo(
+                  ctx.uuid,
+                  ctx.userData,
+                  ctx.profile,
+                  ctx.client,
+                  req.userIp
+                )
+              )
         );
+      }
       send(res, await withDevices(ctx, await Promise.all(sessions), devices));
       return;
     }
 
-    const ownKey = sessionKeyFor(ctx.client);
-    const rows = await WatchSessionRepository.listForScope(
+    const listedRows = await WatchSessionRepository.listForScope(
       ctx.watch,
       SESSIONS_LIMIT,
       ctx.profile.id
     );
-    const ownCandidate =
-      rows.find((r) => r.sessionKey === ownKey) ??
-      (rows.length === SESSIONS_LIMIT
-        ? await WatchSessionRepository.get(ctx.watch, ownKey)
-        : null);
+    const rows = uniqueDeviceRows(listedRows);
     const ownRow =
-      ownCandidate &&
-      (ownCandidate.userProfile ?? ownCandidate.profile) === ctx.profile.id
-        ? ownCandidate
-        : null;
+      rows.find((r) => watchDeviceMatches(r, ownIdentity)) ??
+      (listedRows.length === SESSIONS_LIMIT
+        ? uniqueDeviceRows(
+            await WatchSessionRepository.listForDevices(ctx.watch, [
+              ownIdentity,
+            ])
+          )[0]
+        : null);
     const others = rows.filter(
       (r) =>
-        r.sessionKey !== ownKey &&
+        !watchDeviceMatches(r, ownIdentity) &&
         r.lastCheckinAt >= since &&
         onDevice(r.deviceId)
     );

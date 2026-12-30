@@ -169,7 +169,7 @@ function sessionOf(
 ): SessionContext {
   return {
     scope: ctx.watch,
-    sessionKey: sessionKeyFor(ctx.client),
+    sessionKey: sessionKeyFor(ctx.client, ctx.profile.id),
     user: ctx.profile.id,
     client: ctx.client,
     playSessionId,

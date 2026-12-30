@@ -128,6 +128,24 @@ function toRow(r: DbRow): WatchSessionRow {
   };
 }
 
+export interface WatchDeviceIdentity {
+  name: string;
+  deviceId: string;
+  userProfile: string;
+}
+
+/** Metadata from the authenticated reporting client, not the history scope. */
+export function watchDeviceMatches(
+  row: WatchSessionRow,
+  device: WatchDeviceIdentity
+): boolean {
+  return (
+    (row.userProfile ?? row.profile) === device.userProfile &&
+    row.client === device.name &&
+    row.deviceId?.toLowerCase() === device.deviceId.toLowerCase()
+  );
+}
+
 export class WatchSessionRepository {
   static async get(
     scope: WatchScope,
@@ -153,6 +171,104 @@ export class WatchSessionRepository {
              AND session_key IN (${keys})`
     );
     return rows.map(toRow);
+  }
+
+  /** Finds active or legacy keys for the exact reported device and profile.
+   * One batched read serves the connected devices of a history scope.
+   */
+  static async listForDevices(
+    scope: WatchScope,
+    identities: WatchDeviceIdentity[]
+  ): Promise<WatchSessionRow[]> {
+    if (!identities.length) return [];
+    const condition = join(
+      identities.map(
+        (d) => sql`(
+      client = ${d.name} AND LOWER(device_id) = ${d.deviceId.toLowerCase()}
+      AND COALESCE(user_persona, persona) = ${d.userProfile}
+    )`
+      ),
+      ' OR '
+    );
+    const rows = await getDb().query<DbRow>(sql`SELECT * FROM watch_sessions
+      WHERE uuid = ${scope.uuid} AND persona = ${scope.profile}
+        AND (${condition})
+      ORDER BY last_checkin_at DESC, session_key`);
+    return rows
+      .map(toRow)
+      .filter((row) => identities.some((d) => watchDeviceMatches(row, d)));
+  }
+
+  /**
+   * Lazy, metadata-checked reconciliation of the former ambiguous session key.
+   * Never copy someone else's row, recreate a lost row, or delete watch data.
+   * A concurrent creator of the framed key wins; stale duplicates are closed
+   * without a second scrobble. The historical watch-state table is untouched.
+   */
+  static async adoptDeviceKey(
+    scope: WatchScope,
+    key: string,
+    identity: WatchDeviceIdentity
+  ): Promise<WatchSessionRow | null> {
+    const current = await this.get(scope, key);
+    if (current) return current;
+    if (
+      !identity.name ||
+      !identity.deviceId ||
+      identity.deviceId.toLowerCase() === 'unknown'
+    )
+      return null;
+    const candidates = await this.listForDevices(scope, [identity]);
+    const legacy = candidates[0];
+    if (!legacy) return null;
+    if (legacy.sessionKey === key) return legacy;
+    const db = getDb();
+    let adopted: WatchSessionRow | null = null;
+    try {
+      const row = await db.maybeOne<DbRow>(sql`UPDATE watch_sessions
+        SET session_key = ${key}
+        WHERE uuid = ${scope.uuid} AND persona = ${scope.profile}
+          AND session_key = ${legacy.sessionKey}
+          AND COALESCE(user_persona, persona) = ${identity.userProfile}
+          AND client = ${legacy.client} AND device_id = ${legacy.deviceId}
+          AND NOT EXISTS (SELECT 1 FROM watch_sessions AS existing
+            WHERE existing.uuid = ${scope.uuid} AND existing.persona = ${scope.profile}
+              AND existing.session_key = ${key})
+        RETURNING *`);
+      adopted = row ? toRow(row) : await this.get(scope, key);
+    } catch (error) {
+      adopted = await this.get(scope, key);
+      if (!adopted) throw error;
+    }
+    if (!adopted || !watchDeviceMatches(adopted, identity)) return null;
+    for (const duplicate of candidates) {
+      if (
+        duplicate.sessionKey === legacy.sessionKey ||
+        duplicate.sessionKey === key ||
+        duplicate.endedAt != null
+      )
+        continue;
+      await this.retireSuperseded(scope, duplicate, adopted.lastCheckinAt);
+    }
+    return adopted;
+  }
+
+  /** Do not advance last_checkin_at: the actual latest session must remain
+   * the most recent one presented to the client, even after an idle sweep.
+   */
+  static async retireSuperseded(
+    scope: WatchScope,
+    row: WatchSessionRow,
+    latestAt: number
+  ): Promise<boolean> {
+    const result = await getDb()
+      .exec(sql`UPDATE watch_sessions SET ended_at = last_checkin_at
+        WHERE uuid = ${scope.uuid} AND persona = ${scope.profile}
+          AND session_key = ${row.sessionKey} AND ended_at IS NULL
+          AND COALESCE(user_persona, persona) = ${row.userProfile ?? row.profile}
+          AND client = ${row.client} AND device_id = ${row.deviceId}
+          AND last_checkin_at <= ${latestAt}`);
+    return result.rowCount === 1;
   }
 
   /** Switching item under the same key is a new playback, so timings reset. */

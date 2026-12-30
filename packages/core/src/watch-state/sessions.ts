@@ -3,8 +3,10 @@ import { config as appConfig } from '../config/index.js';
 import { createLogger } from '../logging/logger.js';
 import {
   WatchSessionRepository,
+  watchDeviceMatches,
   type PlayingTracks,
   type WatchSessionRow,
+  type WatchDeviceIdentity,
 } from '../db/repositories/watch-sessions.js';
 import { PlaybackHandoffRepository } from '../db/repositories/playback-handoff.js';
 import { dispatchPlayback } from './handoff/dispatch.js';
@@ -21,13 +23,25 @@ const SWEEP_BATCH = 200;
 /** Long enough to absorb a stop that arrives after the sweep closed the row. */
 const CLOSED_RETENTION_MS = 6 * 3600_000;
 
-/** Hashed because both parts come from request headers. */
-export function sessionKeyFor(client: {
-  name?: string;
-  deviceId?: string;
-}): string {
-  return createHash('sha1')
-    .update(`${client.name ?? ''}|${client.deviceId ?? ''}`)
+/** Framed device identity, including persona when watch history is shared.
+ * Device IDs are case-insensitive, matching the Jellyfin remote-session ID.
+ */
+export function sessionKeyFor(
+  client: {
+    name?: string;
+    deviceId?: string;
+  },
+  profile = ''
+): string {
+  return createHash('sha256')
+    .update(
+      JSON.stringify([
+        'watch-session-v2',
+        client.name ?? '',
+        client.deviceId?.toLowerCase() ?? '',
+        profile,
+      ])
+    )
     .digest('hex')
     .slice(0, 24);
 }
@@ -46,6 +60,22 @@ export interface SessionContext {
   playSessionId?: string;
 }
 
+function watchDeviceOf(ctx: SessionContext): WatchDeviceIdentity | undefined {
+  if (!ctx.client?.name || !ctx.client.deviceId) return undefined;
+  return {
+    name: ctx.client.name,
+    deviceId: ctx.client.deviceId,
+    userProfile: ctx.user ?? ctx.scope.profile,
+  };
+}
+
+async function existingSession(ctx: SessionContext) {
+  const device = watchDeviceOf(ctx);
+  return device
+    ? WatchSessionRepository.adoptDeviceKey(ctx.scope, ctx.sessionKey, device)
+    : WatchSessionRepository.get(ctx.scope, ctx.sessionKey);
+}
+
 export async function openWatchSession(
   ctx: SessionContext,
   ref: ContentRef,
@@ -57,6 +87,7 @@ export async function openWatchSession(
   } & PlayingTracks = {}
 ): Promise<WatchSessionRow | null> {
   const identity = await watchIdentityFor(ref);
+  await existingSession(ctx);
   return WatchSessionRepository.open(ctx.scope, ctx.sessionKey, {
     mediaSourceId: opts.mediaSourceId,
     audioStreamIndex: opts.audioStreamIndex,
@@ -93,7 +124,7 @@ export async function checkInWatchSession(
   transition: 'pause' | 'start' | null;
   row: WatchSessionRow | null;
 }> {
-  const existing = await WatchSessionRepository.get(ctx.scope, ctx.sessionKey);
+  const existing = await existingSession(ctx);
   const at = Date.now();
   await WatchSessionRepository.checkIn(ctx.scope, ctx.sessionKey, at, patch);
 
@@ -108,6 +139,7 @@ export async function checkInWatchSession(
 export async function closeWatchSession(
   ctx: SessionContext
 ): Promise<WatchSessionRow | null> {
+  if (!(await existingSession(ctx))) return null;
   return WatchSessionRepository.close(ctx.scope, ctx.sessionKey, Date.now());
 }
 
@@ -156,6 +188,34 @@ export async function sweepIdleWatchSessions(): Promise<{
     const at = Date.now();
     const scope = scopeOf(session);
     try {
+      if (session.client && session.deviceId) {
+        const key = sessionKeyFor(
+          { name: session.client, deviceId: session.deviceId },
+          session.userProfile ?? session.profile
+        );
+        if (session.sessionKey !== key) {
+          const replacement = await WatchSessionRepository.get(scope, key);
+          if (
+            replacement &&
+            watchDeviceMatches(replacement, {
+              name: session.client,
+              deviceId: session.deviceId,
+              userProfile: session.userProfile ?? session.profile,
+            }) &&
+            replacement.lastCheckinAt >= session.lastCheckinAt
+          ) {
+            if (
+              await WatchSessionRepository.retireSuperseded(
+                scope,
+                session,
+                replacement.lastCheckinAt
+              )
+            )
+              closed++;
+            continue;
+          }
+        }
+      }
       if (session.live) {
         // A channel's stop keeps no history, so neither does its going quiet.
         await WatchSessionRepository.close(scope, session.sessionKey, at);
