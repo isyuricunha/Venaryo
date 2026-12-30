@@ -6,25 +6,29 @@ import { Badge } from '@aiostreams/ui/badge';
 import { Button } from '@aiostreams/ui/button';
 import { Skeleton } from '@aiostreams/ui/skeleton';
 import { useSession } from '@/lib/jellyfin/session';
-import { useDeviceListPolicy } from '@/lib/jellyfin/history';
 import { landscapeUrls } from '@/lib/artwork/urls';
 import { clock, itemTitle, itemSubtitle, ticksToMs } from '@/lib/format';
 import { href, itemPath } from '@/lib/paths';
 import { Anchor } from '@/components/anchor';
 import { Artwork } from '@/components/media/cards';
 import { useOpenRemoteSheet } from '@/features/remote/remote-sheet';
-import { canSendToDevice, isCurrentDevice } from '@/lib/remote/devices';
+import {
+  canSendToDevice,
+  isCurrentDevice,
+  type DeviceSnapshot,
+} from '@/lib/remote/devices';
 import type { SessionInfoDto } from '@/lib/jellyfin/types';
 
 /** Keep the live device list separate from the possibly shared history. */
 export function SessionsRow({
   query,
 }: {
-  query: UseQueryResult<SessionInfoDto[]>;
+  query: UseQueryResult<DeviceSnapshot>;
 }) {
   const openRemote = useOpenRemoteSheet();
-  const { playbackDetails } = useDeviceListPolicy('activity');
-  const sessions = query.data ?? [];
+  const playbackDetails =
+    !query.isError && query.data?.playbackDetails === true;
+  const sessions = query.data?.sessions ?? [];
   return (
     <section
       data-ui="own-devices"
@@ -65,7 +69,7 @@ export function SessionsRow({
             <Trans>Retry</Trans>
           </Button>
         </div>
-      ) : query.isPending ? (
+      ) : query.isPending || (query.isFetching && !sessions.length) ? (
         <div
           role="status"
           aria-label={t`Loading devices…`}

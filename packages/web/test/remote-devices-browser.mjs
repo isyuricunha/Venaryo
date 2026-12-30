@@ -66,6 +66,9 @@ let tvOnline = true,
   failNextPlay = true,
   failRemoteList = false;
 let legacyNative = false;
+let rolledBack = false;
+let fallbackCalls = 0;
+let proofCalls = 0;
 let activeLists = 0;
 let hang = null;
 const posts = [];
@@ -128,29 +131,41 @@ const server = createServer((req, res) => {
     return json({ users: [], sessions: [foreign] });
   if (path.endsWith('/AIOStreams/History'))
     return json({ items: [], cursor: null });
-  if (path.endsWith('/Sessions')) {
+  if (path.endsWith('/Venaryo/DeviceSessions') || path.endsWith('/Sessions')) {
+    const proof = path.endsWith('/Venaryo/DeviceSessions');
     const remote = url.searchParams.has('ControllableByUserId');
-    if (!remote) activeLists++;
-    if (legacyNative && !remote) return json([foreign]);
+    if (proof) {
+      proofCalls++;
+      if (legacyNative || rolledBack)
+        return json({ Message: 'Old server endpoint missing' }, 404);
+    } else {
+      fallbackCalls++;
+      if (!remote) activeLists++;
+      if (!remote) return json([foreign]);
+    }
     if (remote && failRemoteList)
       return json({ Message: 'Synthetic offline' }, 503);
-    if (user === 'B') return json([currentB]);
-    return json([
-      current,
-      ...(tvOnline ? [tv] : []),
-      legacyNative
-        ? {
-            ...tablet,
-            ...pausedMovie,
-            NowPlayingItem: {
-              ...movie,
-              Id: 'other-profile-movie',
-              Name: 'CROSS_PROFILE_MOVIE_SENTINEL',
-            },
-          }
-        : tablet,
-      ...(remote ? [] : [recent]),
-    ]);
+    const sessions =
+      user === 'B'
+        ? [currentB]
+        : [
+            current,
+            ...(tvOnline ? [tv] : []),
+            legacyNative || rolledBack
+              ? {
+                  ...tablet,
+                  ...pausedMovie,
+                  NowPlayingItem: {
+                    ...movie,
+                    Id: 'other-profile-movie',
+                    Name: 'CROSS_PROFILE_MOVIE_SENTINEL',
+                  },
+                }
+              : tablet,
+            ...(remote ? [] : [recent]),
+          ];
+    if (proof) return json({ version: 1, sessions });
+    return json(sessions);
   }
   if (
     req.method === 'POST' &&
@@ -310,6 +325,42 @@ try {
   }
   assert.deepEqual(a.errors, []);
   await a.context.close();
+
+  // Backend rollback occurs while the same page keeps the 5-minute native
+  // feature cache. The newly missing endpoint must revoke prior detailed data
+  // in both queries before the legacy response arrives.
+  tablet = { ...tablet, ...pausedMovie };
+  const rollback = await client('A', 1280);
+  await rollback
+    .card('Tablet A')
+    .getByText(movie.Name, { exact: true })
+    .waitFor();
+  await rollback.card('Tablet A').getByRole('button').click();
+  await rollback.dialog.locator('[data-ui=remote]').waitFor();
+  const beforeProof = proofCalls;
+  const beforeFallback = fallbackCalls;
+  rolledBack = true;
+  await rollback.dialog
+    .getByText(/Atualize o servidor|Playback details require a server update/)
+    .waitFor({ timeout: 12000 });
+  assert(proofCalls > beforeProof && fallbackCalls > beforeFallback);
+  assert.equal(await rollback.dialog.locator('[data-ui=remote]').count(), 0);
+  assert.equal(
+    await rollback.page
+      .getByText('CROSS_PROFILE_MOVIE_SENTINEL', { exact: true })
+      .count(),
+    0
+  );
+  // The Activity cache is revoked by the remote poll rather than waiting 15s.
+  assert.equal(
+    await rollback
+      .card('Tablet A')
+      .getByText(movie.Name, { exact: true })
+      .count(),
+    0
+  );
+  await rollback.context.close();
+  rolledBack = false;
 
   // The old feature flag must never issue a history-bearing Sessions request.
   legacyNative = true;
@@ -492,7 +543,7 @@ try {
   assert.deepEqual(b.errors, []);
   await b.context.close();
   console.log(
-    'PASS: own activity list, timeline, Unpause HTTP, revoked target, failed/retried PlayNow with position, legacy capability and media redaction, acknowledgement timeout and rejected resend without duplicate, close/reopen confirmation, empty/offline states, 320px containment, no uncaught errors.'
+    'PASS: own activity list, timeline, Unpause HTTP, revoked target, failed/retried PlayNow with position, same-context backend rollback and legacy media redaction, acknowledgement timeout and rejected resend without duplicate, close/reopen confirmation, empty/offline states, 320px containment, no uncaught errors.'
   );
 } finally {
   await browser.close();

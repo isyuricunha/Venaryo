@@ -94,17 +94,88 @@ export function ownedFollowing(
   return following;
 }
 
-/** The former viewerSessions flag only advertises login management, not safe
- * playback-history attribution. Old native builds list connected devices only. */
-export function deviceListPolicy(
-  info: { stock: boolean; scoped: boolean; native: boolean },
-  purpose: 'activity' | 'remote'
-) {
+export interface DeviceSnapshot {
+  sessions: SessionInfoDto[];
+  playbackDetails: boolean;
+}
+export const SAFE_EMPTY_DEVICE_SNAPSHOT: DeviceSnapshot = {
+  sessions: [],
+  playbackDetails: false,
+};
+
+function sessionList(value: unknown): SessionInfoDto[] | null {
+  if (
+    !Array.isArray(value) ||
+    !value.every(
+      (item) =>
+        item &&
+        typeof item === 'object' &&
+        !Array.isArray(item) &&
+        typeof item.Id === 'string' &&
+        !!item.Id &&
+        typeof item.DeviceId === 'string' &&
+        !!item.DeviceId &&
+        typeof item.UserId === 'string' &&
+        !!item.UserId &&
+        (item.PlayableMediaTypes == null ||
+          Array.isArray(item.PlayableMediaTypes))
+    )
+  )
+    return null;
+  return value as SessionInfoDto[];
+}
+
+/** Only a supported, same-response envelope can attest to native playback
+ * attribution. Server capabilities are discovery hints and may remain cached
+ * across a rollback. Ordinary /Sessions always has the redacted fallback path. */
+export async function loadDeviceSnapshot({
+  preferProof,
+  scoped,
+  legacy,
+  unavailable,
+  clear,
+  userId,
+}: {
+  preferProof: boolean;
+  scoped(): Promise<unknown>;
+  legacy(): Promise<unknown>;
+  unavailable(error: unknown): boolean;
+  clear(): void;
+  userId: string | null | undefined;
+}): Promise<DeviceSnapshot> {
+  if (preferProof) {
+    try {
+      const proof = await scoped();
+      if (
+        proof &&
+        typeof proof === 'object' &&
+        'version' in proof &&
+        proof.version === 1 &&
+        'sessions' in proof
+      ) {
+        const sessions = sessionList(proof.sessions);
+        if (sessions) {
+          return {
+            sessions: scopedSessions(sessions, false, userId, true),
+            playbackDetails: true,
+          };
+        }
+      }
+    } catch (error) {
+      clear();
+      if (!unavailable(error)) throw error;
+    }
+  }
+
+  // Revoke previous detail authority before awaiting the legacy network call.
+  // On older endpoints even correct-looking UserIds do not prove attribution;
+  // never keep old details while a fallback is in flight.
+  clear();
+  const sessions = sessionList(await legacy());
+  if (!sessions) throw new Error('Invalid device session list');
   return {
-    connectedOnly: purpose === 'remote' || (!info.scoped && !info.stock),
-    playbackDetails: info.scoped || info.stock,
-    // Only native, server-authorized lists can include manageable local profiles.
-    ownUserOnly: info.stock || !(info.scoped || info.native),
+    sessions: scopedSessions(sessions, true, userId, false),
+    playbackDetails: false,
   };
 }
 

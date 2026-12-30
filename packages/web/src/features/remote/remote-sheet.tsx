@@ -23,7 +23,7 @@ import { landscapeUrl, posterUrl } from '@/lib/artwork/urls';
 import { useRestoreFocus } from '@/lib/input';
 import { trackLabel } from '@/lib/playback/controller';
 import { itemPath, navigate } from '@/lib/paths';
-import { useRemoteDevices, useDeviceListPolicy } from '@/lib/jellyfin/history';
+import { useRemoteDevices } from '@/lib/jellyfin/history';
 import {
   boundedRemoteSend,
   deviceSessionScope,
@@ -127,7 +127,8 @@ function RemoteSheetForScope({ scope }: { scope: string }) {
     enabled: open || !!following,
   });
   const control = useRemoteControl();
-  const { playbackDetails } = useDeviceListPolicy('remote');
+  const playbackDetails =
+    !devices.isError && devices.data?.playbackDetails === true;
   const [device, setDevice] = React.useState<string | null>(null);
   const [pending, setPending] = React.useState<string | null>(null);
   const [unknown, setUnknown] = React.useState<UnknownSend[]>([]);
@@ -139,7 +140,7 @@ function RemoteSheetForScope({ scope }: { scope: string }) {
     setConfirmTarget(null);
   }
   // No stale list or controls after a failed access/connection check.
-  const listed = devices.isError ? [] : (devices.data ?? []);
+  const listed = devices.isError ? [] : (devices.data?.sessions ?? []);
   const session = listed.find((s) => s.Id === device);
 
   // Closing, changing item or losing a target aborts the ongoing request.
@@ -150,7 +151,7 @@ function RemoteSheetForScope({ scope }: { scope: string }) {
       !open ||
       active.opening !== opening ||
       devices.isError ||
-      (devices.data && !devices.data.some((s) => s.Id === active.id))
+      (devices.data && !devices.data.sessions.some((s) => s.Id === active.id))
     )
       active.cancel();
   }, [open, opening, devices.data, devices.isError]);
@@ -298,7 +299,7 @@ function RemoteSheetForScope({ scope }: { scope: string }) {
               }
               onDevices={() => setDevice(null)}
             />
-          ) : devices.isPending ? (
+          ) : devices.isPending || (devices.isFetching && !listed.length) ? (
             <div role="status" aria-label={t`Loading devices…`}>
               <LoadingSpinner />
             </div>

@@ -1,11 +1,18 @@
-import { useInfiniteQuery, useQueries, useQuery } from '@tanstack/react-query';
+import {
+  useInfiniteQuery,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { useSession } from './session';
-import { useFeature, useServerInfo } from './server-info';
+import { useFeature } from './server-info';
 import {
   canSendToDevice,
-  scopedSessions,
-  deviceListPolicy,
+  loadDeviceSnapshot,
+  SAFE_EMPTY_DEVICE_SNAPSHOT,
+  type DeviceSnapshot,
 } from '@/lib/remote/devices';
+import { JellyfinError } from './client';
 import { ticksToMs } from '@/lib/format';
 import type {
   BaseItemDto,
@@ -13,7 +20,6 @@ import type {
   HistoryEntry,
   HistoryPage,
   PickableUser,
-  SessionInfoDto,
   WebActivity,
 } from './types';
 import { PAGE, useKey } from './queries';
@@ -67,87 +73,79 @@ export function useHistory(
   });
 }
 
-export function useDeviceListPolicy(purpose: 'activity' | 'remote') {
-  const { stock, features } = useServerInfo();
-  return deviceListPolicy(
-    {
-      stock,
-      scoped: !!features.scopedDeviceSessions,
-      native: !!features.viewerSessions,
-    },
-    purpose
-  );
-}
-
-export function useOwnSessions(enabled: boolean) {
+function useDeviceSnapshot(
+  purpose: 'activity' | 'remote',
+  opts: { pollMs?: number; enabled?: boolean }
+) {
   const { client, user } = useSession();
-  const { connectedOnly, ownUserOnly, playbackDetails } =
-    useDeviceListPolicy('activity');
+  const queryClient = useQueryClient();
+  const preferProof = useFeature('scopedDeviceSessions');
+  const remote = purpose === 'remote';
   return useQuery({
     queryKey: [
       ...useKey(),
-      OWN_SESSIONS,
+      remote ? REMOTE_DEVICES : OWN_SESSIONS,
       client.deviceId,
-      connectedOnly,
-      ownUserOnly,
-      playbackDetails,
+      'response-proof-v1',
+      preferProof,
     ],
-    queryFn: async ({ signal }) =>
-      scopedSessions(
-        await client.get<SessionInfoDto[]>(
-          '/Sessions',
-          connectedOnly
-            ? {
-                ControllableByUserId: user.Id,
-              }
-            : {
-                ActiveWithinSeconds: 960,
+    queryFn: async ({ signal, queryKey }) => {
+      const connected = { ControllableByUserId: user.Id };
+      const snapshot = await loadDeviceSnapshot({
+        preferProof,
+        scoped: () =>
+          client.get<unknown>(
+            '/Venaryo/DeviceSessions',
+            remote ? connected : { ActiveWithinSeconds: 960 },
+            signal
+          ),
+        legacy: () => client.get<unknown>('/Sessions', connected, signal),
+        unavailable: (error) =>
+          error instanceof SyntaxError ||
+          (error instanceof JellyfinError &&
+            (error.status === 404 || error.status === 405)),
+        clear: () => {
+          if (!signal.aborted)
+            queryClient.setQueriesData<DeviceSnapshot>(
+              {
+                predicate: (q) =>
+                  q.queryKey[0] === queryKey[0] &&
+                  q.queryKey[1] === queryKey[1] &&
+                  q.queryKey[2] === queryKey[2] &&
+                  (q.queryKey[3] === REMOTE_DEVICES ||
+                    q.queryKey[3] === OWN_SESSIONS) &&
+                  q.queryKey[4] === queryKey[4] &&
+                  q.queryKey[5] === 'response-proof-v1',
               },
-          signal
-        ),
-        ownUserOnly,
-        user.Id,
-        playbackDetails
-      ),
-    refetchInterval: 15_000,
-    enabled,
+              (old) => (old?.playbackDetails ? SAFE_EMPTY_DEVICE_SNAPSHOT : old)
+            );
+        },
+        userId: user.Id,
+      });
+      return remote
+        ? {
+            ...snapshot,
+            sessions: snapshot.sessions.filter((session) =>
+              canSendToDevice(session, client.deviceId)
+            ),
+          }
+        : snapshot;
+    },
+    staleTime: remote && !opts.pollMs ? 30_000 : 0,
+    refetchInterval: opts.pollMs ?? false,
+    enabled: (opts.enabled ?? true) && !!user.Id,
     retry: false,
   });
+}
+
+export function useOwnSessions(enabled: boolean) {
+  return useDeviceSnapshot('activity', { enabled, pollMs: 15_000 });
 }
 
 export function useRemoteDevices(
   opts: { pollMs?: number; enabled?: boolean } = {}
 ) {
-  const { client, user } = useSession();
-  const { ownUserOnly, playbackDetails } = useDeviceListPolicy('remote');
-  return useQuery({
-    queryKey: [
-      ...useKey(),
-      REMOTE_DEVICES,
-      client.deviceId,
-      ownUserOnly,
-      playbackDetails,
-    ],
-    queryFn: async ({ signal }) => {
-      const sessions = await client.get<SessionInfoDto[]>(
-        '/Sessions',
-        {
-          ControllableByUserId: user.Id,
-        },
-        signal
-      );
-      return scopedSessions(
-        sessions,
-        ownUserOnly,
-        user.Id,
-        playbackDetails
-      ).filter((session) => canSendToDevice(session, client.deviceId));
-    },
-    staleTime: opts.pollMs ? 0 : 30_000,
-    refetchInterval: opts.pollMs ?? false,
-    enabled: opts.enabled ?? true,
-    retry: false,
-  });
+  return useDeviceSnapshot('remote', opts);
 }
 
 export const OWN_SESSIONS = 'own-sessions';

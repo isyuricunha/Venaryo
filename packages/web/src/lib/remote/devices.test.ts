@@ -8,7 +8,8 @@ import {
   ownedFollowing,
   scopedSessions,
   boundedRemoteSend,
-  deviceListPolicy,
+  loadDeviceSnapshot,
+  type DeviceSnapshot,
   RemoteSendUncertain,
 } from './devices';
 import type { SessionInfoDto } from '@/lib/jellyfin/types';
@@ -90,28 +91,81 @@ test('following a device remains isolated by server, user, and device', () => {
   assert.equal(ownedFollowing({ ...following, at: NaN }, scope), null);
 });
 
-test('the old native feature only permits the connected list, not playback history', () => {
-  assert.deepEqual(
-    deviceListPolicy({ stock: false, scoped: false, native: true }, 'activity'),
-    { connectedOnly: true, ownUserOnly: false, playbackDetails: false }
-  );
-  assert.deepEqual(
-    deviceListPolicy(
-      { stock: false, scoped: false, native: false },
-      'activity'
-    ),
-    { connectedOnly: true, ownUserOnly: true, playbackDetails: false }
-  );
-  assert.deepEqual(
-    deviceListPolicy({ stock: false, scoped: true, native: true }, 'activity'),
-    { connectedOnly: false, ownUserOnly: false, playbackDetails: true }
-  );
-  assert.deepEqual(
-    deviceListPolicy({ stock: true, scoped: false, native: false }, 'activity'),
-    { connectedOnly: false, ownUserOnly: true, playbackDetails: true }
-  );
+test('a current response envelope, not a cached capability, attests playback details', async () => {
+  const response = await loadDeviceSnapshot({
+    preferProof: true,
+    scoped: async () => ({ version: 1, sessions: [here, tv, otherProfile] }),
+    legacy: async () => assert.fail('unexpected legacy request'),
+    unavailable: () => false,
+    clear: () => assert.fail('unexpected revocation'),
+    userId: 'A',
+  });
+  assert.deepEqual(response, {
+    playbackDetails: true,
+    sessions: [here, tv, otherProfile],
+  });
 });
 
+test('cached capability with a missing or malformed proof revokes details before waiting for legacy response', async () => {
+  const privateRow = {
+    ...tv,
+    NowPlayingItem: { Id: 'private', Name: 'PRIVATE_TITLE_SENTINEL' },
+    PlayState: { PositionTicks: 123456 },
+    LastPlaybackCheckIn: '2026-12-30T01:00:00Z',
+  };
+  for (const scoped of [
+    async () => {
+      throw new Error('404');
+    },
+    async () => [privateRow],
+    async () => ({ version: 2, sessions: [privateRow] }),
+    async () => ({ version: 1, sessions: [null] }),
+  ]) {
+    let cached: DeviceSnapshot = { playbackDetails: true, sessions: [tv] };
+    let cleared = false;
+    const result = await loadDeviceSnapshot({
+      preferProof: true,
+      scoped,
+      userId: 'A',
+      unavailable: (error) => error instanceof Error && error.message === '404',
+      clear: () => {
+        cleared = true;
+        cached = { sessions: [], playbackDetails: false };
+      },
+      legacy: async () => {
+        assert(cleared);
+        assert.deepEqual(cached, { sessions: [], playbackDetails: false });
+        return [privateRow, otherProfile];
+      },
+    });
+    assert.equal(result.playbackDetails, false);
+    assert.equal(result.sessions.length, 1);
+    assert.equal(result.sessions[0].Id, privateRow.Id);
+    assert.equal(result.sessions[0].NowPlayingItem, undefined);
+    assert.equal(result.sessions[0].PlayState, undefined);
+    assert(!JSON.stringify(result).includes('PRIVATE'));
+  }
+});
+
+test('authorization failures revoke trusted details and never fall through to legacy', async () => {
+  let cleared = false;
+  await assert.rejects(
+    loadDeviceSnapshot({
+      preferProof: true,
+      scoped: async () => {
+        throw new Error('401');
+      },
+      legacy: async () => assert.fail('must not bypass authorization failure'),
+      unavailable: () => false,
+      clear: () => {
+        cleared = true;
+      },
+      userId: 'A',
+    }),
+    /401/
+  );
+  assert(cleared);
+});
 test('a missing acknowledgement has a finite deadline even if a transport never settles', async () => {
   let observed: AbortSignal | undefined;
   const command = boundedRemoteSend((signal) => {
