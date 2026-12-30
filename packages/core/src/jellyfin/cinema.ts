@@ -1,6 +1,6 @@
 import pLimit from 'p-limit';
 import { IdMappingDataset } from '../metadata/id-mappings.js';
-import type { TMDBMetadata } from '../metadata/tmdb.js';
+import { TMDBLookupHttpError, type TMDBMetadata } from '../metadata/tmdb.js';
 import { Cache } from '../utils/cache.js';
 import { IdParser } from '../utils/id-parser.js';
 import {
@@ -41,6 +41,19 @@ async function loadOnce<T>(
   return task;
 }
 
+// A real TMDB not-found response describes one ID, not a provider outage.
+async function lookupOrMissing<T>(
+  read: () => Promise<T>
+): Promise<T | undefined> {
+  try {
+    return await read();
+  } catch (error) {
+    if (error instanceof TMDBLookupHttpError && error.status === 404)
+      return undefined;
+    throw error;
+  }
+}
+
 async function movieId(tmdb: TMDBMetadata, id: string) {
   if (idPattern.test(id)) return id;
   if (!/^tt\d{7,10}$/.test(id)) return undefined;
@@ -53,7 +66,7 @@ async function movieId(tmdb: TMDBMetadata, id: string) {
   return loadOnce(pendingIds, id, async () => {
     const parsed = IdParser.parse(id, 'movie');
     if (!parsed) return undefined;
-    const canonical = await tmdb.findTmdbId(parsed);
+    const canonical = await lookupOrMissing(() => tmdb.findTmdbId(parsed));
     if (canonical === undefined) {
       // A valid empty lookup need not hit TMDB again on every card mount.
       // Keep it inconclusive on the wire and expire it quickly; new mappings
@@ -85,10 +98,12 @@ async function resolveNotice(tmdb: TMDBMetadata, id: string): Promise<Lookup> {
     const schedule =
       cached ??
       (await loadOnce(pendingSchedules, key, async () => {
-        const dates = await tmdb.getReleaseDates(Number(key));
-        const summary = cinemaSchedule(dates);
+        const dates = await lookupOrMissing(() =>
+          tmdb.getReleaseDates(Number(key))
+        );
+        const summary = dates && cinemaSchedule(dates);
         if (!summary) {
-          if (!dates.some(({ type }) => [2, 3, 4, 5].includes(type)))
+          if (!dates || !dates.some(({ type }) => [2, 3, 4, 5].includes(type)))
             await schedules.set(key, null, 300);
           return undefined;
         }

@@ -318,3 +318,103 @@ test('a confirmed home release in any territory closes the theatrical warning', 
   assert.equal(await cinemaNotice(tmdb, String(id)), null);
   agent.assertNoPendingInterceptors();
 });
+
+test('eight unknown TMDB IDs do not look like an outage, and the next batch can succeed', async (t) => {
+  const agent = new MockAgent();
+  agent.disableNetConnect();
+  const previous = getGlobalDispatcher();
+  setGlobalDispatcher(agent);
+  t.after(async () => {
+    setGlobalDispatcher(previous);
+    await agent.close();
+  });
+  const scope = agent.get('https://api.themoviedb.org');
+  const missing = Array.from({ length: 8 }, (_, i) => String(98761000 + i));
+  for (const id of missing) {
+    scope.intercept({ path: `/3/movie/${id}/release_dates` }).reply(404, {
+      status_code: 34,
+      status_message: 'Not found',
+    });
+  }
+  const id = '98761008';
+  scope.intercept({ path: `/3/movie/${id}/release_dates` }).reply(200, {
+    id: Number(id),
+    results: [{ iso_3166_1: 'BR', release_dates: recent() }],
+  });
+  const tmdb = new TMDBMetadata({ accessToken: 'missing-movie-fixture' });
+  assert.deepEqual(await cinemaNotices(tmdb, missing), {
+    status: 200,
+    notices: {},
+  });
+  // Individual misses remain omitted and are cached briefly, not as null negatives.
+  assert.deepEqual(await cinemaNotices(tmdb, missing), {
+    status: 200,
+    notices: {},
+  });
+  const successful = await cinemaNotices(tmdb, [id]);
+  assert.equal(successful.status, 200);
+  assert.ok(successful.notices[id]);
+  agent.assertNoPendingInterceptors();
+});
+
+test('IMDb lookup not-found is individual, while quota, service and transport failures remain unavailable', async (t) => {
+  const agent = new MockAgent();
+  agent.disableNetConnect();
+  const previous = getGlobalDispatcher();
+  setGlobalDispatcher(agent);
+  t.after(async () => {
+    setGlobalDispatcher(previous);
+    await agent.close();
+  });
+  const scope = agent.get('https://api.themoviedb.org');
+  const imdb = 'tt9876100123';
+  scope
+    .intercept({ path: `/3/find/${imdb}?external_source=imdb_id` })
+    .reply(404, {
+      status_code: 34,
+      status_message: 'Not found',
+    });
+  const tmdb = new TMDBMetadata({ accessToken: 'missing-alias-fixture' });
+  assert.deepEqual(await cinemaNotices(tmdb, [imdb]), {
+    status: 200,
+    notices: {},
+  });
+  assert.deepEqual(await cinemaNotices(tmdb, [imdb]), {
+    status: 200,
+    notices: {},
+  });
+  const id = '98761009';
+  // A 429 must arm the existing credential-specific HTTP cooldown. Use a
+  // separate fixture credential for subsequent service and transport errors.
+  const limited = new TMDBMetadata({ accessToken: 'quota-fixture-404' });
+  scope.intercept({ path: `/3/movie/${id}/release_dates` }).reply(429, 'quota');
+  assert.deepEqual(await cinemaNotices(limited, [id]), {
+    status: 503,
+    notices: {},
+  });
+  assert.deepEqual(await cinemaNotices(limited, [id]), {
+    status: 503,
+    notices: {},
+  });
+  agent.assertNoPendingInterceptors();
+  scope
+    .intercept({ path: `/3/movie/${id}/release_dates` })
+    .reply(503, 'unavailable');
+  assert.deepEqual(await cinemaNotices(tmdb, [id]), {
+    status: 503,
+    notices: {},
+  });
+  scope
+    .intercept({ path: `/3/movie/${id}/release_dates` })
+    .replyWithError(new Error('offline'));
+  assert.deepEqual(await cinemaNotices(tmdb, [id]), {
+    status: 503,
+    notices: {},
+  });
+  scope.intercept({ path: `/3/movie/${id}/release_dates` }).reply(200, {
+    id: Number(id),
+    results: [{ iso_3166_1: 'BR', release_dates: recent() }],
+  });
+  assert.ok((await cinemaNotices(tmdb, [id])).notices[id]);
+  agent.assertNoPendingInterceptors();
+});
