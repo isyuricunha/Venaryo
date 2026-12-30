@@ -136,7 +136,10 @@ export class LocalWatchStateProvider implements WatchStateProvider {
         const patch = await this.stopPatch(scope, event);
         if (!patch || newerPending()) return null;
         const row = await this.write(scope, event.identity, patch, event.at);
-        if (event.at != null && !newerPending()) this.pending.delete(key);
+        // A newer tick may have arrived during the awaited database write.
+        // Preserve it and suppress the now-superseded stop report as well.
+        if (newerPending()) return null;
+        if (event.at != null) this.pending.delete(key);
         return row;
       }
       case 'played':

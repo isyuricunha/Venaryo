@@ -773,6 +773,32 @@ it('discovers and controls only authorized account devices, with login-bound soc
       })
     ).toMatchObject({ positionMs: 84000 });
 
+    // A buffered tick arriving during the stop's awaited write must still
+    // suppress the now-superseded external stop, then flush its own position.
+    expect(
+      await fixtureCommand({
+        type: 'seed-remote-watch',
+        profile: 'viewer',
+        deviceId: 'pending-during-write',
+        positionMs: 19000,
+        ageMs: 3600000,
+        baseId: 'tt9901005',
+      })
+    ).toBe('remote-watch-seeded');
+    expect(
+      await fixtureCommand({
+        type: 'sweep-remote-watch',
+        newerPendingAtWrite: 85000,
+        fakeSink: 'tt9901005',
+      })
+    ).toMatchObject({ closed: 1, stopCalls: 1, reported: 0, queuedStops: 0 });
+    expect(
+      await fixtureCommand({
+        type: 'inspect-remote-history',
+        baseId: 'tt9901005',
+      })
+    ).toMatchObject({ positionMs: 85000 });
+
     // The former name|DeviceId key also aliased distinct delimiters. A
     // progress report must not adopt another device's legacy row, and framed
     // state plus command targets must remain independent.

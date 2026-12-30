@@ -213,7 +213,7 @@ export interface WatchStateProvider {
   ): Promise<WatchStateRow[]>;
   listPlayed(scope: WatchScope, kinds?: WatchKind[]): Promise<WatchStateRow[]>;
   listForSeries(scope: WatchScope, seriesKey: string): Promise<WatchStateRow[]>;
-  /** Returns the applied row; buffered progress and rejected timed stops return null. */
+  /** Returns the applied row; buffered progress and superseded timed stops return null. */
   record(scope: WatchScope, event: WatchEvent): Promise<WatchStateRow | null>;
   /** Forgets playback of `itemKeys`, or of the whole history; favourites stay. */
   clear(scope: WatchScope, itemKeys?: string[]): Promise<number>;

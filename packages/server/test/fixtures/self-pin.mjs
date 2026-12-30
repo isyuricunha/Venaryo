@@ -471,6 +471,24 @@ try {
             return originalUpsert.call(WatchStateRepository, scope, identity, patch, opts);
           };
         }
+        if (command.newerPendingAtWrite) {
+          let injected = false;
+          WatchStateRepository.upsert = async (scope, identity, patch, opts) => {
+            if (!injected) {
+              injected = true;
+              // The timed stop passed its pending check but has not yet
+              // completed the database write. A new tick wins the report.
+              await originalRecord.call(provider, scope, {
+                type: 'progress',
+                identity,
+                at: Date.now(),
+                positionMs: command.newerPendingAtWrite,
+                durationMs: patch.durationMs,
+              });
+            }
+            return originalUpsert.call(WatchStateRepository, scope, identity, patch, opts);
+          };
+        }
         // Mutate the real SQLite row immediately before the compare-and-set.
         // The sweep has already selected the snapshot and read duplicate keys.
         if (command.race) {
@@ -523,7 +541,8 @@ try {
         };
         try {
           const result = await sweepIdleWatchSessions();
-          if (command.newerPending) await flushWatchState();
+          if (command.newerPending || command.newerPendingAtWrite)
+            await flushWatchState();
           process.send?.({
             type: 'remote-watch-swept',
             ...result,
