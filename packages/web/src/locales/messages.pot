@@ -7488,3 +7488,15 @@ msgstr ""
 
 msgid "Select a device to play:"
 msgstr ""
+
+msgid "We couldn't confirm that the command arrived. Check the other device before sending again."
+msgstr ""
+
+msgid "Confirm resend"
+msgstr ""
+
+msgid "Sending again may restart playback already received by this device."
+msgstr ""
+
+msgid "Send again"
+msgstr ""

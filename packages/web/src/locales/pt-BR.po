@@ -7513,3 +7513,15 @@ msgstr "Este dispositivo não está mais conectado."
 
 msgid "Select a device to play:"
 msgstr "Selecione um dispositivo para reproduzir:"
+
+msgid "We couldn't confirm that the command arrived. Check the other device before sending again."
+msgstr "Não foi possível confirmar o recebimento do comando. Verifique o outro dispositivo antes de enviar novamente."
+
+msgid "Confirm resend"
+msgstr "Confirmar reenvio"
+
+msgid "Sending again may restart playback already received by this device."
+msgstr "Enviar novamente pode reiniciar a reprodução que este dispositivo já recebeu."
+
+msgid "Send again"
+msgstr "Enviar novamente"

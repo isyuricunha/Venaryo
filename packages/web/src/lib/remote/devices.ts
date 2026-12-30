@@ -72,3 +72,40 @@ export function ownedFollowing(
     return null;
   return following;
 }
+
+/** The former viewerSessions flag only advertises login management, not safe
+ * playback-history attribution. Old native builds list connected devices only. */
+export function deviceListPolicy(
+  info: { stock: boolean; scoped: boolean; native: boolean },
+  purpose: 'activity' | 'remote'
+) {
+  return {
+    connectedOnly: purpose === 'remote' || (!info.scoped && !info.stock),
+    // Only native, server-authorized lists can include manageable local profiles.
+    ownUserOnly: !(info.scoped || (info.native && !info.stock)),
+  };
+}
+
+/** A network cancellation/timeout after a POST is not proof of rejection. */
+export const REMOTE_SEND_TIMEOUT_MS = 15_000;
+export class RemoteSendUncertain extends Error {}
+export function boundedRemoteSend<T>(
+  send: (signal: AbortSignal) => Promise<T>,
+  timeoutMs = REMOTE_SEND_TIMEOUT_MS
+) {
+  const controller = new AbortController();
+  const { signal } = controller;
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const promise = new Promise<T>((resolve, reject) => {
+    const aborted = () => reject(new RemoteSendUncertain());
+    signal.addEventListener('abort', aborted, { once: true });
+    Promise.resolve()
+      .then(() => {
+        if (signal.aborted) throw new RemoteSendUncertain();
+        return send(signal);
+      })
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener('abort', aborted));
+  }).finally(() => clearTimeout(timer));
+  return { promise, cancel: () => controller.abort() };
+}

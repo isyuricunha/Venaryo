@@ -1,7 +1,11 @@
 import { useInfiniteQuery, useQueries, useQuery } from '@tanstack/react-query';
 import { useSession } from './session';
-import { useFeature } from './server-info';
-import { canSendToDevice, scopedSessions } from '@/lib/remote/devices';
+import { useFeature, useServerInfo } from './server-info';
+import {
+  canSendToDevice,
+  scopedSessions,
+  deviceListPolicy,
+} from '@/lib/remote/devices';
 import { ticksToMs } from '@/lib/format';
 import type {
   BaseItemDto,
@@ -63,18 +67,43 @@ export function useHistory(
   });
 }
 
+function useDeviceListPolicy(purpose: 'activity' | 'remote') {
+  const { stock, features } = useServerInfo();
+  return deviceListPolicy(
+    {
+      stock,
+      scoped: !!features.scopedDeviceSessions,
+      native: !!features.viewerSessions,
+    },
+    purpose
+  );
+}
+
 export function useOwnSessions(enabled: boolean) {
   const { client, user } = useSession();
-  // Restrict the list until the native server's scoped-session support is known.
-  const stock = !useFeature('viewerSessions');
+  const { connectedOnly, ownUserOnly } = useDeviceListPolicy('activity');
   return useQuery({
-    queryKey: [...useKey(), OWN_SESSIONS, client.deviceId, stock],
-    queryFn: async () =>
+    queryKey: [
+      ...useKey(),
+      OWN_SESSIONS,
+      client.deviceId,
+      connectedOnly,
+      ownUserOnly,
+    ],
+    queryFn: async ({ signal }) =>
       scopedSessions(
-        await client.get<SessionInfoDto[]>('/Sessions', {
-          ActiveWithinSeconds: 960,
-        }),
-        stock,
+        await client.get<SessionInfoDto[]>(
+          '/Sessions',
+          connectedOnly
+            ? {
+                ControllableByUserId: user.Id,
+              }
+            : {
+                ActiveWithinSeconds: 960,
+              },
+          signal
+        ),
+        ownUserOnly,
         user.Id
       ),
     refetchInterval: 15_000,
@@ -87,15 +116,18 @@ export function useRemoteDevices(
   opts: { pollMs?: number; enabled?: boolean } = {}
 ) {
   const { client, user } = useSession();
-  // Restrict the list until the native server's scoped-session support is known.
-  const stock = !useFeature('viewerSessions');
+  const { ownUserOnly } = useDeviceListPolicy('remote');
   return useQuery({
-    queryKey: [...useKey(), REMOTE_DEVICES, client.deviceId, stock],
-    queryFn: async () => {
-      const sessions = await client.get<SessionInfoDto[]>('/Sessions', {
-        ControllableByUserId: user.Id,
-      });
-      return scopedSessions(sessions, stock, user.Id).filter((session) =>
+    queryKey: [...useKey(), REMOTE_DEVICES, client.deviceId, ownUserOnly],
+    queryFn: async ({ signal }) => {
+      const sessions = await client.get<SessionInfoDto[]>(
+        '/Sessions',
+        {
+          ControllableByUserId: user.Id,
+        },
+        signal
+      );
+      return scopedSessions(sessions, ownUserOnly, user.Id).filter((session) =>
         canSendToDevice(session, client.deviceId)
       );
     },

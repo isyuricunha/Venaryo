@@ -7,6 +7,9 @@ import {
   isCurrentDevice,
   ownedFollowing,
   scopedSessions,
+  boundedRemoteSend,
+  deviceListPolicy,
+  RemoteSendUncertain,
 } from './devices';
 import type { SessionInfoDto } from '@/lib/jellyfin/types';
 
@@ -85,4 +88,53 @@ test('following a device remains isolated by server, user, and device', () => {
   );
   assert.equal(ownedFollowing({ ...following, scope: '' }, scope), null);
   assert.equal(ownedFollowing({ ...following, at: NaN }, scope), null);
+});
+
+test('the old native feature only permits the connected list, not playback history', () => {
+  assert.deepEqual(
+    deviceListPolicy({ stock: false, scoped: false, native: true }, 'activity'),
+    { connectedOnly: true, ownUserOnly: false }
+  );
+  assert.deepEqual(
+    deviceListPolicy(
+      { stock: false, scoped: false, native: false },
+      'activity'
+    ),
+    { connectedOnly: true, ownUserOnly: true }
+  );
+  assert.deepEqual(
+    deviceListPolicy({ stock: false, scoped: true, native: true }, 'activity'),
+    { connectedOnly: false, ownUserOnly: false }
+  );
+  assert.deepEqual(
+    deviceListPolicy({ stock: true, scoped: false, native: false }, 'activity'),
+    { connectedOnly: false, ownUserOnly: true }
+  );
+});
+
+test('a missing acknowledgement has a finite deadline even if a transport never settles', async () => {
+  let observed: AbortSignal | undefined;
+  const command = boundedRemoteSend((signal) => {
+    observed = signal;
+    return new Promise<void>(() => {});
+  }, 20);
+  await assert.rejects(command.promise, RemoteSendUncertain);
+  assert.equal(observed?.aborted, true);
+});
+
+test('cancelling an outstanding send rejects immediately without retrying or accepting late success', async () => {
+  let calls = 0;
+  let complete!: () => void;
+  const command = boundedRemoteSend(() => {
+    calls++;
+    return new Promise<void>((resolve) => {
+      complete = resolve;
+    });
+  }, 1000);
+  await Promise.resolve();
+  command.cancel();
+  await assert.rejects(command.promise, RemoteSendUncertain);
+  complete();
+  assert.equal(calls, 1);
+  await assert.rejects(command.promise, RemoteSendUncertain);
 });

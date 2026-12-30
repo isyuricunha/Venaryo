@@ -25,6 +25,7 @@ import { trackLabel } from '@/lib/playback/controller';
 import { itemPath, navigate } from '@/lib/paths';
 import { useRemoteDevices } from '@/lib/jellyfin/history';
 import {
+  boundedRemoteSend,
   deviceSessionScope,
   ownedFollowing,
   type Following,
@@ -32,6 +33,7 @@ import {
 import { useRemoteControl, type RemotePlaystate } from '@/lib/remote/control';
 import type { TrackKind } from '@/lib/remote/tracks';
 import { useSession } from '@/lib/jellyfin/session';
+import { JellyfinError } from '@/lib/jellyfin/client';
 import { storage } from '@/lib/storage';
 import type { BaseItemDto, SessionInfoDto } from '@/lib/jellyfin/types';
 import { createLive, useLive } from '@/lib/live-value';
@@ -42,6 +44,15 @@ interface Opening {
   device?: string;
 }
 
+interface PendingSend {
+  id: string;
+  opening: Opening;
+  cancel(): void;
+}
+interface UnknownSend {
+  id: string;
+  itemId: string;
+}
 interface Sheet {
   open: boolean;
   scope: string | null;
@@ -99,10 +110,12 @@ function RemoteSheetForScope({ scope }: { scope: string }) {
   const opening = state.scope === scope ? state.opening : EMPTY_OPENING;
   const following = ownedFollowing(state.following, scope);
   const live = React.useRef(false);
+  const pendingRef = React.useRef<PendingSend | null>(null);
   React.useEffect(() => {
     live.current = true;
     return () => {
       live.current = false;
+      pendingRef.current?.cancel();
       if (sheet.get().scope === scope)
         setSheet({ open: false, opening: EMPTY_OPENING, scope: null });
     };
@@ -115,59 +128,116 @@ function RemoteSheetForScope({ scope }: { scope: string }) {
   const control = useRemoteControl();
   const [device, setDevice] = React.useState<string | null>(null);
   const [pending, setPending] = React.useState<string | null>(null);
-  const pendingRef = React.useRef(false);
+  const [unknown, setUnknown] = React.useState<UnknownSend[]>([]);
+  const [confirmTarget, setConfirmTarget] = React.useState<string | null>(null);
   const [shown, setShown] = React.useState(opening);
   if (shown !== opening) {
     setShown(opening);
     setDevice(opening.device ?? null);
+    setConfirmTarget(null);
   }
   // No stale list or controls after a failed access/connection check.
   const listed = devices.isError ? [] : (devices.data ?? []);
   const session = listed.find((s) => s.Id === device);
 
-  const pick = async (target: SessionInfoDto) => {
+  // Closing, changing item or losing a target aborts the ongoing request.
+  React.useEffect(() => {
+    const active = pendingRef.current;
+    if (!active) return;
     if (
-      !target.Id ||
-      pendingRef.current ||
-      !listed.some((s) => s.Id === target.Id)
+      !open ||
+      active.opening !== opening ||
+      devices.isError ||
+      (devices.data && !devices.data.some((s) => s.Id === active.id))
     )
-      return;
+      active.cancel();
+  }, [open, opening, devices.data, devices.isError]);
+
+  const clearUnknown = (id: string, itemId: string) =>
+    setUnknown((old) =>
+      old.filter((entry) => entry.id !== id || entry.itemId !== itemId)
+    );
+
+  const pick = async (target: SessionInfoDto, confirmed = false) => {
+    const id = target.Id;
+    if (!id || pendingRef.current || !listed.some((s) => s.Id === id)) return;
     const play = opening.play;
     if (!play) {
-      setDevice(target.Id);
+      setDevice(id);
       return;
     }
-    if (!play.item.Id) return;
-    pendingRef.current = true;
-    setPending(target.Id);
+    const itemId = play.item.Id;
+    if (!itemId) return;
+    if (unknown.some((entry) => entry.id === id && entry.itemId === itemId)) {
+      // The title is already present: control it instead of issuing a duplicate.
+      if (target.NowPlayingItem?.Id === itemId) {
+        clearUnknown(id, itemId);
+        setSheet({
+          opening: { device: id },
+          following: { id, itemId, at: Date.now(), scope },
+        });
+        return;
+      }
+      if (!confirmed) {
+        setConfirmTarget(id);
+        return;
+      }
+    }
+    setConfirmTarget(null);
+    const command = boundedRemoteSend((signal) =>
+      control.play(id, play.item, { startMs: play.startMs, signal })
+    );
+    const active: PendingSend = { id, opening, cancel: command.cancel };
+    pendingRef.current = active;
+    setPending(id);
     try {
-      await control.play(target.Id, play.item, { startMs: play.startMs });
+      await command.promise;
       const current = sheet.get();
-      // User may have signed out, switched account or opened another item meanwhile.
       if (
         !live.current ||
         current.scope !== scope ||
         current.opening !== opening
       )
         return;
+      clearUnknown(id, itemId);
       setSheet({
-        opening: { device: target.Id },
-        following: {
-          id: target.Id,
-          itemId: play.item.Id,
-          at: Date.now(),
-          scope,
-        },
+        opening: { device: id },
+        following: { id, itemId, at: Date.now(), scope },
       });
-    } catch {
+    } catch (error) {
       if (!live.current || sheet.get().scope !== scope) return;
-      toast.error(t`The other device could not be reached`);
+      const explicitlyRejected =
+        error instanceof JellyfinError &&
+        [400, 401, 403, 404, 409, 422].includes(error.status);
+      if (explicitlyRejected) {
+        clearUnknown(id, itemId);
+        if (sheet.get().open && sheet.get().opening === opening)
+          toast.error(t`The other device could not be reached`);
+      } else {
+        // Lost acknowledgements are ambiguous. Keep the specific item/target
+        // even if the drawer is reopened; never retry automatically.
+        setUnknown((old) =>
+          [
+            ...old.filter(
+              (entry) => entry.id !== id || entry.itemId !== itemId
+            ),
+            { id, itemId },
+          ].slice(-16)
+        );
+      }
       void devices.refetch();
     } finally {
-      pendingRef.current = false;
-      if (live.current) setPending(null);
+      if (pendingRef.current === active) {
+        pendingRef.current = null;
+        if (live.current) setPending(null);
+      }
     }
   };
+
+  const uncertain =
+    opening.play &&
+    unknown.some((entry) => entry.itemId === opening.play?.item.Id);
+  const confirmDevice = listed.find((target) => target.Id === confirmTarget);
 
   return (
     <>
@@ -235,6 +305,45 @@ function RemoteSheetForScope({ scope }: { scope: string }) {
                   <Trans>Select a device to play:</Trans>{' '}
                   {itemTitle(opening.play.item)}
                 </p>
+              )}
+              {uncertain && (
+                <p
+                  role="alert"
+                  className="rounded-lg border border-amber-500/40 p-3 text-sm text-[--muted]"
+                >
+                  <Trans>
+                    We couldn't confirm that the command arrived. Check the
+                    other device before sending again.
+                  </Trans>
+                </p>
+              )}
+              {confirmDevice && (
+                <div
+                  role="group"
+                  className="mt-3 space-y-2 rounded-lg border border-white/10 p-3"
+                  aria-label={t`Confirm resend`}
+                >
+                  <p className="break-words text-sm">
+                    <Trans>
+                      Sending again may restart playback already received by
+                      this device.
+                    </Trans>
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      intent="gray-outline"
+                      onClick={() => setConfirmTarget(null)}
+                    >
+                      <Trans>Cancel</Trans>
+                    </Button>
+                    <Button
+                      intent="white"
+                      onClick={() => void pick(confirmDevice, true)}
+                    >
+                      <Trans>Send again</Trans>
+                    </Button>
+                  </div>
+                </div>
               )}
               <Devices
                 devices={listed}

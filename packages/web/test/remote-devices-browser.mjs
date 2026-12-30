@@ -65,6 +65,9 @@ const currentB = owned('here-b', 'Current B', 'current-b', 'B');
 let tvOnline = true,
   failNextPlay = true,
   failRemoteList = false;
+let legacyNative = false;
+let activeLists = 0;
+let hang = null;
 const posts = [];
 
 const server = createServer((req, res) => {
@@ -102,7 +105,13 @@ const server = createServer((req, res) => {
       Id: 'QA',
       ServerName: 'Synthetic Venaryo',
       StartupWizardCompleted: true,
-      aiostreams: { features: { history: 1, viewerSessions: 1 } },
+      aiostreams: {
+        features: {
+          history: 1,
+          viewerSessions: 1,
+          ...(!legacyNative && { scopedDeviceSessions: 1 }),
+        },
+      },
     });
   if (path.endsWith('/Users/Me'))
     return json({
@@ -121,6 +130,8 @@ const server = createServer((req, res) => {
     return json({ items: [], cursor: null });
   if (path.endsWith('/Sessions')) {
     const remote = url.searchParams.has('ControllableByUserId');
+    if (!remote) activeLists++;
+    if (legacyNative && !remote) return json([foreign]);
     if (remote && failRemoteList)
       return json({ Message: 'Synthetic offline' }, 503);
     if (user === 'B') return json([currentB]);
@@ -137,6 +148,12 @@ const server = createServer((req, res) => {
   ) {
     posts.push({ user, path, query: Object.fromEntries(url.searchParams) });
     if (path.endsWith('/tablet/Playing')) {
+      if (hang) {
+        if (hang === 'accepted') tablet = { ...tablet, ...pausedMovie };
+        hang = null;
+        // Simulate a request with no acknowledgement; the browser must abort.
+        return;
+      }
       if (failNextPlay) {
         failNextPlay = false;
         return json({ Message: 'Synthetic target revoked' }, 404);
@@ -284,6 +301,98 @@ try {
   assert.deepEqual(a.errors, []);
   await a.context.close();
 
+  // The old feature flag must never issue a history-bearing Sessions request.
+  legacyNative = true;
+  const activeBefore = activeLists;
+  const legacy = await client('A', 390);
+  await legacy.card('Current A').waitFor();
+  await legacy.card('Tablet A').waitFor();
+  assert.equal(activeLists, activeBefore);
+  assert.equal(
+    await legacy.page
+      .getByText('UNRELATED_DEVICE_SENTINEL', { exact: true })
+      .count(),
+    0
+  );
+  await legacy.context.close();
+  legacyNative = false;
+
+  async function openSend(client) {
+    await client.page.goto(origin + '/jellyfin/web/#/item/movie');
+    await client.page.getByText(movie.Name, { exact: true }).first().waitFor();
+    const button = client.page
+      .locator('button[data-ui=item-action][data-name=play-on]')
+      .last();
+    if (!(await button.isVisible()))
+      await client.page.locator('button[data-name=more]').first().click();
+    await button.click();
+    await client.dialog.getByRole('button', { name: /Tablet A/ }).waitFor();
+    return client.dialog.getByRole('button', { name: /Tablet A/ });
+  }
+
+  // No response although target accepted it. Deadline restores the list, and
+  // the fresh matching reported playback opens controls without another POST.
+  tablet = owned('tablet', 'Tablet A', 'tablet-a');
+  hang = 'accepted';
+  const h = await client('A', 1366);
+  const hTarget = await openSend(h);
+  const postCount = posts.length;
+  await hTarget.click();
+  await h.dialog
+    .getByRole('alert')
+    .filter({ hasText: /confirmar|confirm/i })
+    .waitFor({ timeout: 21000 });
+  assert.equal(await hTarget.isEnabled(), true);
+  await hTarget.click();
+  await h.dialog.locator('[data-ui=remote]').waitFor();
+  assert.equal(
+    posts.length,
+    postCount + 1,
+    'matching playback must not be sent again'
+  );
+  await h.context.close();
+
+  // Cancel while waiting, then reopen. Retrying requires explicit confirmation.
+  tablet = owned('tablet', 'Tablet A', 'tablet-a');
+  hang = 'unconfirmed';
+  const cancel = await client('A', 1280);
+  const cTarget = await openSend(cancel);
+  const cCount = posts.length;
+  const observed = cancel.page.waitForRequest((r) =>
+    r.url().includes('/tablet/Playing')
+  );
+  await cTarget.click();
+  await observed;
+  await cancel.page.keyboard.press('Escape');
+  await cancel.dialog.waitFor({ state: 'hidden' });
+  const more = cancel.page.locator('button[data-name=more]').first();
+  const again = cancel.page
+    .locator('button[data-ui=item-action][data-name=play-on]')
+    .last();
+  if (!(await again.isVisible())) await more.click();
+  await again.click();
+  const reopened = cancel.dialog.getByRole('button', { name: /Tablet A/ });
+  await reopened.click();
+  await cancel.dialog
+    .getByRole('group', { name: /Confirmar reenvio|Confirm resend/ })
+    .waitFor();
+  assert.equal(
+    posts.length,
+    cCount + 1,
+    'reopening must not send automatically'
+  );
+  const send = cancel.page.waitForResponse((r) =>
+    r.url().includes('/tablet/Playing')
+  );
+  await cancel.dialog
+    .getByRole('button', { name: /^(Enviar novamente|Send again)$/ })
+    .click();
+  assert.equal((await send).status(), 204);
+  await cancel.dialog.locator('[data-ui=remote]').waitFor();
+  assert.equal(posts.length, cCount + 2);
+  assert.deepEqual(cancel.errors, []);
+  await cancel.context.close();
+
   const b = await client('B', 320);
   await b.card('Current B').waitFor();
   assert.equal(await b.page.locator('[data-ui=own-device]').count(), 1);
@@ -305,7 +414,7 @@ try {
   assert.deepEqual(b.errors, []);
   await b.context.close();
   console.log(
-    'PASS: own activity list, timeline, Unpause HTTP, revoked target, failed/retried PlayNow with position, empty/offline states, 320px containment, no uncaught errors.'
+    'PASS: own activity list, timeline, Unpause HTTP, revoked target, failed/retried PlayNow with position, legacy capability, acknowledgement timeout without duplicate, close/reopen confirmation, empty/offline states, 320px containment, no uncaught errors.'
   );
 } finally {
   await browser.close();

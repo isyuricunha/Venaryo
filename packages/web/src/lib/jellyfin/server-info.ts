@@ -19,6 +19,7 @@ export type Feature =
   | 'traktReviews'
   | 'deviceNotices'
   | 'viewerSessions'
+  | 'scopedDeviceSessions'
   | 'playedUpTo'
   | 'dropped'
   | 'refreshVersions'

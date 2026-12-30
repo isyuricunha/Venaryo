@@ -37,20 +37,29 @@ export function useRemoteControl() {
   const post = (
     path: string,
     body?: unknown,
-    query?: Parameters<typeof client.post>[2]
-  ) => client.post(path, body, query).then(sent);
+    query?: Parameters<typeof client.post>[2],
+    signal?: AbortSignal
+  ) =>
+    client
+      .request('POST', path, { body, query, signal, connectivity: false })
+      .then(sent);
   return {
     play: (
       sessionId: string,
       item: BaseItemDto,
-      opts: { startMs: number; version?: string }
+      opts: { startMs: number; version?: string; signal?: AbortSignal }
     ) =>
-      post(`/Sessions/${sessionId}/Playing`, undefined, {
-        playCommand: 'PlayNow',
-        itemIds: item.Id,
-        startPositionTicks: ticks(opts.startMs),
-        mediaSourceId: opts.version,
-      }),
+      post(
+        `/Sessions/${sessionId}/Playing`,
+        undefined,
+        {
+          playCommand: 'PlayNow',
+          itemIds: item.Id,
+          startPositionTicks: ticks(opts.startMs),
+          mediaSourceId: opts.version,
+        },
+        opts.signal
+      ),
     playstate: (sessionId: string, command: RemotePlaystate, seekMs?: number) =>
       post(
         `/Sessions/${sessionId}/Playing/${command}`,
