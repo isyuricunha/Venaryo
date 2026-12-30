@@ -1,0 +1,73 @@
+/*
+ * Page-wide art masks become transparent in artwork mode. Keep text legible
+ * over even a white backdrop or trailer, without dimming surrounding art.
+ * The gradients only fade outside the reading column; no sampling or blur.
+ */
+.media-reading-surface {
+  isolation: isolate;
+  color: #f7f7f7;
+}
+
+.media-reading-surface::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  top: -5rem;
+  right: -1rem;
+  bottom: -3rem;
+  left: -1rem;
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    rgb(7 7 7 / 0.68) 5rem,
+    rgb(7 7 7 / 0.68) calc(100% - 3rem),
+    transparent
+  );
+}
+
+/* Wider feathering follows the column on desktop and TV. On narrow screens
+ * the shade runs right across the reading area's margins instead of
+ * making a separate rectangular panel. */
+@media (min-width: 1024px) {
+  .media-reading-surface::before {
+    right: -2rem;
+    left: -2rem;
+    -webkit-mask-image: linear-gradient(
+      to right,
+      transparent,
+      #000 2rem,
+      #000 calc(100% - 2rem),
+      transparent
+    );
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      #000 2rem,
+      #000 calc(100% - 2rem),
+      transparent
+    );
+  }
+}
+
+/* Reading the full overview is always legible, including with liquid glass. */
+[data-ui='overview-popover'],
+[data-ui='dialog'][data-name='overview'] {
+  color: #f7f7f7;
+  background-color: #151515;
+}
+
+html[data-art-wash][data-art-glass]:not(.playing)
+  .UI-Popover__root[data-ui='overview-popover'],
+html[data-art-wash][data-art-glass]:not(.playing)
+  .UI-Modal__content[data-name='overview'] {
+  background-color: rgb(12 12 14 / 0.95);
+}
+
+@media (forced-colors: active) {
+  .media-reading-surface::before {
+    background: Canvas;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}

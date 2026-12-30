@@ -179,7 +179,7 @@ export function Seasons({
       {season?.Overview && (
         <p
           data-ui="season-overview"
-          className="max-w-3xl select-text text-sm text-gray-300"
+          className="max-w-3xl select-text break-words text-sm leading-relaxed text-white/95"
         >
           {season.Overview}
         </p>
