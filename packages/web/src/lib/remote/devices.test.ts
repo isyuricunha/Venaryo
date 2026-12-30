@@ -1,6 +1,7 @@
 /* eslint-disable lingui/no-unlocalized-strings -- synthetic test labels and identifiers */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { QueryClient } from '@tanstack/react-query';
 import {
   canSendToDevice,
   deviceSessionScope,
@@ -10,6 +11,7 @@ import {
   boundedRemoteSend,
   loadDeviceSnapshot,
   beginDeviceProof,
+  deviceSnapshotSharing,
   currentDeviceSnapshot,
   SAFE_EMPTY_DEVICE_SNAPSHOT,
   type DeviceSnapshot,
@@ -267,4 +269,69 @@ test('a rollback observed by remote invalidates a delayed Activity proof, isolat
     })?.playbackDetails,
     true
   );
+});
+
+test('TanStack raw cache cannot commit proof revoked in a microtask after the last query guard', async () => {
+  for (const restore of [false, true]) {
+    const client = new QueryClient();
+    const key = ['devices', 'A'];
+    const scope = deviceSessionScope('https://same.test', 'A', 'this');
+    const flight = beginDeviceProof(client, scope);
+    const stale: DeviceSnapshot = {
+      sessions: [
+        { ...tv, NowPlayingItem: { Id: 'stale', Name: 'STALE_TITLE' } },
+      ],
+      playbackDetails: true,
+      proofGeneration: flight.generation,
+    };
+    let expected: DeviceSnapshot = SAFE_EMPTY_DEVICE_SNAPSHOT;
+    let release!: () => void;
+    const deferred = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let revokedBeforeCommit = false;
+    let staleReachedCommitAfterRevocation = false;
+    const share = deviceSnapshotSharing(client, scope);
+    const pending = client.fetchQuery({
+      queryKey: key,
+      structuralSharing: (oldData, newData) => {
+        if (newData === stale && revokedBeforeCommit)
+          staleReachedCommitAfterRevocation = true;
+        return share(oldData, newData);
+      },
+      queryFn: async () => {
+        await deferred;
+        assert(flight.current(), 'last query guard must pass before the race');
+        queueMicrotask(() => {
+          beginDeviceProof(client, scope).revoke();
+          client.setQueryData(key, SAFE_EMPTY_DEVICE_SNAPSHOT);
+          if (restore) {
+            const recovered = beginDeviceProof(client, scope);
+            expected = {
+              sessions: [{ ...tv, NowPlayingItem: { Id: 'fresh' } }],
+              playbackDetails: true,
+              proofGeneration: recovered.generation,
+            };
+            client.setQueryData(key, expected);
+          }
+          revokedBeforeCommit = true;
+        });
+        return stale;
+      },
+    });
+    release();
+    await pending;
+    assert(revokedBeforeCommit);
+    assert(
+      staleReachedCommitAfterRevocation,
+      'test must exercise the actual cache-commit race'
+    );
+    assert.deepEqual(
+      client.getQueryData(key),
+      expected,
+      'raw cache must contain no superseded detailed proof'
+    );
+    assert(!JSON.stringify(client.getQueryData(key)).includes('STALE_TITLE'));
+    client.clear();
+  }
 });

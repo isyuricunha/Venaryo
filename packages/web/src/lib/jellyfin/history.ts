@@ -11,6 +11,7 @@ import {
   beginDeviceProof,
   currentDeviceSnapshot,
   deviceSessionScope,
+  deviceSnapshotSharing,
   loadDeviceSnapshot,
   SAFE_EMPTY_DEVICE_SNAPSHOT,
   type DeviceSnapshot,
@@ -144,6 +145,7 @@ function useDeviceSnapshot(
           }
         : stamped;
     },
+    structuralSharing: deviceSnapshotSharing(queryClient, scope),
     staleTime: remote && !opts.pollMs ? 30_000 : 0,
     refetchInterval: opts.pollMs ?? false,
     enabled: (opts.enabled ?? true) && !!user.Id,

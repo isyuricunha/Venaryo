@@ -1,3 +1,4 @@
+import { replaceEqualDeep } from '@tanstack/react-query';
 import type { SessionInfoDto } from '@/lib/jellyfin/types';
 
 /** Venaryo scopes the list on the server. Stock Jellyfin administrators can
@@ -145,6 +146,23 @@ export function currentDeviceSnapshot(
   )
     return SAFE_EMPTY_DEVICE_SNAPSHOT;
   return snapshot;
+}
+
+/** TanStack calls structural sharing synchronously during cache commit. A
+ * revocation between the async query's last guard and that commit must not
+ * reinsert older detail into raw cache. Keep an already-current replacement. */
+export function deviceSnapshotSharing(owner: object, scope: string) {
+  return (oldData: unknown, newData: unknown): DeviceSnapshot | undefined => {
+    const oldSnapshot = oldData as DeviceSnapshot | undefined;
+    const nextSnapshot = newData as DeviceSnapshot | undefined;
+    const current = currentDeviceSnapshot(owner, scope, nextSnapshot);
+    if (current !== nextSnapshot)
+      return (
+        currentDeviceSnapshot(owner, scope, oldSnapshot) ??
+        SAFE_EMPTY_DEVICE_SNAPSHOT
+      );
+    return replaceEqualDeep(oldSnapshot, current);
+  };
 }
 
 function sessionList(value: unknown): SessionInfoDto[] | null {
