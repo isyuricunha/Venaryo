@@ -1,3 +1,8 @@
+import {
+  DesktopLanguageSwitch,
+  LanguageSwitch,
+  LanguageSwitchText,
+} from '@/components/language-switch';
 import { localizedPath, text, type Locale } from './i18n';
 import type { BaseLayoutProps, LinkItemType } from 'fumadocs-ui/layouts/shared';
 
@@ -26,10 +31,20 @@ export function sidebarLinks(
   ];
 }
 
-export function baseOptions(locale: Locale = 'en'): BaseLayoutProps {
+export function baseOptions(
+  locale: Locale = 'en',
+  home = false
+): BaseLayoutProps {
   return {
+    slots: {
+      languageSelect: {
+        root: home ? DesktopLanguageSwitch : LanguageSwitch,
+        text: LanguageSwitchText,
+      },
+    },
     nav: {
       url: localizedPath('/', locale),
+      children: home ? <LanguageSwitch className="lg:hidden" /> : undefined,
       title: (
         <>
           <svg

@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <title>Página movida</title>
+    <meta name="robots" content="noindex" />
+    <link rel="canonical" href="../../apps/desktop/" />
+    <script>
+      const moved = {};
+      const target = new URL(moved[location.hash] || "../../apps/desktop/", location.href);
+      if (!moved[location.hash]) { target.hash = location.hash; }
+      target.search = location.search;
+      location.replace(target.href);
+    </script>
+    <meta http-equiv="refresh" content="0; url=../../apps/desktop/" />
+  </head>
+  <body>
+    <a href="../../apps/desktop/">Página movida.</a>
+  </body>
+</html>

@@ -2,16 +2,19 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <title>Moved to /apps/jellyfin/</title>
+    <title>Page moved</title>
     <meta name="robots" content="noindex" />
-    <link rel="canonical" href="/apps/jellyfin/" />
+    <link rel="canonical" href="../../apps/jellyfin/" />
     <script>
-      var moved = {};
-      location.replace(moved[location.hash] || '/apps/jellyfin/' + location.hash);
+      const moved = {"#connecting-an-app": "../../apps/jellyfin/#jellyfin-compatible-clients", "#jellium-desktop": "../../apps/jellyfin/#jellyfin-compatible-clients", "#apps-that-load-the-aiostreams-app": "../../apps/jellyfin/#jellyfin-compatible-clients"};
+      const target = new URL(moved[location.hash] || "../../apps/jellyfin/", location.href);
+      if (!moved[location.hash]) { target.hash = location.hash; }
+      target.search = location.search;
+      location.replace(target.href);
     </script>
-    <meta http-equiv="refresh" content="0; url=/apps/jellyfin/" />
+    <meta http-equiv="refresh" content="0; url=../../apps/jellyfin/" />
   </head>
   <body>
-    <a href="/apps/jellyfin/">This page moved.</a>
+    <a href="../../apps/jellyfin/">This page moved.</a>
   </body>
 </html>

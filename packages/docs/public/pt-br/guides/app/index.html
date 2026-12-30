@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <title>Página movida</title>
+    <meta name="robots" content="noindex" />
+    <link rel="canonical" href="../../apps/" />
+    <script>
+      const moved = {"#in-jellyfins-desktop-and-android-apps": "../../apps/jellyfin/#jellyfin-compatible-clients", "#jellium-desktop": "../../apps/jellyfin/#jellyfin-compatible-clients"};
+      const target = new URL(moved[location.hash] || "../../apps/", location.href);
+      if (!moved[location.hash]) { target.hash = location.hash; }
+      target.search = location.search;
+      location.replace(target.href);
+    </script>
+    <meta http-equiv="refresh" content="0; url=../../apps/" />
+  </head>
+  <body>
+    <a href="../../apps/">Página movida.</a>
+  </body>
+</html>

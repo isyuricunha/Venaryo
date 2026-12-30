@@ -3,7 +3,7 @@ import { SiteFooter } from '@/components/site-footer';
 import { baseOptions } from '@/lib/layout.shared';
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
-    <HomeLayout {...baseOptions('en')}>
+    <HomeLayout {...baseOptions('en', true)}>
       {children}
       <SiteFooter locale="en" />
     </HomeLayout>
