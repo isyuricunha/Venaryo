@@ -1,9 +1,4 @@
 {
   "title": "Configurações do servidor",
-  "pages": [
-    "setup",
-    "accounts",
-    "announcements",
-    "environment-variables"
-  ]
+  "pages": ["setup", "accounts", "announcements", "environment-variables"]
 }

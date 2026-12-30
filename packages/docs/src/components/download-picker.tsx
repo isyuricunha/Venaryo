@@ -24,7 +24,13 @@ const textLink =
   focus;
 
 /** All links are present in the exported HTML; detection is an enhancement. */
-export function DownloadPicker({ options, locale = 'en' }: { options: DownloadOption[]; locale?: Locale }) {
+export function DownloadPicker({
+  options,
+  locale = 'en',
+}: {
+  options: DownloadOption[];
+  locale?: Locale;
+}) {
   const { detected, ready } = usePlatform();
   const mine = options.find((option) => option.platform === detected?.platform);
   const suggested =
@@ -32,23 +38,41 @@ export function DownloadPicker({ options, locale = 'en' }: { options: DownloadOp
   return (
     <>
       <aside
-        aria-label={text(locale,'Find your device','Encontre seu dispositivo')}
+        aria-label={text(
+          locale,
+          'Find your device',
+          'Encontre seu dispositivo'
+        )}
         className="mt-8 flex min-w-0 flex-col gap-4 rounded-2xl border border-fd-border bg-fd-card px-5 py-4 sm:flex-row sm:items-center sm:justify-between"
       >
         <div className="min-w-0">
           <p className="text-xs font-semibold uppercase tracking-wider text-fd-muted-foreground">
             {mine && ready
               ? text(locale, 'Your device', 'Seu dispositivo')
-              : text(locale, 'Choose the device where you watch', 'Escolha onde você assiste')}
+              : text(
+                  locale,
+                  'Choose the device where you watch',
+                  'Escolha onde você assiste'
+                )}
           </p>
           <p className="mt-1 text-lg font-semibold">
-            {mine && ready ? mine.name : text(locale, 'Find your installer below', 'Encontre seu instalador abaixo')}
+            {mine && ready
+              ? mine.name
+              : text(
+                  locale,
+                  'Find your installer below',
+                  'Encontre seu instalador abaixo'
+                )}
           </p>
           {mine && ready && (
             <p className="mt-1 text-sm text-fd-muted-foreground">
               {suggested?.href
                 ? suggested.detail
-                : text(locale, 'Select the package that matches your operating system.', 'Selecione o pacote correspondente ao seu sistema operacional.')}
+                : text(
+                    locale,
+                    'Select the package that matches your operating system.',
+                    'Selecione o pacote correspondente ao seu sistema operacional.'
+                  )}
             </p>
           )}
         </div>
@@ -63,7 +87,11 @@ export function DownloadPicker({ options, locale = 'en' }: { options: DownloadOp
             </>
           ) : (
             <>
-              <span>{mine ? text(locale, 'View this device', 'Ver este dispositivo') : text(locale, 'All platforms', 'Todas as plataformas')}</span>
+              <span>
+                {mine
+                  ? text(locale, 'View this device', 'Ver este dispositivo')
+                  : text(locale, 'All platforms', 'Todas as plataformas')}
+              </span>
               <FaArrowDown aria-hidden="true" className="size-3.5 shrink-0" />
             </>
           )}
@@ -71,7 +99,11 @@ export function DownloadPicker({ options, locale = 'en' }: { options: DownloadOp
       </aside>
 
       <nav
-        aria-label={text(locale,'Download categories','Categorias de download')}
+        aria-label={text(
+          locale,
+          'Download categories',
+          'Categorias de download'
+        )}
         className="mt-6 flex flex-wrap gap-2 text-sm"
       >
         {CATEGORIES.map(({ id, name }) => (
@@ -176,7 +208,7 @@ function PlatformCard({
             {option.name}
             {yours && (
               <span className="rounded-full border border-brand-500/40 px-2 py-0.5 text-xs font-medium">
-                {text(locale,'Your device','Seu dispositivo')}
+                {text(locale, 'Your device', 'Seu dispositivo')}
               </span>
             )}
           </h3>
@@ -186,10 +218,11 @@ function PlatformCard({
           {release && (
             <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fd-muted-foreground">
               <span className="rounded-full bg-fd-muted px-2 py-0.5 font-semibold text-fd-foreground">
-                {text(locale,'Stable','Estável')} v{release.version}
+                {text(locale, 'Stable', 'Estável')} v{release.version}
               </span>
               <time dateTime={release.publishedAt}>
-                {text(locale,'Published','Publicada em')} {release.publishedAt.slice(0, 10)}
+                {text(locale, 'Published', 'Publicada em')}{' '}
+                {release.publishedAt.slice(0, 10)}
               </time>
             </p>
           )}
@@ -202,7 +235,14 @@ function PlatformCard({
       {option.caveat && <Caveat>{option.caveat}</Caveat>}
 
       {main.length > 0 && (
-        <ul className="space-y-2" aria-label={text(locale,`${option.name} packages`,`Pacotes para ${option.name}`)}>
+        <ul
+          className="space-y-2"
+          aria-label={text(
+            locale,
+            `${option.name} packages`,
+            `Pacotes para ${option.name}`
+          )}
+        >
           {main.map((file) => (
             <li key={file.label}>
               <FileLink file={file} platform={option.name} locale={locale} />
@@ -214,7 +254,7 @@ function PlatformCard({
       {portable.length > 0 && (
         <details className="rounded-xl border border-fd-border p-3">
           <summary className={cn('cursor-pointer text-sm font-medium', focus)}>
-            {text(locale,'Portable ZIP packages','Pacotes ZIP portáteis')}
+            {text(locale, 'Portable ZIP packages', 'Pacotes ZIP portáteis')}
           </summary>
           <ul className="mt-3 space-y-2">
             {portable.map((file) => (
@@ -228,7 +268,11 @@ function PlatformCard({
 
       {missing && (
         <p className="text-xs leading-relaxed text-fd-muted-foreground">
-          {text(locale,'Some package links were not recorded in this documentation export. Browse the published releases to find a compatible stable package.','Alguns links de pacotes não constam neste índice. Consulte as versões publicadas para encontrar um pacote estável e compatível.')}
+          {text(
+            locale,
+            'Some package links were not recorded in this documentation export. Browse the published releases to find a compatible stable package.',
+            'Alguns links de pacotes não constam neste índice. Consulte as versões publicadas para encontrar um pacote estável e compatível.'
+          )}
         </p>
       )}
 
@@ -239,12 +283,14 @@ function PlatformCard({
         </Link>
         {option.app && (
           <a href={release?.url ?? ALL_RELEASES} className={textLink}>
-            {release ? text(locale, 'Release details', 'Detalhes da versão') : text(locale, 'Browse releases', 'Ver versões')}
+            {release
+              ? text(locale, 'Release details', 'Detalhes da versão')
+              : text(locale, 'Browse releases', 'Ver versões')}
           </a>
         )}
         {option.checksumHref && (
           <a href={option.checksumHref} className={textLink}>
-            {text(locale,'SHA-256 checksums','Somas SHA-256')}
+            {text(locale, 'SHA-256 checksums', 'Somas SHA-256')}
           </a>
         )}
       </footer>
@@ -267,7 +313,12 @@ function FileLink({
         <span className="block font-semibold">{file.label}</span>
         <span className="mt-0.5 block break-words text-xs text-fd-muted-foreground">
           {file.detail}
-          {!file.href && text(locale, ' · Link unavailable in this export', ' · Link indisponível neste índice')}
+          {!file.href &&
+            text(
+              locale,
+              ' · Link unavailable in this export',
+              ' · Link indisponível neste índice'
+            )}
         </span>
       </span>
       {file.href && (
@@ -280,7 +331,7 @@ function FileLink({
   return file.href ? (
     <a
       href={file.href}
-      aria-label={`${downloadLabel(file, locale)} ${text(locale,'for','para')} ${platform} — ${file.detail}`}
+      aria-label={`${downloadLabel(file, locale)} ${text(locale, 'for', 'para')} ${platform} — ${file.detail}`}
       className={cn(
         base,
         'hover:border-brand-500/60 hover:bg-brand-500/5',

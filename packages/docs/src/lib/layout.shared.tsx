@@ -7,11 +7,22 @@ export const gitConfig = {
   branch: 'Venaryo',
 };
 
-export function sidebarLinks(crossLink: LinkItemType, locale: Locale = 'en'): LinkItemType[] {
+export function sidebarLinks(
+  crossLink: LinkItemType,
+  locale: Locale = 'en'
+): LinkItemType[] {
   return [
     crossLink,
-    { type: 'main', text: text(locale, 'Downloads', 'Downloads'), url: localizedPath('/download', locale) },
-    { type: 'main', text: text(locale, 'Project credits', 'Créditos do projeto'), url: localizedPath('/credits', locale) },
+    {
+      type: 'main',
+      text: text(locale, 'Downloads', 'Downloads'),
+      url: localizedPath('/download', locale),
+    },
+    {
+      type: 'main',
+      text: text(locale, 'Project credits', 'Créditos do projeto'),
+      url: localizedPath('/credits', locale),
+    },
   ];
 }
 
@@ -35,9 +46,22 @@ export function baseOptions(locale: Locale = 'en'): BaseLayoutProps {
     },
     githubUrl: `https://github.com/${gitConfig.user}/${gitConfig.repo}`,
     links: [
-      { type: 'main', text: text(locale, 'Guides', 'Guias'), url: localizedPath('/getting-started', locale), active: 'none' },
-      { type: 'main', text: text(locale, 'Downloads', 'Downloads'), url: localizedPath('/download', locale) },
-      { type: 'main', text: text(locale, 'Releases', 'Versões'), url: localizedPath('/changelog', locale) },
+      {
+        type: 'main',
+        text: text(locale, 'Guides', 'Guias'),
+        url: localizedPath('/getting-started', locale),
+        active: 'none',
+      },
+      {
+        type: 'main',
+        text: text(locale, 'Downloads', 'Downloads'),
+        url: localizedPath('/download', locale),
+      },
+      {
+        type: 'main',
+        text: text(locale, 'Releases', 'Versões'),
+        url: localizedPath('/changelog', locale),
+      },
     ],
   };
 }

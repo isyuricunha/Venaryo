@@ -6,17 +6,26 @@ import { getChangelogEntries } from '@/lib/source';
 import { baseOptions, sidebarLinks } from '@/lib/layout.shared';
 import { RELEASE_PRODUCTS, releaseSectionUrl } from '@/lib/changelog-releases';
 
-export function ChangelogLayout({children, locale}: {children: React.ReactNode; locale: Locale}) {
+export function ChangelogLayout({
+  children,
+  locale,
+}: {
+  children: React.ReactNode;
+  locale: Locale;
+}) {
   return (
     <DocsLayout
       tree={changelogTree(locale)}
       {...baseOptions(locale)}
-      links={sidebarLinks({
-        type: 'main',
-        text: text(locale,'Documentation','Documentação'),
-        url: localizedPath('/getting-started', locale),
-        icon: <FaBook />,
-      }, locale)}
+      links={sidebarLinks(
+        {
+          type: 'main',
+          text: text(locale, 'Documentation', 'Documentação'),
+          url: localizedPath('/getting-started', locale),
+          icon: <FaBook />,
+        },
+        locale
+      )}
     >
       {children}
     </DocsLayout>
@@ -25,19 +34,23 @@ export function ChangelogLayout({children, locale}: {children: React.ReactNode; 
 
 function changelogTree(locale: Locale): PageTree.Root {
   return {
-    name: text(locale,'Changelog','Histórico de versões'),
+    name: text(locale, 'Changelog', 'Histórico de versões'),
     children: [
       {
         type: 'page',
         url: localizedPath('/changelog', locale),
-        name: text(locale,'Latest stable releases','Últimas versões estáveis'),
+        name: text(
+          locale,
+          'Latest stable releases',
+          'Últimas versões estáveis'
+        ),
       },
       ...RELEASE_PRODUCTS.map((product) => ({
         type: 'page' as const,
         url: localizedPath(releaseSectionUrl(product.anchor), locale),
         name: product.title,
       })),
-      ...getChangelogEntries().map((entry) => ({
+      ...getChangelogEntries(locale).map((entry) => ({
         type: 'page' as const,
         url: localizedPath(entry.url, locale),
         name: (

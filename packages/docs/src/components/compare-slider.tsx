@@ -1,5 +1,7 @@
 'use client';
 
+import { useI18n } from 'fumadocs-ui/contexts/i18n';
+import { text } from '@/lib/i18n';
 import * as React from 'react';
 import { assetPath } from '@/lib/docs-path';
 import { cn } from '@/lib/cn';
@@ -23,6 +25,7 @@ export function CompareSlider({
   height: number;
   className?: string;
 }) {
+  const locale = useI18n().locale === 'pt-br' ? 'pt-br' : 'en';
   const box = React.useRef<HTMLDivElement>(null);
   const [split, setSplit] = React.useState(50);
   const dragging = React.useRef(false);
@@ -91,7 +94,11 @@ export function CompareSlider({
         step={1}
         value={Math.round(split)}
         onChange={(e) => setSplit(Number(e.target.value))}
-        aria-label={`${before.label} and ${after.label} split`}
+        aria-label={text(
+          locale,
+          `${before.label} and ${after.label} split`,
+          `Comparação entre ${before.label} e ${after.label}`
+        )}
         className="peer pointer-events-none absolute inset-0 size-full opacity-0"
       />
       <div

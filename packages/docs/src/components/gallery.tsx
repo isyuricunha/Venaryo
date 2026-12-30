@@ -1,5 +1,7 @@
 'use client';
 
+import { useI18n } from 'fumadocs-ui/contexts/i18n';
+import { text } from '@/lib/i18n';
 import * as React from 'react';
 import { assetPath } from '@/lib/docs-path';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
@@ -17,6 +19,7 @@ const AUTOPLAY_MS = 5000;
 
 /** Screenshots in a strip that snaps one at a time; each opens full size. */
 export function Gallery({ slides }: { slides: GallerySlide[] }) {
+  const locale = useI18n().locale === 'pt-br' ? 'pt-br' : 'en';
   const figure = React.useRef<HTMLElement>(null);
   const track = React.useRef<HTMLDivElement>(null);
   const [active, setActive] = React.useState(0);
@@ -90,15 +93,19 @@ export function Gallery({ slides }: { slides: GallerySlide[] }) {
         ref={track}
         onScroll={onScroll}
         role="region"
-        aria-label="Screenshots"
+        aria-label={text(locale, 'Screenshots', 'Capturas de tela')}
         tabIndex={0}
         className="relative flex snap-x snap-mandatory gap-3 overflow-x-auto px-[5%] pb-1 outline-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {slides.map((slide, i) => (
           <div
             key={slide.src}
-            aria-roledescription="slide"
-            aria-label={`${i + 1} of ${slides.length}`}
+            aria-roledescription={text(locale, 'slide', 'imagem')}
+            aria-label={text(
+              locale,
+              `${i + 1} of ${slides.length}`,
+              `${i + 1} de ${slides.length}`
+            )}
             className="w-[94%] shrink-0 snap-center"
           >
             <ImageZoom
@@ -120,7 +127,11 @@ export function Gallery({ slides }: { slides: GallerySlide[] }) {
       <div className="mt-3 flex items-center justify-center gap-3">
         <button
           type="button"
-          aria-label="Previous screenshot"
+          aria-label={text(
+            locale,
+            'Previous screenshot',
+            'Captura de tela anterior'
+          )}
           disabled={active === 0}
           onClick={() => go(active - 1)}
           className="rounded-full border border-fd-border p-1.5 text-fd-muted-foreground transition-colors hover:text-fd-foreground disabled:opacity-40"
@@ -132,7 +143,11 @@ export function Gallery({ slides }: { slides: GallerySlide[] }) {
             <button
               key={slide.src}
               type="button"
-              aria-label={`Show screenshot ${i + 1}`}
+              aria-label={text(
+                locale,
+                `Show screenshot ${i + 1}`,
+                `Mostrar captura de tela ${i + 1}`
+              )}
               aria-current={i === active}
               onClick={() => go(i)}
               className={`h-1.5 rounded-full transition-all ${
@@ -145,7 +160,11 @@ export function Gallery({ slides }: { slides: GallerySlide[] }) {
         </div>
         <button
           type="button"
-          aria-label="Next screenshot"
+          aria-label={text(
+            locale,
+            'Next screenshot',
+            'Próxima captura de tela'
+          )}
           disabled={active === slides.length - 1}
           onClick={() => go(active + 1)}
           className="rounded-full border border-fd-border p-1.5 text-fd-muted-foreground transition-colors hover:text-fd-foreground disabled:opacity-40"

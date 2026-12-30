@@ -310,12 +310,12 @@ function main() {
       if (tab.group !== currentGroup) {
         currentGroup = tab.group;
         lines.push(
-          `## ${pt ? (PT_GROUPS[currentGroup] ?? currentGroup) : currentGroup}`,
+          `## ${pt && PT_GROUPS[currentGroup] ? PT_GROUPS[currentGroup] + ' [#' + currentGroup.toLowerCase() + ']' : currentGroup}`,
           ''
         );
       }
       lines.push(
-        `### ${pt ? (PT_SECTIONS[tab.label] ?? tab.label) : tab.label}`,
+        `### ${pt && PT_SECTIONS[tab.label] ? PT_SECTIONS[tab.label] + ' [#' + tab.label.toLowerCase().replace(/ +/g, '-') + ']' : tab.label}`,
         ''
       );
 

@@ -13,15 +13,18 @@ export const source = loader({
 
 export const changelogSource = loader({
   baseUrl: '/changelog',
+  i18n,
   source: toFumadocsSource(changelog, []),
 });
 
 export type ChangelogEntry = InferPageType<typeof changelogSource>;
 
 /** Entries newest first. Drafts are only listed outside production builds. */
-export function getChangelogEntries(): ChangelogEntry[] {
+export function getChangelogEntries(
+  locale: 'en' | 'pt-br' = 'en'
+): ChangelogEntry[] {
   return changelogSource
-    .getPages()
+    .getPages(locale)
     .filter(
       (page) => !page.data.draft || process.env.NODE_ENV === 'development'
     )
@@ -31,13 +34,19 @@ export function getChangelogEntries(): ChangelogEntry[] {
     );
 }
 
-export function formatChangelogDate(date: string | Date, locale: 'en' | 'pt-br' = 'en'): string {
-  return new Date(date).toLocaleDateString(locale === 'pt-br' ? 'pt-BR' : 'en-GB', {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-    timeZone: 'UTC',
-  });
+export function formatChangelogDate(
+  date: string | Date,
+  locale: 'en' | 'pt-br' = 'en'
+): string {
+  return new Date(date).toLocaleDateString(
+    locale === 'pt-br' ? 'pt-BR' : 'en-GB',
+    {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+      timeZone: 'UTC',
+    }
+  );
 }
 
 export function getPageImage(page: InferPageType<typeof source>) {

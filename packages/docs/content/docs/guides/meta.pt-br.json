@@ -1,7 +1,4 @@
 {
   "title": "Guias",
-  "pages": [
-    "groups",
-    "addon-development"
-  ]
+  "pages": ["groups", "addon-development"]
 }

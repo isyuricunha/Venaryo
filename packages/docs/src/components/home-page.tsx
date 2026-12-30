@@ -4,36 +4,57 @@ import type { Metadata } from 'next';
 import { ArrowRight, Download, MonitorPlay, Server } from 'lucide-react';
 import { localizedAlternates, canonical, sharedOpenGraph } from '@/lib/site';
 
-export function homeMetadata(locale: Locale): Metadata { return {
-  title: text(locale, 'Documentation', 'Documentação'),
-  description:
-    text(locale, 'Connect to a Venaryo server, install the apps, or run an instance of your own.', 'Conecte-se a um servidor Venaryo, instale os aplicativos ou hospede sua própria instância.'),
-  alternates: localizedAlternates('/', locale),
-  openGraph: { ...sharedOpenGraph, url: canonical(localizedPath('/', locale)) },
-}; }
+export function homeMetadata(locale: Locale): Metadata {
+  return {
+    title: text(locale, 'Documentation', 'Documentação'),
+    description: text(
+      locale,
+      'Connect to a Venaryo server, install the apps, or run an instance of your own.',
+      'Conecte-se a um servidor Venaryo, instale os aplicativos ou hospede sua própria instância.'
+    ),
+    alternates: localizedAlternates('/', locale),
+    openGraph: {
+      ...sharedOpenGraph,
+      locale: locale === 'pt-br' ? 'pt_BR' : 'en_US',
+      url: canonical(localizedPath('/', locale)),
+    },
+  };
+}
 
 const paths = (locale: Locale) => [
   {
     title: text(locale, 'Connect to a server', 'Conecte-se a um servidor'),
     href: '/getting-started',
     icon: MonitorPlay,
-    text: text(locale, 'Have an invite or a player address? Start here to sign in and watch your first title.', 'Tem um convite ou o endereço de um player? Comece aqui, entre na sua conta e assista ao primeiro título.'),
+    text: text(
+      locale,
+      'Have an invite or a player address? Start here to sign in and watch your first title.',
+      'Tem um convite ou o endereço de um player? Comece aqui, entre na sua conta e assista ao primeiro título.'
+    ),
   },
   {
     title: text(locale, 'Download the apps', 'Baixe os aplicativos'),
     href: '/download',
     icon: Download,
-    text: text(locale, 'Find the right installer for your computer or Android device and check how updates work.', 'Encontre o instalador certo para seu computador ou dispositivo Android e saiba como funcionam as atualizações.'),
+    text: text(
+      locale,
+      'Find the right installer for your computer or Android device and check how updates work.',
+      'Encontre o instalador certo para seu computador ou dispositivo Android e saiba como funcionam as atualizações.'
+    ),
   },
   {
     title: text(locale, 'Run your own server', 'Hospede seu próprio servidor'),
     href: '/getting-started/deployment',
     icon: Server,
-    text: text(locale, 'Start with Docker Compose on Linux, add your catalogs, and give viewers their own profiles.', 'Comece com o Docker Compose no Linux, adicione seus catálogos e crie perfis para quem vai assistir.'),
+    text: text(
+      locale,
+      'Start with Docker Compose on Linux, add your catalogs, and give viewers their own profiles.',
+      'Comece com o Docker Compose no Linux, adicione seus catálogos e crie perfis para quem vai assistir.'
+    ),
   },
 ];
 
-export function HomePage({locale}: {locale: Locale}) {
+export function HomePage({ locale }: { locale: Locale }) {
   return (
     <main className="mx-auto w-full max-w-5xl flex-1 px-5 py-14 sm:px-8 sm:py-24">
       <header className="max-w-3xl">
@@ -44,7 +65,11 @@ export function HomePage({locale}: {locale: Locale}) {
           {text(locale, 'Your Venaryo guide', 'Seu guia do Venaryo')}
         </h1>
         <p className="mt-5 max-w-2xl text-lg leading-relaxed text-fd-muted-foreground">
-          {text(locale, 'Watch on a server you trust. Connect the web player or a native app to the same catalogs, and pick up in your own profile.', 'Assista em um servidor de confiança. Conecte o player web ou um aplicativo nativo aos mesmos catálogos e continue de onde parou no seu perfil.')}
+          {text(
+            locale,
+            'Watch on a server you trust. Connect the web player or a native app to the same catalogs, and pick up in your own profile.',
+            'Assista em um servidor de confiança. Conecte o player web ou um aplicativo nativo aos mesmos catálogos e continue de onde parou no seu perfil.'
+          )}
         </p>
       </header>
       <section
@@ -76,11 +101,22 @@ export function HomePage({locale}: {locale: Locale}) {
           {text(locale, 'Already using Venaryo?', 'Já usa o Venaryo?')}
         </h2>
         <nav
-          aria-label={text(locale, 'Frequently used guides', 'Guias mais utilizados')}
+          aria-label={text(
+            locale,
+            'Frequently used guides',
+            'Guias mais utilizados'
+          )}
           className="mt-3 flex flex-wrap gap-x-6 gap-y-3 text-sm"
         >
-          <Link className="underline underline-offset-4" href={localizedPath('/apps/playback', locale)}>
-            {text(locale, 'Choose a playback version', 'Escolha uma versão para reproduzir')}
+          <Link
+            className="underline underline-offset-4"
+            href={localizedPath('/apps/playback', locale)}
+          >
+            {text(
+              locale,
+              'Choose a playback version',
+              'Escolha uma versão para reproduzir'
+            )}
           </Link>
           <Link
             className="underline underline-offset-4"

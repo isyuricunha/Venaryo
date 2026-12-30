@@ -14,8 +14,14 @@ import { getMDXComponents } from '@/mdx-components';
 import { changelogSource, formatChangelogDate } from '@/lib/source';
 import { localizedAlternates, canonical, sharedOpenGraph } from '@/lib/site';
 
-export function ChangelogEntryPage({slug, locale}: {slug: string; locale: Locale}) {
-  const page = changelogSource.getPage([slug]);
+export function ChangelogEntryPage({
+  slug,
+  locale,
+}: {
+  slug: string;
+  locale: Locale;
+}) {
+  const page = changelogSource.getPage([slug], locale);
   if (!page) notFound();
 
   const MDX = page.data.body;
@@ -30,7 +36,7 @@ export function ChangelogEntryPage({slug, locale}: {slug: string; locale: Locale
               href={localizedPath('/changelog', locale)}
               className="transition-opacity hover:opacity-80"
             >
-              {text(locale,'Changelog','Histórico de versões')}
+              {text(locale, 'Changelog', 'Histórico de versões')}
             </Link>
             <ChevronRight className="size-3.5 shrink-0" />
             <span className="truncate font-medium text-fd-primary">
@@ -53,21 +59,27 @@ export function ChangelogEntryPage({slug, locale}: {slug: string; locale: Locale
         </time>
       </div>
       <DocsBody>
-        {locale === 'pt-br' && <p role="note" className="rounded-lg border p-3">Este artigo histórico está disponível no idioma original, em inglês.</p>}
-        <div lang="en"><MDX components={getMDXComponents()} /></div>
+        {locale === 'pt-br' && !page.path.endsWith('.pt-br.mdx') && (
+          <p role="note" className="rounded-lg border p-3">
+            Este artigo histórico está disponível no idioma original, em inglês.
+          </p>
+        )}
+        <div lang={page.path.endsWith('.pt-br.mdx') ? 'pt-BR' : 'en'}>
+          <MDX components={getMDXComponents()} />
+        </div>
       </DocsBody>
     </DocsPage>
   );
 }
 
-export function changelogParams() {
-  return changelogSource.getPages().map((page) => ({
+export function changelogParams(locale: Locale) {
+  return changelogSource.getPages(locale).map((page) => ({
     slug: page.slugs[0],
   }));
 }
 
 export function changelogEntryMetadata(slug: string, locale: Locale): Metadata {
-  const page = changelogSource.getPage([slug]);
+  const page = changelogSource.getPage([slug], locale);
   if (!page) notFound();
 
   const { title, description, version, date } = page.data;
@@ -82,9 +94,13 @@ export function changelogEntryMetadata(slug: string, locale: Locale): Metadata {
     title: page.data.title,
     description: page.data.description,
     alternates: localizedAlternates(page.url, locale),
-    robots: locale === 'pt-br' ? { index: false, follow: true } : undefined,
+    robots:
+      locale === 'pt-br' && !page.path.endsWith('.pt-br.mdx')
+        ? { index: false, follow: true }
+        : undefined,
     openGraph: {
       ...sharedOpenGraph,
+      locale: locale === 'pt-br' ? 'pt_BR' : 'en_US',
       type: 'article',
       url: canonical(localizedPath(page.url, locale)),
       title: page.data.title,

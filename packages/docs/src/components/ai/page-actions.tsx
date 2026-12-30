@@ -23,7 +23,8 @@ export function LLMCopyButton({
   /**
    * A URL to fetch the raw Markdown/MDX content of page
    */
-  markdownUrl, locale = 'en',
+  markdownUrl,
+  locale = 'en',
 }: {
   markdownUrl: string;
   locale?: Locale;
@@ -64,14 +65,15 @@ export function LLMCopyButton({
       onClick={onClick}
     >
       {checked ? <FaCheck /> : <FaCopy />}
-      {text(locale,'Copy Markdown','Copiar Markdown')}
+      {text(locale, 'Copy Markdown', 'Copiar Markdown')}
     </button>
   );
 }
 
 export function ViewOptions({
   markdownUrl,
-  githubUrl, locale = 'en',
+  githubUrl,
+  locale = 'en',
 }: {
   /**
    * A URL to the raw Markdown/MDX content of page
@@ -87,11 +89,15 @@ export function ViewOptions({
   const items = useMemo(() => {
     const pageUrl =
       typeof window !== 'undefined' ? window.location.href : 'loading';
-    const q = text(locale,`Read ${pageUrl}, I want to ask questions about it.`,`Leia ${pageUrl}, quero fazer perguntas sobre essa página.`);
+    const q = text(
+      locale,
+      `Read ${pageUrl}, I want to ask questions about it.`,
+      `Leia ${pageUrl}, quero fazer perguntas sobre essa página.`
+    );
 
     return [
       {
-        title: text(locale,'Open in GitHub','Abrir no GitHub'),
+        title: text(locale, 'Open in GitHub', 'Abrir no GitHub'),
         href: githubUrl,
         icon: (
           <svg fill="currentColor" role="img" viewBox="0 0 24 24">
@@ -101,12 +107,12 @@ export function ViewOptions({
         ),
       },
       {
-        title: text(locale,'View as Markdown','Ver como Markdown'),
+        title: text(locale, 'View as Markdown', 'Ver como Markdown'),
         href: markdownUrl,
         icon: <FaFileAlt />,
       },
       {
-        title: text(locale,'Open in Scira AI','Abrir no Scira AI'),
+        title: text(locale, 'Open in Scira AI', 'Abrir no Scira AI'),
         href: `https://scira.ai/?${new URLSearchParams({
           q,
         })}`,
@@ -170,7 +176,7 @@ export function ViewOptions({
         ),
       },
       {
-        title: text(locale,'Open in ChatGPT','Abrir no ChatGPT'),
+        title: text(locale, 'Open in ChatGPT', 'Abrir no ChatGPT'),
         href: `https://chatgpt.com/?${new URLSearchParams({
           hints: 'search',
           q,
@@ -188,7 +194,7 @@ export function ViewOptions({
         ),
       },
       {
-        title: text(locale,'Open in Claude','Abrir no Claude'),
+        title: text(locale, 'Open in Claude', 'Abrir no Claude'),
         href: `https://claude.ai/new?${new URLSearchParams({
           q,
         })}`,
@@ -205,7 +211,7 @@ export function ViewOptions({
         ),
       },
       {
-        title: text(locale,'Open in Cursor','Abrir no Cursor'),
+        title: text(locale, 'Open in Cursor', 'Abrir no Cursor'),
         icon: (
           <svg
             fill="currentColor"
@@ -235,7 +241,7 @@ export function ViewOptions({
           })
         )}
       >
-        {text(locale,'Open','Abrir')}
+        {text(locale, 'Open', 'Abrir')}
         <FaChevronDown className="size-3.5 text-fd-muted-foreground" />
       </PopoverTrigger>
       <PopoverContent className="flex flex-col">

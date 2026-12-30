@@ -6,34 +6,32 @@ import {
   type AdvancedIndex,
 } from 'fumadocs-core/search/server';
 
-export function searchIndex(locale: Locale) { return createSearchAPI('advanced', {
-  // https://docs.orama.com/docs/orama-js/supported-languages
-  language: locale === 'pt-br' ? 'portuguese' : 'english',
-  indexes: [
-    ...source.getPages(locale).map(
-      (page): AdvancedIndex => ({
+export function searchIndex(locale: Locale) {
+  return createSearchAPI('advanced', {
+    // https://docs.orama.com/docs/orama-js/supported-languages
+    language: locale === 'pt-br' ? 'portuguese' : 'english',
+    indexes: [
+      ...source.getPages(locale).map((page): AdvancedIndex => ({
         id: page.url,
         title: page.data.title,
         description: page.data.description,
         url: page.url,
         breadcrumbs: docsBreadcrumbs(page.url, locale),
         structuredData: page.data.structuredData,
-      })
-    ),
-    ...getChangelogEntries().map(
-      (page): AdvancedIndex => ({
+      })),
+      ...getChangelogEntries(locale).map((page): AdvancedIndex => ({
         id: page.url,
         title: page.data.version
           ? `${page.data.title} (v${page.data.version})`
           : page.data.title,
         description: page.data.description,
         url: localizedPath(page.url, locale),
-        breadcrumbs: [text(locale,'Changelog','Histórico de versões')],
+        breadcrumbs: [text(locale, 'Changelog', 'Histórico de versões')],
         structuredData: page.data.structuredData,
-      })
-    ),
-  ],
-}); }
+      })),
+    ],
+  });
+}
 
 function docsBreadcrumbs(url: string, locale: Locale): string[] | undefined {
   const tree = source.getPageTree(locale);

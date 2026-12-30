@@ -32,7 +32,10 @@ export interface DownloadFile {
   href?: string;
 }
 
-export function downloadLabel(file: DownloadFile, locale: 'en' | 'pt-br' = 'en'): string {
+export function downloadLabel(
+  file: DownloadFile,
+  locale: 'en' | 'pt-br' = 'en'
+): string {
   const prefix = locale === 'pt-br' ? 'Baixar ' : 'Download ';
   return file.label.startsWith(prefix) ? file.label : prefix + file.label;
 }

@@ -14,16 +14,25 @@ import { getReleaseGroups } from '@/lib/changelog-releases';
 import releaseSnapshot from '@/lib/releases.generated.json';
 import { ReleaseHistory } from '@/components/release-history';
 
-export function changelogMetadata(locale: Locale): Metadata {return {
-  title: text(locale,'Changelog','Histórico de versões'),
-  description:
-    text(locale, 'Stable Venaryo Server, Desktop, Android and TV releases and their release history.', 'Versões estáveis do Venaryo Server, Desktop, Android e TV e seu histórico.'),
-  alternates: localizedAlternates('/changelog', locale),
-  openGraph: { ...sharedOpenGraph, url: canonical(localizedPath('/changelog', locale)) },
-};}
+export function changelogMetadata(locale: Locale): Metadata {
+  return {
+    title: text(locale, 'Changelog', 'Histórico de versões'),
+    description: text(
+      locale,
+      'Stable Venaryo Server, Desktop, Android and TV releases and their release history.',
+      'Versões estáveis do Venaryo Server, Desktop, Android e TV e seu histórico.'
+    ),
+    alternates: localizedAlternates('/changelog', locale),
+    openGraph: {
+      ...sharedOpenGraph,
+      locale: locale === 'pt-br' ? 'pt_BR' : 'en_US',
+      url: canonical(localizedPath('/changelog', locale)),
+    },
+  };
+}
 
-export function ChangelogIndex({locale}: {locale: Locale}) {
-  const entries = getChangelogEntries();
+export function ChangelogIndex({ locale }: { locale: Locale }) {
+  const entries = getChangelogEntries(locale);
   const groups = getReleaseGroups(releaseSnapshot);
   const serverVersions = new Set(
     groups
@@ -50,27 +59,53 @@ export function ChangelogIndex({locale}: {locale: Locale}) {
       footer={{ enabled: false }}
       tableOfContent={{ enabled: false }}
     >
-      <DocsTitle>{text(locale, 'Venaryo releases', 'Versões do Venaryo')}</DocsTitle>
+      <DocsTitle>
+        {text(locale, 'Venaryo releases', 'Versões do Venaryo')}
+      </DocsTitle>
       <DocsDescription className="mb-0">
-        {text(locale, 'For the full server and app history, open', 'Para consultar o histórico completo do servidor e dos aplicativos, acesse')}{' '}
+        {text(
+          locale,
+          'For the full server and app history, open',
+          'Para consultar o histórico completo do servidor e dos aplicativos, acesse'
+        )}{' '}
         <Link
           href="https://github.com/isyuricunha/Venaryo/releases"
           className="underline"
         >
-          {text(locale, 'Venaryo releases', 'Versões do Venaryo')} on GitHub
+          {text(
+            locale,
+            'Venaryo releases on GitHub',
+            'as versões do Venaryo no GitHub'
+          )}
         </Link>
-        {text(locale, '. To install a client, choose its', '. Para instalar um aplicativo, escolha o')}{' '}
+        {text(
+          locale,
+          '. To install a client, choose its',
+          '. Para instalar um aplicativo, escolha o'
+        )}{' '}
         <Link href={localizedPath('/download', locale)} className="underline">
           {text(locale, 'stable download', 'download estável')}
         </Link>
-        {text(locale,'. The','. O')}{' '}
+        {text(locale, '. The', '. O')}{' '}
         <a href="https://aiostreams.org/changelog" className="underline">
-          {text(locale, 'original AIOStreams changelog', 'histórico original do AIOStreams')}
+          {text(
+            locale,
+            'original AIOStreams changelog',
+            'histórico original do AIOStreams'
+          )}
         </a>{' '}
-        {text(locale, 'belongs to the upstream project.', 'pertence ao projeto original.')}
+        {text(
+          locale,
+          'belongs to the upstream project.',
+          'pertence ao projeto original.'
+        )}
       </DocsDescription>
 
-      <ReleaseHistory groups={groups} locale={locale} serverArticles={serverArticles} />
+      <ReleaseHistory
+        groups={groups}
+        locale={locale}
+        serverArticles={serverArticles}
+      />
 
       {archive.length > 0 ? (
         <section aria-labelledby="local-release-archive" className="mt-8">
@@ -96,7 +131,7 @@ export function ChangelogIndex({locale}: {locale: Locale}) {
                       </time>
                       {entry.data.draft ? (
                         <span className="rounded-full border px-2 py-0.5 font-medium">
-                          {text(locale,'Draft','Rascunho')}
+                          {text(locale, 'Draft', 'Rascunho')}
                         </span>
                       ) : null}
                     </span>

@@ -23,5 +23,12 @@ export const sharedOpenGraph = {
 /** Search engines discover corresponding static pages without rewrites. */
 export function localizedAlternates(path: string, locale: 'en' | 'pt-br') {
   const en = localizedPath(path, 'en');
-  return { canonical: canonical(localizedPath(en, locale)), languages: { en: canonical(en), 'pt-BR': canonical(localizedPath(en, 'pt-br')), 'x-default': canonical(en) } };
+  return {
+    canonical: canonical(localizedPath(en, locale)),
+    languages: {
+      en: canonical(en),
+      'pt-BR': canonical(localizedPath(en, 'pt-br')),
+      'x-default': canonical(en),
+    },
+  };
 }

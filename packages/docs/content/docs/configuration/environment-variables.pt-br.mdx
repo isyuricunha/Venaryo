@@ -135,9 +135,9 @@ Tudo abaixo é **armazenado no banco de dados e pode ser editado na página Sett
 
 > Tradução das descrições: 75/750. As demais descrições são exibidas no original em inglês. Nomes técnicos e rótulos correspondem ao painel; valores padrão e tipos provêm do mesmo schema em ambos os idiomas.
 
-## Núcleo
+## Núcleo [#core]
 
-### Geral
+### Geral [#general]
 
 | Variável de ambiente              | Configuração na UI              | Tipo       | Padrão                                   | Descrição                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | --------------------------------- | ------------------------------- | ---------- | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -157,7 +157,7 @@ Tudo abaixo é **armazenado no banco de dados e pode ser editado na página Sett
 | `TRUSTED_IPS`                     | Trusted Ips                     | list       | `["loopback","linklocal","uniquelocal"]` | Lista separada por vírgulas de IPs confiáveis, intervalos CIDR ou intervalos nomeados loopback, linklocal e uniquelocal (por padrão, confia em proxies no mesmo host ou em rede privada). Cabeçalhos encaminhados (X-Forwarded-For, X-Forwarded-Proto, X-Forwarded-Host) só são considerados desses endereços, determinando o IP usado para limitação de requisições e se os cookies de sessão são marcados como Secure. O IP do usuário é sempre aceito via cabeçalhos, independentemente dessa configuração. |
 | `MAX_JSON_BODY_SIZE`              | Max Json Body Size              | size       | `262144`                                 | Maior corpo de requisição JSON aceito pela API, que limita configurações salvas e modelos enviados. Aumente se modelos grandes forem recusados com 413. _(requer reinício)_                                                                                                                                                                                                                                                                                                                                    |
 
-### Identidade visual
+### Identidade visual [#branding]
 
 | Variável de ambiente         | Configuração na UI    | Tipo    | Padrão                    | Descrição                                                                                                                                                                                                                       |
 | ---------------------------- | --------------------- | ------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -189,7 +189,7 @@ Tudo abaixo é **armazenado no banco de dados e pode ser editado na página Sett
 | `AIOSTREAMS_OIDC_AUTO_REDIRECT`           | Auto Redirect           | boolean | `false`                        | Ignora a página de login e segue diretamente para o provedor. Acesse `/login?local=1` para abrir o formulário de senha mesmo assim.                                                                                                                                                                                                                                                                                                                       |
 | `AIOSTREAMS_OIDC_ALLOW_INSECURE_REQUESTS` | Allow Insecure Requests | boolean | `false`                        | Permite URL de emissor HTTP sem criptografia. Expõe o segredo do cliente e os tokens no tráfego; use somente em uma rede confiável.                                                                                                                                                                                                                                                                                                                       |
 
-### Modelos
+### Modelos [#templates]
 
 | Variável de ambiente        | Configuração na UI | Tipo     | Padrão  | Descrição                                                                                                                                                                       |
 | --------------------------- | ------------------ | -------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -197,7 +197,7 @@ Tudo abaixo é **armazenado no banco de dados e pode ser editado na página Sett
 | `TEMPLATE_URLS`             | Urls               | list     | —       | URLs de modelos remotos a buscar e armazenar em cache local. Os modelos são baixados uma vez e atualizados de acordo com o agendamento abaixo.                                  |
 | `TEMPLATE_REFRESH_INTERVAL` | Refresh Interval   | duration | `86400` | Frequência da atualização dos modelos remotos (aceita ex.: "12h", "1d"). Defina 0 para desativar a atualização automática.                                                      |
 
-### Metadados
+### Metadados [#metadata]
 
 #### TMDB
 
@@ -255,7 +255,7 @@ Tudo abaixo é **armazenado no banco de dados e pode ser editado na página Sett
 | `ANIME_DB_ANIME_LIST_REFRESH_INTERVAL`               | Anime DB › Refresh › Anime List               | duration | `604800`   | Intervalo de atualização do dataset XML Anime List. _(requer reinício)_                                                                |
 | `ANIME_DB_ANIMEAPI_REFRESH_INTERVAL`                 | Anime DB › Refresh › Anime API                | duration | `86400`    | Intervalo de atualização do dataset nattadasu/animeApi (mapeamentos anidb/anilist/mal/kitsu/imdb/tmdb/tvdb/trakt). _(requer reinício)_ |
 
-### Logs
+### Logs [#logging]
 
 | Variável de ambiente | Configuração na UI | Tipo    | Padrão  | Descrição                                                                           |
 | -------------------- | ------------------ | ------- | ------- | ----------------------------------------------------------------------------------- |
@@ -263,7 +263,7 @@ Tudo abaixo é **armazenado no banco de dados e pode ser editado na página Sett
 | `LOG_FORMAT`         | Log Format         | enum    | `json`  | Como as linhas de log são impressas no console. `json` é recomendado em produção.   |
 | `LOG_SENSITIVE_INFO` | Log Sensitive Info | boolean | `false` | Quando true, valores sensíveis podem aparecer nos logs. Use somente para depuração. |
 
-## Rede
+## Rede [#network]
 
 ### HTTP
 
@@ -325,7 +325,7 @@ Tudo abaixo é **armazenado no banco de dados e pode ser editado na página Sett
 | `PROXY_NZB_CACHE_BYTES`      | NZB › Cache Bytes      | size | `64000000`   | _(em inglês)_ Memory for the `.nzb` files AIOStreams' proxy serves, so a service fetching one again costs the indexer no further grab. |
 | `PROXY_NZB_DISK_CACHE_BYTES` | NZB › Disk Cache Bytes | size | `1000000000` | _(em inglês)_ Disk for the same, kept across restarts. **0** keeps nothing on disk.                                                    |
 
-### Limites de requisições
+### Limites de requisições [#rate-limits]
 
 | Variável de ambiente  | Configuração na UI | Tipo    | Padrão   | Descrição                                                                    |
 | --------------------- | ------------------ | ------- | -------- | ---------------------------------------------------------------------------- |
@@ -486,9 +486,9 @@ Tudo abaixo é **armazenado no banco de dados e pode ser editado na página Sett
 | `JELLYFIN_IMAGE_RATE_LIMIT_WINDOW`       | Jellyfin Image › Window       | number | `30`   | _(em inglês)_ Sliding-window length (seconds) for the Jellyfin image rate limiter. _(requer reinício)_           |
 | `JELLYFIN_IMAGE_RATE_LIMIT_MAX_REQUESTS` | Jellyfin Image › Max Requests | number | `1200` | _(em inglês)_ Maximum requests per IP within the window for the Jellyfin image rate limiter. _(requer reinício)_ |
 
-## Conteúdo
+## Conteúdo [#content]
 
-### Serviços
+### Serviços [#services]
 
 | Variável de ambiente          | Configuração na UI  | Tipo | Padrão           | Descrição                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | ----------------------------- | ------------------- | ---- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -501,7 +501,7 @@ Tudo abaixo é **armazenado no banco de dados e pode ser editado na página Sett
 | --------------------------- | --------------------------- | ---- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `QBITTORRENT_ALLOWED_ROOTS` | qBittorrent › Allowed Roots | list | —      | _(em inglês)_ Folders on this instance where qBittorrent's downloads can be read, such as `/downloads`, which offers the **qBittorrent** service. Streams only read files inside them, so set only the folders qBittorrent downloads to. Until this is set, the configure page lists the service as unavailable. |
 
-### Predefinições
+### Predefinições [#presets]
 
 | Variável de ambiente | Configuração na UI | Tipo   | Padrão | Descrição                                                                                                    |
 | -------------------- | ------------------ | ------ | ------ | ------------------------------------------------------------------------------------------------------------ |
@@ -985,7 +985,7 @@ Tudo abaixo é **armazenado no banco de dados e pode ser editado na página Sett
 | `DEFAULT_ASTREAM_TIMEOUT`    | Astream › Default Timeout    | number | —                                   | _(em inglês)_ Default timeout for the AStream addon (milliseconds). Falls back to the global default when unset. |
 | `DEFAULT_ASTREAM_USER_AGENT` | Astream › Default User Agent | string | —                                   | _(em inglês)_ Default User-Agent for the AStream addon. Supports `{version}`/`{random}` placeholders.            |
 
-### Integrados
+### Integrados [#built-ins]
 
 #### Stremthru
 
@@ -1237,13 +1237,13 @@ Tudo abaixo é **armazenado no banco de dados e pode ser editado na página Sett
 | `BUILTIN_M3U_GUIDE_MEMORY`         | M3U › Guide Memory         | size     | `128000000` | _(em inglês)_ Memory for channels' programmes, shared by every playlist using the same guide. A channel's week takes around 100 KB. Programmes that leave are read back from the database. _(requer reinício)_                             |
 | `BUILTIN_M3U_PAGE_WAIT`            | M3U › Page Wait            | number   | `4000`      | _(em inglês)_ How long a guide page waits for guides being read. Programmes that arrive later appear on the next request. Keep it under the addon's timeout.                                                                               |
 
-### Capas
+### Capas [#posters]
 
 | Variável de ambiente                | Configuração na UI         | Tipo   | Padrão   | Descrição                                                                           |
 | ----------------------------------- | -------------------------- | ------ | -------- | ----------------------------------------------------------------------------------- |
 | `POSTER_API_KEY_VALIDITY_CACHE_TTL` | API Key Validity Cache TTL | number | `604800` | _(em inglês)_ How long an RPDB / poster-API key validity check is cached (seconds). |
 
-### Recursos
+### Recursos [#resources]
 
 | Variável de ambiente  | Configuração na UI  | Tipo | Padrão                                                                                                                                                                                                                                                           | Descrição                                                                                                                                                                                                                                                                          |
 | --------------------- | ------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1321,9 +1321,9 @@ Tudo abaixo é **armazenado no banco de dados e pode ser editado na página Sett
 | `ADDON_CATALOG_CACHE_TTL`      | Cache › Addon Catalog › TTL      | map    | `{"*":300}`   | _(em inglês)_ Per-key cache TTL for addon-catalog responses (seconds; -1 disables).                                                                                                                                                                                                                                                                                                          |
 | `ADDON_CATALOG_CACHE_MAX_SIZE` | Cache › Addon Catalog › Max Size | number | —             | _(em inglês)_ Maximum number of cached addon-catalog responses. _(requer reinício)_                                                                                                                                                                                                                                                                                                          |
 
-## Limites
+## Limites [#limits]
 
-### Limites por usuário
+### Limites por usuário [#user-limits]
 
 | Variável de ambiente            | Configuração na UI            | Tipo   | Padrão  | Descrição                                                                                                           |
 | ------------------------------- | ----------------------------- | ------ | ------- | ------------------------------------------------------------------------------------------------------------------- |
@@ -1408,14 +1408,14 @@ Tudo abaixo é **armazenado no banco de dados e pode ser editado na página Sett
 | -------------------- | ------------------ | ------ | ------ | --------------------------------------------------------------------------------------------------------------------------------- |
 | `TRUSTED_UUIDS`      | Trusted › Uuids    | string | —      | _(em inglês)_ Comma-separated list of trusted user UUIDs. Trusted users may use regex filters and bypass certain access policies. |
 
-### Recursão
+### Recursão [#recursion]
 
 | Variável de ambiente         | Configuração na UI | Tipo     | Padrão | Descrição                                                                                                                   |
 | ---------------------------- | ------------------ | -------- | ------ | --------------------------------------------------------------------------------------------------------------------------- |
 | `RECURSION_THRESHOLD_LIMIT`  | Threshold Limit    | number   | `60`   | _(em inglês)_ Maximum number of requests to the same URL within the threshold window before marking the chain as recursive. |
 | `RECURSION_THRESHOLD_WINDOW` | Threshold Window   | duration | `10`   | _(em inglês)_ Time window for the recursion threshold (seconds; accepts e.g. "30s", "1m").                                  |
 
-### Tarefas
+### Tarefas [#tasks]
 
 #### Pruning
 
@@ -1424,7 +1424,7 @@ Tudo abaixo é **armazenado no banco de dados e pode ser editado na página Sett
 | `PRUNE_INTERVAL`     | Pruning › Interval | duration | `86400` | _(em inglês)_ How often to run the inactive-user pruning task (accepts e.g. "12h", "1d"). _(requer reinício)_ |
 | `PRUNE_MAX_DAYS`     | Pruning › Max Days | number   | `-1`    | _(em inglês)_ Days of inactivity before a user is pruned. Use -1 to disable pruning entirely.                 |
 
-## Outros
+## Outros [#other]
 
 ### Analytics
 

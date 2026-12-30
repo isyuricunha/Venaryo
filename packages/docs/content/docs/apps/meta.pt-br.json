@@ -1,11 +1,4 @@
 {
   "title": "Assistir",
-  "pages": [
-    "index",
-    "desktop",
-    "android",
-    "smart-tv",
-    "jellyfin",
-    "playback"
-  ]
+  "pages": ["index", "desktop", "android", "smart-tv", "jellyfin", "playback"]
 }
