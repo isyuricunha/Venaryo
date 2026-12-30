@@ -12,8 +12,8 @@ use serde_json::{Value, json};
 use crate::bridge::Outbound;
 
 const APP_NAME: &str = "Venaryo";
-// Keep the existing IPC registration until Venaryo has its own public application ID.
-const CLIENT_ID: &str = "1484926986865479680";
+/// Venaryo's public Rich Presence application ID (independent of server OAuth).
+const CLIENT_ID: &str = "1587694553123524671";
 /// The desktop app's own icon, pinned to immutable bytes and independent of Discord app assets.
 const LOGO: &str = "https://raw.githubusercontent.com/isyuricunha/Venaryo/25606bd6bc5350b5a1f874f30a30b3a2f8f67480/packages/desktop/app/icons/venaryo.png";
 const REPO_URL: &str = "https://github.com/isyuricunha/Venaryo";
@@ -449,6 +449,11 @@ mod tests {
             paused,
             browsing,
         }
+    }
+
+    #[test]
+    fn presence_uses_the_registered_venaryo_application() {
+        assert_eq!(CLIENT_ID, "1587694553123524671");
     }
 
     #[test]
