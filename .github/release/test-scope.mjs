@@ -24,7 +24,11 @@ for (const file of localizedDocsInputs) {
     'server',
     'desktop',
     'android',
-    'tv',
+    'tv-release',
+    'webos',
+    'tizen',
+    'roku',
+    'android-tv',
     'server-validation',
     'container-validation',
   ]) {
