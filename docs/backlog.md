@@ -31,6 +31,7 @@ Planned work, not a release commitment. Keep playback reliability, hardware deco
 
 - [ ] Reproduce with a physical mouse and trace native Android input through the activity, player surface, WebView and shared web-shell handlers. Check `MotionEvent.ACTION_SCROLL`, `AXIS_VSCROLL`, `AXIS_HSCROLL`, generic motion dispatch and DOM `wheel` delivery. A missing/consumed native event is a hypothesis, not a confirmed cause.
 - [ ] Restore scroll-up to increase volume and scroll-down to decrease volume over the active video/player area using the existing volume semantics and indicator. Clamp values, respect mute and system/application volume behavior, and prevent double-handling by native and web layers.
+- [ ] Add a visible player volume button with a 0–100% slider and mute/unmute that restores the previous nonzero level. Persist the preferred volume per device where supported; keep the on-screen control and wheel synchronized. Use native playback volume capabilities, including system volume where required, without transcoding or changing the selected audio track. Support mouse, D-pad, touch and keyboard across web, desktop, mobile and TV where supported.
 - [ ] Support conventional vertical scrolling through catalog pages and horizontal scrolling within shelves using the appropriate wheel axis or a deliberate context-aware mapping. Do not accidentally change volume while browsing or block a scrollable settings/track-selection overlay.
 - [ ] Make all actionable cards, buttons, menus, dialogs, seek bar and player controls accessible through pointer hover and click; ensure visual focus and selection remain clear.
 - [ ] Reveal playback controls on pointer movement, then hide the pointer and controls after inactivity where supported, without trapping input or hiding an active menu.
@@ -40,6 +41,7 @@ Planned work, not a release commitment. Keep playback reliability, hardware deco
 **Acceptance criteria**
 
 - [ ] Physical mouse wheel reliably adjusts volume in both directions, including at volume limits and after seeking, toggling fullscreen, opening/closing overlays and resuming playback.
+- [ ] The on-screen volume control can adjust and mute/unmute playback independently of the mouse wheel, stays synchronized with actual playback volume, and remains usable after source recovery, fullscreen transitions and reopening the player. Verify persistence where supported and respect platform volume restrictions.
 - [ ] Mouse-only users can browse, open a title, start playback, control playback, change audio/subtitles and return to the catalog; D-pad-only users can complete the same flows.
 - [ ] Test regular wheel, horizontal wheel where available, clicks, hover, rapid input and switching back to a remote. Add automated event-routing/volume regressions and validate native behavior on hardware, not just synthetic browser events.
 - [ ] Verify the standard Android app and dedicated Android TV build; check Fire OS where hardware is available and retain its controller-first navigation requirements.
