@@ -1,0 +1,87 @@
+---
+title: Pessoas
+description: Metas e catálogos de busca de pessoas, que oferecem aos clientes Jellyfin a página da pessoa, sua filmografia e a busca de pessoas.
+---
+
+Uma pessoa em [`people`](/reference/addon-protocol/metadata#people) de um meta pode carregar um `id`:
+
+```json
+{ "name": "Bryan Cranston", "role": "actor", "character": "Walter White", "id": "tmdb:17419" }
+```
+
+O AIOStreams o abre como um meta do tipo `person`, a partir de qualquer addon que disponibilize aquele ID, e os clientes Jellyfin o exibem como a página da pessoa: sua biografia, foto e filmografia.
+
+Se nenhum addon disponibiliza a pessoa, a página vem do TMDB quando há uma chave configurada. Vale a pena fornecer um ID `tmdb:` mesmo que você não disponibilize metas de pessoas: assim a página do TMDB será daquela pessoa, não de qualquer pessoa mais conhecida com o mesmo nome.
+
+## Como declarar pessoas [#declaring-them]
+
+Adicione `person` aos tipos que seu recurso `meta` disponibiliza, com os prefixos dos IDs que você atribui às pessoas:
+
+```json
+"resources": [
+  "catalog",
+  { "name": "meta", "types": ["movie", "series", "person"], "idPrefixes": ["tt", "tmdb:"] }
+]
+```
+
+```http
+GET {addonBase}/meta/person/tmdb:17419.json
+```
+
+```json
+{
+  "meta": {
+    "id": "tmdb:17419",
+    "type": "person",
+    "name": "Bryan Cranston",
+    "description": "Bryan Lee Cranston is an American actor…",
+    "poster": "https://…/portrait.jpg",
+    "birthday": "1956-03-07",
+    "birthPlace": "Hollywood, California, USA",
+    "ids": { "tmdb": "17419", "imdb": "nm0186505" },
+    "credits": [
+      { "id": "tt0903747", "type": "series", "name": "Breaking Bad", "poster": "https://…", "released": "2008-01-20" },
+      { "id": "tt3203606", "type": "movie", "name": "Trumbo", "poster": "https://…", "released": "2015-11-06" }
+    ]
+  }
+}
+```
+
+| Campo | Significado |
+| --- | --- |
+| `name` | Obrigatório. |
+| `description` | A biografia. |
+| `poster` | Um retrato. |
+| `birthday` | Uma data, `YYYY-MM-DD`. |
+| `deathday` | Como acima. |
+| `birthPlace` | Uma string. |
+| `ids` | [IDs de provedores](/reference/addon-protocol/metadata#ids). |
+| `credits` | A [filmografia](#credits) da pessoa. |
+
+### Créditos [#credits]
+
+Entradas de catálogo como um catálogo as retornaria, todas em uma única lista. `id` e `type` são obrigatórios, e um crédito é o mesmo título que aparece em qualquer outra parte.
+
+Os clientes listam separadamente os filmes e as séries da pessoa pelo `type` e os ordenam por `released`, usando o ano em `releaseInfo` como alternativa. Qualquer outra ordem solicitada mantém a ordem definida por você, então coloque os títulos mais conhecidos primeiro. Cada título aparece uma vez, independentemente de quantas funções a pessoa tenha exercido nele.
+
+Deixe de fora o que não faz parte do trabalho da pessoa: participações em programas de entrevistas, agradecimentos e imagens de arquivo.
+
+## Busca [#search]
+
+Um catálogo `person` com um extra `search` obrigatório responde à busca de pessoas de um cliente Jellyfin:
+
+```json
+{ "type": "person", "id": "people", "name": "People", "extra": [{ "name": "search", "isRequired": true }] }
+```
+
+```http
+GET {addonBase}/catalog/person/people/search=bryan%20cranston.json
+```
+
+```json
+{ "metas": [{ "id": "tmdb:17419", "type": "person", "name": "Bryan Cranston", "poster": "https://…/portrait.jpg" }] }
+```
+
+Cada entrada abre como uma entrada do elenco com aquele `id`. Todos os catálogos `person` são consultados e seus resultados são intercalados. Sem nenhum deles, os resultados vêm do TMDB quando há uma chave configurada. Uma busca por títulos nunca os consulta.
+
+O Stremio também lista um catálogo `person` entre os resultados de busca e abre a página da pessoa sem streams.

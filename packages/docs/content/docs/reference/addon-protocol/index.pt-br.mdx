@@ -1,0 +1,17 @@
+---
+title: Visão geral
+description: As extensões de addon do AIOStreams que o Venaryo suporta junto ao protocolo Stremio.
+---
+
+O Venaryo herda as extensões do AIOStreams ao protocolo de addons do Stremio. Esses campos extras permitem que seus clientes compatíveis com Jellyfin exibam informações como a programação de episódios ou o guia de canais. O Stremio ignora campos que não utiliza. Comece pelo [desenvolvimento de addons](/guides/addon-development) se você estiver escrevendo seu primeiro manifesto.
+
+| Extensão | O que é |
+| --- | --- |
+| [Metadados](/reference/addon-protocol/metadata) | Campos extras de metas, vídeos e catálogos: IDs, créditos, slogans, avaliações, estúdios, temporadas e arte da biblioteca |
+| [Coleções](/reference/addon-protocol/collections) | Um bloco `collection` que transforma um meta em um grupo de filmes e séries |
+| [Pessoas](/reference/addon-protocol/people) | Metas de pessoas, com biografia e filmografia, e busca de pessoas |
+| [Títulos semelhantes](/reference/addon-protocol/similar) | Um extra `similar` de catálogo para Mais como este |
+| [Streams](/reference/addon-protocol/streams) | Serviço e estado do cache, seeders, indexador, idade, duração e pastas de pacotes de temporadas |
+| [TV ao vivo](/reference/addon-protocol/live-tv) | Catálogos de canais, números de canal e guias de programação |
+| [Legendas](/reference/addon-protocol/subtitles) | Títulos de legendas e indicadores de legendas forçadas ou para pessoas com deficiência auditiva |
+| [Estado de reprodução](/reference/addon-protocol/watch-state) | O recurso `watch_state`: reprodução, histórico de visualização e listas de acompanhamento |

@@ -1,0 +1,130 @@
+---
+title: TV ao vivo
+description: Catálogos de canais, guias de programação e números de canal, exibidos pelos clientes Jellyfin como TV ao vivo.
+---
+
+Catálogos de canais não aparecem como bibliotecas nos clientes Jellyfin. Juntos, eles compõem a **TV ao vivo**: uma lista única de canais, seus grupos e um guia de programação. O guia usa o próprio formato do Stremio, de modo que o mesmo catálogo também preenche o guia do Stremio.
+
+## Catálogos de canais [#channel-catalogs]
+
+Um catálogo é de TV ao vivo quando o seu `type` é `tv` ou `channel`, ou quando declara o extra `date` de um [guia](#guides). Suas entradas são os canais, na ordem do catálogo, um catálogo depois do outro na ordem dos catálogos da configuração.
+
+```json
+"catalogs": [
+  {
+    "type": "tv",
+    "id": "channels",
+    "name": "Channels",
+    "extra": [{ "name": "genre", "options": ["News", "Sports", "Kids"] }, { "name": "skip" }]
+  }
+]
+```
+
+| Campo | Significado |
+| --- | --- |
+| `genre` | Os grupos de canais. Os clientes os listam como grupos da TV ao vivo e solicitam os canais de um grupo. |
+| `skip` | Paginação. Os clientes percorrem listas longas página por página, portanto um catálogo com centenas de canais deve permiti-la. |
+
+Uma entrada também abre como canal fora de um catálogo ao vivo quando seu tipo é `tv` ou `channel`, seu meta contém `behaviorHints.isLive: true` ou todos os seus vídeos têm `startTime`.
+
+## Canais [#channels]
+
+Os canais são entradas e metas comuns de catálogo, com os campos a seguir também interpretados:
+
+| Campo | Tipo | Significado |
+| --- | --- | --- |
+| `channelNumber` | string ou número | O número do canal. Sem ele, os canais são numerados conforme sua posição na lista completa. |
+| `logo` | URL | A imagem do canal nas listas e no guia, no lugar de `poster`. |
+| `videos` | array | Os programas do canal, na resposta de um [guia](#guides). |
+| `behaviorHints.catchupDays` | número | Quantos dias para trás os programas do canal podem ser reproduzidos desde o início, como [catch-up](#catch-up). |
+
+Os streams de um canal são suas fontes, cada um uma versão para a qual o usuário pode alternar. Os apps reabrem uma fonte que caiu e passam para a próxima quando ela continua falhando.
+
+## Guias [#guides]
+
+Um catálogo de guia declara o extra `date`; defina também `behaviorHints.epgProvider` no manifesto para que o Stremio o exiba. Ele recebe solicitações para um dia UTC por vez e responde com os seus canais e os programas de cada canal naquele dia. O Stremio lê a resposta de `metasDetailed`, portanto envie as entradas ali, e não em `metas`.
+
+```json
+{
+  "behaviorHints": { "epgProvider": true },
+  "catalogs": [
+    {
+      "type": "tv",
+      "id": "guide",
+      "name": "Guide",
+      "extra": [{ "name": "date" }, { "name": "genre", "options": ["News", "Sports"] }, { "name": "skip" }]
+    }
+  ]
+}
+```
+
+```http
+GET {addonBase}/catalog/tv/guide/date=2026-11-05&skip=100.json
+```
+
+```json
+{
+  "metasDetailed": [
+    {
+      "id": "mytv:bbc-news",
+      "type": "tv",
+      "name": "BBC News",
+      "logo": "https://…",
+      "channelNumber": 231,
+      "videos": [
+        {
+          "id": "mytv:bbc-news:1762300800",
+          "title": "Newsday",
+          "startTime": "2026-11-05T00:00:00Z",
+          "endTime": "2026-11-05T01:00:00Z",
+          "overview": "The latest news from around the world.",
+          "thumbnail": "https://…",
+          "genres": ["News"]
+        }
+      ]
+    }
+  ]
+}
+```
+
+O Stremio também faz solicitações sem `date` para listar apenas os canais; responda normalmente, em `metas`.
+
+| Campo do programa | Significado |
+| --- | --- |
+| `startTime`, `endTime` | Quando vai ao ar, como datas ISO. Um programa que não tenha ambos é omitido do guia. |
+| `title` | Seu título; `name` é lido quando não há `title`. |
+| `overview` | Sua descrição. |
+| `thumbnail` | Sua imagem. |
+| `background` | Uma imagem horizontal para sua página. |
+| `genres` | Seus gêneros. Gêneros de filmes, notícias, infantil e esportes classificam o programa como tal no guia do Jellyfin. |
+| `season`, `episode` | Os números da temporada e do episódio, tratando-se de um episódio de uma série. |
+| `cast`, `directors` | Nomes, exibidos como as pessoas relacionadas ao programa. |
+| `imdbId` | Seu ID do IMDb. |
+
+O guia cobre uma semana a partir de hoje e retrocede tanto quanto os addons declaram de [catch-up](#catch-up). Os canais são listados a partir de páginas sem data, e seus programas são solicitados ao mesmo catálogo, grupo e página, porém com uma data. Por isso, mantenha um canal na mesma página com ou sem data.
+
+Um guia que também declara o extra `ids` recebe solicitações apenas dos canais na tela, com seus IDs separados por vírgulas. Responda com esses canais em `metasDetailed`, independentemente da página em que estejam:
+
+```http
+GET {addonBase}/catalog/tv/guide/ids=mytv%3Abbc-news,mytv%3Aitv1&date=2026-11-05.json
+```
+
+## Catch-up [#catch-up]
+
+Um canal com `behaviorHints.catchupDays` mantém seus programas por esse período. Qualquer programa cujo início esteja dentro desses dias é reproduzido desde o começo: o AIOStreams solicita o ID do próprio vídeo do programa como stream e reproduz sua resposta como uma gravação, em vez de ao vivo.
+
+```http
+GET {addonBase}/stream/tv/mytv:bbc-news:1762300800.json
+```
+
+```json
+{ "streams": [{ "url": "https://…/archive/bbc-news/2026-11-05T00-00/60.ts", "name": "Catch-up" }] }
+```
+
+Responda com o programa do início ao fim ou sem streams caso ele não esteja mais disponível. Um stream que permite avançar e retroceder funciona melhor; um arquivo Xtream (`/timeshift/…`) só reproduz a partir do ponto em que começa.
+
+Declare também no manifesto o maior período de catch-up entre seus canais, e o guia retrocederá esse número de dias. Sem ele, o guia começa hoje.
+
+```json
+"behaviorHints": { "epgProvider": true, "catchupDays": 7 }
+```

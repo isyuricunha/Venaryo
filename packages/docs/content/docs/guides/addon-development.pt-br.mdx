@@ -1,0 +1,142 @@
+---
+title: Desenvolvimento de addons
+description: Crie e teste um addon para o Venaryo usando o protocolo Stremio e as extensões do projeto original AIOStreams.
+---
+
+Addons respondem a um pequeno conjunto de rotas JSON. O Venaryo se conecta a um addon pela URL do manifesto usando o mesmo protocolo base do Stremio. A [referência do protocolo de addons](/reference/addon-protocol) documenta os campos extras herdados do AIOStreams. O SDK e os exemplos indicados abaixo pertencem ao projeto original.
+
+## Com o SDK [#with-the-sdk]
+
+[`@aiostreams/addon-sdk`](https://github.com/AIOStreams/addon-sdk) trata do roteamento, da configuração na URL, de uma página de configuração construída a partir do esquema de suas configurações e da verificação de cada resposta de acordo com o que os clientes aceitam. Ele oferece tipagem para todos os campos das páginas do Protocolo de Addons e funciona em Node, Bun, Deno e Cloudflare Workers.
+
+```sh
+npm install @aiostreams/addon-sdk zod
+```
+
+```ts
+import { defineAddon } from '@aiostreams/addon-sdk';
+import { serve } from '@aiostreams/addon-sdk/node';
+
+const addon = defineAddon({
+  manifest: {
+    id: 'com.example.hello',
+    version: '1.0.0',
+    name: 'Hello',
+    types: ['movie'],
+    idPrefixes: ['tt'],
+    resources: ['stream'],
+  },
+  stream: ({ id }) => {
+    if (id !== 'tt1375666') return { streams: [] };
+    return {
+      streams: [{ name: 'Example\n1080p', url: 'https://cdn.example.com/inception.mkv' }],
+      cacheMaxAge: 3600,
+    };
+  },
+});
+
+await serve(addon);
+```
+
+Seu [README](https://github.com/AIOStreams/addon-sdk#readme) aborda configuração, variáveis de ambiente, logs, estado de reprodução e implantação, e seus [exemplos](https://github.com/AIOStreams/addon-sdk/tree/main/examples) incluem um addon de catálogo, um tracker de histórico de visualização e um Cloudflare Worker.
+
+O restante desta página descreve o próprio protocolo, para um addon em qualquer linguagem.
+
+## Rotas [#routes]
+
+Cada rota é uma requisição `GET` a um caminho `.json` sob a URL base do addon, que é a URL do manifesto sem `manifest.json`:
+
+| Caminho | Resposta |
+| --- | --- |
+| `/manifest.json` | O que o addon é e disponibiliza |
+| `/catalog/{type}/{id}.json`, `/catalog/{type}/{id}/{extra}.json` | `{ "metas": [...] }` |
+| `/meta/{type}/{id}.json` | `{ "meta": {...} }` |
+| `/stream/{type}/{id}.json` | `{ "streams": [...] }` |
+| `/subtitles/{type}/{id}/{extra}.json` | `{ "subtitles": [...] }` |
+| `/addon_catalog/{type}/{id}.json` | `{ "addons": [...] }` |
+| `/watch_state/...` | [Estado de reprodução](/reference/addon-protocol/watch-state), somente AIOStreams |
+
+Cada parte do caminho passa por codificação de URL. O ID de um episódio é `{show}:{season}:{episode}`, como `tt0903747:3:7`. `{extra}` contém as opções de um catálogo como uma query string, por exemplo `search=tom%20%26%20jerry&skip=100`: separe-a por `&` e `=` antes de decodificar cada parte, ou um valor que contenha `&` será dividido indevidamente.
+
+## O manifesto [#the-manifest]
+
+```json
+{
+  "id": "com.example.hello",
+  "version": "1.0.0",
+  "name": "Hello",
+  "description": "Streams for a few films.",
+  "types": ["movie", "series"],
+  "idPrefixes": ["tt"],
+  "resources": ["stream", { "name": "meta", "types": ["series"], "idPrefixes": ["hello:"] }],
+  "catalogs": [{ "type": "series", "id": "new", "name": "New", "extra": [{ "name": "skip" }] }],
+  "behaviorHints": { "configurable": true, "configurationRequired": false }
+}
+```
+
+| Campo | Significado |
+| --- | --- |
+| `id` | Permanece o mesmo durante toda a existência do addon. |
+| `version` | Semver, como `1.0.0`. O Stremio não instala um addon cuja versão não possa ser interpretada. |
+| `types` | Tipos de conteúdo que o addon disponibiliza. |
+| `idPrefixes` | Somente IDs que começam com um desses prefixos serão solicitados. Omita para receber solicitações de qualquer ID. |
+| `resources` | A que o addon responde. Uma entrada como objeto restringe um recurso aos seus próprios `types` e `idPrefixes`. |
+| `catalogs` | Os catálogos listados, cada um com as opções `extra` aceitas. |
+| `behaviorHints` | `configurable` oferece uma página de configuração; `configurationRequired` indica que o addon não funciona até que seja configurado. |
+
+## Configuração [#configuration]
+
+Nem o Stremio nem o AIOStreams enviam a um addon as configurações do usuário, de modo que tudo que ele precisa vem na URL. Coloque as configurações no primeiro segmento do caminho para que cada solicitação as carregue:
+
+```
+https://addon.example/{config}/manifest.json
+https://addon.example/{config}/stream/movie/tt1375666.json
+```
+
+A URL é a credencial do usuário: quem a possui usa o addon em seu nome. Criptografe as chaves de API e senhas nela em vez de apenas codificá-las e mantenha a chave de criptografia fixa, pois trocá-la invalida todas as URLs criadas com a chave anterior.
+
+Disponibilize a página de configurações em `/configure` e em `/{config}/configure` para editá-las. O botão de configuração do Stremio a abre; usuários do AIOStreams colam a URL do manifesto fornecida por ela.
+
+## Como responder [#answering]
+
+- **Nada encontrado:** responda com uma lista vazia, como `{ "streams": [] }`. O AIOStreams mostra qualquer status de erro na lista de streams como uma falha de addon. Uma solicitação `meta` para um título desconhecido pelo addon responde com 404, e o AIOStreams consulta o próximo addon que fornece metadados para aquele ID.
+- **Tempo:** por padrão, o AIOStreams espera 7 segundos por um addon e depois prossegue sem ele. Usuários podem mudar isso na opção **Timeout** do addon, dentro dos limites definidos pela instância.
+- **CORS:** envie `Access-Control-Allow-Origin: *`. Os apps web do Stremio consultam addons pelo navegador; o AIOStreams os consulta pelo servidor.
+- **Cache:** envie um cabeçalho `Cache-Control` para respostas que possam ser armazenadas em cache. O AIOStreams armazena respostas pelo período definido pelo operador, independentemente do que o cabeçalho informa.
+
+Tanto o Stremio quanto o AIOStreams verificam cada resposta em relação ao protocolo:
+
+- Uma entrada em `metas`, `streams`, `subtitles` ou `addons` que não siga o protocolo é descartada, e as demais continuam sendo exibidas.
+- Um `meta` que não siga o protocolo falha por completo. No Stremio, basta que um `poster`, `background` ou `logo` não seja uma URL completa, ou que `released` não seja uma data e hora com fuso horário (`2010-07-16T00:00:00Z`) ou um timestamp Unix em milissegundos.
+- Partes de arquivos compactados em `rarUrls`, `zipUrls`, `7zipUrls`, `tgzUrls` e `tarUrls` são pares `[url, bytes]`. Um stream que as liste de qualquer outra forma é descartado.
+
+O SDK realiza essas verificações por você, e sua opção `validation: 'strict'` transforma cada problema em um erro durante o desenvolvimento.
+
+## Testando no Venaryo [#trying-it-in-venaryo]
+
+<Steps>
+  <Step>Inicie o addon e abra a URL do manifesto em um navegador para verificar se responde.</Step>
+  <Step>
+    No Venaryo, vá a **Addons**, clique em **Adicionar por URL (Add by URL)** e cole a URL do manifesto.
+  </Step>
+  <Step>Clique em **Salvar alterações (Save changes)** no topo da página.</Step>
+</Steps>
+
+Seus streams então aparecem entre os demais, filtrados, ordenados e formatados de acordo com suas configurações. A opção **Format Passthrough** do addon mantém seus próprios nomes e descrições, e **Result Passthrough** faz com que todos os resultados passem pelos seus filtros.
+
+Uma instância hospedada por você pode acessar um addon em `localhost` ou na mesma rede Docker. Dentro de um contêiner, `localhost` é o próprio contêiner, então use o endereço do host ou `host.docker.internal`. Uma instância pública não consegue acessar sua máquina, e muitas recusam endereços privados; ofereça ao addon uma URL pública para testá-lo lá, com um túnel como `cloudflared tunnel --url http://localhost:7000`.
+
+## Hospedagem [#hosting]
+
+Qualquer host que execute um servidor web funciona: Render, Railway, Fly.io, VPS ou Docker, ou Cloudflare Workers com o SDK, cujo [README](https://github.com/AIOStreams/addon-sdk#deploying) contém um Dockerfile e um arquivo Compose. Disponibilize-o por HTTPS, pois os navegadores bloqueiam um addon `http` no app web do Stremio.
+
+Planos gratuitos que colocam um serviço ocioso em suspensão não são adequados. Os serviços web gratuitos do Render entram em suspensão após 15 minutos sem tráfego e levam cerca de um minuto para acordar, muito além do tempo de espera do AIOStreams; por isso a primeira solicitação após um período sem atividade falha. O plano gratuito do Cloudflare Workers não tem essa espera.
+
+Mantenha a URL estável. Usuários instalam a URL exata do manifesto, então mover o addon para um novo endereço significa que todos precisarão adicioná-lo novamente.
+
+## Reprodução e histórico [#playback-and-history]
+
+O AIOStreams e o Stremio informam a reprodução aos addons de maneiras diferentes:
+
+- **AIOStreams** envia a reprodução de seus apps e de outros clientes Jellyfin por meio do recurso [`watch_state`](/reference/addon-protocol/watch-state) e recupera o histórico de visualização do addon pelo mesmo recurso.
+- **Stremio** envia sua própria reprodução aos addons que declaram o recurso `player`, como `/player/{type}/{videoId}/action=start&currentTime=…&duration=….json`, com tempos em milissegundos, quando a reprodução começa, é retomada, pausada ou encerrada. Seu recurso `library` recebe `action=libraryAdd`, `libraryRemove`, `watched` e `unwatched`, com os vídeos marcados em `videoId`, separados por vírgulas. Versões recentes do Stremio enviam ambos. O AIOStreams não os repassa, de modo que um addon só os recebe quando está instalado no próprio Stremio.

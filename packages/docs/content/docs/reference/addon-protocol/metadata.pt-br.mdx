@@ -1,0 +1,176 @@
+---
+title: Metadados
+description: Campos extras de metas, entradas de catálogo, vídeos e catálogos de manifesto que o AIOStreams lê, e o que cada um exibe num cliente Jellyfin.
+---
+
+Esses campos ficam ao lado dos campos do Stremio em uma entrada de catálogo, um meta, um vídeo ou um catálogo do seu manifesto. Inclua-os também nas entradas de catálogo quando possível: as listas são construídas sem abrir cada título.
+
+## Campos de meta e entrada de catálogo [#meta-and-catalog-entry-fields]
+
+| Campo | Formato | Exibido no Jellyfin como |
+| --- | --- | --- |
+| `ids` | objeto de [IDs de provedores](#ids) | IDs de provedores e links externos |
+| `landscapePoster` | URL de imagem | O cartão horizontal em Continuar assistindo, Próximos episódios e nas linhas da página inicial |
+| `animatedPoster` | URL de imagem animada (GIF, WebP animado ou APNG) | Reproduzida sobre o pôster enquanto o cartão está em foco ou sob o cursor, nos clientes Venaryo que usam a interface web compartilhada |
+| `backgroundVideo` | URL de vídeo (MP4 ou WebM) | O destaque de uma [coleção](/reference/addon-protocol/collections#art) nos clientes Venaryo que usam a interface web compartilhada |
+| `originalTitle` | string | O título original, abaixo do nome quando forem diferentes |
+| `tagline` | string | O slogan na página de detalhes |
+| `people` | lista de [pessoas](#people) | Linhas de elenco e equipe, com fotos e personagens |
+| `certification` | string, ex.: `"PG-13"` | A classificação indicativa |
+| `certificationLocal` | string, classificação no país do espectador | A classificação local, quando o cliente a exibe |
+| `criticRating` | número de 0 a 100 | A nota da crítica |
+| `ratings` | lista de [avaliações](#ratings) | A nota de cada fonte, nos clientes Venaryo que usam a interface web compartilhada |
+| `studios` | lista de strings | Estúdios |
+| `networks` | lista de strings | Estúdios, após `studios` |
+| `countries` | lista de nomes ou códigos ISO 3166 | Países de produção, pelos seus nomes em inglês |
+| `tags` | lista de strings | Tags |
+| `endDate` | data da última exibição de uma série | O fim do intervalo de anos de uma série |
+| `airDays` | lista de `"Sunday"` … `"Saturday"` | Quando a série vai ao ar |
+| `airTime` | string, ex.: `"21:00"` | Como acima |
+| `seasons` | lista de [temporadas](#seasons) | Nomes, sinopses, pôsteres e datas de estreia das temporadas |
+| `collection` | [bloco de coleção](/reference/addon-protocol/collections) | Uma coleção |
+| `trailers` | lista de [trailers](#trailers) | Os trailers do título, por nome |
+
+### Pessoas [#people]
+
+```json
+{ "name": "Bryan Cranston", "role": "actor", "character": "Walter White", "photo": "https://…" }
+```
+
+| Campo | Significado |
+| --- | --- |
+| `name` | Obrigatório. |
+| `role` | Obrigatório. Um entre `actor`, `director`, `writer`, `producer`, `composer`, `creator` e `guestStar`; qualquer outra função é ignorada. |
+| `character` | Quem o ator interpreta. |
+| `photo` | URL de um retrato. |
+| `id` | O [ID do meta](/reference/addon-protocol/people) da pessoa. |
+
+### Avaliações [#ratings]
+
+```json
+{ "source": "tomatoes", "value": 92, "scale": 100 }
+```
+
+| Campo | Significado |
+| --- | --- |
+| `source` | Obrigatório. Uma das fontes abaixo; qualquer outra é ignorada. |
+| `value` | Obrigatório. A nota, de 0 até `scale`. |
+| `scale` | O limite máximo de `value`. Na ausência, usa-se a escala da própria fonte, abaixo. |
+
+| Fonte | O que é | Escala |
+| --- | --- | --- |
+| `imdb` | Nota do IMDb | 10 |
+| `tomatoes` | Críticos do Rotten Tomatoes (Tomatometer) | 100 |
+| `tomatoesAudience` | Público do Rotten Tomatoes (Popcornmeter) | 100 |
+| `metacritic` | Metascore | 100 |
+| `letterboxd` | Média do Letterboxd | 5 |
+| `rogerebert` | Estrelas do RogerEbert.com | 4 |
+| `trakt` | Nota do Trakt | 100 |
+| `tmdb` | Nota dos usuários do TMDB | 10 |
+| `mal` | Nota do MyAnimeList | 10 |
+
+Liste as avaliações na ordem de exibição: quando há pouco espaço, os apps mostram as três primeiras. Uma fonte listada duas vezes mantém a primeira entrada. A nota do IMDb também funciona como avaliação da comunidade do título, e a do Rotten Tomatoes como nota da crítica, para que outros clientes Jellyfin mostrem as duas; `imdbRating` e `criticRating` têm prioridade quando você os envia. Os episódios mantêm seu próprio `rating`.
+
+### Trailers [#trailers]
+
+O campo `trailers` do Stremio, com a adição de um `name`:
+
+```json
+{ "source": "dQw4w9WgXcQ", "type": "Trailer", "name": "Official Trailer" }
+```
+
+| Campo | Significado |
+| --- | --- |
+| `source` | Obrigatório. Um ID de vídeo do YouTube ou o endereço de um vídeo. |
+| `type` | Obrigatório. `Trailer` para um vídeo do YouTube, que o Stremio também reproduz. Atribua outro tipo ao endereço de um vídeo, como `Video`, para que o Stremio o ignore. |
+| `name` | O nome do trailer, como `Teaser`. Exibido como **Trailer** quando ausente. |
+
+`trailerStreams`, uma lista de objetos de stream que os apps do Stremio leem no lugar de `trailers` quando um meta tem ambos, também é lido para qualquer trailer ou nome que `trailers` não contenha. Endereços de vídeos são listados antes dos trailers do YouTube.
+
+### Temporadas [#seasons]
+
+```json
+{ "season": 1, "name": "The Beginning", "overview": "…", "poster": "https://…", "released": "2019-03-01" }
+```
+
+`season` é obrigatório e corresponde ao `season` dos vídeos que descreve; `0` representa os especiais. Uma temporada que você não listar mantém seu nome padrão.
+
+## Campos de vídeo [#video-fields]
+
+Esses campos vão nas entradas de `videos` de um meta.
+
+| Campo | Formato | Exibido no Jellyfin como |
+| --- | --- | --- |
+| `rating` | número ou string numérica, de 0 a 10 | A nota do episódio |
+| `ids` | objeto de [IDs de provedores](#ids) | Os próprios IDs do episódio e o link para IMDb |
+| `people` | lista de [pessoas](#people) | Participações especiais e créditos do episódio |
+| `filler` | booleano | Um indicador de episódio filler no app web |
+| `recap` | booleano | Um indicador de episódio de recapitulação no app web |
+
+Os `ids` de um vídeo pertencem ao próprio episódio. Um evento de [estado de reprodução](/reference/addon-protocol/watch-state) de um episódio sempre leva os IDs da série em seu lugar.
+
+## Campos de catálogo [#catalog-fields]
+
+Esses campos vão em um catálogo de `catalogs` do seu manifesto, que é uma biblioteca no Jellyfin.
+
+| Campo | Formato | Exibido no Jellyfin como |
+| --- | --- | --- |
+| `poster` | URL de imagem | O cartão da biblioteca |
+| `background` | URL de imagem | O plano de fundo da biblioteca |
+
+```json
+{ "type": "movie", "id": "netflix", "name": "Netflix", "poster": "https://…", "background": "https://…" }
+```
+
+## IDs [#ids]
+
+`ids` usa o provedor como chave, com as mesmas chaves dos eventos de [estado de reprodução](/reference/addon-protocol/watch-state). Os valores são strings; números também são aceitos.
+
+| Chave | Provedor | Chave | Provedor |
+| --- | --- | --- | --- |
+| `imdb` | IMDb | `kitsu` | Kitsu |
+| `tmdb` | TMDB | `anidb` | AniDB |
+| `tvdb` | TheTVDB | `simkl` | Simkl |
+| `mal` | MyAnimeList | `trakt` | Trakt |
+| `anilist` | AniList | | |
+
+## Exemplo [#example]
+
+```json
+{
+  "meta": {
+    "id": "tt0903747",
+    "type": "series",
+    "name": "Breaking Bad",
+    "landscapePoster": "https://…",
+    "endDate": "2013-09-29",
+    "tagline": "Remember my name",
+    "ids": { "imdb": "tt0903747", "tmdb": "1396", "tvdb": "81189" },
+    "certification": "TV-MA",
+    "ratings": [
+      { "source": "imdb", "value": 9.5, "scale": 10 },
+      { "source": "tomatoes", "value": 96, "scale": 100 }
+    ],
+    "networks": ["AMC"],
+    "countries": ["United States"],
+    "airDays": ["Sunday"],
+    "airTime": "22:00",
+    "people": [
+      { "name": "Vince Gilligan", "role": "creator" },
+      { "name": "Bryan Cranston", "role": "actor", "character": "Walter White", "photo": "https://…" }
+    ],
+    "seasons": [{ "season": 1, "poster": "https://…", "released": "2008-01-20" }],
+    "trailers": [{ "source": "…", "type": "Trailer", "name": "Official Trailer" }],
+    "videos": [
+      {
+        "id": "tt0903747:1:1",
+        "title": "Pilot",
+        "season": 1,
+        "episode": 1,
+        "rating": 9.0,
+        "ids": { "imdb": "tt0959621", "tvdb": "349232" }
+      }
+    ]
+  }
+}
+```

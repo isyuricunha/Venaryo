@@ -1,0 +1,90 @@
+---
+title: Grupos
+description: Controle quando diferentes conjuntos de addons são consultados usando condições de grupo.
+---
+
+Agrupe seus addons quando quiser dar preferência aos resultados de um conjunto sobre os de outro. O Grupo 1 fornece os resultados iniciais. As condições dos grupos seguintes determinam se mais resultados serão incluídos.
+
+## Como funciona [#how-it-works]
+
+| Modo de consulta | Quando os addons recebem solicitações |
+| --- | --- |
+| **Parallel (Paralelo)** (padrão) | O servidor inicia todos os grupos juntos. Em seguida, avalia os grupos em ordem e para de esperar quando uma condição falha, sujeito à [política de falhas](#when-a-condition-fails). Um grupo ignorado pode já ter recebido a solicitação. |
+| **Sequential (Sequencial)** | O servidor espera pelo Grupo 1 e avalia a condição do próximo grupo antes de enviar solicitações a ele. Uma condição que falha interrompe a sequência. Escolha esse modo para manter os addons de fallback não utilizados ociosos. |
+
+Por exemplo, coloque seus addons principais no Grupo 1 e atribua ao Grupo 2 a condição `count(previousStreams) < 5`. Se o Grupo 1 retornar três streams, o Grupo 2 poderá contribuir com mais. Se retornar seis, a política padrão **Stop (Parar)** mantém apenas os resultados do primeiro grupo.
+
+## Como criar condições de grupo [#building-group-conditions]
+
+As condições de grupo são escritas usando a [Linguagem de expressões de stream (SEL)](/reference/stream-expressions). A condição deve resultar em `true` ou `false`.
+
+### Constantes disponíveis [#available-constants]
+
+| Constante | Descrição |
+| --- | --- |
+| `previousStreams` | Lista de streams encontrados pelo último grupo executado |
+| `totalStreams` | Lista de todos os streams encontrados por todos os grupos até agora |
+| `queryType` | O que está sendo pesquisado (`"movie"`, `"series"`, `"anime.series"`, `"anime.movie"`) |
+| `previousGroupTimeTaken` | Tempo gasto pelo último grupo (milissegundos) |
+| `totalTimeTaken` | Tempo total gasto em todos os grupos até agora (milissegundos) |
+
+A função mais útil para as condições de grupo é `count()`, que conta quantos streams existem em uma lista:
+
+```
+count(cached(previousStreams)) > 0
+```
+
+---
+
+## Exemplos [#examples]
+
+**Execute o Grupo 2 se o Grupo 1 encontrou menos de 3 streams:**
+
+```
+count(previousStreams) < 3
+```
+
+**Execute o Grupo 2 se o Grupo 1 não encontrou streams em cache no Real-Debrid:**
+
+```
+count(cached(service(previousStreams, 'realdebrid'))) == 0
+```
+
+**Execute o Grupo 3 somente para séries quando todos os grupos anteriores juntos encontraram menos de 2 streams em 1080p:**
+
+```
+queryType == "series" and count(resolution(totalStreams, '1080p')) < 2
+```
+
+**Execute o Grupo 2 se o Grupo 1 não encontrou streams em 4K OU levou mais de 5 segundos:**
+
+```
+count(resolution(previousStreams, '2160p')) == 0 or previousGroupTimeTaken > 5000
+```
+
+---
+
+## Quando uma condição falha [#when-a-condition-fails]
+
+No modo **Parallel (Paralelo)**, todos os grupos são consultados ao mesmo tempo, de modo que um grupo já pode ter resultados quando uma condição anterior falhar. **When a Condition Fails (Quando uma condição falha)** determina o que acontece com eles. Não tem efeito no modo **Sequential (Sequencial)**, em que os grupos posteriores nem chegaram a ser consultados.
+
+| Opção | Comportamento |
+| --- | --- |
+| **Stop (Parar)** (padrão) | Descarta esse grupo e todos os grupos posteriores. |
+| **Skip group and keep checking (Ignorar o grupo e continuar verificando)** | Descarta esse grupo e avalia as condições restantes normalmente. Um grupo posterior só é incluído se sua condição for satisfeita e ele já tiver concluído a consulta. |
+| **Keep everything already finished (Manter tudo que já terminou)** | Inclui esse grupo e todos os grupos posteriores que já concluíram, ignorando suas condições. |
+
+Nenhuma das duas últimas opções aguarda um grupo que ainda esteja sendo consultado.
+
+Com **Skip group and keep checking (Ignorar o grupo e continuar verificando)**, um grupo que satisfaz sua condição, mas cuja consulta ainda não terminou, não contribui com nada para `previousStreams` ou `totalStreams`, portanto as condições na sequência são avaliadas sem ele. Use **Stop (Parar)** se suas condições dependem da presença dos resultados de todos os grupos anteriores.
+
+---
+
+## Dicas [#tips]
+
+- **Sempre retorne `true` ou `false`:** uma condição cujo resultado não seja nenhum dos dois fará com que o grupo (e os posteriores) seja ignorado.
+- **`previousStreams` versus `totalStreams`:** use `previousStreams` para lógica baseada no grupo imediatamente anterior; use `totalStreams` para lógica cumulativa de todos os grupos executados até o momento.
+- **Comece pelo simples:** inicie com condições básicas de `count()` e amplie a partir daí.
+- **Erros fazem os grupos serem ignorados:** uma condição malformada faz com que o grupo seja ignorado como se ela tivesse retornado `false`.
+
+Para a lista completa de funções disponíveis, consulte a [referência da SEL](/reference/stream-expressions).

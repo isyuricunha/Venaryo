@@ -1,0 +1,37 @@
+---
+title: Legendas
+description: Campos de legendas lidos pelo AIOStreams e como cada legenda é exibida em um cliente Jellyfin.
+---
+
+Clientes Jellyfin listam cada legenda como uma faixa com título e podem marcar uma faixa como forçada ou voltada a pessoas com deficiência auditiva. Esses campos preenchem tais informações. Eles funcionam no recurso `subtitles` e nas legendas anexadas a um stream.
+
+| Campo | Formato | Exibido no Jellyfin como |
+| --- | --- | --- |
+| `lang` | código ISO 639-2 ou nome do idioma | O idioma da faixa |
+| `label` | string, um campo padrão do Stremio | O título da faixa, depois do idioma |
+| `forced` | booleano, apenas falas em outros idiomas | Forçada; os clientes as selecionam quando o áudio está no seu idioma |
+| `hearingImpaired` | booleano, SDH ou closed captions | Legenda para pessoas com deficiência auditiva e o selo SDH nos clientes que o exibem |
+
+Coloque em `label` o release para o qual a legenda foi sincronizada. Em uma lista de legendas do mesmo idioma, essa informação indica ao espectador qual delas ficará sincronizada.
+
+Sem `label`, qualquer informação em `lang` além do idioma torna-se o título, de modo que `"Chinese 2"` aparece como uma segunda faixa em chinês. Sem `forced` ou `hearingImpaired`, um título que contenha "Forced", "SDH" ou "[HI]" define os respectivos indicadores.
+
+`url` pode fornecer SRT, WebVTT ou ASS independentemente da extensão, e o AIOStreams o converte para o formato solicitado pelo cliente. O ASS mantém a formatação apenas quando a `url` termina em `.ass`; caso contrário, os clientes recebem seu texto sem a formatação.
+
+## Exemplo [#example]
+
+```json
+{
+  "subtitles": [
+    {
+      "id": "1952382875",
+      "url": "https://…/1952382875.srt",
+      "lang": "eng",
+      "label": "Inception.2010.1080p.BluRay.x264-SPARKS",
+      "hearingImpaired": true
+    }
+  ]
+}
+```
+
+Isso aparece como `English - Inception.2010.1080p.BluRay.x264-SPARKS - Hearing Impaired`.

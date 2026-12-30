@@ -1,0 +1,87 @@
+---
+title: Coleções
+description: O bloco de coleção, que transforma um meta em um grupo de filmes e séries que os clientes Jellyfin abrem como uma coleção.
+---
+
+Um meta com um bloco `collection` é uma coleção: um grupo com nome de filmes, séries ou outras coleções. Em um cliente Jellyfin, ele é um **BoxSet**, e um catálogo de coleções é uma biblioteca de **Coleções**.
+
+```json
+{
+  "meta": {
+    "id": "example.netflix",
+    "type": "movie",
+    "name": "Netflix",
+    "poster": "https://…/netflix-tile.png",
+    "posterShape": "landscape",
+    "collection": {
+      "items": [{ "id": "tt0903747", "type": "series", "name": "Breaking Bad", "poster": "https://…" }],
+      "sources": [
+        { "type": "movie", "catalogId": "netflix-movies" },
+        { "type": "series", "catalogId": "netflix-series", "genre": "Drama", "name": "Drama series" },
+        { "addonId": "com.example.lists", "type": "movie", "catalogId": "top-netflix", "name": "Top 10" }
+      ],
+      "layout": "rows"
+    }
+  }
+}
+```
+
+## Membros [#members]
+
+Os membros de uma coleção são seus `items`, seguidos dos seus `sources`, cada um por completo antes do próximo, a menos que `merge` determine outra ordem. Um título listado duas vezes permanece na posição da primeira ocorrência.
+
+| Campo | Significado |
+| --- | --- |
+| `items` | Entradas de catálogo, no mesmo formato em que um catálogo as retornaria. `id` e `type` são obrigatórios. |
+| `sources` | Catálogos cujas entradas são membros, lidos página por página como uma biblioteca, até [`JELLYFIN_MAX_CATALOG_ITEMS`](/configuration/environment-variables) por catálogo. |
+| `merge` | `sequential` (padrão) lê cada fonte até o fim antes da próxima, `interleaved` intercala um título de cada fonte por vez e `alternating` intercala 20 de cada vez. |
+| `shuffle` | `true` embaralha os títulos em cada página enviada ao cliente. |
+
+Um membro é o mesmo título que aparece em qualquer outra parte: uma série abre suas temporadas, reproduz e mantém o estado de reprodução. Use `items` para listas curtas e fixas e `sources` para listas longas ou variáveis.
+
+### Fontes [#sources]
+
+| Campo | Significado |
+| --- | --- |
+| `type` | Obrigatório. O `type` do catálogo no seu manifesto. |
+| `catalogId` | Obrigatório. O `id` do catálogo no seu manifesto. |
+| `genre` | Um gênero para filtrar o catálogo. O catálogo deve declarar um extra `genre`. |
+| `addonId` | O `id` ou a URL do manifesto de outro addon. Omita para o seu próprio addon. Uma fonte cujo addon não está instalado é ignorada. |
+| `name` | Nome da linha ou aba da fonte. Quando ausente, usa-se o nome do catálogo, seguido do seu `genre`. |
+
+Um catálogo não precisa aparecer em nenhum lugar para servir como fonte.
+
+## Layout [#layout]
+
+Nos clientes Venaryo que usam a interface web compartilhada, uma coleção com duas ou mais fontes, ou com títulos listados e uma fonte, aparece em partes: os títulos listados sob seu próprio nome, seguidos de cada fonte.
+
+| Campo | Significado |
+| --- | --- |
+| `layout` | `tabs` (padrão) para uma aba por parte, após uma aba **Todos** com todos os membros, ou `rows` para uma linha por parte. |
+| `showAll` | `false` omite a aba **Todos**. |
+
+Cada parte mostra seu nome ao lado do tipo de título que contém, como uma biblioteca na página inicial. Abas cujos nomes não cabem são exibidas como linhas. Coleções em `items` mantêm uma linha própria acima das partes, e os demais clientes Jellyfin sempre recebem todos os membros em uma única lista.
+
+## Marcação de entradas de catálogo [#marking-catalog-entries]
+
+Coloque um bloco `collection` também na **entrada do catálogo**, mesmo vazio, para que a lista saiba que ela é uma coleção sem precisar abri-la:
+
+```json
+{ "metas": [{ "id": "example.netflix", "type": "movie", "name": "Netflix", "collection": {} }] }
+```
+
+Um catálogo cujas entradas são todas coleções torna-se uma biblioteca de Coleções; um que mistura coleções e filmes continua sendo uma biblioteca de filmes. A arte da própria biblioteca é definida pelos campos [`poster` e `background`](/reference/addon-protocol/metadata#catalog-fields) do catálogo.
+
+Os campos `name`, `description`, `poster`, `background`, `logo`, `landscapePoster` e `animatedPoster` tornam-se os da própria coleção, e `posterShape` define o formato de seu cartão nos clientes que respeitam esse campo. Seu `type` pode ser qualquer um.
+
+<Callout type="info">
+  Nos metas que o AIOStreams repassa, o `catalogId` de cada fonte é substituído pelo ID com o qual o AIOStreams disponibiliza o catálogo, e `addonId` é removido.
+</Callout>
+
+## Arte [#art]
+
+Nos clientes Venaryo que usam a interface web compartilhada, o `background` de uma coleção é um destaque no topo da página, sob seu `logo` ou nome, e `backgroundVideo` é reproduzido sem som e em loop, no lugar em que o app exibiria o trailer de um título na página. Sem nenhum dos dois, a página não tem fundo, pois a capa foi feita para o cartão, e a capa fica ao lado do nome da coleção, a menos que ela tenha um `logo`.
+
+## Coleções sem o bloco [#collections-without-the-block]
+
+Um meta do tipo `movie` cujos `videos` listam filmes, vindo de um catálogo com "collection" no nome, ID ou tipo, também é interpretado como uma coleção. Cada vídeo só pode ser um filme; qualquer outro tipo exige o bloco `collection`.

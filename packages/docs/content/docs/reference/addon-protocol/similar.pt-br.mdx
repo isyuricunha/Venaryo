@@ -1,0 +1,56 @@
+---
+title: Títulos semelhantes
+description: O extra de catálogo similar, que lista títulos parecidos com um determinado título na seção Mais como este de um cliente Jellyfin.
+---
+
+Um catálogo que declara o extra `similar` lista títulos semelhantes àquele recebido. Clientes Jellyfin os exibem como **Mais como este**. Qualquer addon pode disponibilizá-lo, independentemente de quem disponibiliza o próprio título.
+
+Sem esse catálogo, o AIOStreams usa recomendações do TMDB quando há uma chave configurada ou, na ausência dela, os títulos do topo do primeiro gênero do título.
+
+## Como declarar [#declaring-it]
+
+```json
+"catalogs": [
+  {
+    "type": "movie",
+    "id": "similar",
+    "name": "More Like This",
+    "extra": [{ "name": "similar", "isRequired": true }],
+    "idPrefixes": ["tt", "tmdb:"]
+  }
+]
+```
+
+| Campo | Significado |
+| --- | --- |
+| `type` | O tipo dos títulos consultados. Declare um catálogo por tipo. |
+| `extra` | `similar`, obrigatório. Um extra obrigatório sem `options` mantém o catálogo fora da página inicial e de Explorar do Stremio, e também das bibliotecas Jellyfin. |
+| `idPrefixes` | Os IDs que você reconhece. Omita para receber o ID do título da maneira como o AIOStreams o disponibiliza. |
+
+## Solicitações [#requests]
+
+```http
+GET {addonBase}/catalog/movie/similar/similar=tt0903747.json
+```
+
+```json
+{ "metas": [{ "id": "tt1475582", "type": "series", "name": "Sherlock", "poster": "https://…" }] }
+```
+
+Responda com entradas de catálogo, as melhores primeiro; somente a primeira página é lida. Use IDs que essa configuração consiga abrir, assim como nos itens de [coleção](/reference/addon-protocol/collections).
+
+Com `idPrefixes`, o ID enviado é o primeiro dos IDs conhecidos do título que corresponde a um dos prefixos, na sua ordem: o ID próprio, os [`ids`](/reference/addon-protocol/metadata#ids) do meta e os mapeamentos de IDs do AIOStreams. Um título sem correspondências não é enviado a você.
+
+Os catálogos consultados são os do tipo do título que não exigem outro extra, na ordem dos addons da configuração, até que um responda com títulos. Uma lista vazia passa o título para o próximo e, por fim, para a alternativa padrão.
+
+## Stremio [#stremio]
+
+O Stremio nunca solicita um catálogo `similar` por conta própria, mas pode abri-lo a partir de um link. Um link em um meta como este exibe a mesma lista no Stremio:
+
+```json
+{
+  "name": "More Like This",
+  "category": "Similar",
+  "url": "stremio:///discover/https%3A%2F%2Fexample.com%2Fmanifest.json/movie/similar?similar=tt0903747"
+}
+```

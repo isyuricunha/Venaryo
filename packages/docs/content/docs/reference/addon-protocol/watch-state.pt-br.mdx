@@ -1,0 +1,396 @@
+---
+title: Estado de reprodução
+description: O recurso watch_state, que envia eventos de reprodução a um addon de acompanhamento e recupera seu histórico de visualização.
+---
+
+Os clientes Jellyfin informam sua posição a cada 5 a 10 segundos, além de pausas, interrupções e marcações de conteúdo assistido. O recurso `watch_state` troca esses dados com qualquer addon que o declare:
+
+| Parte | Direção | Transporta |
+| --- | --- | --- |
+| `push` | AIOStreams → addon | Eventos de reprodução, remoções da lista de continuidade, alterações da lista de acompanhamento, séries abandonadas e avaliações, para que um tracker registre o que realmente aconteceu |
+| `pull` | addon → AIOStreams | O que o tracker já conhece: Continuar assistindo, histórico de visualização, séries abandonadas, lista de acompanhamento e avaliações |
+
+Um addon pode implementar qualquer uma das duas partes de forma independente. Somente a reprodução por um cliente Jellyfin produz eventos push. O Stremio informa sua própria reprodução pelo recurso `player`; consulte [Reprodução e histórico](/guides/addon-development#playback-and-history).
+
+## Como declarar [#declaring-it]
+
+Adicione `watch_state` a `resources` e um objeto `watchState` na raiz descrevendo as partes que você implementa:
+
+```json
+{
+  "id": "com.example.tracker",
+  "version": "1.2.0",
+  "name": "Example Tracker",
+  "types": ["movie", "series"],
+  "resources": [
+    "meta",
+    { "name": "watch_state", "types": ["movie", "series"], "idPrefixes": ["tt", "tmdb:", "kitsu:"] }
+  ],
+  "watchState": {
+    "version": 2,
+    "push": { "events": ["stop", "played", "unplayed", "dismissed", "watchlisted", "unwatchlisted", "dropped", "undropped", "rated", "unrated"], "bulk": true },
+    "pull": { "items": true, "watched": true, "watchlist": true, "ratings": true, "ttlSeconds": 300 }
+  }
+}
+```
+
+| Campo | Significado |
+| --- | --- |
+| `types`, `idPrefixes` | Na entrada do recurso. Os eventos são filtrados por esses campos antes do envio; um tracker de anime que declara `kitsu:` nunca recebe informações sobre itens `tt`. |
+| `watchState.version` | A versão do contrato que você implementa, atualmente `2`. |
+| `watchState.push.events` | Os eventos desejados. Omita para receber todos os eventos de reprodução; [remoções da lista de continuidade](#dismissals), [eventos da lista de acompanhamento](#watchlist-changes), [abandonos](#drops) e [avaliações](#ratings) só são enviados quando listados. Nomes desconhecidos são ignorados. |
+| `watchState.push.bulk` | `true` para receber uma marcação de uma série ou temporada inteira em uma única solicitação. Consulte [Marcações em lote](#bulk-marks). |
+| `watchState.pull` | Omita se não disponibilizar nada. `items`, `watched`, `watchlist` e `ratings` indicam quais partes da resposta você preenche; `ttlSeconds` define por quanto tempo ela pode ser reutilizada. |
+| `watchState.viewers` | `true` se uma configuração do seu addon puder atender várias pessoas. Consulte [Espectadores](#viewers). |
+
+A URL do addon já contém a configuração do usuário e, portanto, é sua credencial. Nenhum cabeçalho identifica o usuário.
+
+<Callout type="warn">
+  Declarar `pull` significa que o AIOStreams pode ler o histórico de visualização desse usuário a partir do seu addon. Condicione esse acesso ao consentimento que seu addon já coleta.
+</Callout>
+
+Um usuário que não queira que um addon participe desmarca **Estado de reprodução (Watch State)** na opção Resources (Recursos) daquele addon, assim como faria com qualquer outro recurso.
+
+## Push [#push]
+
+```http
+POST {addonBase}/watch_state/push/series/tt0903747:3:7.json
+Content-Type: application/json
+```
+
+```json
+{
+  "id": "e|tt0903747:3:7|stop|2680000|1757438900000",
+  "event": "stop",
+  "scope": "episode",
+  "at": 1757441718,
+  "metaId": "tt0903747",
+  "videoId": "tt0903747:3:7",
+  "positionMs": 2680000,
+  "durationMs": 2820000,
+  "played": true,
+  "season": 3,
+  "episode": 7,
+  "ids": { "imdb": "tt0903747", "tmdb": "1396", "tvdb": "81189" }
+}
+```
+
+`{addonBase}` é a URL do manifesto sem `/manifest.json`, como em todos os demais recursos, e o ID do caminho é o ID do vídeo.
+
+| Campo | Significado |
+| --- | --- |
+| `id` | Derivado e idêntico entre novas tentativas. Consulte [Idempotência](#idempotency). |
+| `event` | Consulte a tabela abaixo. |
+| `scope` | `movie` ou `episode` para um vídeo; `season` ou `series` para uma [marcação em lote](#bulk-marks). Interprete a ausência de `scope` como um vídeo. |
+| `at` | Segundos Unix. |
+| `metaId`, `videoId` | O meta ao qual o vídeo pertence e o vídeo reproduzido. Consulte [Dois espaços de IDs](#two-id-spaces). |
+| `positionMs`, `durationMs` | A posição da reprodução e a duração do vídeo, quando conhecida. |
+| `played` | Se a reprodução ultrapassou o limite definido pela instância para ser considerada assistida (90% por padrão). |
+| `season`, `episode` | Enviados como campos, para que você nunca precise interpretar um ID. |
+| `ids` | Os IDs **da série ou do filme** no [vocabulário compartilhado](/reference/addon-protocol/metadata#ids), todos os que o addon de metadados conhecia. Nunca os IDs do próprio episódio. |
+
+| Evento | Enviado quando |
+| --- | --- |
+| `start` | A reprodução começou **ou foi retomada após uma pausa**. Inclui a posição: interprete como "reproduzindo a partir daqui". |
+| `pause` | O espectador pausou. É nesse momento que um ponto de retomada é registrado no tracker para que outro dispositivo possa encontrá-lo. |
+| `stop` | A reprodução terminou. `played: true` é o momento de registrar o histórico; `played: false` indica alguém que não terminou. |
+| `played` | O usuário marcou como assistido. |
+| `unplayed` | O usuário desmarcou como assistido. |
+
+Não há `unpause` (retomar envia `start` novamente), nem um evento periódico de progresso. Os eventos são disparados uma vez por transição, portanto vinte minutos em pausa constituem um único evento.
+
+<Callout type="warn">
+  Calcule o progresso com `positionMs` e `durationMs`. Quando `durationMs` está ausente, o progresso é desconhecido: não o trate como zero, pois todos os pontos de retomada acabariam no início.
+</Callout>
+
+### Dois espaços de IDs [#two-id-spaces]
+
+`metaId` e `videoId` frequentemente pertencem ao mesmo espaço (`tt0903747` e `tt0903747:3:7`), mas isso não é obrigatório: um addon de metadados pode usar o IMDb como identificador de uma série e o Kitsu para seus episódios.
+
+```json
+{
+  "metaId": "tt13293588",
+  "videoId": "kitsu:42323:7",
+  "season": 1,
+  "episode": 7,
+  "ids": { "imdb": "tt13293588", "tmdb": "94664", "tvdb": "371310", "mal": "39535", "kitsu": "42323", "anilist": "108465", "anidb": "14758" }
+}
+```
+
+Seus `idPrefixes` são comparados com qualquer um dos IDs; portanto declarar `tt` ainda permite receber eventos quando os vídeos usam IDs do Kitsu. Os números de temporada e episódio são os do addon de metadados: para uma série cuja numeração é absoluta, não são os números da exibição original, e `ids` junto de `metaId` indicam qual convenção está sendo usada.
+
+### Como responder [#responding]
+
+| Status | O que o AIOStreams faz |
+| --- | --- |
+| `200`, `204` | Entregue. |
+| `401`, `403` | Marca seu addon como necessitando de reconexão e mantém a fila de pendências. |
+| `429`, `5xx` | Faz novas tentativas com espera progressiva, respeitando `Retry-After`. |
+| outros `4xx` | Descarta o evento. |
+
+Os eventos entram na fila antes do retorno da solicitação do cliente e são entregues em segundo plano. Assim, um addon lento ou inacessível nunca atrasa a reprodução. Uma entrega que falha recebe novas tentativas ao longo de cerca de um dia (30 segundos, 2 minutos, 10 minutos, 1 hora e 6 horas). Cada solicitação tem um limite de 15 segundos.
+
+### Idempotência [#idempotency]
+
+Os IDs de `start`, `pause` e `stop` terminam na posição e no horário em que a reprodução começou; os IDs de `played`, `unplayed` e `dismissed` terminam no timestamp. **Elimine duplicatas por `id`** se um registro repetido de reprodução puder ficar visível: alguns clientes informam um mesmo encerramento duas vezes, em dois formatos diferentes. Usar uma posição em vez de um intervalo de tempo é importante porque uma pausa e uma retomada no mesmo minuto são duas transições reais; o horário inicial impede que uma nova visualização repita os IDs da visualização anterior.
+
+### Marcações em lote [#bulk-marks]
+
+Marcar uma série ou temporada inteira altera todos os vídeos que ela contém. Sem `bulk`, isso chega como um evento por vídeo; para uma série longa, são mais de mil gravações no tracker, com todos os demais eventos esperando. Com `"bulk": true`, chega como uma única solicitação, pela mesma rota, com o ID do **meta** no caminho:
+
+```json
+{
+  "id": "b|tt0168366:2|unplayed|1757441718000|1",
+  "event": "unplayed",
+  "at": 1757441718,
+  "scope": "season",
+  "metaId": "tt0168366",
+  "season": 2,
+  "videos": [
+    { "videoId": "tt0168366:2:1", "season": 2, "episode": 1 },
+    { "videoId": "tt0168366:2:2", "season": 2, "episode": 2 }
+  ],
+  "part": 1,
+  "parts": 1,
+  "ids": { "imdb": "tt0168366", "tmdb": "60572", "tvdb": "76703" }
+}
+```
+
+| Campo | Significado |
+| --- | --- |
+| `event` | `played` ou `unplayed`; nenhum outro evento é enviado em lote. Basta listar qualquer um dos dois em `push.events`. |
+| `scope` | `series` ou `season`. Verifique-o antes de interpretar o corpo como um evento único. |
+| `season` | O número da temporada para uma marcação de `season`, caso contrário `null`. |
+| `videos` | Todos os vídeos alterados pela marcação, na ordem do meta, incluindo especiais (temporada `0`) quando o meta os lista. |
+| `part`, `parts` | Uma marcação que abrange mais de 500 vídeos é dividida em solicitações consecutivas, cada uma sendo um evento completo por si só. |
+
+**Grave `videos`, não a série inteira.** Um tracker que aceita uma série com suas temporadas e episódios em uma única chamada de histórico pode gravar um evento em lote em uma solicitação. Uma série enviada sem temporadas geralmente marca todos os episódios que o tracker mantém, inclusive os que o meta não lista.
+
+**Responda pela solicitação inteira.** Retorne `2xx` após aceitá-la, ainda que não tenha sido possível mapear alguns vídeos; um `5xx` repete todas as gravações que já tiveram êxito. Caso seu tracker precise de uma chamada por vídeo, confirme o recebimento primeiro e grave em segundo plano.
+
+Marcações em lote são entregues depois dos eventos individuais; portanto um `start` ou `stop` pode chegar antes de uma marcação em lote enfileirada anteriormente. Uma marcação mais recente de um vídeo, ou um `stop` que conte como assistido, retira aquele vídeo de qualquer marcação em lote que ainda esteja esperando. Um addon sem `bulk` continua recebendo um evento por vídeo; declará-lo muda como uma marcação é entregue, nunca seu significado.
+
+### Remoções de Continuar assistindo [#dismissals]
+
+Quando um usuário do Jellyfin remove um filme ou episódio de Continuar assistindo, o evento `dismissed` é enviado aos addons que o listam, desde que o item tivesse um ponto de retomada aqui. **Limpe o ponto de retomada que você mantém para aquele vídeo e nada mais.** Um vídeo assistido permanece assistido, seu histórico, progresso na lista e avaliação não mudam; portanto não trate o evento como `unplayed`.
+
+```http
+POST {addonBase}/watch_state/push/series/tt0903747:3:7.json
+```
+
+```json
+{
+  "id": "e|tt0903747:3:7|dismissed|1757441718000",
+  "event": "dismissed",
+  "scope": "episode",
+  "at": 1757441718,
+  "metaId": "tt0903747",
+  "videoId": "tt0903747:3:7",
+  "season": 3,
+  "episode": 7,
+  "ids": { "imdb": "tt0903747", "tmdb": "1396", "tvdb": "81189" }
+}
+```
+
+O corpo é o mesmo de um evento de reprodução, sem `positionMs`, `durationMs` ou `played`, e o ID no caminho é o ID do vídeo. Seu `id` termina no timestamp, de modo que remover novamente um vídeo após outra visualização constitui um novo evento. Uma remoção substitui um `start` ou `pause` do mesmo vídeo que ainda esteja esperando para ser entregue, e um `start` ou `pause` mais recente substitui uma remoção pendente.
+
+### Alterações da lista de acompanhamento [#watchlist-changes]
+
+Quando um usuário do Jellyfin favorita um filme ou série, envia-se `watchlisted`, e ao desfavoritar, envia-se `unwatchlisted` aos addons que declaram esses eventos. Favoritos de episódios, temporadas, coleções e pessoas permanecem locais.
+
+```http
+POST {addonBase}/watch_state/push/series/tt0903747.json
+```
+
+```json
+{
+  "id": "w|s|tt0903747|watchlisted|1757441718000",
+  "event": "watchlisted",
+  "scope": "series",
+  "at": 1757441718,
+  "metaId": "tt0903747",
+  "ids": { "imdb": "tt0903747", "tmdb": "1396", "tvdb": "81189" }
+}
+```
+
+O ID no caminho é o ID do meta e `scope` é `movie` ou `series`. Leia `event` antes de `scope`: um escopo `series` em `played` ou `unplayed` é uma [marcação em lote](#bulk-marks); em um evento da lista de acompanhamento, corresponde à série inteira. Uma alteração mais recente do mesmo título substitui uma que ainda esteja esperando para ser entregue.
+
+### Abandonos [#drops]
+
+Quando um usuário do Jellyfin marca que não gostou de uma série, envia-se `dropped`; marcar que gostou ou limpar essa avaliação envia `undropped` aos addons que declaram esses eventos. O corpo é o mesmo de uma alteração da lista de acompanhamento, com `scope: "series"`. Gostar ou não gostar de qualquer conteúdo que não seja uma série permanece local.
+
+Reproduzir aqui uma série abandonada retoma seu acompanhamento e envia `undropped` para a série depois do `start` do episódio. Um addon que declare ambos os eventos pode interpretar qualquer um deles como retomada do acompanhamento.
+
+### Avaliações [#ratings]
+
+Quando um usuário do Jellyfin atribui uma nota a um filme, série, temporada ou episódio, envia-se `rated`; remover a nota envia `unrated` aos addons que declaram esses eventos. Cada nota é independente: a de uma série não substitui as das temporadas, nem o contrário. `rating` vai de 0 a 10 e mantém as casas decimais indicadas pelo usuário, então arredonde para a escala que seu tracker utiliza. As opções de gostei e não gostei não são notas numéricas e nunca são enviadas.
+
+```http
+POST {addonBase}/watch_state/push/series/tt0903747:3:7.json
+```
+
+```json
+{
+  "id": "r|e|tt0903747:3:7|rated|1757441718000",
+  "event": "rated",
+  "scope": "episode",
+  "at": 1757441718,
+  "metaId": "tt0903747",
+  "videoId": "tt0903747:3:7",
+  "season": 3,
+  "episode": 7,
+  "rating": 8.5,
+  "ids": { "imdb": "tt0903747", "tmdb": "1396", "tvdb": "81189" }
+}
+```
+
+`scope` é `movie`, `series`, `season` ou `episode`. Ignore aqueles que seu tracker não consegue avaliar. Um episódio é identificado como em seus eventos de reprodução, com o ID do vídeo no caminho; qualquer outro conteúdo possui ali o ID do meta e nenhum `videoId`, e uma temporada carrega seu `season`. `unrated` não carrega `rating`. Uma nota mais recente do mesmo título substitui uma ainda pendente de entrega.
+
+Uma série mantida sob um ID que abrange diversas entradas de anime, como um ID do IMDb, é enviada sem IDs de anime no nível da série, pois eles identificariam somente uma das entradas. Suas temporadas e episódios carregam os IDs da própria entrada.
+
+## Pull [#pull]
+
+```http
+GET {addonBase}/watch_state/pull.json?since=a1b2c3d4e5f6
+```
+
+```json
+{
+  "version": "9f2c7b1e4a0d3856",
+  "items": [
+    {
+      "type": "series",
+      "metaId": "tt0903747",
+      "videoId": "tt0903747:3:11",
+      "season": 3,
+      "episode": 11,
+      "progressPercent": 28.8,
+      "positionMs": 812160,
+      "durationMs": 2820000,
+      "played": false,
+      "at": 1788974000
+    }
+  ],
+  "watched": {
+    "movies": ["tt0111161"],
+    "episodes": ["tt0903747:3:09", "tt0903747:3:10"],
+    "counts": { "tt0903747": { "watched": 37, "total": 62 } },
+    "nextUp": [
+      { "type": "series", "metaId": "tt0903747", "videoId": "tt0903747:3:12", "season": 3, "episode": 12, "at": 1788974000, "airsAt": 1789000000 }
+    ],
+    "dropped": ["tt0460681", "tmdb:1622", "tvdb:78901"]
+  },
+  "watchlist": [
+    { "type": "movie", "metaId": "tt0111161", "at": 1788900000 },
+    { "type": "series", "metaId": "kitsu:42323", "at": 1788800000 }
+  ],
+  "ratings": [
+    { "type": "movie", "metaId": "tt0111161", "rating": 9, "at": 1788700000 },
+    { "type": "series", "metaId": "tt0903747", "season": 2, "rating": 9, "at": 1788650000 },
+    { "type": "series", "metaId": "tt0903747", "videoId": "tt0903747:3:7", "rating": 8.5, "at": 1788600000 }
+  ]
+}
+```
+
+`items` representa o que está **em andamento**; `watched` é a **biblioteca de conteúdo assistido**. São separados porque os custos são muito diferentes: a lista de reproduções pausadas é uma chamada pequena, enquanto a biblioteca de conteúdo assistido geralmente exige várias chamadas.
+
+| Campo | Significado |
+| --- | --- |
+| `items[]` | Uma linha por vídeo com uma posição, uma marcação de assistido ou ambos. Limitado, do mais recente para o mais antigo. |
+| `watched.movies` | IDs base dos filmes concluídos. |
+| `watched.episodes` | IDs dos vídeos dos episódios concluídos. |
+| `watched.counts` | Quantidade assistida e total por série, indexados por todos os IDs aos quais a série responde. Informativo: envie `0` para um total desconhecido. |
+| `watched.nextUp` | Seu próximo episódio por série. O AIOStreams lê o `type` e o `at` da série e calcula o próximo episódio por conta própria. Veja [Horários de exibição](#air-times). |
+| `watched.dropped` | Séries abandonadas pelo usuário, indexadas por todos os IDs aos quais cada série responde. Veja [Séries abandonadas](#dropped-shows). |
+| `watchlist[]` | A lista de acompanhamento do usuário: `type` (seu tipo de meta), `kind` quando necessário, `metaId` e quando foi adicionado, como `at`. Veja [Lista de acompanhamento](#watchlist). |
+| `ratings[]` | As notas do usuário de 0 a 10, com `type`, `kind` quando necessário, `metaId`, o `season` de uma temporada ou o `videoId` de um episódio, e `at`. Veja [Títulos avaliados](#rated-titles). |
+
+**Retorne IDs no espaço publicado pelos seus próprios metas.** Se seu meta de série é indexado por `kitsu:49002` com vídeos `kitsu:49002:11`, retorne esses IDs, independentemente do espaço em que o tracker respondeu. Por isso, o lado que lê os dados não precisa de mapeamento de IDs.
+
+**Envie `positionMs` ou `progressPercent`, ou ambos.** `durationMs` é opcional: trackers armazenam uma porcentagem e o leitor determina a duração de qualquer forma.
+
+**`season: null` significa numeração absoluta.** Não é o mesmo que `season: 1`, e o leitor não deve converter um em outro.
+
+<Callout type="info">
+  Um tracker normalmente mantém um ponto de retomada apenas enquanto algo está pausado ou parado, e retomar a reprodução o limpa. Um `items` vazio durante uma reprodução ativa em outro lugar está correto.
+</Callout>
+
+### Lista de acompanhamento [#watchlist]
+
+`watchlist` torna-se a lista de favoritos do usuário do Jellyfin. Assim como `watched`, é a lista **completa**; portanto, um título que você deixar de listar será desfavoritado, e omitir `watchlist` não altera nada. Retorne `metaId` no espaço publicado pelos seus metas, como em todas as outras partes da resposta.
+
+Um favorito alterado em um cliente Jellyfin não é sobrescrito por um pull durante a janela de eco, de modo que um `watchlisted` ou `unwatchlisted` ainda a caminho do seu addon não desfaz a alteração. Um título adicionado à lista de acompanhamento de outro addon continua pertencendo a esse outro addon.
+
+`watchlist` não é condicionado por `version`. Caso seu `version` mude sempre que a lista de acompanhamento mudar, você pode omitir `watchlist` quando `since` corresponder, exatamente como para `watched`.
+
+`kind` é `movie` ou `series`. Envie-o quando seu `type` não indicar qual deles, como um tipo `anime` usado tanto para filmes quanto para séries. Sem ele, todo `type` que não seja `movie` é interpretado como série.
+
+### Títulos avaliados [#rated-titles]
+
+`ratings` torna-se a lista de notas do usuário do Jellyfin. Assim como a lista de acompanhamento, é a lista **completa**; portanto, um título que você deixar de listar perderá sua nota, e omitir `ratings` não altera nada. Uma entrada cujo `videoId` difere do seu `metaId` avalia aquele episódio, e uma entrada com `season` e sem um `videoId` desse tipo avalia aquela temporada. Converta as notas do seu tracker para a escala de 0 a 10; entradas fora desse intervalo são ignoradas.
+
+Uma nota definida em um cliente Jellyfin não é sobrescrita por um pull durante a janela de eco, e um título avaliado por outro addon mantém a nota daquele outro addon. Assim como `watchlist`, `ratings` não é condicionado por `version`, e uma entrada para um título interpreta `kind` do mesmo modo que uma entrada da lista de acompanhamento.
+
+### Séries abandonadas [#dropped-shows]
+
+`watched.dropped` oculta uma série de Próximos episódios e Em breve até que algo dela volte a ser reproduzido, aqui ou no seu tracker. Assim como `watched`, é a lista **completa**; por isso, uma série que você deixar de listar será desmarcada como abandonada, e omitir `dropped` não altera nada. Se você não conseguiu ler as séries abandonadas pelo usuário, omita o campo: uma lista vazia após uma falha de leitura desmarca todas.
+
+Ele é transportado dentro de `watched`, portanto segue o [controle por versão](#the-version-gate): seu `version` deve mudar quando um abandono mudar. Liste todos os IDs aos quais a série responde, como em `counts`, pois os IDs são comparados conforme fornecidos. Uma marcação ou desmarcação de abandono realizada em um cliente Jellyfin não é sobrescrita por um pull durante a janela de eco, e uma série abandonada por outro addon continua pertencendo àquele addon.
+
+### Horários de exibição [#air-times]
+
+`airsAt` em uma entrada de `watched.nextUp` representa quando seu tracker informa que aquele episódio vai ao ar, em segundos como `at`. O episódio então vai ao ar no horário mais tardio entre este e `released` do seu meta: Próximos episódios aguarda o horário real em vez de uma data sem horário, e Em breve pode listar um episódio cuja data ainda não existe no meta, como o primeiro de uma temporada recém-anunciada. Omita o campo quando seu tracker não fornecer um horário.
+
+Ele é transportado dentro de `watched`, portanto segue o [controle por versão](#the-version-gate): seu `version` deve mudar quando um horário de exibição mudar.
+
+### Controle por `version` [#the-version-gate]
+
+`version` é um token opaco que descreve sua parte `watched`, e o AIOStreams envia de volta o último token que recebeu como `?since=`.
+
+- **`since` corresponde ao `version` atual**: omita `watched` e retorne somente `version` e `items`. Isso permite evitar a leitura mais custosa.
+- **`since` difere ou está ausente**: retorne `watched` como o **conjunto atual completo**. Ele substitui o que foi importado anteriormente, única forma de um título removido no tracker desaparecer.
+
+Derive `version` do sinal de mudança da fonte original, como um resumo das últimas atividades. Nunca o derive de uma credencial ou de algo que mude a cada chamada, pois o controle nunca funcionaria. `items` nunca é condicionado: é pequeno, muda constantemente e a maioria dos trackers não publica um sinal de mudança para ele.
+
+<Callout type="warn">
+  **Omitir `watched` significa "sem informação"; enviá-lo vazio significa "nada jamais foi assistido".** Retornar um `watched` vazio após uma falha de leitura da fonte original exclui tudo que foi importado do seu addon. Se não conseguiu ler sua fonte, omita o bloco.
+</Callout>
+
+### Mais de um provedor [#more-than-one-provider]
+
+`version` descreve seu bloco `watched` completo. Se você lê vários serviços, combine os sinais de mudança de todos no token, ou o leitor nunca consultará novamente quando mudar um serviço diferente daquele acompanhado. Disponibilizar dados de **um provedor por vez**, escolhido pelo usuário, é mais seguro: dois trackers raramente concordam, e uma união pode deixar um título como não assistido na biblioteca enquanto ele aparece parcialmente reproduzido em Continuar assistindo. Inclua o provedor escolhido em `version` para que trocá-lo invalide a resposta anterior.
+
+<Callout type="warn">
+  Se você combina provedores, uma resposta parcial é destrutiva: uma união sem uma fonte, porque houve erro ou limitação de requisições, exclui todos os títulos que somente aquela fonte conhecia. Omita `watched` a menos que possa disponibilizá-los todos.
+</Callout>
+
+## Espectadores [#viewers]
+
+Uma configuração normalmente pertence a uma pessoa; portanto um addon instalado uma vez sincroniza um único histórico. Com `"viewers": true` em `watchState`, o AIOStreams identifica o usuário em todo push e pull, e uma instalação pode atender todos os usuários da configuração:
+
+```http
+POST {addonBase}/watch_state/push/series/tt0903747:3:7.json?viewer=sam
+GET {addonBase}/watch_state/pull.json?viewer=sam&since=9f2c7b1e4a0d3856
+```
+
+- `viewer` é o ID de um usuário com histórico próprio. É criado uma única vez a partir do nome do usuário (em minúsculas, cada sequência de outros caracteres convertida em `-`, sem `-` nas extremidades, limitado a 28 caracteres) e nunca muda, mesmo quando o usuário é renomeado. Um segundo usuário cujo nome gere o mesmo ID recebe um sufixo, como `sam-2`.
+- A ausência de `viewer` indica o proprietário da configuração e qualquer perfil que compartilhe o histórico dele.
+- Mantenha tudo separado por espectador: a eliminação de duplicatas por `id` e o `version` do pull.
+- Responda `404` para um espectador desconhecido. O evento é descartado, sem nova tentativa, e somente o pull daquele usuário falha.
+
+`viewer` está apenas na query string, nunca no corpo. Declare `viewers` somente quando sua configuração puder distinguir os usuários: um addon sem esse campo é escolhido para um usuário por vez.
+
+## Como habilitar [#enabling-it]
+
+Ambas as partes vêm ativadas por padrão e são independentes. O operador de uma instância pode desativar a parte push com `WATCH_STATE_REPORT_ENABLED=false` e a parte pull com `WATCH_STATE_PULL_ENABLED=false`.
+
+## Versão 1 [#version-1]
+
+A nomenclatura da versão 1 continua funcionando, de modo que um addon escrito para ela funciona sem alterações:
+
+| Versão 1 | Versão 2 |
+| --- | --- |
+| recurso `playback`, chave raiz `playback` | recurso `watch_state`, chave raiz `watchState` |
+| `events` na raiz do bloco | `push.events` |
+| sem parte pull | `pull` |
+| `POST {addonBase}/playback/{type}/{id}.json` | `POST {addonBase}/watch_state/push/{type}/{id}.json` |

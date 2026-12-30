@@ -1,0 +1,57 @@
+---
+title: Streams
+description: Campos extras de stream que o AIOStreams lê e o que cada um preenche.
+---
+
+Esses campos ficam em `behaviorHints` do stream, ao lado dos do Stremio. Sem eles, o AIOStreams deduz os valores a partir do nome e da descrição do stream quando possível; envie-os sempre que seu addon os conhecer.
+
+| Campo | Formato | Usado para |
+| --- | --- | --- |
+| `service` | string, um [ID de serviço](#service-ids) | O serviço de debrid ou Usenet pelo qual o stream é reproduzido |
+| `cached` | booleano, enviado com `service` | Se o arquivo está pronto para reprodução naquele serviço |
+| `seeders` | número | Os seeders do torrent |
+| `indexer` | string | O indexador ou tracker de origem do release |
+| `publishDate` | data ISO 8601 | A idade do release |
+| `duration` | número, em segundos | A duração e a taxa de bits calculada a partir dela e do tamanho |
+| `folderName` | string, o torrent ou pasta que contém o arquivo | Analisado junto ao nome do arquivo: as temporadas indicam um pacote de temporada e preenchem os dados ausentes no arquivo |
+| `folderSize` | número, em bytes | O tamanho do torrent ou pasta; um arquivo muito menor que a pasta indica um pacote de temporada |
+
+Filtros de palavras-chave e expressões regulares verificam tanto `folderName` quanto o nome do arquivo.
+
+Os campos padrão `filename` e `videoSize` funcionam da mesma forma: o AIOStreams os usa antes de qualquer informação na descrição.
+
+Em um stream `url` de um torrent, envie também `infoHash` e `fileIdx`. O Stremio ainda reproduz a `url`, e o AIOStreams os usa para identificar o mesmo arquivo vindo de outros addons.
+
+Legendas anexadas a um stream aceitam os campos da página de [Legendas](/reference/addon-protocol/subtitles).
+
+## IDs de serviço [#service-ids]
+
+`realdebrid`, `alldebrid`, `premiumize`, `debridlink`, `torbox`, `easydebrid`, `debrider`,
+`offcloud`, `pikpak`, `putio`, `seedr`, `torrin`, `easynews`, `nzbdav`, `altmount`,
+`nntp`, `stremthru_newz`, `aiostreams`, `qbittorrent`
+
+## Exemplo [#example]
+
+```json
+{
+  "name": "MyAddon\n1080p",
+  "description": "Show S01E05 • 1.2 GB • 20:28",
+  "url": "https://…/Show.S01E05.1080p.WEB-DL.x264-GROUP.mkv",
+  "infoHash": "0123456789abcdef0123456789abcdef01234567",
+  "fileIdx": 4,
+  "behaviorHints": {
+    "filename": "Show.S01E05.1080p.WEB-DL.x264-GROUP.mkv",
+    "videoSize": 1288490189,
+    "service": "realdebrid",
+    "cached": true,
+    "seeders": 52,
+    "indexer": "Nyaa",
+    "publishDate": "2026-09-30T18:00:00Z",
+    "duration": 1228,
+    "folderName": "Show.S01.1080p.WEB-DL.x264-GROUP",
+    "folderSize": 13421772800
+  }
+}
+```
+
+Esse é o episódio 5 de um pacote da temporada 1, em cache no Real-Debrid, com duração de 20 minutos e 28 segundos, a cerca de 8,4 Mbps.
