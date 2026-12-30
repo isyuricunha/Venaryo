@@ -2,6 +2,7 @@ import { getDb } from '../db.js';
 import { join, sql } from '../sql.js';
 import type { WatchKind } from './watch-state.js';
 import type { WatchScope } from '../../watch-state/types.js';
+import { sessionKeyFor } from '../../watch-state/session-key.js';
 
 /** The version a client plays and its picked tracks. */
 export interface PlayingTracks {
@@ -181,22 +182,60 @@ export class WatchSessionRepository {
     identities: WatchDeviceIdentity[]
   ): Promise<WatchSessionRow[]> {
     if (!identities.length) return [];
+    const db = getDb();
+    const keys = new Set(
+      identities.map((d) => sessionKeyFor(d, d.userProfile))
+    );
+    const profileAndClient = (d: WatchDeviceIdentity) =>
+      sql`client = ${d.name} AND COALESCE(user_persona, persona) = ${d.userProfile}`;
+    const folded =
+      db.dialect === 'sqlite'
+        ? sql`LOWER(device_id)`
+        : sql`LOWER(device_id COLLATE "C")`;
     const condition = join(
       identities.map(
         (d) => sql`(
-      client = ${d.name} AND LOWER(device_id) = ${d.deviceId.toLowerCase()}
-      AND COALESCE(user_persona, persona) = ${d.userProfile}
-    )`
+          ${profileAndClient(d)} AND
+          (${folded} = ${d.deviceId.toLowerCase()} OR device_id = ${d.deviceId})
+        )`
       ),
       ' OR '
     );
-    const rows = await getDb().query<DbRow>(sql`SELECT * FROM watch_sessions
+    // SQL LOWER is not the JS Unicode case conversion (SQLite is ASCII-only).
+    // The canonical key is exact and independent of database collation. Limit
+    // fallback scanning to recently reported, non-ASCII legacy candidates in
+    // the same account, history, signed-in profile and client. Include them
+    // even for an ASCII search (e.g. U+212A lowercases to ASCII "k").
+    const unicode =
+      db.dialect === 'sqlite'
+        ? sql`LENGTH(CAST(device_id AS BLOB)) > LENGTH(device_id)`
+        : sql`OCTET_LENGTH(device_id) > LENGTH(device_id)`;
+    const legacyCandidates = join(
+      identities.map((d) => sql`(${profileAndClient(d)})`),
+      ' OR '
+    );
+    const rows = await db.query<DbRow>(sql`
+      SELECT * FROM watch_sessions
       WHERE uuid = ${scope.uuid} AND persona = ${scope.profile}
-        AND (${condition})
-      ORDER BY last_checkin_at DESC, session_key`);
-    return rows
-      .map(toRow)
-      .filter((row) => identities.some((d) => watchDeviceMatches(row, d)));
+        AND (session_key IN (${join([...keys].map((key) => sql`${key}`))}) OR (${condition}))
+      UNION ALL
+      SELECT * FROM (
+        SELECT * FROM watch_sessions
+        WHERE uuid = ${scope.uuid} AND persona = ${scope.profile}
+          AND (${legacyCandidates}) AND ${unicode}
+        ORDER BY last_checkin_at DESC, session_key
+        LIMIT ${Math.max(200, identities.length * 4)}
+      ) AS unicode_candidates`);
+    return [
+      ...new Map(rows.map((row) => [row.session_key, toRow(row)])).values(),
+    ]
+      .filter((row) => identities.some((d) => watchDeviceMatches(row, d)))
+      .sort(
+        (a, b) =>
+          b.lastCheckinAt - a.lastCheckinAt ||
+          Number(keys.has(b.sessionKey)) - Number(keys.has(a.sessionKey)) ||
+          a.sessionKey.localeCompare(b.sessionKey)
+      );
   }
 
   /**
@@ -267,6 +306,7 @@ export class WatchSessionRepository {
           AND session_key = ${row.sessionKey} AND ended_at IS NULL
           AND COALESCE(user_persona, persona) = ${row.userProfile ?? row.profile}
           AND client = ${row.client} AND device_id = ${row.deviceId}
+          AND last_checkin_at = ${row.lastCheckinAt}
           AND last_checkin_at <= ${latestAt}`);
     return result.rowCount === 1;
   }
@@ -431,6 +471,34 @@ export class WatchSessionRepository {
            LIMIT ${limit}`
     );
     return rows.map(toRow);
+  }
+
+  /** Claim the exact idle snapshot before emitting history or scrobble events.
+   * A check-in, re-key/adoption, normal stop or new playback invalidates it.
+   * Keep the actual check-in timestamp for ordering with other device rows.
+   */
+  static async claimIdle(row: WatchSessionRow, at: number): Promise<boolean> {
+    const result = await getDb().exec(sql`UPDATE watch_sessions
+      SET ended_at = ${at}
+      WHERE uuid = ${row.uuid} AND persona = ${row.profile}
+        AND session_key = ${row.sessionKey} AND ended_at IS NULL
+        AND last_checkin_at = ${row.lastCheckinAt}
+        AND started_at = ${row.startedAt} AND item_key = ${row.itemKey}`);
+    return result.rowCount === 1;
+  }
+
+  /** Retry a failed history write, without reviving any changed playback. */
+  static async releaseIdleClaim(
+    row: WatchSessionRow,
+    at: number
+  ): Promise<boolean> {
+    const result = await getDb()
+      .exec(sql`UPDATE watch_sessions SET ended_at = NULL
+      WHERE uuid = ${row.uuid} AND persona = ${row.profile}
+        AND session_key = ${row.sessionKey} AND ended_at = ${at}
+        AND last_checkin_at = ${row.lastCheckinAt}
+        AND started_at = ${row.startedAt} AND item_key = ${row.itemKey}`);
+    return result.rowCount === 1;
   }
 
   /** Closed sessions are kept only long enough to absorb a late duplicate stop. */

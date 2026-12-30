@@ -1,9 +1,7 @@
-import { createHash } from 'node:crypto';
 import { config as appConfig } from '../config/index.js';
 import { createLogger } from '../logging/logger.js';
 import {
   WatchSessionRepository,
-  watchDeviceMatches,
   type PlayingTracks,
   type WatchSessionRow,
   type WatchDeviceIdentity,
@@ -23,28 +21,7 @@ const SWEEP_BATCH = 200;
 /** Long enough to absorb a stop that arrives after the sweep closed the row. */
 const CLOSED_RETENTION_MS = 6 * 3600_000;
 
-/** Framed device identity, including persona when watch history is shared.
- * Device IDs are case-insensitive, matching the Jellyfin remote-session ID.
- */
-export function sessionKeyFor(
-  client: {
-    name?: string;
-    deviceId?: string;
-  },
-  profile = ''
-): string {
-  return createHash('sha256')
-    .update(
-      JSON.stringify([
-        'watch-session-v2',
-        client.name ?? '',
-        client.deviceId?.toLowerCase() ?? '',
-        profile,
-      ])
-    )
-    .digest('hex')
-    .slice(0, 24);
-}
+export { sessionKeyFor } from './session-key.js';
 
 export interface SessionContext {
   scope: WatchScope;
@@ -187,39 +164,52 @@ export async function sweepIdleWatchSessions(): Promise<{
   for (const session of rows) {
     const at = Date.now();
     const scope = scopeOf(session);
+    let claimed = false;
+    let recorded = false;
     try {
-      if (session.client && session.deviceId) {
-        const key = sessionKeyFor(
-          { name: session.client, deviceId: session.deviceId },
-          session.userProfile ?? session.profile
-        );
-        if (session.sessionKey !== key) {
-          const replacement = await WatchSessionRepository.get(scope, key);
-          if (
-            replacement &&
-            watchDeviceMatches(replacement, {
+      const identity =
+        session.client && session.deviceId
+          ? {
               name: session.client,
               deviceId: session.deviceId,
               userProfile: session.userProfile ?? session.profile,
-            }) &&
-            replacement.lastCheckinAt >= session.lastCheckinAt
-          ) {
-            if (
-              await WatchSessionRepository.retireSuperseded(
-                scope,
-                session,
-                replacement.lastCheckinAt
-              )
+            }
+          : null;
+      const latest = () =>
+        identity
+          ? WatchSessionRepository.listForDevices(scope, [identity]).then(
+              (r) => r[0]
             )
-              closed++;
-            continue;
-          }
-        }
+          : Promise.resolve(undefined);
+      const superseded = (replacement: WatchSessionRow | undefined) =>
+        !!replacement &&
+        (replacement.lastCheckinAt > session.lastCheckinAt ||
+          (replacement.lastCheckinAt === session.lastCheckinAt &&
+            replacement.sessionKey !== session.sessionKey));
+      const replacement = await latest();
+      if (superseded(replacement)) {
+        // Canonical or legacy can be the newest during a rolling upgrade.
+        // Do not close a row that checked in while we read the replacement.
+        if (
+          replacement &&
+          replacement.sessionKey !== session.sessionKey &&
+          (await WatchSessionRepository.retireSuperseded(
+            scope,
+            session,
+            replacement.lastCheckinAt
+          ))
+        )
+          closed++;
+        continue;
       }
-      if (session.live) {
-        // A channel's stop keeps no history, so neither does its going quiet.
-        await WatchSessionRepository.close(scope, session.sessionKey, at);
-        closed++;
+      // Two replicas can select the same idle snapshot; only the successful
+      // claimant may record its stop. A concurrent adoption invalidates the
+      // legacy key and a progress update invalidates the old check-in.
+      if (!(await WatchSessionRepository.claimIdle(session, at))) continue;
+      claimed = true;
+      closed++;
+      if (session.live || superseded(await latest())) {
+        recorded = true;
         continue;
       }
       const ref: ContentRef = {
@@ -232,14 +222,21 @@ export async function sweepIdleWatchSessions(): Promise<{
       };
       const row = await getWatchStateProvider().record(scope, {
         type: 'stop',
+        at: session.lastCheckinAt,
         identity: await watchIdentityFor(ref),
         positionMs: session.positionMs,
         durationMs: session.durationMs || undefined,
       });
-      await WatchSessionRepository.close(scope, session.sessionKey, at);
-      closed++;
-
-      if (!appConfig.watchState.reportEnabled) continue;
+      recorded = true;
+      // A later play may have started while the claimed stop was persisted.
+      // The timestamp-guarded provider preserves its progress; do not scrobble
+      // an obsolete stop over a newer playback either.
+      if (
+        row?.lastPlayedAt !== session.lastCheckinAt ||
+        superseded(await latest()) ||
+        !appConfig.watchState.reportEnabled
+      )
+        continue;
       const sinks = await PlaybackHandoffRepository.listSinks(scope);
       if (!sinks.length) continue;
       await dispatchPlayback(scope, sinks.map(sinkFromRow), {
@@ -250,7 +247,7 @@ export async function sweepIdleWatchSessions(): Promise<{
         itemKey: session.itemKey,
         season: session.season,
         episode: session.episode,
-        at,
+        at: session.lastCheckinAt,
         positionMs: session.positionMs,
         durationMs: session.durationMs || undefined,
         played: playedThrough(
@@ -261,6 +258,26 @@ export async function sweepIdleWatchSessions(): Promise<{
       });
       reported++;
     } catch (error) {
+      if (claimed && !recorded) {
+        // A failed history write can be retried by the next sweep. Only this
+        // exact claim is released, never a changed or restarted playback.
+        const reopened = await WatchSessionRepository.releaseIdleClaim(
+          session,
+          at
+        ).catch((releaseError) => {
+          logger.warn(
+            {
+              err:
+                releaseError instanceof Error
+                  ? releaseError.message
+                  : String(releaseError),
+            },
+            'failed to release an idle playback claim'
+          );
+          return false;
+        });
+        if (reopened) closed--;
+      }
       logger.warn(
         {
           uuid: session.uuid,

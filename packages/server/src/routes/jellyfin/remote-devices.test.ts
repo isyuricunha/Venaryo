@@ -56,7 +56,7 @@ it('discovers and controls only authorized account devices, with login-bound soc
         method: body === undefined ? 'GET' : 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `MediaBrowser Client="${login.client ?? 'Fixture'}", Device="${login.device}", DeviceId="${login.device}", Version="1.0", Token="${login.token}"`,
+          Authorization: `MediaBrowser Client="${login.client ?? 'Fixture'}", Device="${encodeURIComponent(login.device)}", DeviceId="${encodeURIComponent(login.device)}", Version="1.0", Token="${login.token}"`,
         },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
@@ -502,6 +502,210 @@ it('discovers and controls only authorized account devices, with login-bound soc
     );
     expect(afterSweep).toHaveLength(1);
     expect(afterSweep[0]!.PlayState?.PositionTicks).toBe(350000000);
+
+    // SQLite LOWER handles only ASCII. Even when the registered client's
+    // casing differs, exact canonical keys and legacy adoption must both
+    // preserve the position and never include another signed-in profile.
+    const unicodeDevice = await signIn(
+      f.uuid + '/Viewer',
+      f.password + '/' + f.current,
+      'é',
+      'Unicode'
+    );
+    const unicodeWs = await connect(unicodeDevice);
+    await register(unicodeDevice);
+    await seed('É', 31000, false, 'Unicode');
+    expect(
+      await fixtureCommand({
+        type: 'seed-remote-watch',
+        profile: 'sibling',
+        deviceId: 'É',
+        positionMs: 91000,
+        legacy: true,
+        client: 'Unicode',
+      })
+    ).toBe('remote-watch-seeded');
+    const unicode = (await list(viewer)).filter(
+      (r) => r.DeviceId.toLowerCase() === 'é'
+    );
+    expect(unicode).toHaveLength(1);
+    expect(unicode[0]!.PlayState?.PositionTicks).toBe(310000000);
+    expect((await play(viewer, unicode[0]!.Id)).status).toBe(204);
+    await expect
+      .poll(() => unicodeWs.plays(), { timeout: 3000 })
+      .toHaveLength(1);
+    expect(
+      (await list(sibling, '?ActiveWithinSeconds=960')).find(
+        (r) => r.DeviceId === 'É'
+      )?.PlayState?.PositionTicks
+    ).toBe(910000000);
+    const unicodeLegacy = await signIn(
+      f.uuid + '/Viewer',
+      f.password + '/' + f.current,
+      'é',
+      'UnicodeLegacy'
+    );
+    const legacyUnicodeWs = await connect(unicodeLegacy);
+    await register(unicodeLegacy);
+    await seed('É', 41000, true, 'UnicodeLegacy');
+    expect(
+      (await list(viewer)).find(
+        (r) => r.DeviceId.toLowerCase() === 'é' && r.Id !== unicode[0]!.Id
+      )?.PlayState?.PositionTicks
+    ).toBe(410000000);
+    expect(
+      await fixtureCommand({
+        type: 'advance-remote-watch',
+        profile: 'viewer',
+        client: 'UnicodeLegacy',
+        deviceId: 'é',
+        positionMs: 42000,
+      })
+    ).toMatchObject({ previous: 41000 });
+    const unicodeAfter = (await list(viewer)).find(
+      (r) => r.DeviceId.toLowerCase() === 'é' && r.Id !== unicode[0]!.Id
+    )!;
+    expect(unicodeAfter.PlayState?.PositionTicks).toBe(420000000);
+    expect((await play(viewer, unicodeAfter.Id)).status).toBe(204);
+    await expect
+      .poll(() => legacyUnicodeWs.plays(), { timeout: 3000 })
+      .toHaveLength(1);
+    expect(unicodeWs.plays()).toHaveLength(1);
+
+    // Canonical idle + newer legacy: an old server in a rolling upgrade
+    // must not cause a stale history stop or hide the newest active state.
+    expect(
+      await fixtureCommand({
+        type: 'seed-remote-watch',
+        profile: 'viewer',
+        deviceId: 'rolling',
+        positionMs: 11000,
+        ageMs: 3600000,
+        baseId: 'tt9901001',
+      })
+    ).toBe('remote-watch-seeded');
+    await seed('ROLLING', 47000, true);
+    expect(await fixtureCommand({ type: 'sweep-remote-watch' })).toMatchObject({
+      closed: 1,
+      reported: 0,
+      stopCalls: 0,
+    });
+    expect(
+      (await list(viewer, '?ActiveWithinSeconds=960')).find(
+        (r) => r.DeviceId.toLowerCase() === 'rolling'
+      )?.PlayState?.PositionTicks
+    ).toBe(470000000);
+
+    // A check-in or legacy adoption arriving between selection and claim
+    // invalidates the old snapshot. No history effects may run.
+    for (const race of ['checkin', 'adopt']) {
+      const deviceId = 'race-' + race;
+      expect(
+        await fixtureCommand({
+          type: 'seed-remote-watch',
+          profile: 'viewer',
+          deviceId,
+          positionMs: 16000,
+          legacy: race === 'adopt',
+          ageMs: 3600000,
+        })
+      ).toBe('remote-watch-seeded');
+      expect(
+        await fixtureCommand({
+          type: 'sweep-remote-watch',
+          race,
+          deviceId,
+          positionMs: 49000,
+        })
+      ).toMatchObject({ closed: 0, reported: 0, stopCalls: 0 });
+      expect(
+        (await list(viewer, '?ActiveWithinSeconds=960')).find(
+          (r) => r.DeviceId === deviceId
+        )?.PlayState?.PositionTicks
+      ).toBe(490000000);
+    }
+
+    // A failed history write releases precisely the unsuccessful claim.
+    // The next sweep retries and records the actual last reported position.
+    expect(
+      await fixtureCommand({
+        type: 'seed-remote-watch',
+        profile: 'viewer',
+        deviceId: 'retry-history',
+        positionMs: 21000,
+        ageMs: 3600000,
+        baseId: 'tt9901002',
+      })
+    ).toBe('remote-watch-seeded');
+    expect(
+      await fixtureCommand({ type: 'sweep-remote-watch', failRecord: true })
+    ).toMatchObject({ closed: 0, stopCalls: 1 });
+    const failed = (await fixtureCommand({ type: 'inspect-remote-watch' })) as {
+      rows: typeof snapshot.rows;
+    };
+    expect(
+      failed.rows.find((r) => r.deviceId === 'retry-history')?.endedAt
+    ).toBeNull();
+    expect(await fixtureCommand({ type: 'sweep-remote-watch' })).toMatchObject({
+      closed: 1,
+      stopCalls: 1,
+    });
+    expect(
+      await fixtureCommand({
+        type: 'inspect-remote-history',
+        baseId: 'tt9901002',
+      })
+    ).toMatchObject({ positionMs: 21000 });
+
+    // A newer pending tick on the same history, after the old device is
+    // claimed, must survive the timed stop and reach durable storage.
+    expect(
+      await fixtureCommand({
+        type: 'seed-remote-watch',
+        profile: 'viewer',
+        deviceId: 'pending-progress',
+        positionMs: 17000,
+        ageMs: 3600000,
+        baseId: 'tt9901003',
+      })
+    ).toBe('remote-watch-seeded');
+    expect(
+      await fixtureCommand({
+        type: 'sweep-remote-watch',
+        newerPending: 83000,
+      })
+    ).toMatchObject({ closed: 1, stopCalls: 1, reported: 0 });
+    expect(
+      await fixtureCommand({
+        type: 'inspect-remote-history',
+        baseId: 'tt9901003',
+      })
+    ).toMatchObject({ positionMs: 83000 });
+
+    // A newer write on another replica between the timed stop's read and
+    // its upsert cannot be overwritten by the claimed idle snapshot.
+    expect(
+      await fixtureCommand({
+        type: 'seed-remote-watch',
+        profile: 'viewer',
+        deviceId: 'persisted-progress',
+        positionMs: 18000,
+        ageMs: 3600000,
+        baseId: 'tt9901004',
+      })
+    ).toBe('remote-watch-seeded');
+    expect(
+      await fixtureCommand({
+        type: 'sweep-remote-watch',
+        newerPersisted: 84000,
+      })
+    ).toMatchObject({ closed: 1, stopCalls: 1, reported: 0 });
+    expect(
+      await fixtureCommand({
+        type: 'inspect-remote-history',
+        baseId: 'tt9901004',
+      })
+    ).toMatchObject({ positionMs: 84000 });
 
     // The former name|DeviceId key also aliased distinct delimiters. A
     // progress report must not adopt another device's legacy row, and framed

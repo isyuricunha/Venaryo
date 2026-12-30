@@ -370,10 +370,10 @@ try {
                 .slice(0, 24)
             : sessionKeyFor(client, command.profile);
           await WatchSessionRepository.open({ uuid, profile: '' }, key, {
-            itemKey: 'm|tt9000998',
+            itemKey: 'm|' + (command.baseId ?? 'tt9000998'),
             kind: 'movie',
             mediaType: 'movie',
-            baseId: 'tt9000998',
+            baseId: command.baseId ?? 'tt9000998',
             positionMs: command.positionMs,
             durationMs: 120000,
             paused: false,
@@ -428,10 +428,97 @@ try {
         }
       }
       if (command?.type === 'sweep-remote-watch') {
-        const { sweepIdleWatchSessions } = await import('@aiostreams/core');
+        const {
+          sweepIdleWatchSessions,
+          WatchSessionRepository,
+          WatchStateRepository,
+          checkInWatchSession,
+          sessionKeyFor,
+          getWatchStateProvider,
+          flushWatchState,
+        } = await import('@aiostreams/core');
+        const provider = getWatchStateProvider();
+        const originalClaim = WatchSessionRepository.claimIdle;
+        const originalRecord = provider.record;
+        const originalUpsert = WatchStateRepository.upsert;
+        let stopCalls = 0;
+        if (command.newerPersisted) {
+          // Simulate another replica committing newer progress after
+          // stopPatch's read but before the timed stop's guarded write.
+          WatchStateRepository.upsert = async (scope, identity, patch, opts) => {
+            await originalUpsert.call(WatchStateRepository, scope, identity, {
+              ...patch,
+              positionMs: command.newerPersisted,
+              lastPlayedAt: Date.now(),
+            });
+            return originalUpsert.call(WatchStateRepository, scope, identity, patch, opts);
+          };
+        }
+        // Mutate the real SQLite row immediately before the compare-and-set.
+        // The sweep has already selected the snapshot and read duplicate keys.
+        if (command.race) {
+          WatchSessionRepository.claimIdle = async (snapshot, at) => {
+            if (snapshot.deviceId === command.deviceId) {
+              const scope = { uuid, profile: '' };
+              if (command.race === 'adopt') {
+                const client = { name: snapshot.client, deviceId: command.deviceId };
+                await checkInWatchSession({
+                  scope,
+                  user: snapshot.userProfile ?? snapshot.profile,
+                  client,
+                  sessionKey: sessionKeyFor(client, snapshot.userProfile ?? snapshot.profile),
+                }, { positionMs: command.positionMs });
+              } else {
+                await WatchSessionRepository.checkIn(
+                  scope, snapshot.sessionKey, Date.now(), {
+                    positionMs: command.positionMs,
+                  }
+                );
+              }
+            }
+            return originalClaim.call(WatchSessionRepository, snapshot, at);
+          };
+        }
+        provider.record = async function (scope, event) {
+          if (event.type === 'stop') {
+            stopCalls++;
+            if (command.failRecord) throw new Error('fixture failed history write');
+            if (command.newerPending) {
+              await originalRecord.call(this, scope, {
+                type: 'progress',
+                identity: event.identity,
+                at: Date.now(),
+                positionMs: command.newerPending,
+                durationMs: event.durationMs,
+              });
+            }
+          }
+          return originalRecord.call(this, scope, event);
+        };
+        try {
+          const result = await sweepIdleWatchSessions();
+          if (command.newerPending) await flushWatchState();
+          process.send?.({
+            type: 'remote-watch-swept',
+            ...result,
+            stopCalls,
+          });
+        } finally {
+          WatchSessionRepository.claimIdle = originalClaim;
+          WatchStateRepository.upsert = originalUpsert;
+          provider.record = originalRecord;
+        }
+      }
+      if (command?.type === 'inspect-remote-history') {
+        const { WatchStateRepository } = await import('@aiostreams/core');
+        const row = await WatchStateRepository.get(
+          { uuid, profile: '' },
+          'm|' + command.baseId
+        );
         process.send?.({
-          type: 'remote-watch-swept',
-          ...(await sweepIdleWatchSessions()),
+          type: 'remote-history',
+          positionMs: row?.positionMs ?? null,
+          lastPlayedAt: row?.lastPlayedAt ?? null,
         });
       }
       if (command?.type === 'inspect-remote-watch') {
@@ -446,6 +533,7 @@ try {
             positionMs: r.positionMs,
             endedAt: r.endedAt,
             key: r.sessionKey,
+            lastCheckinAt: r.lastCheckinAt,
           })),
         });
       }
