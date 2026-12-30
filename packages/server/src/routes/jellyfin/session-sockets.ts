@@ -7,6 +7,35 @@ export function clientKey(userId: string, deviceId: string): string {
   return `${userId}|${deviceId.toLowerCase()}`;
 }
 
+/**
+ * Remote commands target an authenticated login on a device, not just a
+ * caller-supplied DeviceId. OAuth handoffs can initially lack a device claim;
+ * legacy tokens without a tracked login use their own non-reversible digest.
+ */
+export function remoteClientKey(
+  userId: string,
+  deviceId: string,
+  token: string,
+  claim: { d?: string; s?: string }
+): string | undefined {
+  const device = deviceId.toLowerCase();
+  const signed = claim.d?.toLowerCase();
+  if (
+    !device ||
+    device === 'unknown' ||
+    device.length > 128 ||
+    (signed && signed !== 'unknown' && signed !== device)
+  )
+    return undefined;
+  const login = claim.s ?? createHash('sha256').update(token).digest('hex');
+  return (
+    'remote:' +
+    createHash('sha256')
+      .update(JSON.stringify([userId, device, login]))
+      .digest('hex')
+  );
+}
+
 /** The client's id in `/Sessions`, which commands to it name. */
 export function sessionIdOf(client: ClientInfo, userId: string): string {
   return createHash('md5')

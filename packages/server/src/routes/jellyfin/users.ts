@@ -752,7 +752,10 @@ export async function sessionFromRow(
     own?.remoteIp
   );
   const checkIn = new Date(row.lastCheckinAt).toISOString();
-  const playing = row.endedAt == null;
+  const playing =
+    row.endedAt == null &&
+    row.lastCheckinAt >=
+      Date.now() - appConfig.watchState.sessionIdleTimeout * 1000;
   const [item, streams] = playing
     ? await Promise.all([
         summaryItem(ctx, row),
@@ -832,7 +835,11 @@ async function deviceSessions(
     found.map(async ({ device, user, at }) => {
       const row = rows.get(at);
       return withRemote(
-        row && row.endedAt == null
+        row &&
+          row.endedAt == null &&
+          (row.userProfile ?? row.profile) === user.id &&
+          row.lastCheckinAt >=
+            Date.now() - appConfig.watchState.sessionIdleTimeout * 1000
           ? await sessionFromRow(ctx, row, user, null, { streams: true })
           : sessionInfo(ctx.uuid, ctx.userData, user, device.client, undefined),
         device
@@ -845,6 +852,7 @@ const sameDevice = (
   session: ReturnType<typeof sessionInfo>,
   device: RemoteDevice
 ) =>
+  session.UserId === device.userId &&
   session.Client === device.client.name &&
   session.DeviceId.toLowerCase() === device.client.deviceId.toLowerCase();
 
@@ -877,12 +885,14 @@ const send = (res: Response, body: unknown) =>
   res.type('json').end(JSON.stringify(body));
 
 /*
- * A non-administrator sees only their own sessions, so a user token gets the
- * clients of its history. An API key is the administrator and sees them all.
+ * Ordinary profiles see their own devices, even with shared watch history.
+ * The account owner and API keys retain access to profiles of that account;
+ * inherited sources do not make another configuration's sessions visible.
  */
 router.get(
   '/Sessions',
   jf(async (req, res, ctx) => {
+    res.set('Cache-Control', 'private, no-store');
     const within = Number(qs(req, 'ActiveWithinSeconds'));
     const since = within > 0 ? Date.now() - within * 1000 : 0;
     const deviceId = qs(req, 'DeviceId')?.toLowerCase();
@@ -892,23 +902,69 @@ router.get(
       onDevice(d.client.deviceId)
     );
 
-    if (qs(req, 'ControllableByUserId')) {
-      send(res, await deviceSessions(ctx, devices));
+    const controllableBy = qs(req, 'ControllableByUserId');
+    if (controllableBy) {
+      const requested = controllableBy.replace(/-/g, '').toLowerCase();
+      // This parameter cannot impersonate a different controller. An account
+      // owner may manage its own local profiles; a key has the same scope.
+      const controller = profilesOf(ctx.userData).find(
+        (p) => profileUserId(ctx.uuid, p.id) === requested
+      );
+      const allowed =
+        controller &&
+        (ctx.apiKey || isOwner(ctx.profile) || requested === ctx.userId);
+      send(
+        res,
+        allowed
+          ? await deviceSessions(
+              ctx,
+              devices.filter(
+                (d) => isOwner(controller) || d.userId === requested
+              )
+            )
+          : []
+      );
       return;
     }
 
-    if (ctx.apiKey) {
+    if (ctx.apiKey || isOwner(ctx.profile)) {
       const rows = await WatchSessionRepository.listForUuid(
         ctx.uuid,
         SESSIONS_LIMIT
       );
       const sessions = [];
+      const ownKey = sessionKeyFor(ctx.client);
+      let own = false;
       for (const row of rows) {
         if (row.lastCheckinAt < since || !onDevice(row.deviceId)) continue;
         const user = profileById(ctx.userData, row.userProfile ?? row.profile);
         if (!user) continue;
-        sessions.push(sessionFromRow(ctx, row, user, null));
+        const current =
+          !ctx.apiKey &&
+          user.id === ctx.profile.id &&
+          row.sessionKey === ownKey;
+        own ||= current;
+        sessions.push(
+          sessionFromRow(
+            ctx,
+            row,
+            user,
+            current ? { remoteIp: req.userIp } : null
+          )
+        );
       }
+      if (!ctx.apiKey && !own && onDevice(ctx.client.deviceId))
+        sessions.unshift(
+          Promise.resolve(
+            sessionInfo(
+              ctx.uuid,
+              ctx.userData,
+              ctx.profile,
+              ctx.client,
+              req.userIp
+            )
+          )
+        );
       send(res, await withDevices(ctx, await Promise.all(sessions), devices));
       return;
     }
@@ -916,13 +972,19 @@ router.get(
     const ownKey = sessionKeyFor(ctx.client);
     const rows = await WatchSessionRepository.listForScope(
       ctx.watch,
-      SESSIONS_LIMIT
+      SESSIONS_LIMIT,
+      ctx.profile.id
     );
-    const ownRow =
+    const ownCandidate =
       rows.find((r) => r.sessionKey === ownKey) ??
       (rows.length === SESSIONS_LIMIT
         ? await WatchSessionRepository.get(ctx.watch, ownKey)
         : null);
+    const ownRow =
+      ownCandidate &&
+      (ownCandidate.userProfile ?? ownCandidate.profile) === ctx.profile.id
+        ? ownCandidate
+        : null;
     const others = rows.filter(
       (r) =>
         r.sessionKey !== ownKey &&

@@ -262,11 +262,13 @@ export class WatchSessionRepository {
   /** One scope's sessions, open and recently closed, most recent first. */
   static async listForScope(
     scope: WatchScope,
-    limit: number
+    limit: number,
+    userProfile?: string
   ): Promise<WatchSessionRow[]> {
     const rows = await getDb().query<DbRow>(
       sql`SELECT * FROM watch_sessions
            WHERE uuid = ${scope.uuid} AND persona = ${scope.profile}
+           ${userProfile === undefined ? sql`` : sql`AND COALESCE(user_persona, persona) = ${userProfile}`}
            ORDER BY last_checkin_at DESC
            LIMIT ${limit}`
     );

@@ -23,6 +23,7 @@ import {
   clientKey,
   frame,
   removeClientSocket,
+  remoteClientKey,
 } from './session-sockets.js';
 
 const logger = createLogger('jellyfin');
@@ -41,6 +42,7 @@ interface SocketUser {
   /** The id the client signed in as, stamped on every push so it keeps it. */
   userId: string;
   deviceId: string;
+  remoteKey?: string;
   token: string;
 }
 
@@ -68,7 +70,7 @@ async function authenticateUpgrade(
   const m = SOCKET_PATH.exec(url);
   if (!m) return null;
   const query = new URLSearchParams(url.split('?')[1] ?? '');
-  const { token } = extractAuth({
+  const { token, client } = extractAuth({
     header: (name) => {
       const value = req.headers[name];
       return Array.isArray(value) ? value[0] : value;
@@ -83,10 +85,14 @@ async function authenticateUpgrade(
     const mount = await mountUuid(m[1], m[2]);
     if (mount?.toLowerCase() !== user.payload.u.toLowerCase()) return null;
   }
+  const deviceId =
+    query.get('deviceId') ??
+    (client.deviceId !== 'unknown' ? client.deviceId : (user.payload.d ?? ''));
   return {
     scope: user.watch,
     userId: user.userId,
-    deviceId: query.get('deviceId') ?? user.payload.d ?? '',
+    deviceId,
+    remoteKey: remoteClientKey(user.userId, deviceId, apiKey, user.payload),
     token: apiKey,
   };
 }
@@ -196,12 +202,14 @@ export function attachJellyfinWebSocket(server: HttpServer): void {
       sockets.set(ws, { userId: user.userId, send });
       const client = clientKey(user.userId, user.deviceId);
       addClientSocket(client, ws, send);
+      if (user.remoteKey) addClientSocket(user.remoteKey, ws, send);
       const keepAlive = () => send(frame('ForceKeepAlive', KEEPALIVE_SECONDS));
       keepAlive();
       const timer = setInterval(keepAlive, (KEEPALIVE_SECONDS * 1000) / 2);
       const release = () => {
         clearInterval(timer);
         removeClientSocket(client, ws);
+        if (user.remoteKey) removeClientSocket(user.remoteKey, ws);
         const s = byScope.get(key);
         if (s) {
           s.delete(ws);

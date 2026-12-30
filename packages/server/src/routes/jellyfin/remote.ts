@@ -1,9 +1,4 @@
-import {
-  Router,
-  type NextFunction,
-  type Request,
-  type Response,
-} from 'express';
+import { Router, type Request, type Response } from 'express';
 import {
   createLogger,
   DirectMediaSessionRepository,
@@ -11,6 +6,7 @@ import {
   hyphenless,
   isGuidLike,
   isOwner,
+  profileById,
   sharedBackend,
   SharedTx,
   type ClientInfo,
@@ -33,7 +29,9 @@ import {
   onClientOnline,
   sendFrameToClient,
   sessionIdOf,
+  remoteClientKey,
 } from './session-sockets.js';
+import { viewerDenial } from '../../viewer-access.js';
 import { revokeVenaryoViewer } from './venaryo-native.js';
 
 /*
@@ -63,6 +61,9 @@ export interface RemoteDevice {
   media: string[];
   commands: string[];
   mediaControl: boolean;
+  /** Exact authenticated socket address; older records must re-register. */
+  deliveryKey?: string;
+  loginSession?: string;
   /** When its last socket closed; null while one is open. */
   awaySince: number | null;
   /** Whether its socket has ever been open. */
@@ -87,7 +88,8 @@ const devices = store.records<RemoteDevice>({
   orphaned,
 });
 
-const keyOf = (d: RemoteDevice) => clientKey(d.userId, d.client.deviceId);
+const keyOf = (d: RemoteDevice) =>
+  d.deliveryKey ?? clientKey(d.userId, d.client.deviceId);
 
 function receive(_id: string, messages: readonly SharedMessage[]): void {
   for (const { to, data } of messages)
@@ -99,6 +101,7 @@ async function lapse(id: string): Promise<void> {
   if (!found) return;
   const back = await store.presence.online(keyOf(found));
   await devices.update(id, (d, tx) => {
+    if (keyOf(d) !== keyOf(found)) return;
     if (back) {
       d.awaySince = null;
       d.seen = true;
@@ -115,7 +118,7 @@ async function went(key: string): Promise<void> {
   const id = await devices.find(key);
   if (!id || (await store.presence.online(key))) return;
   await devices.update(id, (d) => {
-    d.awaySince ??= Date.now();
+    if (keyOf(d) === key) d.awaySince ??= Date.now();
   });
 }
 
@@ -123,6 +126,7 @@ async function returned(key: string): Promise<void> {
   const id = await devices.find(key);
   if (!id) return;
   await devices.update(id, (d) => {
+    if (keyOf(d) !== key) return;
     d.awaySince = null;
     d.seen = true;
   });
@@ -140,7 +144,25 @@ onClientOnline((key) => void returned(key).catch(failed));
 /** The primary user controls every user's devices, as an API key does. */
 function controls(ctx: JellyfinRequestContext, d: RemoteDevice): boolean {
   if (d.uuid !== ctx.uuid.toLowerCase()) return false;
-  return !!ctx.apiKey || isOwner(ctx.profile) || d.userId === ctx.userId;
+  const profile = profileById(ctx.userData, d.profile);
+  return (
+    !!profile &&
+    !viewerDenial(ctx.uuid, profile.id) &&
+    (!!ctx.apiKey || isOwner(ctx.profile) || d.userId === ctx.userId)
+  );
+}
+
+/** Verify the exact login remains actionable, even before the websocket's
+ * next keepalive observes a revoke. Old records without a login-bound socket
+ * never advertise control; the capabilities post after reconnect restores it.
+ */
+async function available(d: RemoteDevice): Promise<boolean> {
+  return (
+    Boolean(d.deliveryKey) &&
+    (!d.loginSession ||
+      (await DirectMediaSessionRepository.activeFor(d.loginSession, d.uuid))) &&
+    (await store.presence.online(keyOf(d)))
+  );
 }
 
 /** Devices with a socket open that the caller may send commands to. */
@@ -149,9 +171,11 @@ export async function controllableDevices(
 ): Promise<RemoteDevice[]> {
   const ids = await devices.tagged(ctx.uuid.toLowerCase());
   const found = await Promise.all(ids.map((id) => devices.get(id)));
-  return found.filter(
-    (d): d is RemoteDevice => !!d && d.awaySince === null && controls(ctx, d)
+  const authorized = found.filter(
+    (d): d is RemoteDevice => !!d && controls(ctx, d)
   );
+  const connected = await Promise.all(authorized.map(available));
+  return authorized.filter((_d, i) => connected[i]);
 }
 
 function listOf(req: Request, name: string): string[] {
@@ -167,14 +191,23 @@ async function roomFor(uuid: string): Promise<boolean> {
   const ids = await devices.tagged(uuid);
   if (ids.length < MAX_PER_CONFIG) return true;
   const found = await Promise.all(ids.map((id) => devices.get(id)));
-  let oldest: { id: string; at: number } | undefined;
+  let oldest: { id: string; at: number; key: string } | undefined;
   found.forEach((d, i) => {
-    if (d?.awaySince != null && (!oldest || d.awaySince < oldest.at))
-      oldest = { id: ids[i], at: d.awaySince };
+    if (!d) return;
+    const away = d.deliveryKey ? d.awaySince : 0;
+    if (away != null && (!oldest || away < oldest.at))
+      oldest = { id: ids[i], at: away, key: keyOf(d) };
   });
   if (!oldest) return false;
-  await devices.update(oldest.id, (_d, tx) => tx.drop());
-  return true;
+  return !!(await devices.update(oldest.id, (d, tx) => {
+    if (
+      keyOf(d) !== oldest?.key ||
+      (d.deliveryKey && d.awaySince !== oldest.at)
+    )
+      return false;
+    tx.drop();
+    return true;
+  }));
 }
 
 async function register(
@@ -185,7 +218,10 @@ async function register(
   const fields = [client.name, client.device, client.deviceId, client.version];
   if (!client.deviceId || fields.some((v) => v.length > MAX_TEXT)) return;
   const uuid = ctx.uuid.toLowerCase();
-  const key = clientKey(userId, client.deviceId);
+  const claim = readToken(ctx.token);
+  const key =
+    claim && remoteClientKey(userId, client.deviceId, ctx.token, claim);
+  if (!key) return;
   const id = sessionIdOf(client, userId);
   const online = await store.presence.online(key);
   const sent: RemoteDevice = {
@@ -193,6 +229,8 @@ async function register(
     userId,
     profile: ctx.profile.id,
     client,
+    deliveryKey: key,
+    loginSession: claim?.s,
     media: listOf(req, 'PlayableMediaTypes'),
     commands: listOf(req, 'SupportedCommands'),
     mediaControl:
@@ -204,7 +242,9 @@ async function register(
   // A device found under another client name is the same device renamed.
   const previous = await devices.find(key);
   if (previous && previous !== id)
-    await devices.update(previous, (_d, tx) => tx.drop());
+    await devices.update(previous, (d, tx) => {
+      if (keyOf(d) === key) tx.drop();
+    });
   const set = (d: RemoteDevice) =>
     void Object.assign(d, sent, { seen: d.seen || online });
   if (!(await devices.update(id, (d) => (set(d), true)))) {
@@ -222,7 +262,13 @@ async function recheck(key: string): Promise<void> {
 
 async function forget(ctx: JellyfinRequestContext): Promise<void> {
   const id = sessionIdOf(ctx.client, ctx.userId);
-  await devices.update(id, (_d, tx) => tx.drop());
+  const claim = readToken(ctx.token);
+  const key =
+    claim && remoteClientKey(ctx.userId, ctx.client.deviceId, ctx.token, claim);
+  if (key)
+    await devices.update(id, (d, tx) => {
+      if (keyOf(d) === key) tx.drop();
+    });
 }
 
 async function target(
@@ -230,8 +276,18 @@ async function target(
   res: Response,
   ctx: JellyfinRequestContext
 ): Promise<RemoteDevice | null> {
-  const device = await devices.get(hyphenless(param(req, 'sessionId')));
-  if (device && device.awaySince === null && controls(ctx, device))
+  const id = param(req, 'sessionId');
+  const device = isGuidLike(id)
+    ? await devices.get(hyphenless(id).toLowerCase())
+    : null;
+  const claim = ctx.apiKey ? undefined : readToken(ctx.token);
+  if (
+    device &&
+    controls(ctx, device) &&
+    (await available(device)) &&
+    (!claim?.s ||
+      (await DirectMediaSessionRepository.activeFor(claim.s, ctx.uuid)))
+  )
     return device;
   res.status(404).json({ Message: 'Session not found' });
   return null;
@@ -289,13 +345,6 @@ router.post('/Sessions/Logout', (req, _res, next) => {
   ]).then(() => next(), next);
 });
 
-/* Session ids are hex; anything else is one of the caller's own routes. */
-router.use(
-  '/Sessions/:sessionId',
-  (req: Request, _res: Response, next: NextFunction) =>
-    isGuidLike(param(req, 'sessionId')) ? next() : next('router')
-);
-
 router.post(
   '/Sessions/:sessionId/Viewing',
   jf(async (req, res, ctx) => {
@@ -318,8 +367,8 @@ router.post(
   '/Sessions/:sessionId/Playing',
   jf(async (req, res, ctx) => {
     const ids = qlist(req, 'itemIds').map(hyphenless).slice(0, MAX_LIST);
-    if (!ids.length) {
-      res.status(400).json({ Message: 'itemIds is required' });
+    if (!ids.length || ids.some((id) => !isGuidLike(id))) {
+      res.status(400).json({ Message: 'Valid itemIds are required' });
       return;
     }
     const device = await target(req, res, ctx);

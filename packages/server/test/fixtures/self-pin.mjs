@@ -120,8 +120,22 @@ try {
         },
         profiles: [
           { id: '', name: 'Fixture owner', lock: ownerPin },
-          { id: 'viewer', name: 'Viewer', lock: current },
-          { id: 'sibling', name: 'Sibling', lock: sibling },
+          {
+            id: 'viewer',
+            name: 'Viewer',
+            lock: current,
+            ...(process.argv.includes('--remote-devices')
+              ? { history: 'shared' }
+              : {}),
+          },
+          {
+            id: 'sibling',
+            name: 'Sibling',
+            lock: sibling,
+            ...(process.argv.includes('--remote-devices')
+              ? { history: 'shared' }
+              : {}),
+          },
           { id: 'open', name: 'Open' },
         ],
       },
@@ -332,6 +346,37 @@ try {
           process.send?.({
             type: 'linked-create-failed',
             err: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+      if (command?.type === 'seed-remote-watch') {
+        try {
+          const { WatchSessionRepository, sessionKeyFor } =
+            await import('@aiostreams/core');
+          const client = { name: 'Fixture', deviceId: command.deviceId };
+          await WatchSessionRepository.open(
+            { uuid, profile: '' },
+            sessionKeyFor(client),
+            {
+              itemKey: 'm|tt9000998',
+              kind: 'movie',
+              mediaType: 'movie',
+              baseId: 'tt9000998',
+              positionMs: command.positionMs,
+              durationMs: 120000,
+              paused: false,
+              userProfile: command.profile,
+              client: client.name,
+              deviceId: client.deviceId,
+              deviceName: command.deviceId,
+              appVersion: '1.0',
+            }
+          );
+          process.send?.('remote-watch-seeded');
+        } catch (error) {
+          process.send?.({
+            type: 'remote-watch-seed-failed',
+            err: error.message,
           });
         }
       }
