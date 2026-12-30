@@ -182,6 +182,129 @@ it('coalesces an in-flight preview across viewers without blocking a provider sl
   );
 });
 
+it('joins a preview that starts during the full job’s deferred SQL prefix read', async () => {
+  const cache = store();
+  const prefixCache = Promise.withResolvers<string | undefined>();
+  let firstPrefix = true;
+  cache.get.mockImplementation((key) => {
+    if (key.endsWith(':short') && firstPrefix) {
+      firstPrefix = false;
+      return prefixCache.promise;
+    }
+    return Promise.resolve(undefined);
+  });
+  const text = 'public review '.repeat(200).trim();
+  const release = Promise.withResolvers<void>();
+  const previewReader = new AbortController();
+  const provider = vi.fn(
+    async (s: string, _to: string, signal: AbortSignal) => {
+      if (provider.mock.calls.length === 1) await release.promise;
+      signal.throwIfAborted();
+      return s.toUpperCase();
+    }
+  );
+  const translate = reviewTranslator(cache, provider);
+  const full = translate(text, { ...opts, preview: false }, { viewer: 'full' });
+  await vi.waitFor(() => expect(firstPrefix).toBe(false));
+  const preview = translate(text, opts, {
+    viewer: 'preview',
+    signal: previewReader.signal,
+  });
+  await vi.waitFor(() => expect(provider).toHaveBeenCalledTimes(1));
+  const prefixInput = provider.mock.calls[0]![0];
+  prefixCache.resolve(undefined);
+  // A separate event-loop turn ensures that the SQL miss has been consumed.
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(await translate('unrelated', option(44))).toBe('UNRELATED');
+  expect(provider).toHaveBeenCalledTimes(2);
+  previewReader.abort();
+  await expect(preview).rejects.toMatchObject({ name: 'AbortError' });
+  expect(provider.mock.calls[0]![2].aborted).toBe(false);
+  release.resolve();
+  expect(await full).toBe(text.toUpperCase());
+  expect(provider.mock.calls.map(([part]) => part)).toEqual([
+    prefixInput,
+    'unrelated',
+    text.slice(prefixInput.length).trim(),
+  ]);
+});
+
+it('reuses a preview completed before a deferred SQL miss returns', async () => {
+  const cache = store();
+  const prefixCache = Promise.withResolvers<string | undefined>();
+  let firstPrefix = true;
+  cache.get.mockImplementation((key) => {
+    if (key.endsWith(':short') && firstPrefix) {
+      firstPrefix = false;
+      return prefixCache.promise;
+    }
+    return Promise.resolve(undefined);
+  });
+  const text = 'public review '.repeat(200).trim();
+  const provider = vi.fn(async (s: string) => s.toUpperCase());
+  const translate = reviewTranslator(cache, provider);
+  const full = translate(text, { ...opts, preview: false }, { viewer: 'full' });
+  await vi.waitFor(() => expect(firstPrefix).toBe(false));
+  const preview = await translate(text, opts, { viewer: 'preview' });
+  prefixCache.resolve(undefined);
+  expect(await full).toBe(text.toUpperCase());
+  expect(provider.mock.calls.map(([part]) => part)).toEqual([
+    text.slice(0, preview.length),
+    text.slice(preview.length).trim(),
+  ]);
+});
+
+it('yields a queued full job’s acquired slot to a later queued preview', async () => {
+  const cache = store();
+  const first = Promise.withResolvers<void>();
+  const second = Promise.withResolvers<void>();
+  const prefixRelease = Promise.withResolvers<void>();
+  let active = 0;
+  let peak = 0;
+  const text = 'public review '.repeat(200).trim();
+  const provider = vi.fn(async (s: string) => {
+    peak = Math.max(peak, ++active);
+    try {
+      if (s === 'first blocker') await first.promise;
+      else if (s === 'second blocker') await second.promise;
+      else if (s.length < 450) await prefixRelease.promise;
+      return s.toUpperCase();
+    } finally {
+      active--;
+    }
+  });
+  const translate = reviewTranslator(cache, provider);
+  const blockers = [
+    translate('first blocker', option(40)),
+    translate('second blocker', option(41)),
+  ];
+  await vi.waitFor(() => expect(provider).toHaveBeenCalledTimes(2));
+  const full = translate(text, { ...opts, preview: false }, { viewer: 'full' });
+  await vi.waitFor(() => expect(cache.get).toHaveBeenCalledTimes(4));
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  const preview = translate(text, opts, { viewer: 'preview' });
+  await vi.waitFor(() => expect(cache.get).toHaveBeenCalledTimes(5));
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(provider).toHaveBeenCalledTimes(2);
+  first.resolve();
+  await vi.waitFor(() => expect(provider).toHaveBeenCalledTimes(3));
+  const prefixInput = provider.mock.calls[2]![0];
+  expect(prefixInput.length).toBeLessThanOrEqual(450);
+  expect(text.startsWith(prefixInput)).toBe(true);
+  prefixRelease.resolve();
+  expect(await preview).toBe(prefixInput.toUpperCase());
+  expect(await full).toBe(text.toUpperCase());
+  expect(provider.mock.calls.map(([part]) => part)).toEqual([
+    'first blocker',
+    'second blocker',
+    prefixInput,
+    text.slice(prefixInput.length).trim(),
+  ]);
+  expect(peak).toBe(2);
+  second.resolve();
+  await Promise.all(blockers);
+});
+
 it('cancelling a full translation does not stop another profile’s preview', async () => {
   const cache = store();
   const release = Promise.withResolvers<void>();

@@ -220,6 +220,14 @@ export function reviewTranslator(store: Store, provide: Provider = google) {
     });
   }
 
+  function release() {
+    const next = queue.values().next().value;
+    if (next) {
+      queue.delete(next);
+      next();
+    } else active--;
+  }
+
   function joinPreview(key: string, signal: AbortSignal) {
     const flight = pending.get(key);
     if (!flight || flight.controller.signal.aborted) return undefined;
@@ -255,6 +263,49 @@ export function reviewTranslator(store: Store, provide: Provider = google) {
         ? joinPreview(prefix.key, signal)
         : undefined;
     let output = '';
+    let acquired = false;
+
+    // A single valid prefix consumption advances the input exactly once.
+    function reuse(value: string | undefined) {
+      if (
+        prefix &&
+        !output &&
+        typeof value === 'string' &&
+        value.trim() &&
+        value.length < MAX_RESULT
+      ) {
+        output = value;
+        hot.set(prefix.key, value);
+        input = input.slice(prefix.input.length);
+        return true;
+      }
+      return false;
+    }
+
+    function hasPendingPreview() {
+      signal.throwIfAborted();
+      if (!prefix || output || reuse(hot.get(prefix.key))) return false;
+      joined ??= joinPreview(prefix.key, signal);
+      return joined !== undefined;
+    }
+
+    async function awaitPreview() {
+      while (hasPendingPreview()) {
+        if (joined?.kind !== 'joined') throw new Unavailable(BUSY_RETRY);
+        const current = joined;
+        joined = undefined;
+        try {
+          const outcome = await current.result;
+          signal.throwIfAborted();
+          if ('text' in outcome && reuse(outcome.text)) return;
+          // Failed previews can fall back to full translation, subject to
+          // cooldown and deadline. Recheck in case a new preview has begun.
+        } finally {
+          current.cancel();
+        }
+      }
+    }
+
     try {
       const cached = await store.get(key).catch(() => undefined);
       signal.throwIfAborted();
@@ -269,38 +320,34 @@ export function reviewTranslator(store: Store, provide: Provider = google) {
       if (prefix) {
         // An expanded review may already have a translated preview. Reuse it
         // and submit only unread text, including across concurrent viewers.
-        let translated = hot.get(prefix.key);
-        if (translated === undefined) {
-          // A preview might also have begun during the full cache read.
-          joined ??= joinPreview(prefix.key, signal);
-          if (joined?.kind === 'busy') throw new Unavailable(BUSY_RETRY);
-          if (joined?.kind === 'joined') {
-            const outcome = await joined.result;
-            signal.throwIfAborted();
-            if ('text' in outcome) translated = outcome.text;
-            // A failed preview does not forbid a full translation. The shared
-            // provider cooldown and deadline still apply to the fallback.
-          }
-        }
-        translated ??=
-          hot.get(prefix.key) ??
-          (await store.get(prefix.key).catch(() => undefined));
-        signal.throwIfAborted();
-        if (
-          typeof translated === 'string' &&
-          translated.trim() &&
-          translated.length < MAX_RESULT
-        ) {
-          output = translated;
-          hot.set(prefix.key, translated);
-          input = input.slice(prefix.input.length);
+        await awaitPreview();
+        if (!output) {
+          const stored = await store.get(prefix.key).catch(() => undefined);
+          signal.throwIfAborted();
+          // A preview may start or finish while this SQL read is pending.
+          if (!reuse(stored)) await awaitPreview();
         }
       }
-    } finally {
-      if (joined?.kind === 'joined') joined.cancel();
-    }
-    await acquire(signal);
-    try {
+
+      while (true) {
+        if (hasPendingPreview()) {
+          await awaitPreview();
+          continue;
+        }
+        await acquire(signal);
+        acquired = true;
+        // A preview may also appear while the full job waits for capacity.
+        // Revalidate with no intervening await before starting the provider.
+        // If another flight now owns the prefix, release capacity before
+        // waiting, even when that preview is itself waiting in the queue.
+        if (hasPendingPreview()) {
+          release();
+          acquired = false;
+          await awaitPreview();
+          continue;
+        }
+        break;
+      }
       checkProvider(signal);
       charge(flight.owner);
       for (const part of chunks(input)) {
@@ -334,11 +381,8 @@ export function reviewTranslator(store: Store, provide: Provider = google) {
       persist(key, output);
       return output;
     } finally {
-      const next = queue.values().next().value;
-      if (next) {
-        queue.delete(next);
-        next();
-      } else active--;
+      if (joined?.kind === 'joined') joined.cancel();
+      if (acquired) release();
     }
   }
 
