@@ -11,10 +11,11 @@ use serde_json::{Value, json};
 
 use crate::bridge::Outbound;
 
+const APP_NAME: &str = "Venaryo";
+// Keep the existing IPC registration until Venaryo has its own public application ID.
 const CLIENT_ID: &str = "1484926986865479680";
-/// The application's art asset.
-const LOGO: &str =
-    "https://cdn.discordapp.com/app-assets/1484926986865479680/1553797379705020567.png";
+/// The desktop app's own icon, pinned to immutable bytes and independent of Discord app assets.
+const LOGO: &str = "https://raw.githubusercontent.com/isyuricunha/Venaryo/25606bd6bc5350b5a1f874f30a30b3a2f8f67480/packages/desktop/app/icons/venaryo.png";
 const REPO_URL: &str = "https://github.com/isyuricunha/Venaryo";
 /// A presence Discord was not running for is sent again this often.
 const RETRY: Duration = Duration::from_secs(30);
@@ -245,10 +246,11 @@ fn activity(p: &Presence) -> Value {
         None => p.title.clone(),
     };
     let mut activity = json!({
+        "name": APP_NAME,
         "type": 3,
         "details": clip(&p.title),
         "assets": { "large_image": LOGO, "large_text": clip(&hover) },
-        "buttons": [{ "label": "Venaryo", "url": REPO_URL }],
+        "buttons": [{ "label": APP_NAME, "url": REPO_URL }],
     });
     if let Some(state) = state {
         activity["state"] = json!(clip(&state));
@@ -265,12 +267,12 @@ fn activity(p: &Presence) -> Value {
         ));
         activity["buttons"] = json!([
             { "label": "View on IMDb", "url": page },
-            { "label": "Venaryo", "url": REPO_URL },
+            { "label": APP_NAME, "url": REPO_URL },
         ]);
     }
     if imdb.is_some() {
         activity["assets"]["small_image"] = json!(LOGO);
-        activity["assets"]["small_text"] = json!("Venaryo");
+        activity["assets"]["small_text"] = json!(APP_NAME);
     }
     if let (false, Some(d)) = (p.paused, duration) {
         let now = SystemTime::now()
@@ -426,4 +428,67 @@ fn socket_paths() -> Vec<PathBuf> {
 #[cfg(unix)]
 fn connect(path: &std::path::Path) -> std::io::Result<Box<dyn Stream>> {
     Ok(Box::new(std::os::unix::net::UnixStream::connect(path)?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample(browsing: bool, imdb: Option<&str>, paused: bool) -> Presence {
+        Presence {
+            title: if browsing {
+                "Browsing titles"
+            } else {
+                "A title"
+            }
+            .into(),
+            subtitle: (!browsing).then(|| "An episode".into()),
+            imdb: imdb.map(str::to_owned),
+            position: 5_000,
+            duration: Some(65_000),
+            paused,
+            browsing,
+        }
+    }
+
+    #[test]
+    fn browsing_uses_the_app_brand_without_overwriting_the_status() {
+        let a = activity(&sample(true, None, false));
+        assert_eq!(a["name"], "Venaryo");
+        assert_eq!(a["type"], 3);
+        assert_eq!(a["details"], "Browsing titles");
+        assert!(a.get("status_display_type").is_none());
+        let image = a["assets"]["large_image"].as_str().unwrap();
+        assert!(image.starts_with("https://raw.githubusercontent.com/isyuricunha/Venaryo/"));
+        assert!(image.ends_with("/packages/desktop/app/icons/venaryo.png"));
+        assert_eq!(a["buttons"][0], json!({"label":"Venaryo","url":REPO_URL}));
+    }
+
+    #[test]
+    fn watching_keeps_the_title_poster_and_controls_under_the_app_brand() {
+        for paused in [false, true] {
+            let a = activity(&sample(false, Some("tt1234567"), paused));
+            assert_eq!(a["name"], "Venaryo");
+            assert_eq!(a["type"], 3);
+            assert_eq!(a["details"], "A title");
+            assert_eq!(a["status_display_type"], 2);
+            assert_eq!(a["assets"]["small_text"], "Venaryo");
+            assert_eq!(a["assets"]["small_image"], LOGO);
+            assert_eq!(
+                a["assets"]["large_image"],
+                "https://images.metahub.space/poster/medium/tt1234567/img"
+            );
+            assert_eq!(a["buttons"][0]["label"], "View on IMDb");
+            assert_eq!(a["buttons"][1]["label"], "Venaryo");
+            assert_eq!(a.get("timestamps").is_some(), !paused);
+            assert_eq!(
+                a["state"],
+                if paused {
+                    "Paused at 0:05 of 1:05"
+                } else {
+                    "An episode"
+                }
+            );
+        }
+    }
 }
