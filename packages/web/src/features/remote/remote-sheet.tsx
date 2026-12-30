@@ -23,7 +23,7 @@ import { landscapeUrl, posterUrl } from '@/lib/artwork/urls';
 import { useRestoreFocus } from '@/lib/input';
 import { trackLabel } from '@/lib/playback/controller';
 import { itemPath, navigate } from '@/lib/paths';
-import { useRemoteDevices } from '@/lib/jellyfin/history';
+import { useRemoteDevices, useDeviceListPolicy } from '@/lib/jellyfin/history';
 import {
   boundedRemoteSend,
   deviceSessionScope,
@@ -52,6 +52,7 @@ interface PendingSend {
 interface UnknownSend {
   id: string;
   itemId: string;
+  after: number;
 }
 interface Sheet {
   open: boolean;
@@ -126,6 +127,7 @@ function RemoteSheetForScope({ scope }: { scope: string }) {
     enabled: open || !!following,
   });
   const control = useRemoteControl();
+  const { playbackDetails } = useDeviceListPolicy('remote');
   const [device, setDevice] = React.useState<string | null>(null);
   const [pending, setPending] = React.useState<string | null>(null);
   const [unknown, setUnknown] = React.useState<UnknownSend[]>([]);
@@ -168,9 +170,18 @@ function RemoteSheetForScope({ scope }: { scope: string }) {
     }
     const itemId = play.item.Id;
     if (!itemId) return;
-    if (unknown.some((entry) => entry.id === id && entry.itemId === itemId)) {
-      // The title is already present: control it instead of issuing a duplicate.
-      if (target.NowPlayingItem?.Id === itemId) {
+    const prior = unknown.find(
+      (entry) => entry.id === id && entry.itemId === itemId
+    );
+    const checkIn = Date.parse(target.LastPlaybackCheckIn ?? '') || 0;
+    if (prior) {
+      // A newer report of this title is enough to avoid restarting it, but an
+      // old report (including any legacy media metadata) is not evidence.
+      if (
+        playbackDetails &&
+        target.NowPlayingItem?.Id === itemId &&
+        checkIn > prior.after
+      ) {
         clearUnknown(id, itemId);
         setSheet({
           opening: { device: id },
@@ -210,19 +221,16 @@ function RemoteSheetForScope({ scope }: { scope: string }) {
         error instanceof JellyfinError &&
         [400, 401, 403, 404, 409, 422].includes(error.status);
       if (explicitlyRejected) {
-        clearUnknown(id, itemId);
+        // Rejecting a resend does not resolve an earlier lost acknowledgement.
         if (sheet.get().open && sheet.get().opening === opening)
           toast.error(t`The other device could not be reached`);
       } else {
         // Lost acknowledgements are ambiguous. Keep the specific item/target
         // even if the drawer is reopened; never retry automatically.
         setUnknown((old) =>
-          [
-            ...old.filter(
-              (entry) => entry.id !== id || entry.itemId !== itemId
-            ),
-            { id, itemId },
-          ].slice(-16)
+          old.some((entry) => entry.id === id && entry.itemId === itemId)
+            ? old
+            : [...old, { id, itemId, after: checkIn }]
         );
       }
       void devices.refetch();
@@ -281,6 +289,7 @@ function RemoteSheetForScope({ scope }: { scope: string }) {
             <Remote
               key={session.Id}
               session={session}
+              playbackDetails={playbackDetails}
               starting={
                 !!following &&
                 following.id === session.Id &&
@@ -424,7 +433,7 @@ function Devices({
 function usePosition(session: SessionInfoDto, durationMs: number) {
   const reported = ticksToMs(session.PlayState?.PositionTicks);
   const at = Date.parse(session.LastPlaybackCheckIn ?? '') || Date.now();
-  const paused = !!session.PlayState?.IsPaused;
+  const paused = !session.NowPlayingItem || !!session.PlayState?.IsPaused;
   const [, tick] = React.useState(0);
   React.useEffect(() => {
     if (paused) return;
@@ -438,10 +447,12 @@ function usePosition(session: SessionInfoDto, durationMs: number) {
 function Remote({
   session,
   starting,
+  playbackDetails,
   onDevices,
 }: {
   session: SessionInfoDto;
   starting: boolean;
+  playbackDetails: boolean;
   onDevices(): void;
 }) {
   const { client } = useSession();
@@ -462,11 +473,13 @@ function Remote({
       .track(id, kind, Number(index))
       .catch(() => toast.error(t`The other device could not be reached`));
 
-  if (!item || starting)
+  if (!playbackDetails || !item || starting)
     return (
       <div className="space-y-4 py-4">
         <p className="text-sm text-[--muted]">
-          {starting ? (
+          {!playbackDetails ? (
+            <Trans>Playback details require a server update.</Trans>
+          ) : starting ? (
             <Trans>Starting…</Trans>
           ) : (
             <Trans>Nothing is playing there.</Trans>

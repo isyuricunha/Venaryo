@@ -52,13 +52,13 @@ test('stock server admin visibility is restricted to own user, while native scop
     { ...tv, Id: null },
     { ...tv, UserId: undefined },
   ];
-  assert.deepEqual(scopedSessions(values, true, 'A'), [here, tv]);
-  assert.deepEqual(scopedSessions(values, false, 'A'), [
+  assert.deepEqual(scopedSessions(values, true, 'A', true), [here, tv]);
+  assert.deepEqual(scopedSessions(values, false, 'A', true), [
     here,
     tv,
     otherProfile,
   ]);
-  assert.deepEqual(scopedSessions(values, true, null), []);
+  assert.deepEqual(scopedSessions(values, true, null, true), []);
 });
 
 test('following a device remains isolated by server, user, and device', () => {
@@ -93,22 +93,22 @@ test('following a device remains isolated by server, user, and device', () => {
 test('the old native feature only permits the connected list, not playback history', () => {
   assert.deepEqual(
     deviceListPolicy({ stock: false, scoped: false, native: true }, 'activity'),
-    { connectedOnly: true, ownUserOnly: false }
+    { connectedOnly: true, ownUserOnly: false, playbackDetails: false }
   );
   assert.deepEqual(
     deviceListPolicy(
       { stock: false, scoped: false, native: false },
       'activity'
     ),
-    { connectedOnly: true, ownUserOnly: true }
+    { connectedOnly: true, ownUserOnly: true, playbackDetails: false }
   );
   assert.deepEqual(
     deviceListPolicy({ stock: false, scoped: true, native: true }, 'activity'),
-    { connectedOnly: false, ownUserOnly: false }
+    { connectedOnly: false, ownUserOnly: false, playbackDetails: true }
   );
   assert.deepEqual(
     deviceListPolicy({ stock: true, scoped: false, native: false }, 'activity'),
-    { connectedOnly: false, ownUserOnly: true }
+    { connectedOnly: false, ownUserOnly: true, playbackDetails: true }
   );
 });
 
@@ -137,4 +137,36 @@ test('cancelling an outstanding send rejects immediately without retrying or acc
   complete();
   assert.equal(calls, 1);
   await assert.rejects(command.promise, RemoteSendUncertain);
+});
+
+test('legacy connected devices retain identity and target capabilities only, never incorrectly attributed playback', () => {
+  const leaked = {
+    ...tv,
+    SupportsMediaControl: true,
+    NowPlayingItem: { Id: 'another-profile', Name: 'PRIVATE_TITLE_SENTINEL' },
+    PlayState: { PositionTicks: 12500000 },
+    LastPlaybackCheckIn: '2026-12-30T01:00:00Z',
+    NowPlayingQueue: [{ Id: 'private-queue' }],
+    AdditionalUsers: [{ UserId: 'other', UserName: 'PRIVATE_USER_SENTINEL' }],
+  } satisfies SessionInfoDto;
+  const result = scopedSessions(
+    [leaked, { ...tv, Id: 'ended', SupportsRemoteControl: false }],
+    false,
+    'A',
+    false
+  );
+  assert.equal(result.length, 1);
+  assert.equal(canSendToDevice(result[0], 'this'), true);
+  assert.equal(result[0].SupportsMediaControl, false);
+  assert.deepEqual(result[0].SupportedCommands, []);
+  for (const prop of [
+    'NowPlayingItem',
+    'PlayState',
+    'LastPlaybackCheckIn',
+    'NowPlayingQueue',
+    'AdditionalUsers',
+  ]) {
+    assert.equal(Object.hasOwn(result[0], prop), false);
+  }
+  assert(!JSON.stringify(result).includes('PRIVATE'));
 });

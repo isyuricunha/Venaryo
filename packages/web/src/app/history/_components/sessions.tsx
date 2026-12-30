@@ -6,6 +6,7 @@ import { Badge } from '@aiostreams/ui/badge';
 import { Button } from '@aiostreams/ui/button';
 import { Skeleton } from '@aiostreams/ui/skeleton';
 import { useSession } from '@/lib/jellyfin/session';
+import { useDeviceListPolicy } from '@/lib/jellyfin/history';
 import { landscapeUrls } from '@/lib/artwork/urls';
 import { clock, itemTitle, itemSubtitle, ticksToMs } from '@/lib/format';
 import { href, itemPath } from '@/lib/paths';
@@ -22,6 +23,7 @@ export function SessionsRow({
   query: UseQueryResult<SessionInfoDto[]>;
 }) {
   const openRemote = useOpenRemoteSheet();
+  const { playbackDetails } = useDeviceListPolicy('activity');
   const sessions = query.data ?? [];
   return (
     <section
@@ -78,7 +80,11 @@ export function SessionsRow({
           className="grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-3"
         >
           {sessions.map((session) => (
-            <SessionCard key={session.Id} session={session} />
+            <SessionCard
+              key={session.Id}
+              session={session}
+              playbackDetails={playbackDetails}
+            />
           ))}
         </ul>
       ) : (
@@ -90,7 +96,13 @@ export function SessionsRow({
   );
 }
 
-function SessionCard({ session }: { session: SessionInfoDto }) {
+function SessionCard({
+  session,
+  playbackDetails,
+}: {
+  session: SessionInfoDto;
+  playbackDetails: boolean;
+}) {
   const { client, user } = useSession();
   const openRemote = useOpenRemoteSheet();
   const own = isCurrentDevice(session, client.deviceId, user.Id);
@@ -193,7 +205,11 @@ function SessionCard({ session }: { session: SessionInfoDto }) {
         </>
       ) : (
         <p className="text-sm text-[--muted]">
-          <Trans>Nothing is playing there.</Trans>
+          {playbackDetails ? (
+            <Trans>Nothing is playing there.</Trans>
+          ) : (
+            <Trans>Playback details require a server update.</Trans>
+          )}
         </p>
       )}
       {remote && (

@@ -7500,3 +7500,6 @@ msgstr ""
 
 msgid "Send again"
 msgstr ""
+
+msgid "Playback details require a server update."
+msgstr ""

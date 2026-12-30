@@ -5,9 +5,10 @@ import type { SessionInfoDto } from '@/lib/jellyfin/types';
 export function scopedSessions(
   sessions: SessionInfoDto[],
   stock: boolean,
-  userId: string | null | undefined
+  userId: string | null | undefined,
+  playbackDetails: boolean
 ): SessionInfoDto[] {
-  return sessions.filter((session) =>
+  const authorized = sessions.filter((session) =>
     Boolean(
       session.Id &&
       session.DeviceId &&
@@ -15,6 +16,26 @@ export function scopedSessions(
       (!stock || (userId && session.UserId === userId))
     )
   );
+  // An older native server can legitimately expose a connected device yet
+  // misattribute its watch-state row. Project an allowlist before caching, so
+  // hidden titles, source details, tracks, timeline and queues cannot leak.
+  return playbackDetails
+    ? authorized
+    : authorized
+        .filter((session) => session.SupportsRemoteControl === true)
+        .map((session) => ({
+          Id: session.Id,
+          UserId: session.UserId,
+          UserName: session.UserName,
+          DeviceId: session.DeviceId,
+          DeviceName: session.DeviceName,
+          Client: session.Client,
+          ApplicationVersion: session.ApplicationVersion,
+          SupportsRemoteControl: true,
+          SupportsMediaControl: false,
+          PlayableMediaTypes: session.PlayableMediaTypes,
+          SupportedCommands: [],
+        }));
 }
 
 export function isCurrentDevice(
@@ -81,8 +102,9 @@ export function deviceListPolicy(
 ) {
   return {
     connectedOnly: purpose === 'remote' || (!info.scoped && !info.stock),
+    playbackDetails: info.scoped || info.stock,
     // Only native, server-authorized lists can include manageable local profiles.
-    ownUserOnly: !(info.scoped || (info.native && !info.stock)),
+    ownUserOnly: info.stock || !(info.scoped || info.native),
   };
 }
 

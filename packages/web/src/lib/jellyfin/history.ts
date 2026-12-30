@@ -67,7 +67,7 @@ export function useHistory(
   });
 }
 
-function useDeviceListPolicy(purpose: 'activity' | 'remote') {
+export function useDeviceListPolicy(purpose: 'activity' | 'remote') {
   const { stock, features } = useServerInfo();
   return deviceListPolicy(
     {
@@ -81,7 +81,8 @@ function useDeviceListPolicy(purpose: 'activity' | 'remote') {
 
 export function useOwnSessions(enabled: boolean) {
   const { client, user } = useSession();
-  const { connectedOnly, ownUserOnly } = useDeviceListPolicy('activity');
+  const { connectedOnly, ownUserOnly, playbackDetails } =
+    useDeviceListPolicy('activity');
   return useQuery({
     queryKey: [
       ...useKey(),
@@ -89,6 +90,7 @@ export function useOwnSessions(enabled: boolean) {
       client.deviceId,
       connectedOnly,
       ownUserOnly,
+      playbackDetails,
     ],
     queryFn: async ({ signal }) =>
       scopedSessions(
@@ -104,7 +106,8 @@ export function useOwnSessions(enabled: boolean) {
           signal
         ),
         ownUserOnly,
-        user.Id
+        user.Id,
+        playbackDetails
       ),
     refetchInterval: 15_000,
     enabled,
@@ -116,9 +119,15 @@ export function useRemoteDevices(
   opts: { pollMs?: number; enabled?: boolean } = {}
 ) {
   const { client, user } = useSession();
-  const { ownUserOnly } = useDeviceListPolicy('remote');
+  const { ownUserOnly, playbackDetails } = useDeviceListPolicy('remote');
   return useQuery({
-    queryKey: [...useKey(), REMOTE_DEVICES, client.deviceId, ownUserOnly],
+    queryKey: [
+      ...useKey(),
+      REMOTE_DEVICES,
+      client.deviceId,
+      ownUserOnly,
+      playbackDetails,
+    ],
     queryFn: async ({ signal }) => {
       const sessions = await client.get<SessionInfoDto[]>(
         '/Sessions',
@@ -127,9 +136,12 @@ export function useRemoteDevices(
         },
         signal
       );
-      return scopedSessions(sessions, ownUserOnly, user.Id).filter((session) =>
-        canSendToDevice(session, client.deviceId)
-      );
+      return scopedSessions(
+        sessions,
+        ownUserOnly,
+        user.Id,
+        playbackDetails
+      ).filter((session) => canSendToDevice(session, client.deviceId));
     },
     staleTime: opts.pollMs ? 0 : 30_000,
     refetchInterval: opts.pollMs ?? false,

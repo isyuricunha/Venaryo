@@ -138,7 +138,17 @@ const server = createServer((req, res) => {
     return json([
       current,
       ...(tvOnline ? [tv] : []),
-      tablet,
+      legacyNative
+        ? {
+            ...tablet,
+            ...pausedMovie,
+            NowPlayingItem: {
+              ...movie,
+              Id: 'other-profile-movie',
+              Name: 'CROSS_PROFILE_MOVIE_SENTINEL',
+            },
+          }
+        : tablet,
       ...(remote ? [] : [recent]),
     ]);
   }
@@ -314,6 +324,44 @@ try {
       .count(),
     0
   );
+  assert.equal(
+    await legacy.page
+      .getByText('CROSS_PROFILE_MOVIE_SENTINEL', { exact: true })
+      .count(),
+    0
+  );
+  assert.equal(
+    await legacy.card('Tablet A').getByRole('progressbar').count(),
+    0
+  );
+  await legacy.card('Tablet A').getByRole('button').click();
+  await legacy.dialog
+    .getByText(/Atualize o servidor|Playback details require a server update/)
+    .waitFor();
+  assert.equal(
+    await legacy.dialog
+      .getByText('CROSS_PROFILE_MOVIE_SENTINEL', { exact: true })
+      .count(),
+    0
+  );
+  assert.equal(await legacy.dialog.locator('[data-ui=remote]').count(), 0);
+  await legacy.page.keyboard.press('Escape');
+  await legacy.dialog.waitFor({ state: 'hidden' });
+  const lTarget = await openSend(legacy);
+  const safeSend = legacy.page.waitForResponse((r) =>
+    r.url().includes('/tablet/Playing')
+  );
+  await lTarget.click();
+  assert.equal((await safeSend).status(), 204);
+  await legacy.dialog
+    .getByText(/Atualize o servidor|Playback details require a server update/)
+    .waitFor();
+  assert.equal(
+    await legacy.dialog
+      .getByText('CROSS_PROFILE_MOVIE_SENTINEL', { exact: true })
+      .count(),
+    0
+  );
   await legacy.context.close();
   legacyNative = false;
 
@@ -333,7 +381,7 @@ try {
   // No response although target accepted it. Deadline restores the list, and
   // the fresh matching reported playback opens controls without another POST.
   tablet = owned('tablet', 'Tablet A', 'tablet-a');
-  hang = 'accepted';
+  hang = 'accepted-unreported';
   const h = await client('A', 1366);
   const hTarget = await openSend(h);
   const postCount = posts.length;
@@ -344,10 +392,40 @@ try {
     .waitFor({ timeout: 21000 });
   assert.equal(await hTarget.isEnabled(), true);
   await hTarget.click();
+  await h.dialog
+    .getByRole('group', { name: /Confirmar reenvio|Confirm resend/ })
+    .waitFor();
+  failNextPlay = true;
+  const failedResend = h.page.waitForResponse((r) =>
+    r.url().includes('/tablet/Playing')
+  );
+  await h.dialog
+    .getByRole('button', { name: /^(Enviar novamente|Send again)$/ })
+    .click();
+  assert.equal((await failedResend).status(), 404);
+  await hTarget.click();
+  await h.dialog
+    .getByRole('group', { name: /Confirmar reenvio|Confirm resend/ })
+    .waitFor();
+  assert.equal(
+    posts.length,
+    postCount + 2,
+    'rejected resend must preserve first unknown command; third click cannot send'
+  );
+  // First command is now reported. Return to controls, not a third POST.
+  tablet = {
+    ...tablet,
+    ...pausedMovie,
+    LastPlaybackCheckIn: new Date().toISOString(),
+  };
+  await h.dialog
+    .getByRole('button', { name: /Tablet A.*Synthetic feature/ })
+    .waitFor({ timeout: 12000 });
+  await hTarget.click();
   await h.dialog.locator('[data-ui=remote]').waitFor();
   assert.equal(
     posts.length,
-    postCount + 1,
+    postCount + 2,
     'matching playback must not be sent again'
   );
   await h.context.close();
@@ -414,7 +492,7 @@ try {
   assert.deepEqual(b.errors, []);
   await b.context.close();
   console.log(
-    'PASS: own activity list, timeline, Unpause HTTP, revoked target, failed/retried PlayNow with position, legacy capability, acknowledgement timeout without duplicate, close/reopen confirmation, empty/offline states, 320px containment, no uncaught errors.'
+    'PASS: own activity list, timeline, Unpause HTTP, revoked target, failed/retried PlayNow with position, legacy capability and media redaction, acknowledgement timeout and rejected resend without duplicate, close/reopen confirmation, empty/offline states, 320px containment, no uncaught errors.'
   );
 } finally {
   await browser.close();
