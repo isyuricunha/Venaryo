@@ -1,0 +1,678 @@
+{
+  "presets.tmdbCollections.url": {
+    "source": "Upstream URL(s) for the TMDB Collections addon.",
+    "translation": "URL(s) de origem do addon TMDB Collections."
+  },
+  "presets.tmdbCollections.defaultTimeout": {
+    "source": "Default timeout for the TMDB Collections addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon TMDB Collections (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.tmdbCollections.defaultUserAgent": {
+    "source": "Default User-Agent for the TMDB Collections addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon TMDB Collections. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.rpdbCatalogs.url": {
+    "source": "Upstream URL(s) for the RPDB Catalogs addon.",
+    "translation": "URL(s) de origem do addon RPDB Catalogs."
+  },
+  "presets.rpdbCatalogs.defaultTimeout": {
+    "source": "Default timeout for the RPDB Catalogs addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon RPDB Catalogs (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.rpdbCatalogs.defaultUserAgent": {
+    "source": "Default User-Agent for the RPDB Catalogs addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon RPDB Catalogs. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.streamingCatalogs.url": {
+    "source": "Upstream URL(s) for the Streaming Catalogs addon.",
+    "translation": "URL(s) de origem do addon Streaming Catalogs."
+  },
+  "presets.streamingCatalogs.defaultTimeout": {
+    "source": "Default timeout for the Streaming Catalogs addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon Streaming Catalogs (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.streamingCatalogs.defaultUserAgent": {
+    "source": "Default User-Agent for the Streaming Catalogs addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon Streaming Catalogs. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.animeCatalogs.url": {
+    "source": "Upstream URL(s) for the Anime Catalogs addon.",
+    "translation": "URL(s) de origem do addon Anime Catalogs."
+  },
+  "presets.animeCatalogs.defaultTimeout": {
+    "source": "Default timeout for the Anime Catalogs addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon Anime Catalogs (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.animeCatalogs.defaultUserAgent": {
+    "source": "Default User-Agent for the Anime Catalogs addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon Anime Catalogs. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.doctorWhoUniverse.url": {
+    "source": "Upstream URL(s) for the Doctor Who Universe addon.",
+    "translation": "URL(s) de origem do addon Doctor Who Universe."
+  },
+  "presets.doctorWhoUniverse.defaultTimeout": {
+    "source": "Default timeout for the Doctor Who Universe addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon Doctor Who Universe (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.doctorWhoUniverse.defaultUserAgent": {
+    "source": "Default User-Agent for the Doctor Who Universe addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon Doctor Who Universe. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.webstreamr.url": {
+    "source": "Upstream URL(s) for the WebStreamr addon.",
+    "translation": "URL(s) de origem do addon WebStreamr."
+  },
+  "presets.webstreamr.defaultTimeout": {
+    "source": "Default timeout for the WebStreamr addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon WebStreamr (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.webstreamr.defaultUserAgent": {
+    "source": "Default User-Agent for the WebStreamr addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon WebStreamr. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.hdhub.url": {
+    "source": "Upstream URL(s) for the HdHub addon.",
+    "translation": "URL(s) de origem do addon HdHub."
+  },
+  "presets.hdhub.defaultTimeout": {
+    "source": "Default timeout for the HdHub addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon HdHub (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.hdhub.defaultUserAgent": {
+    "source": "Default User-Agent for the HdHub addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon HdHub. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.baguettio.url": {
+    "source": "Upstream URL(s) for the Baguettio addon.",
+    "translation": "URL(s) de origem do addon Baguettio."
+  },
+  "presets.baguettio.defaultTimeout": {
+    "source": "Default timeout for the Baguettio addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon Baguettio (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.baguettio.defaultUserAgent": {
+    "source": "Default User-Agent for the Baguettio addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon Baguettio. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.tmdbAddon.url": {
+    "source": "Upstream URL(s) for the TMDB Addon addon.",
+    "translation": "URL(s) de origem do addon TMDB Addon."
+  },
+  "presets.tmdbAddon.defaultTimeout": {
+    "source": "Default timeout for the TMDB Addon addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon TMDB Addon (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.tmdbAddon.defaultUserAgent": {
+    "source": "Default User-Agent for the TMDB Addon addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon TMDB Addon. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.torrentsDb.url": {
+    "source": "Upstream URL(s) for the Torrents DB addon.",
+    "translation": "URL(s) de origem do addon Torrents DB."
+  },
+  "presets.torrentsDb.defaultTimeout": {
+    "source": "Default timeout for the Torrents DB addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon Torrents DB (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.torrentsDb.defaultUserAgent": {
+    "source": "Default User-Agent for the Torrents DB addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon Torrents DB. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.usaTv.url": {
+    "source": "Upstream URL(s) for the USA TV addon.",
+    "translation": "URL(s) de origem do addon USA TV."
+  },
+  "presets.usaTv.defaultTimeout": {
+    "source": "Default timeout for the USA TV addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon USA TV (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.usaTv.defaultUserAgent": {
+    "source": "Default User-Agent for the USA TV addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon USA TV. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.usaTvNext.url": {
+    "source": "Upstream URL(s) for the USA TV Next addon.",
+    "translation": "URL(s) de origem do addon USA TV Next."
+  },
+  "presets.usaTvNext.defaultTimeout": {
+    "source": "Default timeout for the USA TV Next addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon USA TV Next (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.usaTvNext.defaultUserAgent": {
+    "source": "Default User-Agent for the USA TV Next addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon USA TV Next. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.argentinaTv.url": {
+    "source": "Upstream URL(s) for the Argentina TV addon.",
+    "translation": "URL(s) de origem do addon Argentina TV."
+  },
+  "presets.argentinaTv.defaultTimeout": {
+    "source": "Default timeout for the Argentina TV addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon Argentina TV (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.argentinaTv.defaultUserAgent": {
+    "source": "Default User-Agent for the Argentina TV addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon Argentina TV. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.brazucaTorrents.url": {
+    "source": "Upstream URL(s) for the Brazuca Torrents addon.",
+    "translation": "URL(s) de origem do addon Brazuca Torrents."
+  },
+  "presets.brazucaTorrents.defaultTimeout": {
+    "source": "Default timeout for the Brazuca Torrents addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon Brazuca Torrents (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.brazucaTorrents.defaultUserAgent": {
+    "source": "Default User-Agent for the Brazuca Torrents addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon Brazuca Torrents. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.subdl.url": {
+    "source": "Upstream URL(s) for the SubDL addon.",
+    "translation": "URL(s) de origem do addon SubDL."
+  },
+  "presets.subdl.defaultTimeout": {
+    "source": "Default timeout for the SubDL addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon SubDL (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.subdl.defaultUserAgent": {
+    "source": "Default User-Agent for the SubDL addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon SubDL. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.subsource.url": {
+    "source": "Upstream URL(s) for the SubSource addon.",
+    "translation": "URL(s) de origem do addon SubSource."
+  },
+  "presets.subsource.defaultTimeout": {
+    "source": "Default timeout for the SubSource addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon SubSource (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.subsource.defaultUserAgent": {
+    "source": "Default User-Agent for the SubSource addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon SubSource. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.aiSearch.url": {
+    "source": "Upstream URL(s) for the AI Search addon.",
+    "translation": "URL(s) de origem do addon AI Search."
+  },
+  "presets.aiSearch.defaultTimeout": {
+    "source": "Default timeout for the AI Search addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon AI Search (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.aiSearch.defaultUserAgent": {
+    "source": "Default User-Agent for the AI Search addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon AI Search. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.flixStreams.url": {
+    "source": "Upstream URL(s) for the Flix-Streams addon.",
+    "translation": "URL(s) de origem do addon Flix-Streams."
+  },
+  "presets.flixStreams.defaultTimeout": {
+    "source": "Default timeout for the Flix-Streams addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon Flix-Streams (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.flixStreams.defaultUserAgent": {
+    "source": "Default User-Agent for the Flix-Streams addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon Flix-Streams. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.fkstream.url": {
+    "source": "Upstream URL(s) for the FKStream addon.",
+    "translation": "URL(s) de origem do addon FKStream."
+  },
+  "presets.fkstream.defaultTimeout": {
+    "source": "Default timeout for the FKStream addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon FKStream (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.fkstream.defaultUserAgent": {
+    "source": "Default User-Agent for the FKStream addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon FKStream. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.aioSubtitle.url": {
+    "source": "Upstream URL(s) for the AIOSubtitle addon.",
+    "translation": "URL(s) de origem do addon AIOSubtitle."
+  },
+  "presets.aioSubtitle.defaultTimeout": {
+    "source": "Default timeout for the AIOSubtitle addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon AIOSubtitle (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.aioSubtitle.defaultUserAgent": {
+    "source": "Default User-Agent for the AIOSubtitle addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon AIOSubtitle. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.subhero.url": {
+    "source": "Upstream URL(s) for the SubHero addon.",
+    "translation": "URL(s) de origem do addon SubHero."
+  },
+  "presets.subhero.defaultTimeout": {
+    "source": "Default timeout for the SubHero addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon SubHero (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.subhero.defaultUserAgent": {
+    "source": "Default User-Agent for the SubHero addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon SubHero. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.yastream.url": {
+    "source": "Upstream URL(s) for the yastream addon.",
+    "translation": "URL(s) de origem do addon yastream."
+  },
+  "presets.yastream.defaultTimeout": {
+    "source": "Default timeout for the yastream addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon yastream (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.yastream.defaultUserAgent": {
+    "source": "Default User-Agent for the yastream addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon yastream. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.streamasia.url": {
+    "source": "Upstream URL(s) for the StreamAsia addon.",
+    "translation": "URL(s) de origem do addon StreamAsia."
+  },
+  "presets.streamasia.defaultTimeout": {
+    "source": "Default timeout for the StreamAsia addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon StreamAsia (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.streamasia.defaultUserAgent": {
+    "source": "Default User-Agent for the StreamAsia addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon StreamAsia. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.moreLikeThis.url": {
+    "source": "Upstream URL(s) for the More Like This addon.",
+    "translation": "URL(s) de origem do addon More Like This."
+  },
+  "presets.moreLikeThis.defaultTimeout": {
+    "source": "Default timeout for the More Like This addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon More Like This (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.moreLikeThis.defaultUserAgent": {
+    "source": "Default User-Agent for the More Like This addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon More Like This. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.contentDeepDive.url": {
+    "source": "Upstream URL(s) for the Content Deep Dive addon.",
+    "translation": "URL(s) de origem do addon Content Deep Dive."
+  },
+  "presets.contentDeepDive.defaultTimeout": {
+    "source": "Default timeout for the Content Deep Dive addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon Content Deep Dive (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.contentDeepDive.defaultUserAgent": {
+    "source": "Default User-Agent for the Content Deep Dive addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon Content Deep Dive. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.aiCompanion.url": {
+    "source": "Upstream URL(s) for the AI Companion addon.",
+    "translation": "URL(s) de origem do addon AI Companion."
+  },
+  "presets.aiCompanion.defaultTimeout": {
+    "source": "Default timeout for the AI Companion addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon AI Companion (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.aiCompanion.defaultUserAgent": {
+    "source": "Default User-Agent for the AI Companion addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon AI Companion. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "presets.astream.url": {
+    "source": "Upstream URL(s) for the AStream addon.",
+    "translation": "URL(s) de origem do addon AStream."
+  },
+  "presets.astream.defaultTimeout": {
+    "source": "Default timeout for the AStream addon (milliseconds). Falls back to the global default when unset.",
+    "translation": "Tempo limite padrão do addon AStream (milissegundos). Se não for definido, utiliza o padrão global."
+  },
+  "presets.astream.defaultUserAgent": {
+    "source": "Default User-Agent for the AStream addon. Supports `{version}`/`{random}` placeholders.",
+    "translation": "User-Agent padrão do addon AStream. Aceita os marcadores `{version}`/`{random}`."
+  },
+  "builtins.stremthru.url": {
+    "source": "Base URL of the StremThru instance used by the built-in addons.",
+    "translation": "URL base da instância StremThru utilizada pelos addons integrados."
+  },
+  "builtins.stremthru.torboxUsenetViaStremthru": {
+    "source": "Route Torbox usenet operations entirely through StremThru rather than the Torbox API.",
+    "translation": "Encaminha todas as operações Usenet do Torbox pelo StremThru, em vez de utilizar a API do Torbox."
+  },
+  "builtins.debrid.instantAvailabilityCacheTtl": {
+    "source": "Cache TTL for instant-availability checks.",
+    "translation": "TTL do cache de verificações de disponibilidade instantânea."
+  },
+  "builtins.debrid.playbackLinkCacheTtl": {
+    "source": "Cache TTL for resolved playback links.",
+    "translation": "TTL do cache de links de reprodução resolvidos."
+  },
+  "builtins.debrid.errorCacheTtl": {
+    "source": "How long content-level failures (e.g. download status = failed/invalid) are cached globally to suppress retries.",
+    "translation": "Por quanto tempo as falhas relacionadas ao conteúdo (por exemplo, status de download = failed/invalid) permanecem em cache globalmente para evitar novas tentativas."
+  },
+  "builtins.debrid.libraryCacheTtl": {
+    "source": "Cache TTL for library list results (listMagnets/listNzbs).",
+    "translation": "TTL do cache dos resultados de listagem da biblioteca (listMagnets/listNzbs)."
+  },
+  "builtins.debrid.libraryStaleThreshold": {
+    "source": "Time after which cached library data is treated as stale (background refresh while serving cached data).",
+    "translation": "Tempo após o qual os dados da biblioteca em cache são considerados desatualizados (atualiza em segundo plano enquanto entrega os dados em cache)."
+  },
+  "builtins.debrid.libraryPageLimit": {
+    "source": "Maximum pages fetched per listMagnets / listNzbs request.",
+    "translation": "Número máximo de páginas consultadas por requisição listMagnets / listNzbs."
+  },
+  "builtins.debrid.libraryPageSize": {
+    "source": "Maximum items per page when listing library items. StremThru caps at 500, Torbox at 1000.",
+    "translation": "Quantidade máxima de itens por página ao listar os itens da biblioteca. O StremThru limita a 500; o Torbox, a 1000."
+  },
+  "builtins.debrid.metadataStore": {
+    "source": "Backend used to persist debrid metadata. Defaults to the platform-default when unset.",
+    "translation": "Backend utilizado para persistir metadados dos serviços debrid. Utiliza o padrão da plataforma quando não é definido."
+  },
+  "builtins.debrid.fileinfoStore": {
+    "source": "Backend (or `true`/`false`) used for the debrid fileinfo store.",
+    "translation": "Backend (ou `true`/`false`) utilizado no armazenamento de informações de arquivos (fileinfo) dos serviços debrid."
+  },
+  "builtins.debrid.playbackLinkValidity": {
+    "source": "How long a generated playback link is treated as valid (seconds).",
+    "translation": "Por quanto tempo um link de reprodução gerado é considerado válido (segundos)."
+  },
+  "builtins.debrid.downloadPollInterval": {
+    "source": "Per-service download-status poll interval. Env shape: `service:duration,...`. Wildcard `*` covers unlisted services.",
+    "translation": "Intervalo de consulta ao status de download por serviço. Formato da variável de ambiente: `service:duration,...`. O curinga `*` abrange os serviços não listados."
+  },
+  "builtins.debrid.downloadMaxWaitTime": {
+    "source": "Per-service maximum wait time before timing out a download check. Env shape: `service:duration,...`.",
+    "translation": "Tempo máximo de espera por serviço antes que a verificação do download expire. Formato da variável de ambiente: `service:duration,...`."
+  },
+  "builtins.scrape.titleLanguages": {
+    "source": "Fine-grained alternative-title control, per indexer hostname, indexer name, or addon type. Format: `<key>:<spec>[,<spec>...][,<key>:<spec>...]`. Keys (checked in priority order): exact indexer hostname (e.g. `my-indexer.com`); auto-extracted indexer name (Jackett `/api/v2.0/indexers/<name>/...`, NZBHydra2 `?indexers=<name>`); addon-id (`newznab`, `torznab`, `easynews`, `knaben`, `prowlarr`, `torrent-galaxy`); `*` wildcard fallback. Specs: `default` (primary/English-style title), `all` (all alternative titles up to BUILTIN_SCRAPE_TITLE_LIMIT), `original` (TMDB original-language title), `scene` (scene-release titles from the scene mappings), `<lang>` (ISO 639-1 code, e.g. `de`, `fr`). Multiple specs under one key are combined (duplicates removed); only the highest-priority matching key applies; always falls back to the primary title. Examples: `*:default,original` — every indexer gets default + TMDB original-language title. `*:default,newznab:default,original,de` — newznab indexers query English + original + German, others English only. `*:default,germanindexer.com:de,default` — germanindexer.com queries German + English, all others English only.",
+    "translation": "Controle detalhado de títulos alternativos por nome de host do indexador, nome do indexador ou tipo de addon. Formato: `<key>:<spec>[,<spec>...][,<key>:<spec>...]`. Chaves (verificadas em ordem de prioridade): nome de host exato do indexador (por exemplo, `my-indexer.com`); nome do indexador extraído automaticamente (Jackett `/api/v2.0/indexers/<name>/...`, NZBHydra2 `?indexers=<name>`); ID do addon (`newznab`, `torznab`, `easynews`, `knaben`, `prowlarr`, `torrent-galaxy`); curinga `*` como alternativa padrão. Especificações: `default` (título principal ou no padrão de inglês), `all` (todos os títulos alternativos até o limite BUILTIN_SCRAPE_TITLE_LIMIT), `original` (título no idioma original conforme o TMDB), `scene` (títulos dos lançamentos scene obtidos dos mapeamentos scene), `<lang>` (código ISO 639-1, por exemplo, `de`, `fr`). Várias especificações sob a mesma chave são combinadas, removendo duplicatas. Apenas a chave correspondente de maior prioridade se aplica; sempre recorre ao título principal como alternativa. Exemplos: `*:default,original`: cada indexador recebe o título padrão e o título no idioma original conforme o TMDB. `*:default,newznab:default,original,de`: os indexadores newznab consultam títulos em inglês, original e alemão; os outros, apenas em inglês. `*:default,germanindexer.com:de,default`: germanindexer.com consulta os títulos em alemão e inglês; todos os outros, apenas em inglês."
+  },
+  "builtins.scrape.titleLimit": {
+    "source": "Maximum alternative titles used per scrape.",
+    "translation": "Quantidade máxima de títulos alternativos utilizados por coleta."
+  },
+  "builtins.scrape.queryConcurrency": {
+    "source": "Maximum concurrent scrape queries.",
+    "translation": "Quantidade máxima de consultas de coleta simultâneas."
+  },
+  "builtins.scrape.latinQueriesOnly": {
+    "source": "Skip predominantly non-Latin-script titles (e.g. kanji) when building search queries, since scene releases are named in Latin script. Such titles are still used for matching results. Disable if you use native-language indexers (e.g. Cyrillic trackers).",
+    "translation": "Ignora títulos predominantemente escritos em alfabetos não latinos (por exemplo, kanji) ao montar consultas de busca, pois os lançamentos scene são nomeados usando o alfabeto latino. Esses títulos continuam sendo utilizados na correspondência dos resultados. Desabilite se utilizar indexadores em idiomas nativos (por exemplo, trackers em cirílico)."
+  },
+  "builtins.scrape.dateBased.enabled": {
+    "source": "Detect date-based series (talk shows, WWE, game shows, soaps) and search/match their releases by episode air date instead of season/episode numbers.",
+    "translation": "Detecta séries organizadas por data (programas de entrevistas, WWE, programas de competição e novelas) e busca ou associa seus lançamentos pela data de exibição do episódio, em vez dos números de temporada e episódio."
+  },
+  "builtins.scrape.dateBased.episodeCountThreshold": {
+    "source": "A season with at least this many episodes counts towards detecting a series as date-based.",
+    "translation": "Uma temporada com pelo menos esta quantidade de episódios é considerada para a detecção de séries organizadas por data."
+  },
+  "builtins.scrape.dateBased.minSeasons": {
+    "source": "Minimum number of seasons required before the episode count threshold marks a series as date-based. Prevents long single-season dramas from being misdetected.",
+    "translation": "Quantidade mínima de temporadas necessárias para que o limite de episódios classifique uma série como organizada por data. Evita classificar incorretamente dramas longos de uma única temporada."
+  },
+  "builtins.scrape.absoluteSearch.languages": {
+    "source": "Original languages (ISO 639-1) whose non-anime series also get absolute-episode search queries (e.g. Asian dramas released as \"Show E40\"). Requires a TMDB key for original language detection. Empty disables.",
+    "translation": "Idiomas originais (ISO 639-1) cujas séries que não são animes também recebem consultas de busca por numeração absoluta de episódios (por exemplo, dramas asiáticos lançados como \"Show E40\"). Exige uma chave do TMDB para detectar o idioma original. Um valor vazio desabilita o recurso."
+  },
+  "builtins.scrape.minimumBackgroundRefreshInterval": {
+    "source": "Minimum interval between background search-cache refreshes triggered during normal searches.",
+    "translation": "Intervalo mínimo entre atualizações em segundo plano do cache de buscas acionadas durante buscas comuns."
+  },
+  "builtins.torrent.lookup": {
+    "source": "When the `.torrent` of an indexer result that came without an info hash is fetched to find it. **search** waits for them before answering. **background** answers at once, showing those results as not cached, and fetches them for the next search. **play** fetches one only when it's played. A private tracker's results are only fetched when played, and a link that failed is left alone for a while. Each indexer addon can choose its own.",
+    "translation": "Define quando o arquivo `.torrent` de um resultado do indexador que não contém info hash é consultado para identificá-lo. **search** aguarda esses arquivos antes de responder. **background** responde imediatamente, mostra esses resultados como não armazenados em cache e busca os arquivos para a próxima consulta. **play** busca um arquivo somente ao reproduzi-lo. Os resultados de um tracker privado só são buscados quando reproduzidos, e um link que falhou não é consultado novamente durante certo período. Cada addon de indexador pode escolher sua própria opção."
+  },
+  "builtins.torrent.lookupTimeout": {
+    "source": "How long a search waits for the `.torrent` files it fetches, all together, when lookups are at **search**.",
+    "translation": "Por quanto tempo uma busca aguarda, no total, os arquivos `.torrent` que consulta quando as verificações estão em **search**."
+  },
+  "builtins.torrent.fetchConcurrency": {
+    "source": "How many `.torrent` files the instance fetches at once, at most two from any one site.",
+    "translation": "Quantidade de arquivos `.torrent` que a instância busca simultaneamente, com no máximo dois de um mesmo site."
+  },
+  "builtins.torrent.metadataCacheTtl": {
+    "source": "How long what was read from a result's `.torrent` (its info hash, files and trackers) is remembered, so its result has a hash on later searches without fetching it again.",
+    "translation": "Por quanto tempo os dados lidos do arquivo `.torrent` de um resultado (info hash, arquivos e trackers) são mantidos, para que o resultado tenha um hash em buscas posteriores sem precisar buscar o arquivo novamente."
+  },
+  "builtins.torrent.fileCacheBytes": {
+    "source": "Memory for `.torrent` files, kept for adding their torrents to services.",
+    "translation": "Memória destinada aos arquivos `.torrent`, mantidos para adicionar seus torrents aos serviços."
+  },
+  "builtins.torrent.fileDiskCacheBytes": {
+    "source": "Disk for the same, kept across restarts. **0** keeps nothing on disk.",
+    "translation": "Espaço em disco para o mesmo cache, preservado entre reinicializações. **0** não armazena nada em disco."
+  },
+  "builtins.torrent.preferFiles": {
+    "source": "Add a torrent that isn't cached on the service from its `.torrent` rather than a magnet when the indexer says whether it's private. A private torrent, or one known only by its `.torrent`, always goes from the file; one that is cached always goes as a magnet, so a passkey never reaches the service for it.",
+    "translation": "Adiciona um torrent que não está em cache no serviço a partir do arquivo `.torrent`, em vez de um magnet, quando o indexador informa se ele é privado. Um torrent privado ou conhecido apenas pelo seu `.torrent` sempre é adicionado a partir do arquivo; um torrent que está em cache sempre usa um magnet, de forma que a passkey nunca chega ao serviço nesse caso."
+  },
+  "builtins.gdrive.clientId": {
+    "source": "OAuth client ID for the Google Drive built-in addon.",
+    "translation": "ID do cliente OAuth do addon integrado Google Drive."
+  },
+  "builtins.gdrive.clientSecret": {
+    "source": "OAuth client secret for the Google Drive built-in addon.",
+    "translation": "Segredo do cliente OAuth do addon integrado Google Drive."
+  },
+  "builtins.gdrive.timeout": {
+    "source": "Timeout for Google Drive requests.",
+    "translation": "Tempo limite das requisições ao Google Drive."
+  },
+  "builtins.gdrive.userAgent": {
+    "source": "User-Agent for Google Drive requests.",
+    "translation": "User-Agent para requisições ao Google Drive."
+  },
+  "builtins.gdrive.pageSizeLimit": {
+    "source": "Maximum items per page from Google Drive API.",
+    "translation": "Quantidade máxima de itens por página retornados pela API do Google Drive."
+  },
+  "builtins.torboxSearch.timeout": {
+    "source": "Timeout for Torbox Search requests.",
+    "translation": "Tempo limite das requisições ao Torbox Search."
+  },
+  "builtins.torboxSearch.userAgent": {
+    "source": "User-Agent for Torbox Search requests.",
+    "translation": "User-Agent para requisições ao Torbox Search."
+  },
+  "builtins.torboxSearch.searchApiTimeout": {
+    "source": "Timeout for the Torbox /search API.",
+    "translation": "Tempo limite da API /search do Torbox."
+  },
+  "builtins.torboxSearch.searchApiCacheTtl": {
+    "source": "Cache TTL for /search responses.",
+    "translation": "TTL do cache de respostas de /search."
+  },
+  "builtins.torboxSearch.metadataCacheTtl": {
+    "source": "Cache TTL for Torbox Search metadata.",
+    "translation": "TTL do cache de metadados do Torbox Search."
+  },
+  "builtins.torboxSearch.cachePerUserSearchEngine": {
+    "source": "Cache search results separately per user when they bring their own search engine.",
+    "translation": "Armazena os resultados das buscas em cache separadamente por usuário quando ele utiliza seu próprio mecanismo de busca."
+  },
+  "builtins.nab.searchTimeout": {
+    "source": "Timeout for Newznab/Torznab search calls.",
+    "translation": "Tempo limite das chamadas de busca Newznab/Torznab."
+  },
+  "builtins.nab.searchCacheTtl": {
+    "source": "Cache TTL for Newznab/Torznab search results.",
+    "translation": "TTL do cache dos resultados de buscas Newznab/Torznab."
+  },
+  "builtins.nab.emptyResultCacheTtl": {
+    "source": "Cache TTL for Newznab/Torznab searches that returned zero results. Set to 0 to never cache empty results.",
+    "translation": "TTL do cache das buscas Newznab/Torznab que retornaram zero resultados. Defina 0 para nunca armazenar resultados vazios em cache."
+  },
+  "builtins.nab.capabilitiesCacheTtl": {
+    "source": "Cache TTL for Newznab/Torznab capabilities responses.",
+    "translation": "TTL do cache das respostas de recursos disponíveis (capabilities) Newznab/Torznab."
+  },
+  "builtins.nab.maxPages": {
+    "source": "Maximum pages to fetch when paginating Newznab/Torznab results.",
+    "translation": "Número máximo de páginas a consultar ao percorrer os resultados paginados Newznab/Torznab."
+  },
+  "builtins.nab.maxResults": {
+    "source": "Most results taken from a single Newznab/Torznab response. The requested `limit` is capped to this, and parsing stops here even when an indexer ignores `limit` and returns everything it has. Raising it costs CPU and cache space on indexers that return thousands of results per query.",
+    "translation": "Quantidade máxima de resultados aproveitados de uma única resposta Newznab/Torznab. O `limit` solicitado é limitado a esse valor e a análise dos resultados para nesse ponto, mesmo quando um indexador ignora `limit` e retorna todos os resultados que possui. Aumentar esse valor eleva o consumo de CPU e de espaço em cache em indexadores que retornam milhares de resultados por consulta."
+  },
+  "builtins.nab.maxResponseBytes": {
+    "source": "Largest Newznab/Torznab response body downloaded. Past this the download is cut off and only the whole results received so far are used, rather than failing the search. Accepts plain bytes or `10MB`-style strings.",
+    "translation": "Tamanho máximo do corpo de uma resposta Newznab/Torznab que pode ser baixado. Ao ultrapassar esse limite, interrompe o download e utiliza apenas os resultados completos recebidos até então, em vez de invalidar a busca. Aceita valores em bytes ou strings no formato `10MB`."
+  },
+  "builtins.zilean.url": {
+    "source": "Base URL for the Zilean built-in addon.",
+    "translation": "URL base do addon integrado Zilean."
+  },
+  "builtins.zilean.timeout": {
+    "source": "Timeout for Zilean requests.",
+    "translation": "Tempo limite das requisições ao Zilean."
+  },
+  "builtins.animetosho.url": {
+    "source": "Base URL for the AnimeTosho built-in addon.",
+    "translation": "URL base do addon integrado AnimeTosho."
+  },
+  "builtins.animetosho.timeout": {
+    "source": "Timeout for AnimeTosho requests.",
+    "translation": "Tempo limite das requisições ao AnimeTosho."
+  },
+  "builtins.animeToshoNew.url": {
+    "source": "Base URL for the Anime Tosho (New) built-in addon.",
+    "translation": "URL base do addon integrado Anime Tosho (New)."
+  },
+  "builtins.animeToshoNew.timeout": {
+    "source": "Timeout for Anime Tosho (New) requests.",
+    "translation": "Tempo limite das requisições ao Anime Tosho (New)."
+  },
+  "builtins.nekobt.url": {
+    "source": "Base URL for the NekoBT built-in addon.",
+    "translation": "URL base do addon integrado NekoBT."
+  },
+  "builtins.nekobt.timeout": {
+    "source": "Timeout for NekoBT requests.",
+    "translation": "Tempo limite das requisições ao NekoBT."
+  },
+  "builtins.seadex.url": {
+    "source": "Base URL for the SeaDex built-in addon.",
+    "translation": "URL base do addon integrado SeaDex."
+  },
+  "builtins.seadex.datasetRefreshInterval": {
+    "source": "How often the SeaDex dataset is refreshed.",
+    "translation": "Frequência de atualização do conjunto de dados do SeaDex."
+  },
+  "builtins.bitmagnet.url": {
+    "source": "Base URL for the Bitmagnet built-in addon.",
+    "translation": "URL base do addon integrado Bitmagnet."
+  },
+  "builtins.bitmagnet.timeout": {
+    "source": "Timeout for Bitmagnet requests.",
+    "translation": "Tempo limite das requisições ao Bitmagnet."
+  },
+  "builtins.jackett.url": {
+    "source": "Base URL for the Jackett built-in addon.",
+    "translation": "URL base do addon integrado Jackett."
+  },
+  "builtins.jackett.apiKey": {
+    "source": "API key for the Jackett built-in addon.",
+    "translation": "Chave de API do addon integrado Jackett."
+  },
+  "builtins.jackett.timeout": {
+    "source": "Timeout for Jackett requests.",
+    "translation": "Tempo limite das requisições ao Jackett."
+  },
+  "builtins.nzbhydra.url": {
+    "source": "Base URL for the NZBHydra built-in addon.",
+    "translation": "URL base do addon integrado NZBHydra."
+  },
+  "builtins.nzbhydra.apiKey": {
+    "source": "API key for the NZBHydra built-in addon.",
+    "translation": "Chave de API do addon integrado NZBHydra."
+  },
+  "builtins.nzbhydra.timeout": {
+    "source": "Timeout for NZBHydra requests.",
+    "translation": "Tempo limite das requisições ao NZBHydra."
+  },
+  "builtins.prowlarr.url": {
+    "source": "Base URL for the Prowlarr built-in addon.",
+    "translation": "URL base do addon integrado Prowlarr."
+  },
+  "builtins.prowlarr.apiKey": {
+    "source": "API key for the Prowlarr built-in addon.",
+    "translation": "Chave de API do addon integrado Prowlarr."
+  },
+  "builtins.prowlarr.indexers": {
+    "source": "Comma-separated list of Prowlarr indexers to query.",
+    "translation": "Lista de indexadores do Prowlarr a consultar, separados por vírgulas."
+  },
+  "builtins.prowlarr.defaultTimeout": {
+    "source": "Default timeout for Prowlarr requests.",
+    "translation": "Tempo limite padrão das requisições ao Prowlarr."
+  },
+  "builtins.prowlarr.searchTimeout": {
+    "source": "Timeout for Prowlarr search requests.",
+    "translation": "Tempo limite das requisições de busca ao Prowlarr."
+  },
+  "builtins.prowlarr.searchCacheTtl": {
+    "source": "Cache TTL for Prowlarr search results.",
+    "translation": "TTL do cache dos resultados de busca do Prowlarr."
+  },
+  "builtins.prowlarr.indexersCacheTtl": {
+    "source": "Cache TTL for the Prowlarr indexers list.",
+    "translation": "TTL do cache da lista de indexadores do Prowlarr."
+  },
+  "builtins.knaben.defaultTimeout": {
+    "source": "Default timeout for Knaben requests.",
+    "translation": "Tempo limite padrão das requisições ao Knaben."
+  },
+  "builtins.knaben.searchTimeout": {
+    "source": "Timeout for Knaben search requests.",
+    "translation": "Tempo limite das requisições de busca ao Knaben."
+  },
+  "builtins.knaben.searchCacheTtl": {
+    "source": "Cache TTL for Knaben search results.",
+    "translation": "TTL do cache dos resultados de busca do Knaben."
+  },
+  "builtins.easynews.searchTimeout": {
+    "source": "Timeout for Easynews search requests.",
+    "translation": "Tempo limite das requisições de busca ao Easynews."
+  },
+  "builtins.easynews.searchCacheTtl": {
+    "source": "Cache TTL for Easynews search results. Defaults to 1h since Easynews content rotates more frequently.",
+    "translation": "TTL do cache dos resultados de busca do Easynews. O padrão é 1h, pois o conteúdo do Easynews muda com mais frequência."
+  },
+  "builtins.easynews.maxPages": {
+    "source": "Maximum pages fetched when paginating Easynews search results.",
+    "translation": "Número máximo de páginas consultadas ao percorrer os resultados de busca paginados do Easynews."
+  },
+  "builtins.torrentGalaxy.url": {
+    "source": "Base URL for the Torrent Galaxy built-in addon.",
+    "translation": "URL base do addon integrado Torrent Galaxy."
+  },
+  "builtins.torrentGalaxy.defaultTimeout": {
+    "source": "Default timeout for Torrent Galaxy requests.",
+    "translation": "Tempo limite padrão das requisições ao Torrent Galaxy."
+  },
+  "builtins.torrentGalaxy.searchTimeout": {
+    "source": "Timeout for Torrent Galaxy search requests.",
+    "translation": "Tempo limite das requisições de busca ao Torrent Galaxy."
+  },
+  "builtins.torrentGalaxy.searchCacheTtl": {
+    "source": "Cache TTL for Torrent Galaxy search results.",
+    "translation": "TTL do cache dos resultados de busca do Torrent Galaxy."
+  },
+  "builtins.torrentGalaxy.pageLimit": {
+    "source": "Maximum pages fetched when paginating Torrent Galaxy results.",
+    "translation": "Número máximo de páginas consultadas ao percorrer os resultados paginados do Torrent Galaxy."
+  },
+  "builtins.eztv.url": {
+    "source": "Base URL for the EZTV built-in addon.",
+    "translation": "URL base do addon integrado EZTV."
+  },
+  "builtins.eztv.defaultTimeout": {
+    "source": "Default timeout for EZTV requests.",
+    "translation": "Tempo limite padrão das requisições ao EZTV."
+  },
+  "builtins.eztv.searchTimeout": {
+    "source": "Timeout for EZTV search requests.",
+    "translation": "Tempo limite das requisições de busca ao EZTV."
+  },
+  "builtins.eztv.searchCacheTtl": {
+    "source": "Cache TTL for EZTV search results.",
+    "translation": "TTL do cache dos resultados de busca do EZTV."
+  }
+}
