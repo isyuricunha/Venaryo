@@ -76,7 +76,7 @@ export function HeaderSkeleton() {
 
 function Dot() {
   return (
-    <span data-ui="meta-separator" className="text-white/70">
+    <span data-ui="meta-separator" className="text-gray-500">
       •
     </span>
   );
@@ -116,7 +116,7 @@ const MetaRow = React.memo(function MetaRow({ item }: { item: BaseItemDto }) {
   return (
     <div
       data-ui="item-meta"
-      className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-white/90 max-sm:justify-center"
+      className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-gray-200 max-sm:justify-center"
     >
       {parts.map(([name, part], i) => (
         <React.Fragment key={name}>
@@ -172,7 +172,7 @@ export function Header({
     ) : (
       <h1
         data-ui="item-title"
-        className="break-words text-3xl font-bold leading-tight max-sm:text-center sm:text-4xl lg:text-5xl"
+        className="text-3xl font-bold leading-tight max-sm:text-center sm:text-4xl lg:text-5xl"
       >
         {item.Name}
       </h1>
@@ -277,12 +277,7 @@ export function Header({
           )}
         />
       )}
-      <div
-        className={cn(
-          'relative min-w-0 max-w-3xl flex-1 space-y-4',
-          hero && 'media-reading-surface'
-        )}
-      >
+      <div className="min-w-0 max-w-3xl flex-1 space-y-4">
         <div data-ui="item-heading" className="space-y-4">
           {badge ? (
             <div
@@ -308,7 +303,7 @@ export function Header({
           {item.Taglines?.[0] && (
             <p
               data-ui="item-tagline"
-              className="break-words text-base italic text-white/90 max-sm:text-center"
+              className="text-base italic text-gray-300 max-sm:text-center"
             >
               {item.Taglines[0]}
             </p>
@@ -343,7 +338,7 @@ export function Header({
             overview={item.Overview}
             image={overviewImage}
             clampClass="max-h-[4lh]"
-            className="text-sm leading-relaxed text-white/95 sm:text-base"
+            className="text-sm leading-relaxed text-gray-300 sm:text-base"
           />
         </div>
         <div
@@ -531,7 +526,7 @@ function NextAiring({ series }: { series: BaseItemDto }) {
       data-ui="item-next-airing"
       className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm max-sm:justify-center"
     >
-      <BiCalendarAlt aria-hidden className="text-lg text-white/80" />
+      <BiCalendarAlt className="text-lg text-[--muted]" />
       <span className="font-semibold">
         {episodeCode(next.ParentIndexNumber, next.IndexNumber)}
       </span>

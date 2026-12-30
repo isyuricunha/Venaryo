@@ -205,7 +205,7 @@ function EpisodeMeta({ episode }: { episode: BaseItemDto }) {
   return (
     <p
       data-ui="episode-meta"
-      className="mt-0.5 truncate text-xs text-white/90 sm:text-sm"
+      className="mt-0.5 truncate text-xs text-[--muted] sm:text-sm"
     >
       {parts.map(([name, part], i) => (
         <React.Fragment key={name}>
@@ -361,7 +361,7 @@ function Synopsis({
     <p
       data-ui="episode-synopsis"
       className={cn(
-        'whitespace-pre-line break-words text-sm leading-relaxed text-white/90',
+        'whitespace-pre-line text-sm leading-snug text-white/60',
         className
       )}
     >

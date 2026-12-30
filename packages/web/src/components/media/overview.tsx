@@ -1,4 +1,3 @@
-import './media-reading.css';
 import { Trans } from '@lingui/react/macro';
 import React from 'react';
 import { Modal } from '@aiostreams/ui/modal';
@@ -47,7 +46,7 @@ export function OverviewInfo({
   const text = (
     <p
       data-ui="overview-text"
-      className="select-text whitespace-pre-line break-words text-sm leading-relaxed text-white/95 sm:text-base"
+      className="select-text whitespace-pre-line text-sm text-gray-300"
     >
       {overview}
     </p>
@@ -64,12 +63,8 @@ export function OverviewInfo({
         <Banner image={image} />
         <div className="relative space-y-3 p-4 pt-16">
           <div className="space-y-1">
-            <p className="break-words text-lg font-semibold leading-snug">
-              {title}
-            </p>
-            {line && (
-              <p className="break-words text-sm text-white/90">{line}</p>
-            )}
+            <p className="text-lg font-semibold leading-snug">{title}</p>
+            {line && <p className="text-sm text-[--muted]">{line}</p>}
           </div>
           {text}
         </div>
@@ -87,7 +82,6 @@ export function OverviewInfo({
       description={line}
       contentClass="overflow-hidden"
       headerClass="relative z-[1] pt-12 text-start"
-      descriptionClass="break-words text-white/90"
       closeClass="z-[2]"
     >
       <Banner image={image} />
@@ -120,7 +114,7 @@ export const Overview = React.memo(function Overview({
       <p
         ref={ref}
         className={cn(
-          'min-w-0 select-text overflow-hidden whitespace-pre-line break-words before:float-right rtl:before:float-left before:h-[calc(100%-1lh)]',
+          'min-w-0 select-text overflow-hidden whitespace-pre-line before:float-right rtl:before:float-left before:h-[calc(100%-1lh)]',
           clampClass
         )}
       >
@@ -132,7 +126,7 @@ export const Overview = React.memo(function Overview({
                 type="button"
                 data-ui="overview-more"
                 data-focus="own"
-                className="relative z-[1] clear-both float-right rtl:float-left ps-5 font-medium text-white/90 underline underline-offset-2 transition-[color,box-shadow] hover:text-white focus-visible:text-white focus-visible:underline [[data-tv]_&]:ms-5 [[data-tv]_&]:rounded-full [[data-tv]_&]:px-2 [[data-tv]_&]:focus-visible:shadow-[inset_0_0_0_999px_rgb(255_255_255/0.2)] [[data-tv]_&]:focus-visible:no-underline"
+                className="relative z-[1] clear-both float-right rtl:float-left ps-5 font-medium text-[--muted] transition-[color,box-shadow] hover:text-white focus-visible:text-white focus-visible:underline [[data-tv]_&]:ms-5 [[data-tv]_&]:rounded-full [[data-tv]_&]:px-2 [[data-tv]_&]:focus-visible:shadow-[inset_0_0_0_999px_rgb(255_255_255/0.2)] [[data-tv]_&]:focus-visible:no-underline"
               >
                 <Trans>More</Trans>
               </button>

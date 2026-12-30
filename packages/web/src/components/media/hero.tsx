@@ -1,4 +1,3 @@
-import './media-reading.css';
 import { t } from '@lingui/core/macro';
 import { Trans } from '@lingui/react/macro';
 import React from 'react';
@@ -50,7 +49,7 @@ const TRAILER_REST_MS = 2500;
 const HERO_BOX =
   'relative -mt-[var(--top-bar,0px)] h-[max(26rem,75svh)] w-full overflow-hidden sm:h-[30rem] lg:-ms-[var(--side-bar,0px)] lg:h-[calc(var(--hero-height)+var(--top-bar,0px))] lg:w-[calc(100%+var(--side-bar,0px))]';
 const HERO_CONTENT =
-  'media-reading-surface absolute inset-x-0 bottom-0 space-y-4 px-4 pb-8 max-sm:pb-12 max-sm:text-center lg:start-[var(--side-bar,0px)] lg:max-w-3xl lg:ps-0 lg:pe-10 lg:pb-14';
+  'absolute inset-x-0 bottom-0 space-y-4 px-4 pb-8 max-sm:pb-12 max-sm:text-center lg:start-[var(--side-bar,0px)] lg:max-w-3xl lg:ps-0 lg:pe-10 lg:pb-14';
 
 function Shade() {
   return (
@@ -309,7 +308,7 @@ function HeroDetails({
       ) : (
         <h1
           data-ui="hero-title"
-          className="line-clamp-2 break-words text-3xl font-bold leading-tight lg:text-5xl"
+          className="line-clamp-2 text-3xl font-bold leading-tight lg:text-5xl"
         >
           {itemTitle(item)}
         </h1>
@@ -317,12 +316,12 @@ function HeroDetails({
       {meta.length > 0 && (
         <div
           data-ui="hero-meta"
-          className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-white/90 max-sm:justify-center"
+          className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-gray-200 max-sm:justify-center"
         >
           {meta.map(([name, part], i) => (
             <React.Fragment key={name}>
               {i > 0 && (
-                <span data-ui="meta-separator" className="text-white/70">
+                <span data-ui="meta-separator" className="text-gray-500">
                   •
                 </span>
               )}
@@ -334,10 +333,7 @@ function HeroDetails({
       {item.Overview && (
         <p
           data-ui="hero-overview"
-          className={cn(
-            'max-w-2xl break-words text-sm leading-relaxed text-white/95',
-            overviewClass
-          )}
+          className={cn('max-w-2xl text-sm text-gray-300', overviewClass)}
         >
           {item.Overview}
         </p>
@@ -1089,7 +1085,7 @@ export function FollowHero({
           <div
             data-ui="hero-content"
             className={cn(
-              'media-reading-surface relative max-w-3xl space-y-4 pb-4 pe-10',
+              'max-w-3xl space-y-4 pb-4 pe-10',
               corner && 'lg:max-w-[40vw]'
             )}
           >
