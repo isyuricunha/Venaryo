@@ -1030,6 +1030,7 @@ msgstr "Can’t reach the server"
 #: src/app/settings/streaming.tsx
 #: src/components/send-report.tsx
 #: src/features/playlists/playlists.tsx
+#: src/features/remote/remote-sheet.tsx
 #: src/lib/i18n.ts
 msgid "Cancel"
 msgstr "Cancel"
@@ -1283,6 +1284,10 @@ msgstr "Confirm"
 msgid "Confirm new PIN"
 msgstr "Confirm new PIN"
 
+#: src/features/remote/remote-sheet.tsx
+msgid "Confirm resend"
+msgstr "Confirm resend"
+
 #: src/app/settings/_components/device-sessions.tsx
 msgid "Confirm sign out"
 msgstr "Confirm sign out"
@@ -1299,7 +1304,9 @@ msgstr "Connect over HTTPS to enable notifications."
 msgid "Connect to load your preferences."
 msgstr "Connect to load your preferences."
 
+#: src/app/history/_components/sessions.tsx
 #: src/features/discovery/interests.tsx
+#: src/features/remote/remote-sheet.tsx
 msgid "Connected"
 msgstr "Connected"
 
@@ -1558,7 +1565,9 @@ msgstr "Could not update your picture. Choose a JPG, PNG or WebP up to 10 MB."
 msgid "Could not verify access to this video. Check your connection and try again."
 msgstr "Could not verify access to this video. Check your connection and try again."
 
+#: src/app/history/_components/sessions.tsx
 #: src/app/settings/_components/device-sessions.tsx
+#: src/features/remote/remote-sheet.tsx
 msgid "Couldn't load devices."
 msgstr "Couldn't load devices."
 
@@ -2791,6 +2800,10 @@ msgstr "Language and output"
 msgid "Large"
 msgstr "Large"
 
+#: src/app/history/_components/sessions.tsx
+msgid "Last reported playback"
+msgstr "Last reported playback"
+
 #: src/app/settings/_components/device-sessions.tsx
 msgid "Last use is approximate. Older sessions may need a new sign-in to appear here. Existing external playback connections cannot always be stopped immediately."
 msgstr "Last use is approximate. Older sessions may need a new sign-in to appear here. Existing external playback connections cannot always be stopped immediately."
@@ -2913,7 +2926,9 @@ msgstr "Live TV"
 msgid "Loading"
 msgstr "Loading"
 
+#: src/app/history/_components/sessions.tsx
 #: src/app/settings/_components/device-sessions.tsx
+#: src/features/remote/remote-sheet.tsx
 msgid "Loading devices…"
 msgstr "Loading devices…"
 
@@ -3347,6 +3362,10 @@ msgstr "No details for this title"
 msgid "No device is waiting with that code."
 msgstr "No device is waiting with that code."
 
+#: src/app/history/_components/sessions.tsx
+msgid "No devices found."
+msgstr "No devices found."
+
 #: src/components/media/cinema-notice.tsx
 msgid "No digital or physical release date is listed."
 msgstr "No digital or physical release date is listed."
@@ -3549,6 +3568,7 @@ msgstr "Nothing here yet. Add titles from their menu, or from the suggestions be
 msgid "Nothing here."
 msgstr "Nothing here."
 
+#: src/app/history/_components/sessions.tsx
 #: src/features/remote/remote-sheet.tsx
 msgid "Nothing is playing there."
 msgstr "Nothing is playing there."
@@ -3612,10 +3632,6 @@ msgstr "Notifications"
 #: src/features/notices/device.tsx
 msgid "Notifications on this device"
 msgstr "Notifications on this device"
-
-#: src/app/history/_components/sessions.tsx
-msgid "Now playing"
-msgstr "Now playing"
 
 #: src/features/player/subtitle-sync.tsx
 msgid "Now tap Heard when that line is spoken."
@@ -3890,6 +3906,7 @@ msgstr "Original language"
 msgid "Other app"
 msgstr "Other app"
 
+#: src/app/history/_components/sessions.tsx
 #: src/features/remote/remote-sheet.tsx
 msgid "Other devices"
 msgstr "Other devices"
@@ -4192,6 +4209,7 @@ msgstr "Play on"
 
 #: src/app/item/_components/actions.tsx
 #: src/components/media/item-menu.tsx
+#: src/features/player/controls.tsx
 #: src/features/remote/remote-sheet.tsx
 msgid "Play on another device"
 msgstr "Play on another device"
@@ -4271,6 +4289,11 @@ msgstr "Playback"
 #: src/app/item/_components/trailer.tsx
 msgid "Playback controls"
 msgstr "Playback controls"
+
+#: src/app/history/_components/sessions.tsx
+#: src/features/remote/remote-sheet.tsx
+msgid "Playback details require a server update."
+msgstr "Playback details require a server update."
 
 #: src/features/player/mini-player.tsx
 msgid "Playback failed"
@@ -4365,6 +4388,7 @@ msgstr "Plays faster for as long as the key is held, at the speed set in Playbac
 msgid "Plays the video."
 msgstr "Plays the video."
 
+#: src/app/history/_components/sessions.tsx
 #: src/features/remote/remote-sheet.tsx
 msgid "Position"
 msgstr "Position"
@@ -4618,6 +4642,10 @@ msgstr "Recent searches"
 msgid "Recent theatrical release"
 msgstr "Recent theatrical release"
 
+#: src/app/history/_components/sessions.tsx
+msgid "Recently active"
+msgstr "Recently active"
+
 #: src/features/party/party-layer.tsx
 msgid "Reconnecting to the party…"
 msgstr "Reconnecting to the party…"
@@ -4681,6 +4709,10 @@ msgstr "Reminder removed"
 #: src/app/live-tv/_components/channel-details.tsx
 msgid "Reminder set"
 msgstr "Reminder set"
+
+#: src/app/history/_components/sessions.tsx
+msgid "Remote control"
+msgstr "Remote control"
 
 #: src/app/search/page.tsx
 #: src/app/servers/page.tsx
@@ -4857,8 +4889,10 @@ msgstr "Resume from {resumeAt}"
 msgid "Retimed and synced automatically"
 msgstr "Retimed and synced automatically"
 
+#: src/app/history/_components/sessions.tsx
 #: src/app/search/page.tsx
 #: src/app/settings/_components/device-sessions.tsx
+#: src/features/remote/remote-sheet.tsx
 #: src/lib/i18n.ts
 msgid "Retry"
 msgstr "Retry"
@@ -5089,6 +5123,10 @@ msgstr "Seek bar previews"
 msgid "Select"
 msgstr "Select"
 
+#: src/features/remote/remote-sheet.tsx
+msgid "Select a device to play:"
+msgstr "Select a device to play:"
+
 #: src/app/history/page.tsx
 msgid "Select all"
 msgstr "Select all"
@@ -5102,6 +5140,10 @@ msgstr "Send"
 msgid "Send a report"
 msgstr "Send a report"
 
+#: src/features/remote/remote-sheet.tsx
+msgid "Send again"
+msgstr "Send again"
+
 #: src/app/settings/apps.tsx
 #: src/components/shell/crash-report.tsx
 msgid "Send report"
@@ -5111,7 +5153,12 @@ msgstr "Send report"
 msgid "Send usage statistics"
 msgstr "Send usage statistics"
 
+#: src/features/remote/remote-sheet.tsx
+msgid "Sending again may restart playback already received by this device."
+msgstr "Sending again may restart playback already received by this device."
+
 #: src/features/party/chat.tsx
+#: src/features/remote/remote-sheet.tsx
 msgid "Sending…"
 msgstr "Sending…"
 
@@ -6387,6 +6434,7 @@ msgstr "This code has expired."
 msgid "This copy does not update itself."
 msgstr "This copy does not update itself."
 
+#: src/app/history/_components/sessions.tsx
 #: src/app/settings/_components/device-sessions.tsx
 msgid "This device"
 msgstr "This device"
@@ -6410,6 +6458,10 @@ msgstr "This device couldn't read what the party is playing."
 #: src/app.tsx
 msgid "This device has been signed out. Sign in again to continue."
 msgstr "This device has been signed out. Sign in again to continue."
+
+#: src/features/remote/remote-sheet.tsx
+msgid "This device is no longer connected."
+msgstr "This device is no longer connected."
 
 #: src/app/sign-in/page.tsx
 msgid "This Discord sign-in link is invalid or expired. Start again."
@@ -6781,6 +6833,7 @@ msgstr "Unfollow series: {name}"
 msgid "Unknown"
 msgstr "Unknown"
 
+#: src/app/history/_components/sessions.tsx
 #: src/app/settings/_components/device-sessions.tsx
 msgid "Unknown device"
 msgstr "Unknown device"
@@ -7174,6 +7227,10 @@ msgstr "Watching {name}"
 msgid "Watching {name}, {at} in"
 msgstr "Watching {name}, {at} in"
 
+#: src/features/remote/remote-sheet.tsx
+msgid "We couldn't confirm that the command arrived. Check the other device before sending again."
+msgstr "We couldn't confirm that the command arrived. Check the other device before sending again."
+
 #: src/app/item/_components/title-notices.tsx
 msgid "We couldn't load the latest notices."
 msgstr "We couldn't load the latest notices."
@@ -7428,6 +7485,10 @@ msgstr "Your administrator controls automatic playback and version lookup."
 #: src/app/settings/_components/version-settings.tsx
 msgid "Your badges"
 msgstr "Your badges"
+
+#: src/app/history/_components/sessions.tsx
+msgid "Your devices"
+msgstr "Your devices"
 
 #: src/lib/playback/player-choice.ts
 msgid "Your own {name}"

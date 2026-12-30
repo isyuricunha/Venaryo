@@ -223,6 +223,10 @@ msgstr "{packCount, plural, one {# pacote} other {# pacotes}}"
 msgid "{packs} and {own}"
 msgstr "{packs} e {own}"
 
+#: src/features/reviews/reviews.tsx
+msgid "{provider} is unavailable."
+msgstr "Não foi possível consultar {provider}."
+
 #: src/app/settings/player.tsx
 msgid "{r}×"
 msgstr "{r}×"
@@ -613,6 +617,10 @@ msgstr "Todos ativados"
 msgid "All playlists"
 msgstr "Todas as playlists"
 
+#: src/features/reviews/reviews.tsx
+msgid "All sources"
+msgstr "Todas as fontes"
+
 #: src/lib/downloads/index.ts
 msgid "Already downloaded or on the way"
 msgstr "Já baixado ou em processo de download"
@@ -677,6 +685,10 @@ msgstr "Melhoria de imagem para animes: desativada"
 #: src/features/player/keys.ts
 msgid "Anime upscaling: on"
 msgstr "Melhoria de imagem para animes: ativada"
+
+#: src/features/reviews/reviews.tsx
+msgid "Anonymous"
+msgstr "Anônimo"
 
 #: src/features/party/not-in-party.tsx
 msgid "Another relay"
@@ -1022,9 +1034,14 @@ msgstr "Não foi possível acessar o servidor"
 #: src/app/settings/streaming.tsx
 #: src/components/send-report.tsx
 #: src/features/playlists/playlists.tsx
+#: src/features/remote/remote-sheet.tsx
 #: src/lib/i18n.ts
 msgid "Cancel"
 msgstr "Cancelar"
+
+#: src/features/reviews/reviews.tsx
+msgid "Cancel translation"
+msgstr "Cancelar tradução"
 
 #: src/app/settings/browsing.tsx
 msgid "Cards"
@@ -1159,6 +1176,10 @@ msgstr "Escolher um servidor"
 msgid "Choose a version"
 msgstr "Escolher uma versão"
 
+#: src/components/media/cinema-notice.tsx
+msgid "Cinema"
+msgstr "Cinema"
+
 #: src/app/search/page.tsx
 #: src/app/settings/cache.tsx
 #: src/app/settings/streaming.tsx
@@ -1267,6 +1288,10 @@ msgstr "Confirmar"
 msgid "Confirm new PIN"
 msgstr "Confirme o novo PIN"
 
+#: src/features/remote/remote-sheet.tsx
+msgid "Confirm resend"
+msgstr "Confirmar reenvio"
+
 #: src/app/settings/_components/device-sessions.tsx
 msgid "Confirm sign out"
 msgstr "Confirmar saída"
@@ -1283,7 +1308,9 @@ msgstr "Conecte-se por HTTPS para ativar as notificações."
 msgid "Connect to load your preferences."
 msgstr "Conecte-se para carregar suas preferências."
 
+#: src/app/history/_components/sessions.tsx
 #: src/features/discovery/interests.tsx
+#: src/features/remote/remote-sheet.tsx
 msgid "Connected"
 msgstr "Conectado"
 
@@ -1310,6 +1337,10 @@ msgstr "Conexões"
 #: src/features/versions/version-list.tsx
 msgid "Consulted {completed} of {total} addons"
 msgstr "{completed} de {total} addons consultados"
+
+#: src/features/reviews/reviews.tsx
+msgid "Contains spoilers"
+msgstr "Contém spoilers"
 
 #: src/app.tsx
 #: src/app/sign-in/page.tsx
@@ -1518,13 +1549,13 @@ msgstr "Não foi possível salvar a fila de downloads"
 msgid "Could not save your read status. Try again."
 msgstr "Não foi possível marcar como lido. Tente novamente."
 
-#: src/app/sign-in/page.tsx
-msgid "Could not start Discord sign-in on this device. Try another sign-in method."
-msgstr "Não foi possível iniciar o login pelo Discord neste dispositivo. Tente outra forma de entrar."
-
 #: src/features/party/not-in-party.tsx
 msgid "Could not start a party"
 msgstr "Não foi possível iniciar uma sessão em grupo"
+
+#: src/app/sign-in/page.tsx
+msgid "Could not start Discord sign-in on this device. Try another sign-in method."
+msgstr "Não foi possível iniciar o login pelo Discord neste dispositivo. Tente outra forma de entrar."
 
 #: src/app/search/search-list.tsx
 msgid "Could not update favourites. Try again."
@@ -1538,7 +1569,9 @@ msgstr "Não foi possível atualizar sua foto. Escolha uma imagem JPG, PNG ou We
 msgid "Could not verify access to this video. Check your connection and try again."
 msgstr "Não foi possível verificar o acesso a este vídeo. Confira sua conexão e tente de novo."
 
+#: src/app/history/_components/sessions.tsx
 #: src/app/settings/_components/device-sessions.tsx
+#: src/features/remote/remote-sheet.tsx
 msgid "Couldn't load devices."
 msgstr "Não foi possível carregar os dispositivos."
 
@@ -1764,6 +1797,10 @@ msgstr "Faleceu em {date}"
 #: src/app/person/page.tsx
 msgid "Died {date} (aged {age})"
 msgstr "Faleceu em {date} (aos {age} anos)"
+
+#: src/components/media/cinema-notice.tsx
+msgid "Digital release expected on {date}."
+msgstr "Lançamento digital previsto para {date}."
 
 #: src/components/media/people.tsx
 msgid "Director"
@@ -2131,6 +2168,10 @@ msgstr "Favorito"
 msgid "Favourites"
 msgstr "Favoritos"
 
+#: src/features/reviews/reviews.tsx
+msgid "Featured"
+msgstr "Em destaque"
+
 #: src/app/settings/browsing.tsx
 msgid "Featured on home"
 msgstr "Em destaque na página inicial"
@@ -2439,6 +2480,7 @@ msgid "Hidden, channels also leave search and favourites."
 msgstr "Ao ocultar, os canais também deixam de aparecer na busca e nos favoritos."
 
 #: src/features/player/next-episode.tsx
+#: src/features/reviews/reviews.tsx
 msgid "Hide"
 msgstr "Ocultar"
 
@@ -2762,6 +2804,10 @@ msgstr "Idioma e saída de áudio"
 msgid "Large"
 msgstr "Grande"
 
+#: src/app/history/_components/sessions.tsx
+msgid "Last reported playback"
+msgstr "Última reprodução registrada"
+
 #: src/app/settings/_components/device-sessions.tsx
 msgid "Last use is approximate. Older sessions may need a new sign-in to appear here. Existing external playback connections cannot always be stopped immediately."
 msgstr "O último uso é aproximado. Sessões antigas podem precisar de um novo login para aparecer aqui. Conexões de reprodução externas nem sempre podem ser interrompidas imediatamente."
@@ -2884,13 +2930,19 @@ msgstr "TV ao vivo"
 msgid "Loading"
 msgstr "Carregando"
 
+#: src/app/history/_components/sessions.tsx
 #: src/app/settings/_components/device-sessions.tsx
+#: src/features/remote/remote-sheet.tsx
 msgid "Loading devices…"
 msgstr "Carregando dispositivos…"
 
 #: src/features/notices/inbox.tsx
 msgid "Loading notices…"
 msgstr "Carregando avisos…"
+
+#: src/features/reviews/reviews.tsx
+msgid "Loading reviews…"
+msgstr "Carregando críticas…"
 
 #: src/app/discover/following.tsx
 #: src/app/discover/recommendations.tsx
@@ -2929,6 +2981,10 @@ msgstr "A conexão com {relay} foi perdida. Reconectando… A reprodução conti
 #: src/lib/input/actions.ts
 msgid "Lower subtitles"
 msgstr "Mover legendas para baixo"
+
+#: src/features/reviews/reviews.tsx
+msgid "Machine translation"
+msgstr "Tradução automática"
 
 #: src/app/settings/player.tsx
 msgid "macOS draws the video, using less power, and shows Dolby Vision itself. Shaders and mpv's picture options do not apply."
@@ -3077,6 +3133,10 @@ msgstr "Mais conteúdo poderá ser enviado quando a sessão em grupo for retomad
 msgid "More dialogue boost"
 msgstr "Aumentar realce de diálogos"
 
+#: src/features/reviews/reviews.tsx
+msgid "More from {provider}"
+msgstr "Ver mais de {provider}"
+
 #: src/components/media/hero.tsx
 msgid "More info"
 msgstr "Mais informações"
@@ -3212,6 +3272,10 @@ msgstr "Nova playlist"
 msgid "Newest first"
 msgstr "Mais recentes"
 
+#: src/features/reviews/reviews.tsx
+msgid "Newest loaded"
+msgstr "Mais recentes entre as carregadas"
+
 #: src/app/discover/following.tsx
 #: src/app/search/search-results.tsx
 #: src/app/settings/_components/device-sessions.tsx
@@ -3302,6 +3366,14 @@ msgstr "Não há detalhes sobre este título"
 msgid "No device is waiting with that code."
 msgstr "Não há dispositivo aguardando autorização com esse código."
 
+#: src/app/history/_components/sessions.tsx
+msgid "No devices found."
+msgstr "Nenhum dispositivo encontrado."
+
+#: src/components/media/cinema-notice.tsx
+msgid "No digital or physical release date is listed."
+msgstr "Ainda não há data informada para o lançamento digital ou em mídia física."
+
 #: src/lib/downloads/index.ts
 msgid "No download source succeeded after 12 attempts"
 msgstr "Nenhuma fonte funcionou após 12 tentativas"
@@ -3374,6 +3446,10 @@ msgstr "Você ainda não tem playlists. Crie uma aqui ou use o menu de um títul
 #: src/features/discovery/rows.tsx
 msgid "No recommendations yet."
 msgstr "Ainda não há recomendações."
+
+#: src/features/reviews/reviews.tsx
+msgid "No reviews found."
+msgstr "Nenhuma crítica encontrada."
 
 #: src/lib/jellyfin/servers.ts
 msgid "No server answered at that address."
@@ -3496,6 +3572,7 @@ msgstr "Ainda não há nada aqui. Adicione títulos pelo menu de cada item ou es
 msgid "Nothing here."
 msgstr "Nada aqui."
 
+#: src/app/history/_components/sessions.tsx
 #: src/features/remote/remote-sheet.tsx
 msgid "Nothing is playing there."
 msgstr "Nenhum conteúdo está sendo reproduzido nesse dispositivo."
@@ -3559,10 +3636,6 @@ msgstr "Notificações"
 #: src/features/notices/device.tsx
 msgid "Notifications on this device"
 msgstr "Notificações neste dispositivo"
-
-#: src/app/history/_components/sessions.tsx
-msgid "Now playing"
-msgstr "Reproduzindo agora"
 
 #: src/features/player/subtitle-sync.tsx
 msgid "Now tap Heard when that line is spoken."
@@ -3681,6 +3754,10 @@ msgstr "Apenas uma rede"
 #: src/lib/subtitles/files.ts
 msgid "Only {names} files can be added"
 msgstr "Só podem ser adicionados arquivos {names}"
+
+#: src/app/settings/browsing.tsx
+msgid "Only fetch public reviews when you open them on a movie or series page."
+msgstr "As críticas públicas só são carregadas quando você abre a seção de um filme ou série."
 
 #: src/app/settings/subtitles.tsx
 msgid "Only forced"
@@ -3833,6 +3910,7 @@ msgstr "Idioma original"
 msgid "Other app"
 msgstr "Outro aplicativo"
 
+#: src/app/history/_components/sessions.tsx
 #: src/features/remote/remote-sheet.tsx
 msgid "Other devices"
 msgstr "Outros dispositivos"
@@ -3985,6 +4063,10 @@ msgstr "Pessoas"
 msgid "People and invite"
 msgstr "Participantes e convite"
 
+#: src/components/media/cinema-notice.tsx
+msgid "Physical release expected on {date}."
+msgstr "Lançamento em mídia física previsto para {date}."
+
 #: src/lib/i18n.ts
 msgid "Pick a colour"
 msgstr "Escolha uma cor"
@@ -4134,6 +4216,7 @@ msgstr "Assistir em"
 
 #: src/app/item/_components/actions.tsx
 #: src/components/media/item-menu.tsx
+#: src/features/player/controls.tsx
 #: src/features/remote/remote-sheet.tsx
 msgid "Play on another device"
 msgstr "Assistir em outro dispositivo"
@@ -4216,6 +4299,11 @@ msgstr "Reprodução"
 #: src/app/item/_components/trailer.tsx
 msgid "Playback controls"
 msgstr "Controles de reprodução"
+
+#: src/app/history/_components/sessions.tsx
+#: src/features/remote/remote-sheet.tsx
+msgid "Playback details require a server update."
+msgstr "Atualize o servidor para ver os detalhes da reprodução."
 
 #: src/features/player/mini-player.tsx
 msgid "Playback failed"
@@ -4310,6 +4398,7 @@ msgstr "Acelera a reprodução enquanto a tecla estiver pressionada, na velocida
 msgid "Plays the video."
 msgstr "Reproduz o vídeo."
 
+#: src/app/history/_components/sessions.tsx
 #: src/features/remote/remote-sheet.tsx
 msgid "Position"
 msgstr "Posição"
@@ -4452,6 +4541,7 @@ msgstr "Qualidade"
 
 #: src/app/settings/account.tsx
 #: src/app/sign-in/page.tsx
+#: src/components/tv/sign-in.tsx
 msgid "Quick Connect"
 msgstr "Conexão rápida"
 
@@ -4522,6 +4612,14 @@ msgstr "Reagir com {emoji}"
 msgid "Reactions"
 msgstr "Reações"
 
+#: src/features/reviews/reviews.tsx
+msgid "Read less"
+msgstr "Ler menos"
+
+#: src/features/reviews/reviews.tsx
+msgid "Read more"
+msgstr "Ler mais"
+
 #: src/lib/streams/index.ts
 msgid "Read-ahead"
 msgstr ""
@@ -4549,6 +4647,14 @@ msgstr "Recentes"
 #: src/app/search/page.tsx
 msgid "Recent searches"
 msgstr "Pesquisas recentes"
+
+#: src/components/media/cinema-notice.tsx
+msgid "Recent theatrical release"
+msgstr "Estreia recente nos cinemas"
+
+#: src/app/history/_components/sessions.tsx
+msgid "Recently active"
+msgstr "Ativo recentemente"
 
 #: src/features/party/party-layer.tsx
 msgid "Reconnecting to the party…"
@@ -4613,6 +4719,10 @@ msgstr "Lembrete removido"
 #: src/app/live-tv/_components/channel-details.tsx
 msgid "Reminder set"
 msgstr "Lembrete ativado"
+
+#: src/app/history/_components/sessions.tsx
+msgid "Remote control"
+msgstr "Controle remoto"
 
 #: src/app/search/page.tsx
 #: src/app/servers/page.tsx
@@ -4789,11 +4899,26 @@ msgstr "Retomar de {resumeAt}"
 msgid "Retimed and synced automatically"
 msgstr "Sincronizadas com ajuste de tempo automaticamente"
 
+#: src/app/history/_components/sessions.tsx
 #: src/app/search/page.tsx
 #: src/app/settings/_components/device-sessions.tsx
+#: src/features/remote/remote-sheet.tsx
 #: src/lib/i18n.ts
 msgid "Retry"
 msgstr "Tentar novamente"
+
+#: src/features/reviews/reviews.tsx
+msgid "Reveal"
+msgstr "Mostrar"
+
+#: src/app/settings/browsing.tsx
+#: src/features/reviews/reviews.tsx
+msgid "Reviews"
+msgstr "Críticas"
+
+#: src/features/reviews/reviews.tsx
+msgid "Reviews may contain spoilers."
+msgstr "As críticas podem conter spoilers."
 
 #: src/features/remote/remote-sheet.tsx
 #: src/lib/input/keys.ts
@@ -5009,6 +5134,10 @@ msgstr "Prévias da barra de busca"
 msgid "Select"
 msgstr "Selecionar"
 
+#: src/features/remote/remote-sheet.tsx
+msgid "Select a device to play:"
+msgstr "Selecione um dispositivo para reproduzir:"
+
 #: src/app/history/page.tsx
 msgid "Select all"
 msgstr "Selecionar tudo"
@@ -5022,6 +5151,10 @@ msgstr "Enviar"
 msgid "Send a report"
 msgstr "Enviar um relatório"
 
+#: src/features/remote/remote-sheet.tsx
+msgid "Send again"
+msgstr "Enviar novamente"
+
 #: src/app/settings/apps.tsx
 #: src/components/shell/crash-report.tsx
 msgid "Send report"
@@ -5031,7 +5164,12 @@ msgstr "Enviar relatório"
 msgid "Send usage statistics"
 msgstr "Enviar estatísticas de uso"
 
+#: src/features/remote/remote-sheet.tsx
+msgid "Sending again may restart playback already received by this device."
+msgstr "Enviar novamente pode reiniciar a reprodução que este dispositivo já recebeu."
+
 #: src/features/party/chat.tsx
+#: src/features/remote/remote-sheet.tsx
 msgid "Sending…"
 msgstr "Enviando…"
 
@@ -5158,13 +5296,25 @@ msgstr "Mostrar mensagens sobre o vídeo"
 msgid "Show more notices"
 msgstr "Ver mais avisos"
 
+#: src/features/reviews/reviews.tsx
+msgid "Show more reviews"
+msgstr "Mostrar mais críticas"
+
 #: src/app/servers/page.tsx
 msgid "Show on the profile picker"
 msgstr "Mostrar na seleção de perfis"
 
+#: src/features/reviews/reviews.tsx
+msgid "Show original"
+msgstr "Ver original"
+
 #: src/app/settings/playback.tsx
 msgid "Show reactions over the video"
 msgstr "Mostrar reações sobre o vídeo"
+
+#: src/app/settings/browsing.tsx
+msgid "Show reviews"
+msgstr "Mostrar críticas"
 
 #: src/app/settings/cache.tsx
 msgid "Show saved pages for up to"
@@ -5256,6 +5406,7 @@ msgid "Sign another device in as you, with the code it shows."
 msgstr "Autorize o acesso à sua conta em outro dispositivo com o código exibido nele."
 
 #: src/app/sign-in/page.tsx
+#: src/components/tv/sign-in.tsx
 msgid "Sign in"
 msgstr "Entrar"
 
@@ -5451,6 +5602,10 @@ msgstr "Sólido"
 msgid "Some followed titles could not be loaded."
 msgstr "Não foi possível carregar alguns títulos seguidos."
 
+#: src/components/media/cinema-notice.tsx
+msgid "Some versions may have lower picture or sound quality. Release dates vary by country."
+msgstr "A imagem ou o som podem ter qualidade mais baixa em algumas versões. As datas de lançamento variam por país."
+
 #: src/lib/party/actions.ts
 #: src/lib/party/party.ts
 msgid "Someone"
@@ -5466,6 +5621,7 @@ msgstr "Algo que este dispositivo não consegue ler"
 
 #: src/app/search/search-results.tsx
 #: src/components/media/sort-picker.tsx
+#: src/features/reviews/reviews.tsx
 msgid "Sort by"
 msgstr "Ordenar por"
 
@@ -5476,6 +5632,7 @@ msgid "Sound"
 msgstr "Som"
 
 #: src/app/history/page.tsx
+#: src/features/reviews/reviews.tsx
 msgid "Source"
 msgstr "Fonte"
 
@@ -6297,6 +6454,7 @@ msgstr "Este código expirou."
 msgid "This copy does not update itself."
 msgstr "Esta cópia não se atualiza automaticamente."
 
+#: src/app/history/_components/sessions.tsx
 #: src/app/settings/_components/device-sessions.tsx
 msgid "This device"
 msgstr "Este dispositivo"
@@ -6323,6 +6481,10 @@ msgstr "Este dispositivo não conseguiu ler o que a sessão está reproduzindo."
 #: src/app.tsx
 msgid "This device has been signed out. Sign in again to continue."
 msgstr "A sessão deste dispositivo foi encerrada. Entre novamente para continuar."
+
+#: src/features/remote/remote-sheet.tsx
+msgid "This device is no longer connected."
+msgstr "Este dispositivo não está mais conectado."
 
 #: src/app/sign-in/page.tsx
 msgid "This Discord sign-in link is invalid or expired. Start again."
@@ -6550,6 +6712,32 @@ msgstr "Trailer"
 msgid "Trailers"
 msgstr "Trailers"
 
+#: src/features/reviews/reviews.tsx
+msgid "Translate"
+msgstr "Traduzir"
+
+#: src/app/settings/browsing.tsx
+#: src/features/reviews/reviews.tsx
+msgid "Translate reviews automatically"
+msgstr "Traduzir críticas automaticamente"
+
+#: src/features/reviews/reviews.tsx
+msgid "Translating…"
+msgstr "Traduzindo…"
+
+#: src/features/reviews/reviews.tsx
+msgid "Translation matches the original."
+msgstr "A tradução é igual ao original."
+
+#: src/app/settings/browsing.tsx
+#: src/features/reviews/reviews.tsx
+msgid "Translation sends public review text to Google Translate."
+msgstr "A tradução envia o texto público das críticas ao Google Tradutor."
+
+#: src/features/reviews/reviews.tsx
+msgid "Translation unavailable. Showing the original."
+msgstr "Não foi possível traduzir. Você está lendo o texto original."
+
 #: src/features/discovery/rows.tsx
 msgid "Trending on this server"
 msgstr "Em alta neste servidor"
@@ -6570,6 +6758,7 @@ msgstr "Solução de problemas"
 #: src/features/discovery/interests.tsx
 #: src/features/notices/inbox.tsx
 #: src/features/party/not-in-party.tsx
+#: src/features/reviews/reviews.tsx
 #: src/features/versions/version-list.tsx
 #: src/lib/playback/failover.ts
 #: src/lib/playback/transcoding.ts
@@ -6672,6 +6861,7 @@ msgstr "Deixar de seguir a série: {name}"
 msgid "Unknown"
 msgstr "Desconhecido"
 
+#: src/app/history/_components/sessions.tsx
 #: src/app/settings/_components/device-sessions.tsx
 msgid "Unknown device"
 msgstr "Dispositivo desconhecido"
@@ -7070,6 +7260,10 @@ msgstr "Assistindo {name}"
 msgid "Watching {name}, {at} in"
 msgstr "Assistindo {name}, em {at}"
 
+#: src/features/remote/remote-sheet.tsx
+msgid "We couldn't confirm that the command arrived. Check the other device before sending again."
+msgstr "Não foi possível confirmar o recebimento do comando. Verifique o outro dispositivo antes de enviar novamente."
+
 #: src/app/item/_components/title-notices.tsx
 msgid "We couldn't load the latest notices."
 msgstr "Não foi possível carregar os avisos mais recentes."
@@ -7325,6 +7519,10 @@ msgstr "O administrador define a reprodução automática e a busca de versões.
 msgid "Your badges"
 msgstr "Seus selos"
 
+#: src/app/history/_components/sessions.tsx
+msgid "Your devices"
+msgstr "Seus dispositivos"
+
 #: src/lib/playback/player-choice.ts
 msgid "Your own {name}"
 msgstr "Seu próprio {name}"
@@ -7364,167 +7562,3 @@ msgstr "Seu histórico de exibição e totais."
 #: src/lib/playback/links.ts
 msgid "YouTube video"
 msgstr ""
-
-#: src/components/media/cinema-notice.tsx
-msgid "Cinema"
-msgstr "Cinema"
-
-#: src/components/media/cinema-notice.tsx
-msgid "Digital release expected on {date}."
-msgstr "Lançamento digital previsto para {date}."
-
-#: src/components/media/cinema-notice.tsx
-msgid "Physical release expected on {date}."
-msgstr "Lançamento em mídia física previsto para {date}."
-
-#: src/features/reviews/reviews.tsx
-msgid "Reviews"
-msgstr "Críticas"
-
-#: src/app/settings/browsing.tsx
-msgid "Show reviews"
-msgstr "Mostrar críticas"
-
-#: src/app/settings/browsing.tsx
-msgid "Only fetch public reviews when you open them on a movie or series page."
-msgstr "As críticas públicas só são carregadas quando você abre a seção de um filme ou série."
-
-#: src/features/reviews/reviews.tsx
-msgid "Translate reviews automatically"
-msgstr "Traduzir críticas automaticamente"
-
-#: src/features/reviews/reviews.tsx
-msgid "Translation sends public review text to Google Translate."
-msgstr "A tradução envia o texto público das críticas ao Google Tradutor."
-
-#: src/features/reviews/reviews.tsx
-msgid "Reviews may contain spoilers."
-msgstr "As críticas podem conter spoilers."
-
-#: src/features/reviews/reviews.tsx
-msgid "No reviews found."
-msgstr "Nenhuma crítica encontrada."
-
-#: src/features/reviews/reviews.tsx
-msgid "Loading reviews…"
-msgstr "Carregando críticas…"
-
-#: src/features/reviews/reviews.tsx
-msgid "Contains spoilers"
-msgstr "Contém spoilers"
-
-#: src/features/reviews/reviews.tsx
-msgid "Reveal"
-msgstr "Mostrar"
-
-#: src/features/reviews/reviews.tsx
-msgid "Anonymous"
-msgstr "Anônimo"
-
-#: src/features/reviews/reviews.tsx
-msgid "Translating…"
-msgstr "Traduzindo…"
-
-#: src/features/reviews/reviews.tsx
-msgid "Show original"
-msgstr "Ver original"
-
-#: src/features/reviews/reviews.tsx
-msgid "Translate"
-msgstr "Traduzir"
-
-#: src/features/reviews/reviews.tsx
-msgid "Read less"
-msgstr "Ler menos"
-
-#: src/features/reviews/reviews.tsx
-msgid "Read more"
-msgstr "Ler mais"
-
-#: src/features/reviews/reviews.tsx
-msgid "All sources"
-msgstr "Todas as fontes"
-
-#: src/features/reviews/reviews.tsx
-msgid "Featured"
-msgstr "Em destaque"
-
-#: src/features/reviews/reviews.tsx
-msgid "{provider} is unavailable."
-msgstr "Não foi possível consultar {provider}."
-
-#: src/features/reviews/reviews.tsx
-msgid "More from {provider}"
-msgstr "Ver mais de {provider}"
-
-#: src/components/media/cinema-notice.tsx
-msgid "Recent theatrical release"
-msgstr "Estreia recente nos cinemas"
-
-#: src/components/media/cinema-notice.tsx
-msgid "Some versions may have lower picture or sound quality. Release dates vary by country."
-msgstr "A imagem ou o som podem ter qualidade mais baixa em algumas versões. As datas de lançamento variam por país."
-
-#: src/components/media/cinema-notice.tsx
-msgid "No digital or physical release date is listed."
-msgstr "Ainda não há data informada para o lançamento digital ou em mídia física."
-
-#: src/features/reviews/reviews.tsx
-msgid "Newest loaded"
-msgstr "Mais recentes entre as carregadas"
-
-#: src/features/reviews/reviews.tsx
-msgid "Show more reviews"
-msgstr "Mostrar mais críticas"
-
-#: src/features/reviews/reviews.tsx
-msgid "Translation unavailable. Showing the original."
-msgstr "Não foi possível traduzir. Você está lendo o texto original."
-
-#: src/features/reviews/reviews.tsx
-msgid "Translation matches the original."
-msgstr "A tradução é igual ao original."
-
-#: src/features/reviews/reviews.tsx
-msgid "Machine translation"
-msgstr "Tradução automática"
-
-#: src/features/reviews/reviews.tsx
-msgid "Cancel translation"
-msgstr "Cancelar tradução"
-
-msgid "Your devices"
-msgstr "Seus dispositivos"
-
-msgid "No devices found."
-msgstr "Nenhum dispositivo encontrado."
-
-msgid "Recently active"
-msgstr "Ativo recentemente"
-
-msgid "Last reported playback"
-msgstr "Última reprodução registrada"
-
-msgid "Remote control"
-msgstr "Controle remoto"
-
-msgid "This device is no longer connected."
-msgstr "Este dispositivo não está mais conectado."
-
-msgid "Select a device to play:"
-msgstr "Selecione um dispositivo para reproduzir:"
-
-msgid "We couldn't confirm that the command arrived. Check the other device before sending again."
-msgstr "Não foi possível confirmar o recebimento do comando. Verifique o outro dispositivo antes de enviar novamente."
-
-msgid "Confirm resend"
-msgstr "Confirmar reenvio"
-
-msgid "Sending again may restart playback already received by this device."
-msgstr "Enviar novamente pode reiniciar a reprodução que este dispositivo já recebeu."
-
-msgid "Send again"
-msgstr "Enviar novamente"
-
-msgid "Playback details require a server update."
-msgstr "Atualize o servidor para ver os detalhes da reprodução."
