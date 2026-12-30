@@ -33,8 +33,7 @@ import {
   useSetPlayed,
   useSetPlayedUpTo,
 } from '@/lib/jellyfin/watch-state';
-import { useRemoteDevices } from '@/lib/jellyfin/history';
-import { openRemote } from '@/features/remote/remote-sheet';
+import { useOpenRemoteSheet } from '@/features/remote/remote-sheet';
 import { openRandom } from './random-pick';
 import { toast } from 'sonner';
 import { itemTitle, ticksToMs } from '@/lib/format';
@@ -61,7 +60,7 @@ function PlayEntries({ item }: { item: BaseItemDto }) {
   const picker = useVersionPicker();
   const resumeMs = ticksToMs(item.UserData?.PlaybackPositionTicks);
   const straight = useStraightPlay()(item, resumeMs);
-  const devices = useRemoteDevices();
+  const openRemote = useOpenRemoteSheet();
   return (
     <>
       <ContextMenuItem
@@ -77,14 +76,12 @@ function PlayEntries({ item }: { item: BaseItemDto }) {
         {straight ? <BiListUl /> : <BiSkipNext />}
         {straight ? t`Choose a version` : t`Play straight away`}
       </ContextMenuItem>
-      {!!devices.data?.length && (
-        <ContextMenuItem
-          data-name="play-on"
-          onSelect={() => openRemote({ play: { item, startMs: resumeMs } })}
-        >
-          <BiCast /> <Trans>Play on another device</Trans>
-        </ContextMenuItem>
-      )}
+      <ContextMenuItem
+        data-name="play-on"
+        onSelect={() => openRemote({ play: { item, startMs: resumeMs } })}
+      >
+        <BiCast /> <Trans>Play on another device</Trans>
+      </ContextMenuItem>
     </>
   );
 }

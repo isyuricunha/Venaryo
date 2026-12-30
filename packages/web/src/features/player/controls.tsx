@@ -4,6 +4,7 @@ import React from 'react';
 import {
   LuArrowLeft,
   LuCaptions,
+  LuCast,
   LuChevronDown,
   LuLoaderCircle,
   LuLock,
@@ -102,6 +103,7 @@ export function PlayerControls({
   steps,
   playlist,
   onParty,
+  onRemote,
   quality,
   live = false,
   showAtOpen = false,
@@ -123,6 +125,7 @@ export function PlayerControls({
   steps?: 'episode' | 'trailer' | 'playlist';
   playlist?: { id: string; onPlay(entry: BaseItemDto, playlist: string): void };
   onParty?: () => void;
+  onRemote?: () => void;
   quality?: Quality;
   /** A channel: the programme in place of the seek bar, and zapping. */
   live?: boolean;
@@ -544,6 +547,15 @@ export function PlayerControls({
           className="ms-auto flex items-center gap-3"
         >
           {clock && <PlayerClock />}
+          {onRemote && (
+            <ControlButton
+              name="play-on"
+              label={t`Play on another device`}
+              onClick={onRemote}
+            >
+              <LuCast />
+            </ControlButton>
+          )}
           {onMinimise && (
             <ControlButton
               name="mini-player"

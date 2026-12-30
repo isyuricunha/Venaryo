@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { TICKS_PER_MS } from '@/lib/format';
-import { REMOTE_DEVICES } from '@/lib/jellyfin/history';
+import { OWN_SESSIONS, REMOTE_DEVICES } from '@/lib/jellyfin/history';
 import { useSession } from '@/lib/jellyfin/session';
 import type { BaseItemDto } from '@/lib/jellyfin/types';
 import type { TrackKind } from './tracks';
@@ -28,7 +28,9 @@ export function useRemoteControl() {
     setTimeout(
       () =>
         void queryClient.invalidateQueries({
-          predicate: (q) => q.queryKey.includes(REMOTE_DEVICES),
+          predicate: (q) =>
+            q.queryKey.includes(REMOTE_DEVICES) ||
+            q.queryKey.includes(OWN_SESSIONS),
         }),
       SETTLE_MS
     );

@@ -1,0 +1,88 @@
+/* eslint-disable lingui/no-unlocalized-strings -- synthetic test labels and identifiers */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  canSendToDevice,
+  deviceSessionScope,
+  isCurrentDevice,
+  ownedFollowing,
+  scopedSessions,
+} from './devices';
+import type { SessionInfoDto } from '@/lib/jellyfin/types';
+
+const here: SessionInfoDto = {
+  Id: '1',
+  UserId: 'A',
+  DeviceId: 'this',
+  SupportsRemoteControl: true,
+  PlayableMediaTypes: ['Video'],
+};
+const tv: SessionInfoDto = { ...here, Id: '2', DeviceId: 'tv' };
+const otherProfile: SessionInfoDto = { ...tv, Id: '3', UserId: 'B' };
+
+test('only another video-capable connected device is a target', () => {
+  assert.equal(canSendToDevice(here, 'THIS'), false);
+  assert.equal(canSendToDevice(tv, 'THIS'), true);
+  assert.equal(
+    canSendToDevice({ ...tv, SupportsRemoteControl: false }, 'THIS'),
+    false
+  );
+  assert.equal(
+    canSendToDevice({ ...tv, PlayableMediaTypes: ['Audio'] }, 'THIS'),
+    false
+  );
+  assert.equal(canSendToDevice({ ...tv, Id: null }, 'THIS'), false);
+  assert.equal(canSendToDevice({ ...tv, DeviceId: null }, 'THIS'), false);
+});
+
+test('the current device requires both user and physical device to match', () => {
+  assert.equal(isCurrentDevice(here, 'THIS', 'A'), true);
+  assert.equal(isCurrentDevice(here, 'THIS', 'B'), false);
+  assert.equal(isCurrentDevice(tv, 'THIS', 'A'), false);
+});
+
+test('stock server admin visibility is restricted to own user, while native scope is server-authorized', () => {
+  const values = [
+    here,
+    tv,
+    otherProfile,
+    { ...tv, Id: null },
+    { ...tv, UserId: undefined },
+  ];
+  assert.deepEqual(scopedSessions(values, true, 'A'), [here, tv]);
+  assert.deepEqual(scopedSessions(values, false, 'A'), [
+    here,
+    tv,
+    otherProfile,
+  ]);
+  assert.deepEqual(scopedSessions(values, true, null), []);
+});
+
+test('following a device remains isolated by server, user, and device', () => {
+  const scope = deviceSessionScope('https://a.test', 'A', 'device1');
+  const following = { id: 'tv', itemId: 'movie', at: 42, scope };
+  assert.equal(ownedFollowing(following, scope), following);
+  assert.equal(
+    ownedFollowing(
+      following,
+      deviceSessionScope('https://b.test', 'A', 'device1')
+    ),
+    null
+  );
+  assert.equal(
+    ownedFollowing(
+      following,
+      deviceSessionScope('https://a.test', 'B', 'device1')
+    ),
+    null
+  );
+  assert.equal(
+    ownedFollowing(
+      following,
+      deviceSessionScope('https://a.test', 'A', 'device2')
+    ),
+    null
+  );
+  assert.equal(ownedFollowing({ ...following, scope: '' }, scope), null);
+  assert.equal(ownedFollowing({ ...following, at: NaN }, scope), null);
+});

@@ -61,9 +61,8 @@ export function HistoryPage() {
   // Without the server's history, the signed-in user's own plays and sessions.
   const full = useFeature('history');
   const activity = useActivity(full);
-  const ownSessions = useOwnSessions(!full);
+  const ownSessions = useOwnSessions(true);
   const users = activity.data?.users ?? [];
-  const sessions = (full ? activity.data?.sessions : ownSessions.data) ?? [];
   const owners = users.filter((u) => u.counts);
   const [userId, setUserId] = React.useState<string | null>(null);
   const [localOnly, setLocalOnly] = React.useState(false);
@@ -135,7 +134,7 @@ export function HistoryPage() {
       />
       {!full && !unlisted && <OwnTotals />}
 
-      <SessionsRow sessions={sessions} />
+      <SessionsRow query={ownSessions} />
 
       {owners.length > 1 && (
         <UserChips

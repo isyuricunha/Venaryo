@@ -24,6 +24,11 @@ import { useRestoreFocus } from '@/lib/input';
 import { trackLabel } from '@/lib/playback/controller';
 import { itemPath, navigate } from '@/lib/paths';
 import { useRemoteDevices } from '@/lib/jellyfin/history';
+import {
+  deviceSessionScope,
+  ownedFollowing,
+  type Following,
+} from '@/lib/remote/devices';
 import { useRemoteControl, type RemotePlaystate } from '@/lib/remote/control';
 import type { TrackKind } from '@/lib/remote/tracks';
 import { useSession } from '@/lib/jellyfin/session';
@@ -39,15 +44,17 @@ interface Opening {
 
 interface Sheet {
   open: boolean;
+  scope: string | null;
   opening: Opening;
   /** The device last sent a title, which the pill follows while it plays, across reloads. */
-  following: { id: string; at: number } | null;
+  following: Following | null;
 }
 
 const FOLLOWING_KEY = 'aiostreams-web-remote-following';
 
 const sheet = createLive<Sheet>({
   open: false,
+  scope: null,
   opening: {},
   following: storage.get<Sheet['following']>(FOLLOWING_KEY),
 });
@@ -58,8 +65,15 @@ function setSheet(next: Partial<Sheet>): void {
   sheet.set({ ...sheet.get(), ...next });
 }
 
-export const openRemote = (opening: Opening = {}) =>
-  setSheet({ open: true, opening });
+function useScope() {
+  const { client, user } = useSession();
+  return deviceSessionScope(client.base, user.Id, client.deviceId);
+}
+
+export function useOpenRemoteSheet() {
+  const scope = useScope();
+  return (opening: Opening = {}) => setSheet({ open: true, opening, scope });
+}
 
 const closeRemote = () => setSheet({ open: false });
 
@@ -73,7 +87,26 @@ const STARTING_MS = 60_000;
 const GUTTER = 'ps-4 pe-[max(1rem,env(safe-area-inset-right))]';
 
 export function RemoteSheet() {
-  const { open, opening, following } = useSheet();
+  const scope = useScope();
+  return <RemoteSheetForScope key={scope} scope={scope} />;
+}
+
+const EMPTY_OPENING: Opening = {};
+
+function RemoteSheetForScope({ scope }: { scope: string }) {
+  const state = useSheet();
+  const open = state.scope === scope && state.open;
+  const opening = state.scope === scope ? state.opening : EMPTY_OPENING;
+  const following = ownedFollowing(state.following, scope);
+  const live = React.useRef(false);
+  React.useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+      if (sheet.get().scope === scope)
+        setSheet({ open: false, opening: EMPTY_OPENING, scope: null });
+    };
+  }, [scope]);
   const restoreFocus = useRestoreFocus(open);
   const devices = useRemoteDevices({
     pollMs: open ? OPEN_POLL_MS : following ? FOLLOW_POLL_MS : undefined,
@@ -81,22 +114,59 @@ export function RemoteSheet() {
   });
   const control = useRemoteControl();
   const [device, setDevice] = React.useState<string | null>(null);
+  const [pending, setPending] = React.useState<string | null>(null);
+  const pendingRef = React.useRef(false);
   const [shown, setShown] = React.useState(opening);
   if (shown !== opening) {
     setShown(opening);
     setDevice(opening.device ?? null);
   }
-  const session = devices.data?.find((s) => s.Id === device);
+  // No stale list or controls after a failed access/connection check.
+  const listed = devices.isError ? [] : (devices.data ?? []);
+  const session = listed.find((s) => s.Id === device);
 
-  const pick = (target: SessionInfoDto) => {
-    setDevice(target.Id!);
+  const pick = async (target: SessionInfoDto) => {
+    if (
+      !target.Id ||
+      pendingRef.current ||
+      !listed.some((s) => s.Id === target.Id)
+    )
+      return;
     const play = opening.play;
-    if (!play) return;
-    setSheet({ opening: { device: target.Id! } });
-    control.play(target.Id!, play.item, { startMs: play.startMs }).then(
-      () => setSheet({ following: { id: target.Id!, at: Date.now() } }),
-      () => toast.error(t`The other device could not be reached`)
-    );
+    if (!play) {
+      setDevice(target.Id);
+      return;
+    }
+    if (!play.item.Id) return;
+    pendingRef.current = true;
+    setPending(target.Id);
+    try {
+      await control.play(target.Id, play.item, { startMs: play.startMs });
+      const current = sheet.get();
+      // User may have signed out, switched account or opened another item meanwhile.
+      if (
+        !live.current ||
+        current.scope !== scope ||
+        current.opening !== opening
+      )
+        return;
+      setSheet({
+        opening: { device: target.Id },
+        following: {
+          id: target.Id,
+          itemId: play.item.Id,
+          at: Date.now(),
+          scope,
+        },
+      });
+    } catch {
+      if (!live.current || sheet.get().scope !== scope) return;
+      toast.error(t`The other device could not be reached`);
+      void devices.refetch();
+    } finally {
+      pendingRef.current = false;
+      if (live.current) setPending(null);
+    }
   };
 
   return (
@@ -124,25 +194,60 @@ export function RemoteSheet() {
             'min-h-0 flex-1 overflow-y-auto pb-[calc(1rem+env(safe-area-inset-bottom))]'
           )}
         >
-          {session ? (
+          {devices.isError ? (
+            <div role="alert" className="space-y-3 py-4 text-sm">
+              <p>
+                <Trans>Couldn't load devices.</Trans>
+              </p>
+              <Button
+                intent="gray-outline"
+                className="w-full rounded-full"
+                onClick={() => void devices.refetch()}
+              >
+                <Trans>Retry</Trans>
+              </Button>
+            </div>
+          ) : session ? (
             <Remote
+              key={session.Id}
               session={session}
               starting={
                 !!following &&
                 following.id === session.Id &&
+                following.itemId !== session.NowPlayingItem?.Id &&
                 Date.now() - following.at < STARTING_MS
               }
               onDevices={() => setDevice(null)}
             />
-          ) : devices.isLoading ? (
-            <LoadingSpinner />
+          ) : devices.isPending ? (
+            <div role="status" aria-label={t`Loading devices…`}>
+              <LoadingSpinner />
+            </div>
           ) : (
-            <Devices devices={devices.data ?? []} onPick={pick} />
+            <>
+              {device && (
+                <p role="status" className="py-3 text-sm text-[--muted]">
+                  <Trans>This device is no longer connected.</Trans>
+                </p>
+              )}
+              {!!opening.play && (
+                <p className="break-words py-2 text-sm text-[--muted]">
+                  <Trans>Select a device to play:</Trans>{' '}
+                  {itemTitle(opening.play.item)}
+                </p>
+              )}
+              <Devices
+                devices={listed}
+                pending={pending}
+                onPick={(target) => void pick(target)}
+              />
+            </>
           )}
         </div>
       </Drawer>
       <FollowingPill
-        session={devices.data?.find((s) => s.Id === following?.id)}
+        following={following}
+        session={listed.find((s) => s.Id === following?.id)}
         hidden={open}
       />
     </>
@@ -151,9 +256,11 @@ export function RemoteSheet() {
 
 function Devices({
   devices,
+  pending,
   onPick,
 }: {
   devices: SessionInfoDto[];
+  pending: string | null;
   onPick(device: SessionInfoDto): void;
 }) {
   const { user } = useSession();
@@ -183,7 +290,9 @@ function Devices({
               type="button"
               data-ui="remote-device"
               onClick={() => onPick(device)}
-              className="flex w-full items-center gap-3 rounded-xl border border-white/10 p-3 text-start transition-colors hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[--ring]"
+              disabled={pending !== null}
+              aria-busy={pending === device.Id}
+              className="flex w-full items-center gap-3 rounded-xl border border-white/10 p-3 text-start transition-colors hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[--ring] disabled:opacity-60"
             >
               <LuCast className="size-5 flex-none text-[--muted]" />
               <span className="min-w-0">
@@ -191,7 +300,7 @@ function Devices({
                   {device.DeviceName}
                 </span>
                 <span className="block truncate text-xs text-[--muted]">
-                  {detail}
+                  {pending === device.Id ? t`Sending…` : detail || t`Connected`}
                 </span>
               </span>
             </button>
@@ -244,7 +353,7 @@ function Remote({
       .track(id, kind, Number(index))
       .catch(() => toast.error(t`The other device could not be reached`));
 
-  if (!item)
+  if (!item || starting)
     return (
       <div className="space-y-4 py-4">
         <p className="text-sm text-[--muted]">
@@ -408,16 +517,21 @@ function Remote({
 function FollowingPill({
   session,
   hidden,
+  following,
 }: {
   session: SessionInfoDto | undefined;
   hidden: boolean;
+  following: Following | null;
 }) {
-  const { following } = useSheet();
-  const playing = !!session?.NowPlayingItem;
+  const openRemote = useOpenRemoteSheet();
+  const playing =
+    !!following && session?.NowPlayingItem?.Id === following.itemId;
   React.useEffect(() => {
     if (!following || playing) return;
     const left = following.at + STARTING_MS - Date.now();
-    const stop = () => setSheet({ following: null });
+    const stop = () => {
+      if (sheet.get().following === following) setSheet({ following: null });
+    };
     if (left <= 0) return stop();
     const timer = setTimeout(stop, left);
     return () => clearTimeout(timer);

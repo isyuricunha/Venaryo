@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useQueries, useQuery } from '@tanstack/react-query';
 import { useSession } from './session';
 import { useFeature } from './server-info';
+import { canSendToDevice, scopedSessions } from '@/lib/remote/devices';
 import { ticksToMs } from '@/lib/format';
 import type {
   BaseItemDto,
@@ -63,13 +64,22 @@ export function useHistory(
 }
 
 export function useOwnSessions(enabled: boolean) {
-  const { client } = useSession();
+  const { client, user } = useSession();
+  // Restrict the list until the native server's scoped-session support is known.
+  const stock = !useFeature('viewerSessions');
   return useQuery({
-    queryKey: [...useKey(), 'own-sessions'],
-    queryFn: () =>
-      client.get<SessionInfoDto[]>('/Sessions', { ActiveWithinSeconds: 960 }),
+    queryKey: [...useKey(), OWN_SESSIONS, client.deviceId, stock],
+    queryFn: async () =>
+      scopedSessions(
+        await client.get<SessionInfoDto[]>('/Sessions', {
+          ActiveWithinSeconds: 960,
+        }),
+        stock,
+        user.Id
+      ),
     refetchInterval: 15_000,
     enabled,
+    retry: false,
   });
 }
 
@@ -77,25 +87,26 @@ export function useRemoteDevices(
   opts: { pollMs?: number; enabled?: boolean } = {}
 ) {
   const { client, user } = useSession();
+  // Restrict the list until the native server's scoped-session support is known.
+  const stock = !useFeature('viewerSessions');
   return useQuery({
-    queryKey: [...useKey(), REMOTE_DEVICES],
+    queryKey: [...useKey(), REMOTE_DEVICES, client.deviceId, stock],
     queryFn: async () => {
-      const own = client.deviceId.toLowerCase();
       const sessions = await client.get<SessionInfoDto[]>('/Sessions', {
         ControllableByUserId: user.Id,
       });
-      return sessions.filter(
-        (s) =>
-          s.SupportsRemoteControl &&
-          s.DeviceId?.toLowerCase() !== own &&
-          s.PlayableMediaTypes?.some((type) => type === 'Video')
+      return scopedSessions(sessions, stock, user.Id).filter((session) =>
+        canSendToDevice(session, client.deviceId)
       );
     },
-    staleTime: 30_000,
+    staleTime: opts.pollMs ? 0 : 30_000,
     refetchInterval: opts.pollMs ?? false,
     enabled: opts.enabled ?? true,
+    retry: false,
   });
 }
+
+export const OWN_SESSIONS = 'own-sessions';
 
 export const REMOTE_DEVICES = 'remote-devices';
 

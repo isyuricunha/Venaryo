@@ -7467,3 +7467,24 @@ msgstr ""
 #: src/lib/playback/links.ts
 msgid "YouTube video"
 msgstr ""
+
+msgid "Your devices"
+msgstr ""
+
+msgid "No devices found."
+msgstr ""
+
+msgid "Recently active"
+msgstr ""
+
+msgid "Last reported playback"
+msgstr ""
+
+msgid "Remote control"
+msgstr ""
+
+msgid "This device is no longer connected."
+msgstr ""
+
+msgid "Select a device to play:"
+msgstr ""

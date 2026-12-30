@@ -192,6 +192,7 @@ import { usePlayForParty } from '@/lib/party/actions';
 import { usePartyPlayer } from '@/lib/party/playback';
 import { PartyLayer } from '@/features/party/party-layer';
 import { useRemotePlayer } from '@/features/remote/remote-target';
+import { useOpenRemoteSheet } from '@/features/remote/remote-sheet';
 import { indexForTrack } from '@/lib/remote/tracks';
 import { useLatest } from '@/hooks/use-latest';
 import { openPartySheet } from '@/features/party/sheet-state';
@@ -2062,6 +2063,7 @@ function Player({
   onReload,
 }: PlayerProps) {
   const { client, user } = useSession();
+  const openRemote = useOpenRemoteSheet();
   const video = React.useRef<HTMLVideoElement>(null);
   const [hostPlayer] = React.useState(() => currentHost().player);
   const maxBitrate = useMaxBitrate();
@@ -2500,6 +2502,20 @@ function Player({
                       : undefined
                   }
                   onParty={together}
+                  onRemote={
+                    !mini &&
+                    !local?.local &&
+                    !youTube &&
+                    !launched &&
+                    !source.IsInfiniteStream &&
+                    !!item.Id &&
+                    (item.Type === 'Movie' || item.Type === 'Episode')
+                      ? () =>
+                          openRemote({
+                            play: { item, startMs: player.playhead.positionMs },
+                          })
+                      : undefined
+                  }
                   quality={
                     convertible
                       ? {

@@ -7492,3 +7492,24 @@ msgstr "Tradução automática"
 #: src/features/reviews/reviews.tsx
 msgid "Cancel translation"
 msgstr "Cancelar tradução"
+
+msgid "Your devices"
+msgstr "Seus dispositivos"
+
+msgid "No devices found."
+msgstr "Nenhum dispositivo encontrado."
+
+msgid "Recently active"
+msgstr "Ativo recentemente"
+
+msgid "Last reported playback"
+msgstr "Última reprodução registrada"
+
+msgid "Remote control"
+msgstr "Controle remoto"
+
+msgid "This device is no longer connected."
+msgstr "Este dispositivo não está mais conectado."
+
+msgid "Select a device to play:"
+msgstr "Selecione um dispositivo para reproduzir:"

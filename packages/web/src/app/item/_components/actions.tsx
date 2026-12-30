@@ -30,7 +30,6 @@ import {
   useSetFavorite,
   useSetPlayed,
 } from '@/lib/jellyfin/watch-state';
-import { useRemoteDevices } from '@/lib/jellyfin/history';
 import { fullTitle } from '@/lib/format';
 import { RatingButton } from './rating';
 import { useVersionPicker } from '@/features/versions/version-picker';
@@ -41,7 +40,7 @@ import type { BaseItemDto } from '@/lib/jellyfin/types';
 import { TrailerButton } from './trailers';
 import { trailersOf } from '@/lib/playback/trailers';
 import { openPartySheet } from '@/features/party/sheet-state';
-import { openRemote } from '@/features/remote/remote-sheet';
+import { useOpenRemoteSheet } from '@/features/remote/remote-sheet';
 import { openRandom } from '@/components/media/random-pick';
 import { useParty } from '@/lib/party/party';
 import {
@@ -67,7 +66,6 @@ const QUICK = [
 ] as const;
 
 function useOffered(item: BaseItemDto, target?: BaseItemDto) {
-  const devices = useRemoteDevices();
   const canDrop = useFeature('dropped');
   const mayDownload = useMayDownload();
   const type = item.Type;
@@ -87,7 +85,7 @@ function useOffered(item: BaseItemDto, target?: BaseItemDto) {
     'add-to-playlist': type === 'Movie' && playable(item),
     random: type === 'Series',
     party: type !== 'BoxSet',
-    'play-on': !!target && !!devices.data?.length,
+    'play-on': !!target,
     drop: canDrop && type === 'Series',
   } satisfies Record<(typeof QUICK)[number], boolean>;
 }
@@ -170,6 +168,7 @@ export function SecondaryActions({
   caption?: string;
   onLeave?: () => void;
 }) {
+  const openRemote = useOpenRemoteSheet();
   const picker = useVersionPicker();
   const inParty = !!useParty();
   const offered = useOffered(item, target);
