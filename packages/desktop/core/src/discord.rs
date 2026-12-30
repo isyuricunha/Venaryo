@@ -14,8 +14,8 @@ use crate::bridge::Outbound;
 const APP_NAME: &str = "Venaryo";
 /// Venaryo's public Rich Presence application ID (independent of server OAuth).
 const CLIENT_ID: &str = "1587694553123524671";
-/// The desktop app's own icon, pinned to immutable bytes and independent of Discord app assets.
-const LOGO: &str = "https://raw.githubusercontent.com/isyuricunha/Venaryo/25606bd6bc5350b5a1f874f30a30b3a2f8f67480/packages/desktop/app/icons/venaryo.png";
+/// Registered art asset: the white Venaryo mark on an opaque black background.
+const LOGO: &str = "venaryo";
 const REPO_URL: &str = "https://github.com/isyuricunha/Venaryo";
 /// A presence Discord was not running for is sent again this often.
 const RETRY: Duration = Duration::from_secs(30);
@@ -463,9 +463,7 @@ mod tests {
         assert_eq!(a["type"], 3);
         assert_eq!(a["details"], "Browsing titles");
         assert!(a.get("status_display_type").is_none());
-        let image = a["assets"]["large_image"].as_str().unwrap();
-        assert!(image.starts_with("https://raw.githubusercontent.com/isyuricunha/Venaryo/"));
-        assert!(image.ends_with("/packages/desktop/app/icons/venaryo.png"));
+        assert_eq!(a["assets"]["large_image"], "venaryo");
         assert_eq!(a["buttons"][0], json!({"label":"Venaryo","url":REPO_URL}));
     }
 
@@ -478,7 +476,7 @@ mod tests {
             assert_eq!(a["details"], "A title");
             assert_eq!(a["status_display_type"], 2);
             assert_eq!(a["assets"]["small_text"], "Venaryo");
-            assert_eq!(a["assets"]["small_image"], LOGO);
+            assert_eq!(a["assets"]["small_image"], "venaryo");
             assert_eq!(
                 a["assets"]["large_image"],
                 "https://images.metahub.space/poster/medium/tt1234567/img"
