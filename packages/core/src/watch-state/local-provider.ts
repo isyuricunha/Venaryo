@@ -122,24 +122,22 @@ export class LocalWatchStateProvider implements WatchStateProvider {
         });
       }
       case 'stop': {
-        const previous = () =>
-          WatchStateRepository.get(scope, event.identity.itemKey).then(
-            (row) => row ?? null
-          );
         const newerPending = () => {
           const pending = this.pending.get(key);
           return event.at != null && !!pending && pending.at > event.at;
         };
         // An idle sweep or offline stop carries the time of the actual
         // playback. Neither discard newer buffered ticks nor let an old stop
-        // win over a newer database write made by another replica.
-        if (newerPending()) return previous();
+        // win over a newer database write made by another replica. Return
+        // null when rejected: a previously stored row is not evidence this
+        // stop was applied and must not trigger a downstream scrobble.
+        if (newerPending()) return null;
         if (event.at == null) this.pending.delete(key);
         const patch = await this.stopPatch(scope, event);
-        if (!patch || newerPending()) return previous();
+        if (!patch || newerPending()) return null;
         const row = await this.write(scope, event.identity, patch, event.at);
         if (event.at != null && !newerPending()) this.pending.delete(key);
-        return row ?? previous();
+        return row;
       }
       case 'played':
         this.pending.delete(key);

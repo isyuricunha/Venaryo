@@ -39,7 +39,7 @@ if (directory)
     // one loopback IP. Keep the normal limiter, but give the remote-device
     // contract test enough local sign-ins to exercise all identities.
     ...(process.argv.includes('--remote-devices')
-      ? { JELLYFIN_LOGIN_RATE_LIMIT_MAX_REQUESTS: '30' }
+      ? { JELLYFIN_LOGIN_RATE_LIMIT_MAX_REQUESTS: '30', WATCH_STATE_REPORT_ENABLED: 'true' }
       : {}),
   });
 if (
@@ -432,6 +432,9 @@ try {
           sweepIdleWatchSessions,
           WatchSessionRepository,
           WatchStateRepository,
+          PlaybackHandoffRepository,
+          getDb,
+          sql,
           checkInWatchSession,
           sessionKeyFor,
           getWatchStateProvider,
@@ -442,6 +445,20 @@ try {
         const originalRecord = provider.record;
         const originalUpsert = WatchStateRepository.upsert;
         let stopCalls = 0;
+        // A real DB sink/queue, but no external service or delivery worker.
+        const sink = command.fakeSink
+          ? await PlaybackHandoffRepository.ensureSink(
+              { uuid, profile: '' },
+              {
+                addonInstanceId: 'fixture-sink-' + command.fakeSink,
+                addonName: 'Fixture stop sink',
+                baseUrl: 'http://127.0.0.1:1/' + command.fakeSink,
+                events: ['stop'],
+                types: ['movie'],
+                idPrefixes: [command.fakeSink],
+              }
+            )
+          : null;
         if (command.newerPersisted) {
           // Simulate another replica committing newer progress after
           // stopPatch's read but before the timed stop's guarded write.
@@ -483,6 +500,15 @@ try {
           if (event.type === 'stop') {
             stopCalls++;
             if (command.failRecord) throw new Error('fixture failed history write');
+            if (command.equalHistory) {
+              // The previous durable row has precisely the timestamp the
+              // idle snapshot carries; it is not evidence that stop applied.
+              await originalUpsert.call(WatchStateRepository, scope, event.identity, {
+                positionMs: event.positionMs,
+                durationMs: event.durationMs,
+                lastPlayedAt: event.at,
+              });
+            }
             if (command.newerPending) {
               await originalRecord.call(this, scope, {
                 type: 'progress',
@@ -502,6 +528,13 @@ try {
             type: 'remote-watch-swept',
             ...result,
             stopCalls,
+            ...(sink
+              ? {
+                  queuedStops: await getDb().count(sql`SELECT COUNT(*) AS n
+                    FROM watch_deliveries
+                    WHERE sink_id = ${sink.id} AND event = 'stop'`),
+                }
+              : {}),
           });
         } finally {
           WatchSessionRepository.claimIdle = originalClaim;

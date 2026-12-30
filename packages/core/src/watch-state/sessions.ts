@@ -229,10 +229,11 @@ export async function sweepIdleWatchSessions(): Promise<{
       });
       recorded = true;
       // A later play may have started while the claimed stop was persisted.
-      // The timestamp-guarded provider preserves its progress; do not scrobble
-      // an obsolete stop over a newer playback either.
+      // The timestamp-guarded provider returns null for a rejected stop.
+      // Do not scrobble an unapplied event (even an identical historical
+      // timestamp is not proof this write happened) or a superseded playback.
       if (
-        row?.lastPlayedAt !== session.lastCheckinAt ||
+        !row ||
         superseded(await latest()) ||
         !appConfig.watchState.reportEnabled
       )

@@ -702,9 +702,16 @@ it('discovers and controls only authorized account devices, with login-bound soc
     expect(
       failed.rows.find((r) => r.deviceId === 'retry-history')?.endedAt
     ).toBeNull();
-    expect(await fixtureCommand({ type: 'sweep-remote-watch' })).toMatchObject({
+    expect(
+      await fixtureCommand({
+        type: 'sweep-remote-watch',
+        fakeSink: 'tt9901002',
+      })
+    ).toMatchObject({
       closed: 1,
       stopCalls: 1,
+      reported: 1,
+      queuedStops: 1,
     });
     expect(
       await fixtureCommand({
@@ -729,8 +736,10 @@ it('discovers and controls only authorized account devices, with login-bound soc
       await fixtureCommand({
         type: 'sweep-remote-watch',
         newerPending: 83000,
+        equalHistory: true,
+        fakeSink: 'tt9901003',
       })
-    ).toMatchObject({ closed: 1, stopCalls: 1, reported: 0 });
+    ).toMatchObject({ closed: 1, stopCalls: 1, reported: 0, queuedStops: 0 });
     expect(
       await fixtureCommand({
         type: 'inspect-remote-history',
@@ -754,8 +763,9 @@ it('discovers and controls only authorized account devices, with login-bound soc
       await fixtureCommand({
         type: 'sweep-remote-watch',
         newerPersisted: 84000,
+        fakeSink: 'tt9901004',
       })
-    ).toMatchObject({ closed: 1, stopCalls: 1, reported: 0 });
+    ).toMatchObject({ closed: 1, stopCalls: 1, reported: 0, queuedStops: 0 });
     expect(
       await fixtureCommand({
         type: 'inspect-remote-history',
