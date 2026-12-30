@@ -4,7 +4,7 @@ import path from 'path';
 import express, { type Router } from 'express';
 import {
   APIError,
-  cinemaNotice,
+  cinemaNotices,
   tmdbFor,
   config as appConfig,
   constants,
@@ -234,10 +234,8 @@ export function createJellyfinRouter(): Router {
       }
       const tmdb = tmdbFor(ctx.userData);
       res.set('Cache-Control', 'private, no-store');
-      const notices = await Promise.all(
-        ids.map(async (id) => [id, tmdb ? await cinemaNotice(tmdb, id) : null])
-      );
-      res.json(Object.fromEntries(notices));
+      const { status, notices } = await cinemaNotices(tmdb, ids);
+      res.status(status).json(notices);
     })
   );
   router.use('/Venaryo/Reviews', reviewsRouter);

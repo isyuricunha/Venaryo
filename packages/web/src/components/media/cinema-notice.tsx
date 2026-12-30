@@ -14,6 +14,7 @@ import {
   CINEMA_FRESH_MS,
   CinemaBatch,
   cinemaExpiresAt,
+  cinemaFreshFor,
   cinemaMovieId,
 } from './cinema-batch';
 
@@ -57,11 +58,15 @@ function MovieNotice({ id, compact }: { id: string; compact: boolean }) {
     queryKey: [...useKey(), 'cinema', id],
     enabled: near,
     queryFn: ({ signal }) => load(client, id, signal),
-    staleTime: CINEMA_FRESH_MS,
-    // Kept poster rows need neither polling nor automatic retries. Check again
-    // when a page is revisited or focused; only the open detail may poll.
-    refetchInterval: compact ? false : CINEMA_FRESH_MS,
-    retry: compact ? false : 1,
+    staleTime: (query) => cinemaFreshFor(query.state.data),
+    // Do not poll kept poster rows. Allow one delayed retry, even for a compact
+    // card, so temporary saturation does not hide a known theatrical window.
+    // Negative answers refresh sooner when a page is revisited or focused;
+    // only the open title polls, including across midnight on a release day.
+    refetchInterval: compact
+      ? false
+      : (query) => cinemaFreshFor(query.state.data),
+    retry: 1,
     retryDelay: 35_000,
   });
   const until = cinemaExpiresAt(data, dataUpdatedAt);

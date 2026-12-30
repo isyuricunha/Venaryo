@@ -147,23 +147,24 @@ export class CinemaBatch {
     const timeout = setTimeout(() => controller.abort(), DEADLINE_MS);
     try {
       const result = await this.request(ids, controller.signal);
+      if (!result || typeof result !== 'object' || Array.isArray(result))
+        throw new Error('Malformed cinema response');
       let conclusive = false;
+      let malformed = false;
       for (const ticket of tickets) {
-        const value =
-          result &&
-          typeof result === 'object' &&
-          !Array.isArray(result) &&
-          Object.prototype.hasOwnProperty.call(result, ticket.id)
-            ? (result as Record<string, unknown>)[ticket.id]
-            : undefined;
+        const value = Object.prototype.hasOwnProperty.call(result, ticket.id)
+          ? (result as Record<string, unknown>)[ticket.id]
+          : undefined;
         const notice = parseNotice(value);
         // A confirmed negative is conclusive too; preserve partial good answers.
         if (notice !== undefined) conclusive = true;
+        else if (Object.prototype.hasOwnProperty.call(result, ticket.id))
+          malformed = true;
         ticket.settle(notice);
       }
-      // The server omits inconclusive IDs, so HTTP 200 with no valid keys
-      // can signal the same outage as a transport error.
-      if (!conclusive) this.pauseAfterOutage(tickets);
+      // Unknown individual titles are omitted even when the service is healthy.
+      // Only corrupt replies or transport/unavailable responses stop the queue.
+      if (!conclusive && malformed) this.pauseAfterOutage(tickets);
     } catch {
       // Don't turn one outage into dozens of failing poster requests.
       this.pauseAfterOutage(tickets);
@@ -177,6 +178,11 @@ export class CinemaBatch {
 }
 
 export const CINEMA_FRESH_MS = 12 * 3_600_000;
+export const CINEMA_NEGATIVE_FRESH_MS = 15 * 60_000;
+
+export function cinemaFreshFor(data: CinemaNoticeData | undefined) {
+  return data === null ? CINEMA_NEGATIVE_FRESH_MS : CINEMA_FRESH_MS;
+}
 
 export function cinemaExpiresAt(
   data: CinemaNoticeData | undefined,

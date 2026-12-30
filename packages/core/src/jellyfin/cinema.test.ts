@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { getGlobalDispatcher, MockAgent, setGlobalDispatcher } from 'undici';
 import {
   cinemaNotice,
+  cinemaNotices,
   IdParser,
   settingsStore,
   TMDBLookupHttpError,
@@ -17,6 +18,9 @@ before(async (t) => {
   await settingsStore.initialise();
 });
 
+const home = () => [
+  { type: 4, release_date: new Date(Date.now() - 86400000).toISOString() },
+];
 const recent = () => [
   { type: 3, release_date: new Date(Date.now() - 2 * 86400000).toISOString() },
 ];
@@ -51,7 +55,7 @@ test('failure is omitted from a partial batch and a later successful retry is no
   let calls = 0;
   const tmdb = {
     async getReleaseDates(id: number) {
-      if (id === 98765430) return [];
+      if (id === 98765430) return home();
       if (++calls === 1) throw new Error('offline');
       return recent();
     },
@@ -87,7 +91,7 @@ test(
         if (active === 8) ready();
         await gate;
         active--;
-        return [];
+        return home();
       },
     } as TMDBMetadata;
     const warm = await cinemaNotice(tmdb, '94000001');
@@ -241,5 +245,76 @@ test('TMDB ID lookup preserves real upstream status and Retry-After hints', asyn
     .intercept({ path })
     .reply(429, 'limited', { headers: { 'retry-after': date } });
   await assert.rejects(tmdb.findTmdbId(lookup), retry(429, date));
+  agent.assertNoPendingInterceptors();
+});
+
+test('empty or premiere-only results stay omitted and have a short unknown cache', async () => {
+  let calls = 0;
+  const tmdb = {
+    async getReleaseDates() {
+      calls++;
+      return [];
+    },
+  } as TMDBMetadata;
+  assert.equal(await cinemaNotice(tmdb, '98760001'), undefined);
+  assert.deepEqual(await cinemaNotices(tmdb, ['98760001']), {
+    status: 200,
+    notices: {},
+  });
+  assert.equal(calls, 1);
+});
+
+test('only an entirely unavailable batch gives a service-unavailable response', async () => {
+  const tmdb = {
+    async getReleaseDates(id: number) {
+      if (id === 98760002) throw new Error('offline');
+      if (id === 98760003) return home();
+      if (id === 98760004) return [];
+      return recent();
+    },
+  } as TMDBMetadata;
+  assert.deepEqual(await cinemaNotices(tmdb, ['98760002']), {
+    status: 503,
+    notices: {},
+  });
+  assert.deepEqual(await cinemaNotices(null, ['98760002']), {
+    status: 503,
+    notices: {},
+  });
+  const mixed = await cinemaNotices(tmdb, [
+    '98760002',
+    '98760003',
+    '98760004',
+    '98760005',
+  ]);
+  assert.equal(mixed.status, 200);
+  assert.equal(mixed.notices['98760003'], null);
+  assert.ok(mixed.notices['98760005']);
+  assert.equal(Object.hasOwn(mixed.notices, '98760004'), false);
+  assert.equal(Object.hasOwn(mixed.notices, '98760002'), false);
+});
+
+test('a confirmed home release in any territory closes the theatrical warning', async (t) => {
+  const agent = new MockAgent();
+  agent.disableNetConnect();
+  const original = getGlobalDispatcher();
+  setGlobalDispatcher(agent);
+  t.after(async () => {
+    setGlobalDispatcher(original);
+    await agent.close();
+  });
+  const id = 98760006;
+  agent
+    .get('https://api.themoviedb.org')
+    .intercept({ path: '/3/movie/98760006/release_dates' })
+    .reply(200, {
+      id,
+      results: [
+        { iso_3166_1: 'BR', release_dates: recent() },
+        { iso_3166_1: 'US', release_dates: home() },
+      ],
+    });
+  const tmdb = new TMDBMetadata({ accessToken: 'fictional-fixture' });
+  assert.equal(await cinemaNotice(tmdb, String(id)), null);
   agent.assertNoPendingInterceptors();
 });

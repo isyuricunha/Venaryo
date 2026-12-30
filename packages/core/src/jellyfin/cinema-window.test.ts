@@ -16,8 +16,6 @@ const now = releaseTime('2026-12-29');
 
 test('only a recent worldwide theatrical opening qualifies, including limited releases', () => {
   for (const dates of [
-    [],
-    [entry(1, '2026-12-01')],
     [entry(3, '2027-01-01')],
     [cinema, entry(3, '2020-01-01')],
     [entry(4, '2026-11-23'), cinema],
@@ -85,4 +83,32 @@ test('civil days and the hard cap are stable across DST; digital wins same-day t
       'digital'
     );
   }
+});
+
+test('empty or premiere-only data is inconclusive, not a definitive negative', () => {
+  for (const dates of [
+    [],
+    [entry(1, '2026-12-01')],
+    [entry(6, '2026-12-01')],
+  ]) {
+    assert.equal(lookup(dates, now), undefined);
+  }
+  assert.equal(lookup([entry(4, '2026-12-01')], now), null);
+});
+
+test('a theatrical re-release cannot resurrect an already released home title', () => {
+  const dates = [
+    entry(3, '2026-07-17'),
+    entry(4, '2026-11-17'),
+    entry(5, '2026-11-17'),
+    entry(3, '2026-12-11'),
+  ];
+  assert.equal(lookup(dates, now), null);
+});
+
+test('a theater opening moves a cached future schedule across local midnight', () => {
+  const day = releaseTime('2026-12-30');
+  const schedule = cinemaSchedule([entry(3, '2026-12-30')])!;
+  assert.equal(cinemaWindow(schedule, day - 1), null);
+  assert.ok(cinemaWindow(schedule, day));
 });

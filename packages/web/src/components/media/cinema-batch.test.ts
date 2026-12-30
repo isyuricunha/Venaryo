@@ -6,6 +6,8 @@ import {
   CinemaBatch,
   cinemaMovieId,
   cinemaExpiresAt,
+  cinemaFreshFor,
+  CINEMA_NEGATIVE_FRESH_MS,
   CINEMA_FRESH_MS,
 } from './cinema-batch';
 
@@ -198,7 +200,6 @@ test('an unresponsive provider cannot occupy a batch slot indefinitely', async (
 });
 
 for (const [label, answer] of [
-  ['omitted', {}],
   ['malformed', { 1: { until: -1 }, 9: false }],
   ['array', [active]],
 ] as const) {
@@ -254,15 +255,20 @@ test('a confirmed negative or positive reply keeps partial successes and does no
   assert.equal(calls.length, 2);
 });
 
-test('a late valid response from the other batch survives an inconclusive response', async () => {
+test('successes survive an inconclusive response and remaining batches complete', async () => {
   let calls = 0;
   const first = Promise.withResolvers<unknown>();
   const second = Promise.withResolvers<unknown>();
   const started = Promise.withResolvers<void>();
   const queue = new CinemaBatch(async () => {
     if (++calls === 1) return first.promise;
-    started.resolve();
-    return second.promise;
+    if (calls === 2) {
+      started.resolve();
+      return second.promise;
+    }
+    return Object.fromEntries(
+      Array.from({ length: 8 }, (_, i) => [String(17 + i), active])
+    );
   });
   const results = Promise.allSettled(
     Array.from({ length: 24 }, (_, i) => queue.lookup(String(i + 1), signal()))
@@ -273,6 +279,39 @@ test('a late valid response from the other batch survives an inconclusive respon
   const settled = await results;
   assert.deepEqual(settled[8], { status: 'fulfilled', value: active });
   assert.deepEqual(settled[9], { status: 'fulfilled', value: null });
-  assert.equal(settled.filter((r) => r.status === 'rejected').length, 22);
-  assert.equal(calls, 2);
+  assert.equal(settled.filter((r) => r.status === 'rejected').length, 14);
+  assert.deepEqual(settled[16], { status: 'fulfilled', value: active });
+  assert.equal(calls, 3);
+});
+
+test('two empty successful batches cannot discard a third batch of known titles', async () => {
+  let calls = 0;
+  let activeRequests = 0;
+  let peak = 0;
+  const queue = new CinemaBatch(async (ids) => {
+    const n = ++calls;
+    peak = Math.max(peak, ++activeRequests);
+    await wait(5);
+    activeRequests--;
+    return n <= 2 ? {} : Object.fromEntries(ids.map((id) => [id, active]));
+  });
+  const settled = await Promise.allSettled(
+    Array.from({ length: 24 }, (_, i) => queue.lookup(String(i + 1), signal()))
+  );
+  assert.equal(calls, 3);
+  assert.equal(peak, 2);
+  assert.equal(
+    settled.slice(0, 16).filter((r) => r.status === 'rejected').length,
+    16
+  );
+  assert.deepEqual(
+    settled.slice(16),
+    Array(8).fill({ status: 'fulfilled', value: active })
+  );
+});
+
+test('negative answers are rechecked sooner than positive release evidence', () => {
+  assert.equal(cinemaFreshFor(null), CINEMA_NEGATIVE_FRESH_MS);
+  assert.equal(cinemaFreshFor(active), CINEMA_FRESH_MS);
+  assert.equal(cinemaFreshFor(undefined), CINEMA_FRESH_MS);
 });

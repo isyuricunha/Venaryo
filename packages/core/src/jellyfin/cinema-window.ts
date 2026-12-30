@@ -46,7 +46,9 @@ export function cinemaSchedule(
       release = { date, format: entry.type === 4 ? 'digital' : 'physical' };
     }
   }
-  if (!theatrical) return { from: null, until: null, release };
+  // An empty or premiere-only list provides no evidence of either window.
+  if (!theatrical)
+    return release ? { from: null, until: null, release } : undefined;
   // Preserve a 180-calendar-day cap even when the configured zone crosses DST.
   const capDay = new Date(Date.parse(theatrical) + 180 * day)
     .toISOString()
