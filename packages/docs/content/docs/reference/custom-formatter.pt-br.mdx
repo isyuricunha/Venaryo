@@ -1,0 +1,693 @@
+---
+title: Formatador personalizado
+description: Referência completa para formatar nomes e descrições de streams usando variáveis, modificadores e condicionais.
+---
+
+O **Formatador personalizado** oferece controle total sobre a exibição do nome e da descrição de cada stream no Stremio, no Venaryo e em outros clientes. A página do formatador mostra uma prévia enquanto você digita, usando uma stream de exemplo: escolha um cenário e altere o nome do arquivo ou qualquer valor nas abas de origem, stream, arquivo analisado, pontuação e metadados.
+
+Acesse uma variável assim:
+
+```
+{variableName.propertyName}
+```
+
+Os modificadores são encadeados com `::`:
+
+```
+{variableName.propertyName::modifier}
+```
+
+---
+
+## Variáveis [#variables]
+
+### Configuração [#config]
+
+| Variável | Tipo | Descrição |
+| --- | --- | --- |
+| `{config.addonName}` | string | Nome da instância AIOStreams (Personalização → Nome do addon; `ADDON_NAME`) |
+
+### Stream [#stream]
+
+#### Origem [#source]
+
+| Variável | Tipo | Descrição |
+| --- | --- | --- |
+| `{stream.type}` | string | Tipo: `debrid`, `usenet`, `http`, `live`, `youtube`, `p2p` |
+| `{stream.proxied}` | boolean | Se a stream usa proxy (por exemplo, MediaFlow) |
+| `{stream.library}` | boolean | Se o arquivo já está em sua biblioteca, como sua conta debrid |
+| `{stream.idMatched}` | boolean | Se a origem identificou o release por ID externo em vez de buscar seu título como texto |
+| `{stream.failovers}` | number | Número de links de failover do mesmo release mesclados neste resultado (requer mesclagem de failover do deduplicador) |
+| `{stream.indexer}` | string | Indexador de origem |
+| `{stream.message}` | string | Mensagem adicional de status |
+| `{stream.infoHash}` | string | Info hash do torrent |
+
+#### Arquivo [#file]
+
+| Variável | Tipo | Descrição |
+| --- | --- | --- |
+| `{stream.filename}` | string | Nome do arquivo da stream ou mídia |
+| `{stream.folderName}` | string | Nome da pasta (geralmente apenas em addons específicos) |
+| `{stream.size}` | number | Tamanho do arquivo em bytes |
+| `{stream.folderSize}` | number | Tamanho da pasta/torrent em bytes |
+| `{stream.bitrate}` | number | Bitrate em bits por segundo |
+| `{stream.duration}` | number | Duração da mídia em segundos |
+| `{stream.container}` | string | Formato de contêiner do arquivo (por exemplo, `mkv`, `mp4`) |
+| `{stream.extension}` | string | Extensão do arquivo (por exemplo, `.mkv`, `.iso`) |
+
+#### Vídeo [#video]
+
+| Variável | Tipo | Descrição |
+| --- | --- | --- |
+| `{stream.quality}` | string | Tag de qualidade (por exemplo, `Bluray`, `WEB-DL`) |
+| `{stream.resolution}` | string | Resolução de vídeo (por exemplo, `1080p`, `2160p`) |
+| `{stream.visualTags}` | string[] | Tags visuais (por exemplo, `HDR`, `DV`, `HDR10+`) |
+| `{stream.dvProfile}` | number | Perfil Dolby Vision (por exemplo, `5`, `7`, `8`), apenas das informações da mídia |
+| `{stream.encode}` | string | Formato de codificação (por exemplo, `HEVC`, `AVC`, `AV1`) |
+| `{stream.network}` | string | Rede de origem (por exemplo, `Netflix`, `Disney+`) |
+| `{stream.hasChapters}` | boolean | Se o arquivo contém capítulos |
+
+#### Áudio [#audio]
+
+| Variável | Tipo | Descrição |
+| --- | --- | --- |
+| `{stream.audioTags}` | string[] | Tags de áudio (por exemplo, `Atmos`, `DTS-HD MA`, `DD+`) |
+| `{stream.audioChannels}` | string[] | Canais de áudio (por exemplo, `5.1`, `7.1`) |
+| `{stream.audioTracks}` | track[] | Faixas de áudio detectadas, veja [Faixas](#tracks) |
+
+#### Idiomas [#languages]
+
+| Variável | Tipo | Descrição |
+| --- | --- | --- |
+| `{stream.languages}` | string[] | Idiomas extraídos do nome do arquivo ou dos dados das faixas de áudio |
+| `{stream.languageEmojis}` | string[] | `languages` como emojis de bandeiras |
+| `{stream.languageCodes}` | string[] | `languages` como códigos ISO 639 |
+| `{stream.smallLanguageCodes}` | string[] | `languages` como códigos em versalete |
+| `{stream.uLanguages}` | string[] | `languages` filtrados pelos idiomas configurados (preferidos, obrigatórios ou incluídos, mas não excluídos) |
+| `{stream.uLanguageEmojis}` | string[] | `uLanguages` como emojis de bandeiras |
+| `{stream.uLanguageCodes}` | string[] | `uLanguages` como códigos ISO 639 |
+| `{stream.uSmallLanguageCodes}` | string[] | `uLanguages` como códigos em versalete |
+| `{stream.dubbed}` | boolean | Se o release é dublado |
+
+#### Legendas [#subtitles]
+
+| Variável | Tipo | Descrição |
+| --- | --- | --- |
+| `{stream.subtitles}` | string[] | Idiomas das legendas incorporadas (quando conhecidos; veja a nota abaixo) |
+| `{stream.subtitleEmojis}` | string[] | `subtitles` como emojis de bandeiras |
+| `{stream.subtitleCodes}` | string[] | `subtitles` como códigos ISO 639 |
+| `{stream.smallSubtitleCodes}` | string[] | `subtitles` como códigos em versalete |
+| `{stream.uSubtitles}` | string[] | `subtitles` filtrados pelos idiomas configurados (preferidos, obrigatórios ou incluídos, mas não excluídos) |
+| `{stream.uSubtitleEmojis}` | string[] | `uSubtitles` como emojis de bandeiras |
+| `{stream.uSubtitleCodes}` | string[] | `uSubtitles` como códigos ISO 639 |
+| `{stream.uSmallSubtitleCodes}` | string[] | `uSubtitles` como códigos em versalete |
+| `{stream.subtitleTracks}` | track[] | Faixas de legendas detectadas, veja [Faixas](#tracks) |
+| `{stream.subbed}` | boolean | Se o release tem legendas |
+
+<Callout type="info">
+  **`languages` e `subtitles`**
+
+`languages` e `subtitles` têm comportamentos diferentes dependendo das informações disponíveis para a stream.
+
+**Quando há informações precisas da mídia**, `languages` contém os idiomas das faixas de áudio e `subtitles` contém os idiomas das legendas incorporadas. Isso ocorre em:
+
+- Resultados debrid de addons integrados e daqueles encapsulados por serviços, com `media_info` do StremThru (obtido colaborativamente ou pela análise do arquivo via FFmpeg)
+- Arquivos que a instância leu com ffprobe e faixas que armazenou ou consultou em outra instância, vinculadas aos resultados de qualquer addon pelo info hash ou NZB (veja [Informações da mídia](/configuration/environment-variables#media-info))
+- Resultados Torznab/Newznab de indexadores que fornecem metadados separados de áudio e legendas
+- Resultados do nekoBT (todos possuem informações precisas de áudio e legendas)
+- Resultados de anime do Torrentio (o campo de legendas pode estar preenchido)
+
+**Em todos os demais casos**, `subtitles` fica vazio, e `languages` contém todos os idiomas encontrados no nome do arquivo, incluindo os que possuem somente legendas (por exemplo, um nome contendo `Eng.Sub` adicionará `English` a `languages`, e não a `subtitles`). Essa é uma limitação conhecida da análise pelo nome do arquivo.
+
+</Callout>
+
+#### Informações da mídia [#media-info]
+
+| Variável | Tipo | Descrição |
+| --- | --- | --- |
+| `{stream.mediaInfoQuality}` | string | Origem das informações da mídia: `probe` (lidas do arquivo: StremThru, faixas armazenadas ou consultadas ou análises próprias da instância) ou `indexer` / `addon` (idiomas de áudio ou legendas informados por indexador ou addon) |
+| `{stream.mediaInfoSource}` | string | Origem da análise das informações da mídia: `local` (análise da própria instância), `stremthru` (análise completa por arquivo), `remuxdb`, `remote` (outra instância AIOStreams) ou `stremthru-addon` (dados da descrição da stream do addon StremThru, sem lista de faixas). Vazio quando as informações não vieram de uma análise |
+
+#### Faixas [#tracks]
+
+`{stream.audioTracks}` e `{stream.subtitleTracks}` listam as faixas detectadas na stream. Somente as informações da mídia preenchem essas listas, que ficam vazias para streams nunca analisadas. Uma lista de faixas não pode ser exibida diretamente: filtre-a com `::where` e obtenha um campo de todas as faixas com `::pluck` ou renderize cada faixa com `::each`. Veja [Modificadores de listas de objetos](#object-list-modifiers).
+
+Dentro de `::each`, a faixa que está sendo renderizada fica disponível como `{track.*}`:
+
+| Variável | Tipo | Faixas | Descrição |
+| --- | --- | --- | --- |
+| `{track.lang}` | string | Ambas | Idioma (por exemplo, `English`) |
+| `{track.title}` | string | Ambas | Nome da faixa (por exemplo, `SDH`, `Director's Commentary`) |
+| `{track.codec}` | string | Ambas | Nome do codec no ffprobe (por exemplo, `truehd`, `eac3`, `subrip`, `hdmv_pgs_subtitle`) |
+| `{track.tags}` | string[] | Áudio | Formato de áudio, seguido de Atmos ou DTS:X quando presentes (por exemplo, `DD+`, `Atmos`) |
+| `{track.tag}` | string | Áudio | Descontinuado: o primeiro elemento de `{track.tags}` |
+| `{track.channels}` | string | Áudio | Canais (por exemplo, `5.1`) |
+| `{track.bitrate}` | number | Áudio | Bitrate em bits por segundo |
+| `{track.sampleRate}` | number | Áudio | Taxa de amostragem em Hz (por exemplo, `48000`) |
+| `{track.default}` | boolean | Ambas | Marcada como faixa padrão |
+| `{track.forced}` | boolean | Legenda | Legendas forçadas |
+| `{track.hearingImpaired}` | boolean | Ambas | Para pessoas com deficiência auditiva (SDH) |
+| `{track.commentary}` | boolean | Áudio | Faixa de comentários |
+| `{track.dub}` | boolean | Áudio | Áudio dublado |
+| `{track.original}` | boolean | Áudio | Áudio no idioma original |
+| `{track.visualImpaired}` | boolean | Áudio | Audiodescrição |
+
+As flags são as marcas do próprio arquivo. Muitos releases indicam `SDH` ou `Commentary` apenas no título da faixa, portanto `title~sdh` detecta mais ocorrências do que `hearingImpaired`.
+
+Listas de faixas não têm variante `u` própria, porque uma faixa possui vários campos pelos quais filtrar. Nomeie o campo desejado: `::where('lang={user.languages}')` é o equivalente, para listas de faixas, a `{stream.uLanguages}`. Veja [Referenciando um campo](#referencing-a-field).
+
+#### Release [#release]
+
+| Variável | Tipo | Descrição |
+| --- | --- | --- |
+| `{stream.title}` | string | Título da mídia extraído do nome do arquivo |
+| `{stream.year}` | string | Ano extraído do nome do arquivo |
+| `{stream.country}` | string | Tag de país no nome do release (por exemplo, `UK`, `US`) |
+| `{stream.date}` | string | Data extraída do nome do arquivo |
+| `{stream.releaseGroup}` | string | Nome do grupo responsável pelo release |
+| `{stream.site}` | string | Site indicado no release (por exemplo, `www.UIndex.org`) |
+| `{stream.editions}` | string[] | Edições especiais (por exemplo, `Director's Cut`) |
+| `{stream.repack}` | boolean | Se o release é um repack |
+| `{stream.proper}` | boolean | Se o release é um proper |
+| `{stream.regraded}` | boolean | Se o conteúdo teve as cores reprocessadas |
+| `{stream.uncensored}` | boolean | Se o conteúdo não tem censura |
+| `{stream.unrated}` | boolean | Se o conteúdo não tem classificação indicativa |
+| `{stream.upscaled}` | boolean | Se o conteúdo passou por upscaling |
+
+#### Temporada / episódio [#season--episode]
+
+| Variável | Tipo | Descrição |
+| --- | --- | --- |
+| `{stream.seasonPack}` | boolean | `true` se faz parte de um pacote de temporada |
+| `{stream.seasons}` | number[] | Números de temporadas detectados |
+| `{stream.formattedSeasons}` | string | String formatada de temporadas (por exemplo, `S01` ou `S01-05`) |
+| `{stream.folderSeasons}` | number[] | Temporadas no nome da pasta (quando diferentes do nome do arquivo) |
+| `{stream.formattedFolderSeasons}` | string | Temporadas formatadas do nome da pasta |
+| `{stream.episodes}` | number[] | Números de episódios detectados |
+| `{stream.formattedEpisodes}` | string | String formatada de episódios (por exemplo, `E01` ou `E01-05`) |
+| `{stream.folderEpisodes}` | number[] | Episódios no nome da pasta (quando diferentes do nome do arquivo) |
+| `{stream.formattedFolderEpisodes}` | string | Episódios formatados do nome da pasta |
+| `{stream.seasonEpisode}` | string[] | Strings de temporada/episódio pré-formatadas (por exemplo, `['S01', 'E05']`) |
+| `{stream.episodeTitle}` | string | Título do episódio analisado a partir do nome do release |
+
+#### P2P / tracker [#p2p--tracker]
+
+| Variável | Tipo | Descrição |
+| --- | --- | --- |
+| `{stream.seeders}` | number | Número de seeders do torrent |
+| `{stream.private}` | boolean | `true` se for de um tracker privado |
+| `{stream.freeleech}` | boolean | `true` se o torrent for freeleech |
+| `{stream.age}` | string | Tempo desde o release em formato legível |
+| `{stream.ageHours}` | number | Idade em horas |
+
+#### Anime [#anime]
+
+| Variável | Tipo | Descrição |
+| --- | --- | --- |
+| `{stream.seadex}` | boolean | Se está listado como melhor/alternativo no SeaDex |
+| `{stream.seadexBest}` | boolean | Se consta como release _melhor_ no SeaDex |
+
+#### Pontuação [#scoring]
+
+| Variável | Tipo | Descrição |
+| --- | --- | --- |
+| `{stream.regexMatched}` | string | Nome da regex preferida de maior prioridade que correspondeu |
+| `{stream.rankedRegexMatched}` | string[] | Nomes de todos os filtros de regex classificados que corresponderam (ordenados) |
+| `{stream.regexScore}` | number | Pontuação do filtro de regex correspondente |
+| `{stream.nRegexScore}` | number | Pontuação de regex normalizada de 0 a 100 |
+| `{stream.seScore}` | number | Pontuação da regra de ordenação por expressão de stream correspondente |
+| `{stream.nSeScore}` | number | Pontuação da expressão de stream normalizada de 0 a 100 |
+| `{stream.seMatched}` | string | Nome da expressão de stream preferida que correspondeu (primeiro comentário) |
+| `{stream.rseMatched}` | string[] | Nomes de todas as expressões de stream classificadas que corresponderam |
+
+### Serviço [#service]
+
+| Variável | Tipo | Descrição |
+| --- | --- | --- |
+| `{service.id}` | string | Identificador do serviço (por exemplo, `realdebrid`) |
+| `{service.shortName}` | string | Nome abreviado (por exemplo, `RD`) |
+| `{service.name}` | string | Nome completo (por exemplo, `Real-Debrid`) |
+| `{service.cached}` | boolean | Se a stream está em cache |
+
+### Addon [#addon]
+
+| Variável | Tipo | Descrição |
+| --- | --- | --- |
+| `{addon.presetId}` | string | ID da predefinição que gerou o addon |
+| `{addon.name}` | string | Nome de exibição do addon |
+| `{addon.manifestUrl}` | string | URL do manifesto do addon |
+
+### Metadados [#metadata]
+
+Descrevem o item solicitado, e não o release, portanto são idênticos para todas as streams da resposta.
+
+| Variável | Tipo | Descrição |
+| --- | --- | --- |
+| `{metadata.queryType}` | string | Tipo de mídia consultada (`movie`, `series`, `anime.series` ou `anime.movie`) |
+| `{metadata.type}` | string | Tipo do Stremio consultado (`movie` ou `series`) |
+| `{metadata.isAnime}` | boolean | Se o item solicitado é anime |
+| `{metadata.title}` | string | Título da mídia consultada |
+| `{metadata.titles}` | string[] | Todos os títulos conhecidos, entre origens e idiomas |
+| `{metadata.year}` | number | Ano de lançamento |
+| `{metadata.yearEnd}` | number | Ano em que a série terminou |
+| `{metadata.runtime}` | number | Duração do filme em minutos |
+| `{metadata.episodeRuntime}` | number | Duração do episódio em minutos |
+| `{metadata.genres}` | string[] | Lista de gêneros |
+| `{metadata.originalLanguage}` | string | Idioma em que o item foi originalmente produzido (por exemplo, `Japanese`); use `::languageCode` / `::languageEmoji` para o código ou bandeira |
+| `{metadata.country}` | string | País de origem (por exemplo, `GB`), usado para distinguir séries de mesmo nome |
+| `{metadata.season}` | number | Número da temporada solicitada |
+| `{metadata.episode}` | number | Número do episódio solicitado |
+| `{metadata.absoluteEpisode}` | number | Episódio solicitado como número absoluto considerando todas as temporadas |
+| `{metadata.relativeAbsoluteEpisode}` | number | Número absoluto do episódio dentro da entrada atual do AniDB (para entradas divididas) |
+| `{metadata.episodeTitle}` | string | Título do episódio solicitado |
+| `{metadata.episodeTitles}` | string[] | Todos os títulos conhecidos do episódio solicitado, entre origens e idiomas |
+| `{metadata.latestSeason}` | number | Maior número de temporada da série |
+| `{metadata.daysSinceRelease}` | number | Dias desde o lançamento do filme ou episódio solicitado |
+| `{metadata.daysSinceFirstAired}` | number | Dias desde a estreia da série |
+| `{metadata.daysSinceLastAired}` | number | Dias desde a exibição do episódio mais recente |
+| `{metadata.hasNextEpisode}` | boolean | Se há um episódio posterior programado |
+| `{metadata.daysUntilNextEpisode}` | number | Dias até a exibição do próximo episódio |
+| `{metadata.anilistId}` | number | ID AniList (somente anime) |
+| `{metadata.malId}` | number | ID MyAnimeList (somente anime) |
+| `{metadata.hasSeaDex}` | boolean | Se o item solicitado possui alguma entrada no SeaDex |
+
+### Usuário [#user]
+
+As listas que você configurou, cada uma formada pela união de seus valores **preferidos**, **obrigatórios** e **incluídos**. São idênticas para todas as streams e destinam-se a comparações com uma stream, não à exibição direta. Veja [Referenciando um campo](#referencing-a-field).
+
+| Variável | Tipo | Descrição |
+| --- | --- | --- |
+| `{user.languages}` | string[] | Idiomas configurados, com `Original` resolvido para o idioma real |
+| `{user.subtitles}` | string[] | Legendas configuradas, recorrendo a `languages` quando não definidas |
+| `{user.resolutions}` | string[] | Resoluções configuradas |
+| `{user.qualities}` | string[] | Qualidades configuradas |
+| `{user.visualTags}` | string[] | Tags visuais configuradas |
+| `{user.audioTags}` | string[] | Tags de áudio configuradas |
+| `{user.audioChannels}` | string[] | Canais de áudio configurados |
+| `{user.encodes}` | string[] | Codificações configuradas |
+| `{user.streamTypes}` | string[] | Tipos de stream configurados |
+| `{user.releaseGroups}` | string[] | Grupos de release configurados |
+| `{user.keywords}` | string[] | Palavras-chave configuradas |
+
+### Depuração [#debug]
+
+| Variável | Tipo | Descrição |
+| --- | --- | --- |
+| `{debug.json}` | string | JSON bruto dos dados da stream |
+| `{debug.jsonf}` | string | JSON formatado para leitura dos dados da stream |
+
+---
+
+## Modificadores [#modifiers]
+
+Os modificadores são aplicados da esquerda para a direita, e cada um atua sobre o resultado do anterior:
+
+```
+{stream.filename::lower::truncate(20)}
+```
+
+Os nomes dos campos e modificadores não diferenciam maiúsculas de minúsculas, portanto `{stream.filename}` e `{Stream.FileName}` são iguais. Espaços dentro das chaves são ignorados.
+
+Aplicar um modificador a um campo sem valor não renderiza nada. Assim, `{stream.size::bytes}` fica vazio em vez de gerar erro quando o tamanho é desconhecido. Aplicá-lo ao _tipo_ incorreto gera um erro exibido no próprio texto: por exemplo, `{stream.filename::bytes}` renderiza `{unknown_string_modifier(bytes)}`.
+
+### Qualquer tipo [#any-type]
+
+| Modificador | Descrição |
+| --- | --- |
+| `::default('text')` | Usa `text` quando o valor está ausente |
+| `::string` | Converte em string |
+
+```
+{stream.quality::default('Unknown')}   ->  BluRay, or Unknown when absent
+{stream.library::string}               ->  true
+```
+
+Um valor entre aspas pode ser utilizado em qualquer lugar onde um campo é esperado, o que é útil para passar textos fixos por modificadores:
+
+```
+{'n/a'::upper}          ->  N/A
+{'ready'::smallcaps}    ->  ʀᴇᴀᴅʏ
+```
+
+### Modificadores de strings [#string-modifiers]
+
+| Modificador | Descrição |
+| --- | --- |
+| `::upper` | Converte em MAIÚSCULAS |
+| `::lower` | Converte em minúsculas |
+| `::trim` | Remove espaços em branco das extremidades |
+| `::trim('chars')` | Remove quaisquer caracteres de `chars` das duas extremidades |
+| `::smallcaps` | Converte letras em ꜱᴍᴀʟʟ ᴄᴀᴘꜱ (versalete) |
+| `::subscript` | Converte dígitos em ₀₁₂₃₄₅₆₇₈₉ |
+| `::superscript` | Converte dígitos em ⁰¹²³⁴⁵⁶⁷⁸⁹ |
+| `::translate('from', 'to')` | Mapeia caracteres pela posição |
+| `::title` | Capitaliza a primeira letra de cada palavra |
+| `::replace('find', 'replaceWith')` | Substitui todas as ocorrências de `find` |
+| `::remove('a', 'b', …)` | Exclui todas as ocorrências de cada argumento |
+| `::truncate(N)` | Trunca a `N` caracteres e acrescenta `…` |
+| `::date('pattern')` | Reformata uma data; veja [Padrões de data](#date-patterns) |
+| `::length` | Retorna o comprimento da string |
+| `::reverse` | Inverte a string |
+| `::base64` | Codifica em base64 |
+| `::languageCode` | Nome ou código de idioma → código ISO 639 (`Japanese` → `JA`) |
+| `::languageEmoji` | Nome ou código de idioma → emoji da bandeira (`Japanese` → 🇯🇵) |
+
+`::smallcaps` afeta somente letras, então pode ser combinado com os modificadores de dígitos:
+
+```
+{stream.resolution::smallcaps}              ->  2160ᴘ
+{stream.resolution::subscript::smallcaps}   ->  ₂₁₆₀ᴘ
+```
+
+`::translate` mapeia cada caractere de `from` para o caractere da mesma posição em `to`. Caracteres sem correspondente permanecem inalterados; um `to` mais curto nunca elimina texto:
+
+```
+{stream.quality::translate('Bl','Яⅼ')}   ->  ЯⅼuRay
+```
+
+`::trim('chars')` remove qualquer caractere informado das duas extremidades, como o separador que sobra após remover o site do nome do arquivo:
+
+```
+{stream.filename::replace('{stream.site}','')::trim(' -')}   ->  Movie (2024) 1080p WEB-DL.mkv
+```
+
+### Modificadores numéricos [#number-modifiers]
+
+| Modificador | Descrição |
+| --- | --- |
+| `::bytes` / `::bytes10` | Formata bytes em base 10 (KB, MB, GB) |
+| `::sbytes` / `::sbytes10` | Formato conciso de bytes na base 10 |
+| `::bytes2` | Formata bytes em base 2 (KiB, MiB, GiB) |
+| `::sbytes2` | Formato conciso de bytes na base 2 |
+| `::rbytes` / `::rbytes10` | Como `::bytes`, mas arredondado |
+| `::rbytes2` | Como `::bytes2`, mas arredondado |
+| `::bitrate` | Formata o bitrate (Kbps, Mbps) |
+| `::rbitrate` | Como `::bitrate`, mas arredondado |
+| `::sbitrate` | Bitrate conciso (por exemplo, `5.2 Mbps`) |
+| `::time` | Formata milissegundos como `1h:23m:45s` |
+| `::time('pattern')` | Formata milissegundos; veja [Padrões de duração](#duration-patterns) |
+| `::star` | Avaliação em estrelas ★ de 0 a 5 a partir de pontuação de 0 a 100 |
+| `::pstar` | Avaliação preenchida (sempre 5 estrelas, por exemplo ★★★☆☆) |
+| `::hex` | Codifica em hexadecimal |
+| `::octal` | Codifica em octal |
+| `::binary` | Codifica em binário |
+
+### Padrões de data e duração [#date--duration-patterns]
+
+`::date('…')` e `::time('…')` recebem uma string de padrão, permitindo definir qualquer estilo em vez de escolher entre opções fixas.
+
+Ambos seguem as mesmas regras:
+
+- `%X` é um token, substituído por um valor. Todo o restante é texto literal.
+- `%-X` é a forma de `%X` sem zeros à esquerda (`7` em vez de `07`).
+- `[...]` marca um **grupo opcional**: desaparece quando todos os tokens dentro dele são zero. Use-o para ocultar unidades vazias.
+- `%%`, `%[` e `%]` produzem respectivamente `%`, `[` e `]` literais.
+- Um token desconhecido permanece como está, expondo erros de digitação no resultado.
+
+#### Padrões de duração [#duration-patterns]
+
+Usados por `::time('…')` em `{stream.duration}`.
+
+| Token | Descrição | Exemplo |
+| --- | --- | --- |
+| `%H` | Horas, preenchidas com zero | `01` |
+| `%-H` | Horas | `1` |
+| `%M` | Minutos, preenchidos com zero | `23` |
+| `%-M` | Minutos | `23` |
+| `%S` | Segundos, preenchidos com zero | `45` |
+| `%-S` | Segundos | `45` |
+
+A **maior unidade do padrão acumula o excedente**; um padrão sem `%H` lê os minutos como valor total:
+
+| Padrão | 1h 23m 45s | 45s |
+| --- | --- | --- |
+| `'%H:%M:%S'` | `01:23:45` | `00:00:45` |
+| `'%-Hh %-Mm'` | `1h 23m` | `0h 0m` |
+| `'[%-Hh ]%-Mm'` | `1h 23m` | `0m` |
+| `'[%-Hh ]%-Mm[ %-Ss]'` | `1h 23m 45s` | `0m 45s` |
+| `'%-M min'` | `83 min` | `0 min` |
+
+#### Padrões de data [#date-patterns]
+
+Usados por `::date('…')` em `{stream.date}`. As datas são interpretadas em UTC; tudo que não for um `YYYY-MM-DD` válido permanece inalterado.
+
+| Token | Descrição | Exemplo |
+| --- | --- | --- |
+| `%Y` | Ano completo | `2023` |
+| `%y` | Ano com dois dígitos | `23` |
+| `%m` | Número do mês, preenchido com zero | `07` |
+| `%-m` | Número do mês | `7` |
+| `%B` | Nome do mês | `July` |
+| `%b` | Nome abreviado do mês | `Jul` |
+| `%d` | Dia do mês, preenchido com zero | `04` |
+| `%-d` | Dia do mês | `4` |
+| `%o` | Dia do mês com sufixo ordinal | `4th` |
+| `%A` | Nome do dia da semana | `Tuesday` |
+| `%a` | Nome abreviado do dia da semana | `Tue` |
+
+| Padrão | `2023-07-04` |
+| --- | --- |
+| `'%Y-%m-%d'` | `2023-07-04` |
+| `'%-d %b %Y'` | `4 Jul 2023` |
+| `'%B %o, %Y'` | `July 4th, 2023` |
+| `'%d/%m/%y'` | `04/07/23` |
+| `'%b %Y'` | `Jul 2023` |
+| `'%A'` | `Tuesday` |
+
+Os padrões são encadeados aos demais modificadores normalmente:
+
+```
+{stream.date::date('%B %o, %Y')::upper}   ->  JULY 4TH, 2023
+```
+
+<Callout type="info">
+  `%o` já inclui o número do dia. Escreva `%B %o` (`July 4th`), e não `%B %-d%o`, que renderizaria `July 44th`.
+</Callout>
+
+### Modificadores de arrays [#array-modifiers]
+
+| Modificador | Descrição |
+| --- | --- |
+| `::join('separator')` | Une elementos com um separador |
+| `::keep('a', 'b', …)` | Mantém somente os elementos listados |
+| `::remove('a', 'b', …)` | Remove os elementos listados |
+| `::replace('a', 'b')` | Substitui cada elemento igual a `a` por `b` |
+| `::unique` | Remove repetições, mantendo a primeira ocorrência |
+| `::slice(start, end)` | Retorna uma seção (fim opcional) |
+| `::length` | Número de elementos |
+| `::first` | Primeiro elemento |
+| `::last` | Último elemento |
+| `::random` | Um único elemento aleatório |
+| `::sort` | Ordena (alfabética para strings, numérica para números) |
+| `::rsort` | Ordenação inversa |
+| `::lsort` | Ordenação lexicográfica (diferencia maiúsculas e minúsculas) |
+| `::reverse` | Inverte a ordem |
+| `::languageCode` | Cada nome/código de idioma → código ISO 639 |
+| `::languageEmoji` | Cada nome/código de idioma → emoji da bandeira |
+
+`::keep`, `::remove`, `::replace` e `::unique` comparam elementos inteiros, ignorando maiúsculas e minúsculas. `::keep` e `::remove` combinam com as listas `{user.*}`, enquanto `::unique` elimina as repetições que `::replace` pode deixar:
+
+```
+{stream.audioTags::keep({user.audioTags})::join(', ')}               ->  Atmos
+{stream.languages::remove({user.languages})::join(', ')}             ->  German
+{stream.visualTags::replace('HDR10+', 'HDR')::unique::join(' | ')}   ->  HDR | DV
+```
+
+### Modificadores de listas de objetos [#object-list-modifiers]
+
+Aplicam-se a listas de objetos, atualmente `{stream.audioTracks}` e `{stream.subtitleTracks}`. Entre os modificadores de arrays, apenas `::slice`, `::length` e `::reverse` se aplicam a listas de objetos. `::exists` é verdadeiro quando a lista não está vazia.
+
+| Modificador | Descrição |
+| --- | --- |
+| `::where('cond', …)` | Mantém itens que cumprem todas as condições (veja abaixo) |
+| `::pluck('field')` | Valor do campo de cada item, sem duplicatas, em array de strings |
+| `::each("template")` | Renderiza o modelo uma vez por item, como array de strings |
+
+Cada condição de `::where` pode ser uma das seguintes:
+
+| Condição | Mantém um item quando |
+| --- | --- |
+| `field` | O campo está definido, por exemplo `forced` ou `title` |
+| `field=a\|b` | O campo é igual a um dos valores |
+| `field~a\|b` | O campo contém um dos valores |
+| `!…` | A condição depois de `!` não é verdadeira, por exemplo `!forced` |
+
+As comparações ignoram maiúsculas e minúsculas. Todas as condições precisam ser verdadeiras no mesmo item, então `::where('lang=English', 'forced')` mantém apenas faixas forçadas em inglês. Um valor também pode ser uma referência `{field}`, assim `::where('lang={user.languages}')` mantém as faixas nos idiomas que você configurou. Veja [Referenciando um campo](#referencing-a-field). Um campo de lista como `tags` corresponde quando qualquer entrada corresponde, então `::where('tags=Atmos')` mantém as faixas Atmos, e `::pluck('tags')` obtém todas as entradas.
+
+```
+{stream.subtitleTracks::where('hearingImpaired')::exists["CC"||""]}
+{stream.subtitleTracks::where('forced')::pluck('lang')::languageEmoji::join(' ')}
+{stream.audioTracks::where('commentary')::exists["🎙️"||""]}
+{stream.subtitleTracks::where('title~ubtitle')::length}
+{stream.audioTracks::each("{track.lang::languageCode} {track.tags::join(' ')} {track.channels}")::join(' | ')}
+
+  ->  EN TrueHD 7.1 | EN DD 2.0 | FR DD+ 5.1
+```
+
+`::each` renderiza seu modelo uma vez para cada item. Em uma lista de faixas, a faixa renderizada está disponível como `{track.*}` (veja [Faixas](#tracks)). Os demais campos permanecem disponíveis, e condicionais funcionam dentro do modelo. Um item que renderiza somente espaços é excluído, mas repetições são mantidas: duas faixas em inglês renderizam `EN` duas vezes; adicione `::unique` antes de `::join` para exibi-lo uma vez. Dentro do modelo, aspas só precisam de escape fora de `{…}`, como nos ramos de condicionais. `::each` não pode ser aninhado dentro de outro `::each`, e uma renderização admite até 256 itens somando todas as chamadas `::each`.
+
+### Referenciando um campo [#referencing-a-field]
+
+`::where`, `::in`, `::keep` e `::remove` aceitam `{section.property}` em vez de um valor literal, para ler a lista daquele campo. Isso é particularmente útil com as listas [`{user.*}`](#user), pois permite que um modelo reaja à configuração do usuário sem repeti-la:
+
+```
+{stream.audioTracks::where('lang={user.languages}')::pluck('lang')::languageEmoji::join('')}
+{stream.audioTracks::each("{track.lang::languageCode}{track.lang::in({user.languages})["⭐"||""]}")::join(' ')}
+{stream.subtitleTracks::where('lang={user.subtitles}', '!forced')::exists["💬"||""]}
+```
+
+Referências podem ser combinadas com literais nas duas formas: `::where('lang={user.languages}|German')` e `::in('atmos', {user.audioTags})`. Uma referência a uma lista vazia não acrescenta valores; `::in({user.keywords})` é falso quando nenhuma palavra-chave foi configurada. Fora desses quatro modificadores, `{field}` em um argumento é texto literal, exceto em `::replace`, cuja chave de busca sempre aceitou essa sintaxe.
+
+### Modificadores condicionais [#conditional-modifiers]
+
+Condicionais resultam em `true` ou `false` e controlam o texto exibido:
+
+```
+{variable.property::conditionalModifier["trueString"||"falseString"]}
+```
+
+**Exemplo:** mostrar seeders apenas se houver mais de 1:
+
+```
+{stream.seeders::>1["Seeders: {stream.seeders}"||""]}
+```
+
+| Modificador | Descrição | Tipos |
+| --- | --- | --- |
+| `istrue` | O valor é `true` | `boolean` |
+| `isfalse` | O valor é `false` | `boolean` |
+| `exists` | Não é nulo, indefinido, string vazia ou array vazio | `string`, `array`, `any` |
+| `in('a', 'b', …)` | O valor é uma das opções listadas | `string`, `number`, `boolean`, `string[]` |
+| `$X` | Começa com `X` / primeiro elemento do array é `X` | `string`, `string[]` |
+| `^X` | Termina com `X` / último elemento do array é `X` | `string`, `string[]` |
+| `~X` | Contém `X` | `string`, `string[]` |
+| `=X` | Exatamente igual a `X` | `string`, `number` |
+| `>=X` | Maior ou igual a `X` | `number` |
+| `<=X` | Menor ou igual a `X` | `number` |
+| `>X` | Maior que `X` | `number` |
+| `<X` | Menor que `X` | `number` |
+
+`in` evita repetir um campo em várias comparações `=` e corresponde quando qualquer elemento de um array está listado:
+
+```
+{service.id::in('torbox','realdebrid')["🟩"||"⬜"]}
+{stream.languages::in('english')["🇬🇧"||""]}
+{stream.languages::in({user.languages})["⭐"||""]}
+```
+
+Um campo booleano não exige modificador e aceita um terceiro ramo opcional para quando o valor estiver ausente, em vez de falso:
+
+```
+{service.cached["Cached"||"Uncached"||"Unknown"]}
+
+  cached      ->  Cached
+  not cached  ->  Uncached
+  unknown     ->  Unknown
+```
+
+Sem o terceiro ramo, um valor ausente não renderiza nada. `istrue` e `isfalse` resultam em `false` para um valor ausente; use o terceiro ramo quando precisar distinguir os três estados.
+
+O texto de cada ramo é interpretado literalmente. Para incluir o caractere `"` em um ramo, use o escape `\"`:
+
+```
+{stream.title::exists["say \"hi\""||""]}  ->  say "hi"
+```
+
+### Aninhamento [#nesting]
+
+Uma condicional pode conter outra dentro de qualquer ramo, sem tratamento especial para as aspas da condicional interna: um ramo termina apenas em uma aspa no nível mais externo das chaves, e uma condicional aninhada sempre está dentro de `{…}`, portanto suas aspas nunca são interpretadas como delimitadores do ramo externo. Isso vale em qualquer profundidade.
+
+```
+{stream.resolution::exists["{stream.quality::exists["{stream.resolution} {stream.quality}"||"{stream.resolution}"]}"||"Unknown"]}
+
+  2160p + BluRay  ->  2160p BluRay
+  2160p only      ->  2160p
+  neither         ->  Unknown
+```
+
+O aninhamento é limitado a cinco níveis. Além disso, o ramo é emitido como texto simples.
+
+---
+
+## Grupos opcionais [#optional-groups]
+
+`{? ... ?}` renderiza apenas quando todos os campos internos possuem valor. Se algum estiver ausente, o grupo inteiro desaparece, incluindo o texto literal.
+
+```
+{?📅 {stream.age} ?}
+
+  age known    ->  📅 30d
+  age unknown  ->  (nothing, not even the icon)
+```
+
+Os grupos podem ser aninhados, assim um separador pode depender de seu próprio campo:
+
+```
+{?[{stream.resolution}{? · {stream.quality}?}]?}
+
+  2160p + BluRay  ->  [2160p · BluRay]
+  2160p only      ->  [2160p]
+  neither         ->  (nothing)
+```
+
+<Callout type="info">
+  Um grupo testa se o **campo** possui um valor, e não se o texto renderizado parece vazio. `{?{stream.type::replace('debrid','')}?}` ainda renderiza, pois `stream.type` estava presente; o modificador apenas esvaziou seu texto. Isso corresponde a `::exists`.
+</Callout>
+
+## Condicionais [#conditionals]
+
+Encadeie várias condições usando `and`, `or` ou `xor`:
+
+```
+{var1::cond1::or::var2::cond2["trueString"||"falseString"]}
+```
+
+As condições são avaliadas **da esquerda para a direita**: `(x and y or z)` → `((x and y) or z)`.
+
+| Operador | Descrição |
+| --- | --- |
+| `and` | Ambas as expressões precisam ser verdadeiras |
+| `or` | Pelo menos uma expressão precisa ser verdadeira |
+| `xor` | Exatamente uma expressão precisa ser verdadeira |
+
+**Exemplo:** mostrar seeders apenas quando a stream não está em cache ou é um torrent P2P:
+
+```
+{service.cached::isfalse::or::stream.type::=p2p::and::stream.seeders::>0["Seeders: {stream.seeders}"||""]}
+```
+
+**Exemplo:** mostrar quantos links de failover do mesmo release foram mesclados em um resultado, por exemplo `+2`:
+
+```
+{stream.failovers::>0[" +{stream.failovers}"||""]}
+```
+
+---
+
+## Ferramentas [#tools]
+
+Use as ferramentas de formatação com `{tools.toolName}`:
+
+| Ferramenta | Descrição |
+| --- | --- |
+| `{tools.newLine}` | Adiciona uma quebra de linha nesta posição |
+| `{tools.removeLine}` | Remove a linha inteira onde for encontrado |
+
+<Callout type="warn">
+  `{tools.newLine}` funciona na prévia do formatador, mas sua renderização no Stremio depende da plataforma. Muitas plataformas não respeitam quebras de linha no campo `name`. Evite construir seu modelo de nome em torno de `{tools.newLine}`.
+</Callout>
+
+---
+
+## Chillio [#chillio]
+
+No **Chillio**, o modelo `name` corresponde ao campo `title` do ChillLink. O modelo `description` é dividido linha a linha em strings `metadata`; cada linha vira uma entrada de metadados independente.
+
+---
+
+## Exemplos [#examples]
+
+Formatos criados pela comunidade são compartilhados no [Discord do projeto original AIOStreams](https://discord.viren070.me/).
+
+Você também pode consultar as definições dos formatadores integrados em:
+[`packages/core/src/formatters/predefined.ts`](https://github.com/isyuricunha/Venaryo/blob/Venaryo/packages/core/src/formatters/predefined.ts)

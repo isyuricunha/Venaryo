@@ -1,0 +1,995 @@
+---
+title: Linguagem de expressões de streams
+description: Referência técnica completa da sintaxe, dos operadores, das constantes e de todas as funções da SEL.
+---
+
+A **Linguagem de expressões de streams (SEL)** permite escrever lógica personalizada para filtrar, classificar e selecionar streams. É usada em **Grupos**, **Filtros por expressões de streams**, **Seletores de pré-computação** e outros recursos.
+
+---
+
+## Operadores [#operators]
+
+| Operador | Descrição | Exemplo |
+| --- | --- | --- |
+| `==` | Igual | `queryType == 'movie'` |
+| `!=` | Diferente | `queryType != 'series'` |
+| `>` `<` `>=` `<=` | Comparação | `count(previousStreams) > 5` |
+| `in` | Pertencimento: valor existente na sequência | `'Torrentio' in queriedAddons` |
+| `+` `-` `*` `/` | Aritmético | `totalTimeTaken / 1000` |
+| `and` `or` `not` | Lógico | `isAnime and season == 1` |
+| `x ? y : z` | Ternário | `isAnime ? seadex(streams) : streams` |
+| `()` | Agrupamento | `(a or b) and c` |
+
+---
+
+## Aninhamento de funções [#nesting-functions]
+
+A maioria das funções recebe uma lista de streams e retorna outra lista de streams. Encadeie essas funções por aninhamento:
+
+```
+count(resolution(cached(streams), '2160p'))
+```
+
+1. `cached(streams)`: obtém apenas as streams em cache
+2. `resolution(..., '2160p')`: mantém apenas as de 4K
+3. `count(...)`: conta quantas restam
+
+---
+
+## Constantes de contexto [#context-constants]
+
+As constantes disponíveis dependem do local em que a expressão é utilizada.
+
+### Condições de grupos [#group-conditions]
+
+| Constante | Tipo | Descrição |
+| --- | --- | --- |
+| `previousStreams` | `ParsedStream[]` | Streams encontradas pelo último grupo executado |
+| `totalStreams` | `ParsedStream[]` | Todas as streams encontradas por todos os grupos até o momento |
+| `queryType` | `string` | Tipo de mídia buscado (por exemplo, `"movie"`, `"series"`) |
+| `previousGroupTimeTaken` | `number` | Tempo gasto pelo último grupo (ms) |
+| `totalTimeTaken` | `number` | Tempo total gasto até o momento (ms) |
+
+### Condições de encerramento dinâmico [#dynamic-exit-conditions]
+
+| Constante | Tipo | Descrição |
+| --- | --- | --- |
+| `totalStreams` | `ParsedStream[]` | Todas as streams encontradas por todos os grupos até o momento |
+| `totalTimeTaken` | `number` | Tempo total gasto até o momento (ms) |
+| `queryType` | `string` | Tipo de mídia (por exemplo, `"movie"`, `"series"`, `"anime.series"`, `"anime.movie"`) |
+| `queriedAddons` | `string[]` | Nomes dos addons consultados até o momento |
+
+### Condições de variantes [#variant-conditions]
+
+Usadas por uma [variante de configuração](/reference/config-expressions) para se ativar a partir da requisição recebida. Essas condições descrevem a requisição, e não as streams, por isso os auxiliares de streams não se aplicam.
+
+| Constante | Tipo | Descrição |
+| --- | --- | --- |
+| `userAgent` | `string` | Cabeçalho `User-Agent` do cliente ou `''`. No Jellyfin, nome, versão e dispositivo do aplicativo são acrescentados |
+| `resource` | `string` | `stream`, `manifest.json`, `catalog`, `meta`, `subtitles`, `search`, ... |
+| `type` | `string` | Tipo de mídia, quando a requisição possui um |
+| `id` | `string` | ID solicitado, por exemplo `tt0111161:1:2` |
+
+Junto das quatro [funções de condições de variantes](#variant-condition-functions), que não funcionam em outros lugares, e de `health()`, que funciona em todos os contextos.
+
+### Filtros por expressões de streams e seletor de pré-computação [#stream-expression-filters--precompute-selector]
+
+| Constante | Tipo | Padrão | Descrição |
+| --- | --- | --- | --- |
+| `streams` | `ParsedStream[]` | — | Todas as streams disponíveis |
+| `queryType` | `string` | `''` | Tipo de mídia |
+| `isAnime` | `boolean` | `false` | Se a mídia é anime |
+| `season` | `number` | `-1` | Número da temporada |
+| `episode` | `number` | `-1` | Número do episódio |
+| `absoluteEpisode` | `number` | `-1` | Número absoluto do episódio |
+| `genres` | `string[]` | `[]` | Lista de gêneros |
+| `title` | `string` | `''` | Título da mídia |
+| `year` | `number` | `0` | Ano de lançamento |
+| `yearEnd` | `number` | `0` | Ano de encerramento (séries) |
+| `daysSinceRelease` | `number` | `-1` | Dias desde o lançamento da mídia |
+| `runtime` | `number` | `0` | Duração em minutos |
+| `originalLanguage` | `string` | `''` | Idioma original (por exemplo, `"English"`) |
+| `hasSeaDex` | `boolean` | `false` | Se existem resultados SeaDex para a mídia |
+| `hasNextEpisode` | `boolean` | `false` | Se existe próximo episódio |
+| `daysUntilNextEpisode` | `number` | `-1` | Dias até a exibição do próximo episódio |
+| `daysSinceFirstAired` | `number` | `-1` | Dias desde a exibição do primeiro episódio |
+| `daysSinceLastAired` | `number` | `-1` | Dias desde a exibição do último episódio |
+| `latestSeason` | `number` | `-1` | Número da temporada mais recente |
+| `ongoingSeason` | `boolean` | `false` | Se está visualizando a temporada mais recente com um próximo episódio pendente |
+
+---
+
+## Nomeando expressões [#naming-expressions]
+
+Atribua um nome a uma expressão de stream adicionando um comentário no estilo C. O nome é usado no [Formatador personalizado](/reference/custom-formatter).
+
+```
+/* 4K Dolby Vision */ merge(resolution(streams, '2160p'), visualTag(streams, 'DV'))
+```
+
+Vários nomes (para expressões de streams classificadas):
+
+```
+/* 4K */ resolution(streams, '2160p') /* High Quality */
+```
+
+Comentário apenas para referência (não utilizado como nome; comece com `#`):
+
+```
+/*# This is just a note */ quality(streams, 'Bluray')
+```
+
+### Preferidas e classificadas [#preferred-vs-ranked]
+
+| Tipo | Comportamento de correspondência | Variável do formatador |
+| --- | --- | --- |
+| **Preferida** | A stream corresponde apenas à _primeira_ expressão que satisfaz | `{stream.seMatched}` |
+| **Classificada** | A stream pode corresponder a _várias_ expressões; as pontuações são somadas | `{stream.rseMatched}` |
+
+---
+
+## Referência de funções [#function-reference]
+
+### Funções utilitárias [#utility-functions]
+
+#### `health()`
+
+Se a verificação de disponibilidade está sendo bem-sucedida. Disponível **em todos os contextos**: filtros, rankings, condições de grupos, condições de encerramento, seletores de pré-cache e pré-carregamento e condições de ativação de variantes.
+
+| Parâmetro | Tipo | Descrição |
+| --- | --- | --- |
+| `id` | `string` | ID de uma verificação de disponibilidade, entre aspas. Precisa ser uma que você definiu |
+
+Defina as verificações em **Avançado → Verificações de disponibilidade**; veja [ativação condicional](/reference/config-expressions#conditional-activation) para saber o que elas podem testar e com que frequência são executadas. Cada verificação é resolvida uma única vez por requisição, garantindo a mesma resposta em todos os pontos.
+
+```
+# Skip a group entirely while your indexer is down
+health('prowlarr')
+```
+
+```
+# Drop a debrid service's results while its status page says it is degraded
+health('rd-up') ? streams : service(streams, 'realdebrid')
+```
+
+Referenciar uma verificação inexistente é rejeitado ao salvar.
+
+---
+
+#### `negate()`
+
+Retorna as streams de `originalStreamList` que **não** estão em `streamsToExclude`.
+
+| Parâmetro | Tipo | Descrição |
+| --- | --- | --- |
+| `streamsToExclude` | `ParsedStream[]` | Streams a excluir |
+| `originalStreamList` | `ParsedStream[]` | Lista completa de streams a filtrar |
+
+```
+negate(quality(streams, 'CAM', 'TS'), streams)
+```
+
+---
+
+#### `merge()`
+
+Combina vários arrays de streams em um só, removendo duplicatas.
+
+```
+merge(visualTag(streams, 'DV'), audioTag(streams, 'Atmos'))
+```
+
+---
+
+#### `slice()`
+
+Retorna uma seção da lista de streams. Índices negativos contam a partir do final.
+
+| Parâmetro | Tipo | Descrição |
+| --- | --- | --- |
+| `streams` | `ParsedStream[]` | Lista de streams a recortar |
+| `start` | `number` | Índice inicial (inclusivo) |
+| `end` | `number?` | Índice final (exclusivo). Omita para ir até o final. |
+
+```
+slice(addon(streams, 'TorBox'), 0, 5)  // first 5 TorBox streams
+```
+
+---
+
+#### `perGroup()`
+
+Agrupa streams por um atributo, mantém até **`n`** streams de cada grupo e **intercala** os grupos em rodízio, equilibrando os resultados entre todos os valores.
+
+| Parâmetro | Tipo | Descrição |
+| --- | --- | --- |
+| `streams` | `ParsedStream[]` | Lista de streams |
+| `attribute` | `string` | Propriedade da stream usada para agrupar (veja abaixo) |
+| `n` | `number` | Máximo de streams que serão retiradas de cada grupo (deve ser um inteiro positivo) |
+| `...filterValues` | `string?` | Chaves opcionais de grupos a incluir. Se forem omitidas, **todos** os grupos são incluídos. A correspondência não diferencia maiúsculas de minúsculas. |
+
+**Atributos suportados:**
+
+| Atributo | Agrupa por |
+| --- | --- |
+| `resolution` | Resolução de vídeo (`2160p`, `1080p`, …) |
+| `quality` | Tag de qualidade (`Bluray`, `WEB-DL`, …) |
+| `encode` | Formato de codificação (`H.265`, `AV1`, …) |
+| `type` | Tipo de stream (`debrid`, `p2p`, …) |
+| `service` | ID do serviço debrid (`realdebrid`, `torbox`, …) |
+| `indexer` | Nome do indexador (`Torrentio`, `Knightcrawler`, …) |
+| `releaseGroup` | Nome do grupo de release (`YIFY`, `FLUX`, …) |
+| `visualTag` | Tag visual (`DV`, `HDR`, `HDR10+`, …) |
+| `audioTag` | Tag de formato de áudio (`Atmos`, `DTS-HD MA`, …) |
+| `audioChannel` | Configuração de canais de áudio (`5.1`, `7.1`, …) |
+| `language` | Idioma do áudio (`English`, `Japanese`, …) |
+| `subtitle` | Idioma das legendas (`English`, `Japanese`, …) |
+
+Streams sem valor para o atributo escolhido são agrupadas em `'Unknown'` (ou `'none'` para `service`).
+
+Para atributos com vários valores (`visualTag`, `audioTag`, `audioChannel`, `language`, `subtitle`), a stream é atribuída à **primeira** chave de grupo que corresponde à lista `filterValues`, ou ao seu primeiro valor quando nenhum filtro é especificado. Uma stream nunca é incluída mais de uma vez no resultado.
+
+**Como funciona a intercalação:**
+
+Considerando as streams `[A1, A2, B1, B2, C1]` agrupadas por resolução, com `n=2`:
+
+- Grupo `2160p`: `[A1, A2]`
+- Grupo `1080p`: `[B1, B2]`
+- Grupo `720p`: `[C1]`
+
+Resultado: `[A1, B1, C1, A2, B2]`, uma stream de cada grupo por rodada.
+
+```
+// Up to 3 streams per resolution, all resolutions
+perGroup(streams, 'resolution', 3)
+
+// Up to 2 streams per resolution, 4K and 1080p only
+perGroup(streams, 'resolution', 2, '2160p', '1080p')
+
+// Up to 1 stream per debrid service
+perGroup(type(streams, 'debrid'), 'service', 1)
+
+// Top 2 streams from each addon, balanced
+perGroup(streams, 'indexer', 2)
+```
+
+---
+
+#### `values()`
+
+Extrai uma propriedade numérica de cada stream como um array de números. Usado com as [Funções matemáticas](#math-functions).
+
+| Parâmetro | Tipo | Descrição |
+| --- | --- | --- |
+| `streams` | `ParsedStream[]` | Lista de streams |
+| `attribute` | `string` | Propriedade a extrair |
+
+**Atributos aceitos:** `'bitrate'` `'size'` `'folderSize'` `'age'` `'duration'` `'seeders'` `'seScore'` `'regexScore'`
+
+```
+avg(values(streams, 'bitrate'))
+```
+
+---
+
+### Funções de condições de variantes [#variant-condition-functions]
+
+**Estas quatro funções só funcionam em uma [condição de ativação de variantes](/reference/config-expressions#conditional-activation).** Elas leem a requisição recebida, à qual nenhum outro recurso desta referência tem acesso. Assim, filtros, rankings, condições de grupos, condições de encerramento ou seletores de pré-cache que chamarem uma delas falham na avaliação. Todo o restante desta página segue a lógica inversa: não está disponível em uma condição de variante, que não possui streams sobre as quais atuar.
+
+`health()` é a exceção nos dois sentidos e funciona em todos os contextos.
+
+---
+
+#### `query()`
+
+Um parâmetro de consulta da requisição ou `''`.
+
+| Parâmetro | Tipo | Descrição |
+| --- | --- | --- |
+| `name` | `string` | Nome do parâmetro, entre aspas |
+
+```
+query('profile') == 'tv'
+```
+
+---
+
+#### `header()`
+
+Um cabeçalho da requisição ou `''`. Os nomes não diferenciam maiúsculas de minúsculas. Credenciais e cabeçalhos internos não são expostos.
+
+```
+includes(header('x-forwarded-for'), '10.0.0.')
+```
+
+---
+
+#### `includes()`
+
+Se uma string contém outra, sem distinguir maiúsculas e minúsculas.
+
+| Parâmetro | Tipo | Descrição |
+| --- | --- | --- |
+| `haystack` | `string` | String em que buscar |
+| `needle` | `string` | String a localizar |
+
+```
+includes(userAgent, 'android')
+```
+
+---
+
+#### `matches()`
+
+Se uma expressão regular corresponde a um valor. O padrão precisa ser um literal entre aspas e seguem-se as regras de regex da instância. Use `/pattern/flags` para informar flags, como nos demais campos de regex.
+
+```
+matches(userAgent, '/stremio.*(android|ios)/i')
+```
+
+---
+
+### Funções de filtro [#filter-functions]
+
+Todas as funções de filtro seguem o padrão: `fn(streams, ...values)` → `ParsedStream[]`
+
+---
+
+#### `indexer()`
+
+Filtra pelo nome do indexador de origem (diferencia maiúsculas de minúsculas).
+
+```
+indexer(streams, '1337x', 'RARBG')
+```
+
+---
+
+#### `resolution()`
+
+Filtra pela resolução do vídeo.
+
+**Valores aceitos:** `'2160p'` `'1440p'` `'1080p'` `'720p'` `'576p'` `'480p'` `'360p'` `'240p'` `'144p'` `'Unknown'`
+
+```
+resolution(streams, '2160p', '1080p')
+```
+
+---
+
+#### `quality()`
+
+Filtra pela tag de qualidade.
+
+**Valores aceitos:** `'Bluray REMUX'` `'Bluray'` `'WEB-DL'` `'WEBRip'` `'HDRip'` `'HC HD-Rip'` `'DVD REMUX'` `'DVDRip'` `'HDTV'` `'CAM'` `'TS'` `'TC'` `'SCR'` `'Unknown'`
+
+```
+quality(streams, 'Bluray', 'WEB-DL')
+```
+
+---
+
+#### `encode()`
+
+Filtra pelo formato de codificação do vídeo (por exemplo, `'H.264'`, `'H.265'`, `'HEVC'`, `'x265'`).
+
+```
+encode(streams, 'H.265', 'HEVC')
+```
+
+---
+
+#### `mediaInfoQuality()`
+
+Filtra pela origem das informações da mídia: `'probe'` (lidas do arquivo) ou `'indexer'` / `'addon'` (idiomas de áudio ou legendas informados por indexador ou addon). Streams sem nenhuma dessas origens correspondem a `'unknown'`.
+
+**Valores aceitos:** `'probe'` `'indexer'` `'addon'` `'unknown'`
+
+```
+mediaInfoQuality(streams, 'probe', 'indexer')
+```
+
+---
+
+#### `mediaInfoSource()`
+
+Filtra pela origem das informações de mídia obtidas por análise. Streams cujas informações de mídia não vieram de uma análise correspondem a `'unknown'`.
+
+**Valores aceitos:** `'local'` `'stremthru'` `'remuxdb'` `'remote'` `'stremthru-addon'` `'unknown'`
+
+```
+mediaInfoSource(streams, 'local', 'remuxdb')
+```
+
+---
+
+#### `type()`
+
+Filtra pelo tipo de stream.
+
+**Valores aceitos:** `'debrid'` `'usenet'` `'http'` `'live'` `'p2p'` `'external'` `'youtube'`
+
+```
+type(streams, 'debrid', 'p2p')
+```
+
+---
+
+#### `visualTag()`
+
+Filtra pela tag visual (por exemplo, `'HDR'`, `'DV'`, `'HDR10'`, `'HDR10+'`, `'HLG'`).
+
+```
+visualTag(streams, 'DV', 'HDR')
+```
+
+---
+
+#### `dvProfile()`
+
+Filtra pelo perfil Dolby Vision. Um número inteiro corresponde a todas as streams com aquele perfil; `'8.1'` também exige o ID de compatibilidade da camada base (`1` HDR10, `2` SDR, `4` HLG). Apenas as informações da mídia revelam o perfil, portanto streams sem esse dado nunca correspondem.
+
+```
+dvProfile(streams, 7, '8.4')
+```
+
+---
+
+#### `audioTag()`
+
+Filtra pela tag do formato de áudio (por exemplo, `'Atmos'`, `'DTS'`, `'DTS-HD MA'`, `'AC3'`, `'EAC3'`).
+
+```
+audioTag(streams, 'Atmos', 'DTS-HD MA')
+```
+
+---
+
+#### `audioChannels()`
+
+Filtra pela configuração de canais de áudio (por exemplo, `'5.1'`, `'7.1'`, `'2.0'`).
+
+```
+audioChannels(streams, '5.1', '7.1')
+```
+
+---
+
+#### `language()`
+
+Filtra pelo idioma do áudio (por exemplo, `'English'`, `'Spanish'`).
+
+```
+language(streams, 'English')
+```
+
+---
+
+#### `subtitle()` / `subtitles()`
+
+Filtra pelo idioma das legendas (por exemplo, `'English'`, `'Spanish'`).
+
+```
+subtitle(streams, 'English')
+subtitles(streams, 'English')
+```
+
+---
+
+#### `audioTrack()` / `subtitleTrack()`
+
+Filtra pelas **faixas** de áudio ou legendas detectadas em uma stream. Uma stream corresponde quando pelo menos uma de suas faixas satisfaz **todas** as condições. Assim, `subtitleTrack(streams, 'lang=English', 'forced')` exige uma faixa em inglês que também seja forçada, e não uma faixa em inglês e outra faixa forçada.
+
+Apenas as informações da mídia preenchem essas listas, de modo que streams cujas faixas nunca foram analisadas não correspondem. Sem condições, qualquer stream com pelo menos uma faixa desse tipo corresponde.
+
+Cada condição é uma string:
+
+| Condição | Corresponde a uma faixa quando |
+| --- | --- |
+| `field` | O campo está definido, por exemplo `forced` ou `title` |
+| `field=a\|b` | O campo é igual a um dos valores |
+| `field~a\|b` | O campo contém um dos valores |
+| `!…` | A condição após `!` não é verdadeira, por exemplo `!forced` |
+
+As comparações ignoram maiúsculas e minúsculas. `tags` é uma lista, e uma condição sobre ela é satisfeita quando qualquer entrada corresponde. Assim, `tags=Atmos` corresponde a uma faixa Atmos.
+
+**Campos:**
+
+| Campo | Faixas | Exemplos de valores |
+| --- | --- | --- |
+| `lang` | Ambas | `English`, `French` |
+| `title` | Ambas | `SDH`, `Director's Commentary`, `VFQ` |
+| `codec` | Ambas | Nome do codec no ffprobe: `truehd`, `eac3`, `subrip`, `ass`, `hdmv_pgs_subtitle`, `dvd_subtitle` |
+| `tags` | Áudio | `TrueHD`, `DD+`, `Atmos`, `DTS:X`, os mesmos nomes de `audioTag()` |
+| `tag` | Áudio | Descontinuado: primeiro elemento de `tags` |
+| `channels` | Áudio | `2.0`, `5.1`, `7.1` |
+| `bitrate` | Áudio | Bits por segundo, por exemplo `640000` |
+| `sampleRate` | Áudio | Hz, por exemplo `48000` |
+| `default` | Ambas | Flag |
+| `forced` | Legenda | Flag |
+| `hearingImpaired` | Ambas | Flag |
+| `commentary` | Áudio | Flag |
+| `dub` | Áudio | Flag |
+| `original` | Áudio | Flag |
+| `visualImpaired` | Áudio | Flag (audiodescrição) |
+
+As flags são as marcas do próprio arquivo. Muitos releases indicam `SDH` ou `Commentary` apenas no título da faixa, de modo que `title~sdh` detecta mais ocorrências do que `hearingImpaired`.
+
+```
+subtitleTrack(streams, 'title~ubtitle')                  // "Subtitle", "Dubtitle", "Subtitle[SDH]"
+subtitleTrack(streams, 'lang=English', 'hearingImpaired')
+subtitleTrack(streams, 'forced', '!lang=English')
+audioTrack(streams, 'lang=Japanese', 'original')
+audioTrack(streams, 'tags=TrueHD|DTS-HD MA', 'channels=7.1')
+audioTrack(streams, 'lang=English', 'tags=Atmos')
+negate(subtitleTrack(streams, 'codec~pgs'), streams)     // no PGS subtitles
+```
+
+---
+
+#### `editions()`
+
+Filtra pela edição. Uma stream corresponde quando qualquer uma de suas edições está listada; streams sem edição correspondem a `'Unknown'`.
+
+**Exemplos de valores:** `"Director's Cut"` `'Extended Edition'` `'Theatrical'` `'IMAX'` `'Remastered'` `'Uncut'` `'Unknown'`
+
+```
+editions(streams, "Director's Cut", 'Extended Edition')
+```
+
+---
+
+#### `network()`
+
+Filtra pela emissora de TV ou serviço de streaming indicado no release. Streams sem esse dado correspondem a `'Unknown'`.
+
+**Exemplos de valores:** `'Netflix'` `'Prime Video'` `'Apple TV'` `'Disney+'` `'HBO Max'` `'Hulu'` `'Crunchyroll'` `'Unknown'`
+
+```
+network(streams, 'Netflix', 'Prime Video')
+```
+
+---
+
+#### `container()`
+
+Filtra pelo formato de contêiner mencionado em qualquer posição do nome do arquivo ou da pasta, como `[MKV]` ou uma extensão `.mkv`. Streams sem esse dado correspondem a `'Unknown'`.
+
+**Valores aceitos:** `'mkv'` `'mp4'` `'avi'` `'wmv'` `'mpg'` `'mpeg'` `'Unknown'`
+
+```
+container(streams, 'mkv', 'mp4')
+```
+
+---
+
+#### `extension()`
+
+Filtra pela extensão no final do nome do arquivo (ou, na ausência dele, no nome da pasta). Streams sem extensão reconhecida correspondem a `'Unknown'`.
+
+**Exemplos de valores:** `'mkv'` `'mp4'` `'avi'` `'m2ts'` `'ts'` `'iso'` `'Unknown'`
+
+```
+negate(extension(streams, 'iso', 'avi'), streams)
+```
+
+---
+
+#### `seeders()`
+
+Filtra pelo número de seeders do torrent.
+
+| Parâmetro | Tipo | Descrição |
+| --- | --- | --- |
+| `streams` | `ParsedStream[]` | Lista de streams |
+| `min` | `number?` | Mínimo de seeders (inclusivo) |
+| `max` | `number?` | Máximo de seeders (inclusivo) |
+
+```
+seeders(streams, 5, 200)
+```
+
+---
+
+#### `age()`
+
+Filtra pela idade em horas.
+
+| Parâmetro | Tipo | Descrição |
+| --- | --- | --- |
+| `streams` | `ParsedStream[]` | Lista de streams |
+| `min` | `number?` | Idade mínima em horas |
+| `max` | `number?` | Idade máxima em horas |
+
+```
+age(streams, 24, 8760)  // 1 day to 1 year old
+```
+
+---
+
+#### `size()`
+
+Filtra pelo tamanho do arquivo. Aceita strings legíveis (`'1GB'`, `'500MB'`) ou valores brutos em bytes.
+
+| Parâmetro | Tipo | Descrição |
+| --- | --- | --- |
+| `streams` | `ParsedStream[]` | Lista de streams |
+| `min` | `number \| string?` | Tamanho mínimo |
+| `max` | `number \| string?` | Tamanho máximo |
+
+```
+size(streams, '1GB', '10GB')
+```
+
+---
+
+#### `folderSize()`
+
+Filtra pelo tamanho da pasta/torrent. Aceita strings legíveis (`'1GB'`, `'500MB'`) ou valores brutos em bytes.
+
+| Parâmetro | Tipo | Descrição |
+| --- | --- | --- |
+| `streams` | `ParsedStream[]` | Lista de streams |
+| `min` | `number \| string?` | Tamanho mínimo da pasta |
+| `max` | `number \| string?` | Tamanho máximo da pasta |
+
+```
+folderSize(streams, '10GB')
+```
+
+---
+
+#### `bitrate()`
+
+Filtra pelo bitrate. Aceita `'5Mbps'`, `'5000kbps'` ou valores brutos em bits por segundo.
+
+| Parâmetro | Tipo | Descrição |
+| --- | --- | --- |
+| `streams` | `ParsedStream[]` | Lista de streams |
+| `min` | `number \| string?` | Bitrate mínimo |
+| `max` | `number \| string?` | Bitrate máximo |
+
+```
+bitrate(streams, '5Mbps')
+```
+
+---
+
+#### `service()`
+
+Filtra pelo serviço debrid.
+
+**Valores aceitos:** `'realdebrid'` `'debridlink'` `'premiumize'` `'alldebrid'` `'torbox'` `'easydebrid'` `'debrider'` `'putio'` `'pikpak'` `'offcloud'` `'seedr'` `'easynews'` `'nzbdav'` `'altmount'` `'nntp'` `'stremthru_newz'` `'aiostreams'` `'torrin'` `'qbittorrent'`
+
+```
+service(streams, 'realdebrid', 'torbox')
+```
+
+---
+
+#### `cached()`
+
+Filtra somente streams debrid em cache.
+
+```
+cached(streams)
+```
+
+---
+
+#### `uncached()`
+
+Filtra somente streams que não estão em cache.
+
+```
+uncached(streams)
+```
+
+---
+
+#### `releaseGroup()`
+
+Filtra pelo nome do grupo de release (diferencia maiúsculas de minúsculas). Omitir os nomes corresponde a streams de _qualquer_ grupo de release.
+
+```
+releaseGroup(streams, 'YIFY', 'FLUX')
+```
+
+---
+
+#### `seasonPack()`
+
+Filtra streams de pacotes de temporada.
+
+| Parâmetro | Tipo | Descrição |
+| --- | --- | --- |
+| `streams` | `ParsedStream[]` | Lista de streams |
+| `mode` | `string?` | `'seasonPack'`: stream originada de um pacote de temporada. `'onlySeasons'` _(padrão)_: título contém apenas informação de temporada, sem informação de episódio (pacote ambíguo). |
+
+```
+seasonPack(streams, 'seasonPack')   // from any season pack
+seasonPack(streams, 'onlySeasons')  // ambiguous packs without episode reference
+```
+
+---
+
+#### `addon()`
+
+Filtra pelo nome do addon (diferencia maiúsculas de minúsculas).
+
+```
+addon(streams, 'Torrentio', 'Knightcrawler')
+```
+
+---
+
+#### `library()`
+
+Filtra streams de uma biblioteca debrid pessoal.
+
+```
+library(streams)
+```
+
+---
+
+#### `idMatched()`
+
+Filtra streams cuja origem identificou o release por **ID externo**, em vez de buscar o título como texto.
+
+Isso ocorre quando um addon integrado consulta algo como `imdbid`/`tvdbid`/`tmdbid` em um banco de dados realmente indexado por esses IDs, mais comumente na busca por ID dos seus próprios indexadores Newznab/Torznab. Já se sabe que esse resultado é o release correto. Portanto, é um bom candidato a ignorar os filtros de correspondência derivados do nome do arquivo do AIOStreams via [`passthrough()`](#passthrough).
+
+Streams são marcadas por: **Newznab** e **Torznab** (quando a busca utilizou um parâmetro de ID em vez de recorrer à consulta textual `q=`), **EZTV**, **SeaDex** e o addon **Biblioteca**.
+
+```
+passthrough(idMatched(streams), 'title', 'year', 'episode')
+```
+
+<Callout type="warn">
+  Metaindexadores aceitam buscas por ID, mas recorrem silenciosamente à busca por título caso um indexador subjacente não ofereça suporte àquele ID. Por exemplo, resultados de um endpoint **NZBHydra2** inserido como URL personalizada Newznab/Torznab são marcados sem ter correspondido ao ID. Se usar um desses serviços, restrinja a expressão aos addons em que confia: `passthrough(idMatched(addon(streams, 'DrunkenSlug')), 'title', 'episode')`.
+</Callout>
+
+<Callout type="info">
+  A flag pertence à cópia do release que a carregava, portanto é perdida se uma duplicata de outro addon vencer a deduplicação. Para preservá-la, habilite **Mesclar duplicatas** em **Filtros → Deduplicador** e adicione `idMatched` aos **Campos de metadados mesclados**.
+</Callout>
+
+---
+
+#### `message()`
+
+Filtra pela propriedade `message` de uma stream.
+
+| Parâmetro | Tipo | Descrição |
+| --- | --- | --- |
+| `streams` | `ParsedStream[]` | Lista de streams |
+| `mode` | `'exact' \| 'includes'` | Correspondência exata ou substring |
+| `...messages` | `string` | Uma ou mais strings de mensagem |
+
+```
+message(streams, 'includes', 'cached')
+```
+
+---
+
+#### `seadex()`
+
+Filtra streams listadas no [SeaDex](https://seadex.moe) (melhores releases de anime).
+
+As streams são comparadas ao SeaDex de duas formas: pelo **info hash** (exata, a stream é um dos torrents listados) ou, quando o hash não corresponde, pelo **grupo de release** (heurística, a stream vem de um grupo listado na entrada do SeaDex).
+
+| Parâmetro | Tipo | Descrição |
+| --- | --- | --- |
+| `streams` | `ParsedStream[]` | Lista de streams |
+| `type` | `'best' \| 'alt' \| 'all'?` | `'best'` para apenas entradas "Best" do SeaDex; `'alt'` para entradas listadas que não são as melhores; omita ou use `'all'` para todas as correspondências do SeaDex |
+| `method` | `'hash' \| 'group'?` | Restringe a um método de correspondência; omita para ambos. Use `'hash'` para apenas correspondências exatas |
+
+<Callout type="info">
+  Funciona apenas quando a integração SeaDex estiver habilitada em **Filtros → Verificações de releases**.
+</Callout>
+
+```
+seadex(streams, 'best')
+seadex(streams, 'all', 'hash')
+seadex(streams, 'best', 'hash')
+```
+
+---
+
+#### `keyword()` / `keywords()`
+
+Filtra streams por uma ou mais palavras-chave. Usa a mesma lógica de correspondência dos filtros de palavras-chave da interface (obrigatórias, excluídas, incluídas e preferidas): palavras-chave recebem escape e são combinadas em uma única regex que não distingue maiúsculas de minúsculas, com as mesmas heurísticas de delimitação de palavras. Você escolhe explicitamente os atributos da stream que serão testados.
+
+Útil para filtros detalhados de palavras-chave dentro de uma expressão SEL (por exemplo, em um grupo, expressão de stream classificada ou seletor de pré-computação) sem afetar os filtros globais de palavras-chave.
+
+| Parâmetro | Tipo | Descrição |
+| --- | --- | --- |
+| `streams` | `ParsedStream[]` | Lista de streams |
+| `attributes` | `string` | Nomes de atributos separados por vírgulas nos quais testar palavras-chave. Use `'all'` ou `'*'` para corresponder a todos os atributos. Não diferencia maiúsculas de minúsculas. |
+| `...keywords` | `string` | Uma ou mais strings de palavras-chave. Espaços internos de uma palavra-chave correspondem a separadores como `.`, `_`, `-`. |
+
+**Nomes de atributos aceitos:** `filename`, `folderName`, `indexer`, `releaseGroup`, o mesmo conjunto verificado pelos filtros de palavras-chave da interface.
+
+```
+keyword(streams, 'filename', 'remux')                      // match 'remux' only in filenames
+keyword(streams, 'filename,releaseGroup', 'flux', 'ntb')   // multiple attributes, multiple keywords
+keywords(streams, 'all', 'extended cut')                   // match every attribute (= UI keyword filter behavior)
+keyword(streams, '*', 'remux')                             // shorthand for 'all'
+```
+
+Para excluir streams que correspondem às palavras-chave, combine com [`negate()`](#negate):
+
+```
+negate(keyword(streams, 'all', 'cam', 'hdcam'), streams)
+```
+
+---
+
+#### `regexMatched()`
+
+Filtra streams que corresponderam a um filtro de regex preferido ou classificado.
+
+| Parâmetro | Tipo | Descrição |
+| --- | --- | --- |
+| `streams` | `ParsedStream[]` | Lista de streams |
+| `...names` | `string?` | Nomes opcionais de filtros. Quando omitidos, corresponde a qualquer filtro de regex. |
+
+<Callout type="warn">
+  Não funciona nas **Expressões de streams incluídas**: a correspondência por regex é calculada após a filtragem.
+</Callout>
+
+```
+regexMatched(streams)                          // matched any regex
+regexMatched(streams, 'HighQuality', 'Extras') // matched specific ones
+```
+
+---
+
+#### `regexMatchedInRange()`
+
+Filtra streams em que o índice do filtro de regex correspondente está dentro de `[min, max]`.
+
+<Callout type="warn">
+  Não funciona nas **Expressões de streams incluídas**. Usa apenas `stream.regexMatched` (resultado da regex preferida), portanto **não** funciona com correspondências de regex classificadas.
+</Callout>
+
+```
+regexMatchedInRange(streams, 0, 5)
+```
+
+---
+
+#### `seMatched()`
+
+Filtra streams que corresponderam a uma expressão de stream preferida.
+
+| Parâmetro | Tipo | Descrição |
+| --- | --- | --- |
+| `streams` | `ParsedStream[]` | Lista de streams |
+| `...names` | `string?` | Nomes opcionais de expressões. Quando omitidos, corresponde a qualquer expressão preferida. |
+
+```
+seMatched(streams)                    // matched any preferred expression
+seMatched(streams, '4K', 'Anime HQ') // matched specific expression names
+```
+
+---
+
+#### `seMatchedInRange()`
+
+Filtra streams em que o índice da expressão de stream preferida correspondente está dentro de `[min, max]`.
+
+<Callout type="warn">
+  Não funciona nas **Expressões de streams incluídas**. Usa apenas `stream.streamExpressionMatched` (resultado da expressão de stream preferida), portanto **não** funciona com expressões de streams classificadas.
+</Callout>
+
+```
+seMatchedInRange(streams, 0, 3)
+```
+
+---
+
+#### `rseMatched()`
+
+Filtra streams que corresponderam a uma ou mais expressões de streams classificadas.
+
+| Parâmetro | Tipo | Descrição |
+| --- | --- | --- |
+| `streams` | `ParsedStream[]` | Lista de streams |
+| `...names` | `string?` | Nomes opcionais de expressões classificadas. Quando omitidos, corresponde a qualquer ocorrência classificada. |
+
+```
+rseMatched(streams)                    // matched any ranked expression
+rseMatched(streams, 'BD T1', 'Web T1') // matched specific ranked names
+```
+
+---
+
+#### `streamExpressionScore()` / `seScore()`
+
+Filtra pela pontuação de expressão de stream classificada.
+
+<Callout type="warn">Não funciona nas **Expressões de streams incluídas**.</Callout>
+
+```
+streamExpressionScore(streams, 100, 500)
+```
+
+---
+
+#### `regexScore()`
+
+Filtra pela pontuação de regex classificada.
+
+<Callout type="warn">Não funciona nas **Expressões de streams incluídas**.</Callout>
+
+```
+regexScore(streams, 50)
+```
+
+---
+
+#### `passthrough()`
+
+Marca streams para ignorar estágios específicos do pipeline. Funciona melhor nas **Expressões de streams incluídas** ou, raramente, nas **Expressões de streams excluídas**.
+
+Embora qualquer stream selecionada por uma expressão de stream incluída (ISE) já esteja protegida dos filtros normais, ainda passa por estágios como deduplicação e limitação de resultados. Envolver sua ISE em `passthrough()` amplia os estágios que aquelas streams ignoram.
+
+Quando usada em uma **Expressão de stream excluída**: as streams marcadas não serão removidas pelas expressões excluídas _subsequentes_. Como filtros ESE são executados por último, a maioria dos valores de estágio não se aplica nesse contexto; apenas `excluded` é relevante.
+
+| Parâmetro | Tipo | Descrição |
+| --- | --- | --- |
+| `streams` | `ParsedStream[]` | Lista de streams |
+| `...stages` | `string?` | Estágios a ignorar. Omita para ignorar todos. |
+
+**Valores de estágio aceitos:** `filter` `language` `subtitle` `dedup` `limit` `excluded` `required` `title` `year` `episode` `digitalRelease`
+
+```
+passthrough(streams, 'language', 'limit')
+passthrough(streams)  // bypass all stages
+
+// let results your indexer matched by ID skip filename-based matching
+passthrough(idMatched(streams), 'title', 'year', 'episode')
+```
+
+---
+
+#### `pin()`
+
+Fixa streams no início ou no final da lista definitiva de resultados, substituindo a ordenação. Normalmente usada nas **Expressões de streams excluídas**. Também funciona nas **Expressões de streams obrigatórias**, mas como streams não selecionadas são filtradas, use `returnMatched: true` nesse caso.
+
+| Parâmetro | Tipo | Padrão | Descrição |
+| --- | --- | --- | --- |
+| `streams` | `ParsedStream[]` | — | Streams a fixar |
+| `position` | `'top' \| 'bottom'` | `'top'` | Onde fixá-las |
+| `returnMatched` | `boolean` | `false` | `true` → retorna streams fixadas; `false` → retorna um array vazio (útil para encadear) |
+
+```
+pin(seadex(streams, 'best'), 'top')
+```
+
+---
+
+### Funções matemáticas [#math-functions]
+
+Funções matemáticas operam sobre arrays de números, normalmente obtidos de [`values()`](#values).
+
+A maioria aceita um array (`avg(values(streams, 'bitrate'))`) ou argumentos individuais (`avg(1, 2, 3)`).
+
+| Função | Alias | Descrição |
+| --- | --- | --- |
+| `count(arr)` | — | Número de itens no array |
+| `max(numbers)` | — | Maior valor |
+| `min(numbers)` | — | Menor valor |
+| `avg(numbers)` | `mean` | Média aritmética |
+| `sum(numbers)` | — | Soma de todos os valores |
+| `median(numbers)` | `q2` | Valor central (percentil 50) |
+| `mode(numbers)` | — | Valor mais frequente |
+| `range(numbers)` | — | `max - min` |
+| `variance(numbers)` | — | Dispersão em relação à média |
+| `stddev(numbers)` | — | Desvio padrão |
+| `percentile(numbers, p)` | — | Valor abaixo do qual estão `p`% das observações |
+| `q1(numbers)` | — | Primeiro quartil (percentil 25) |
+| `q3(numbers)` | — | Terceiro quartil (percentil 75) |
+| `iqr(numbers)` | — | Intervalo interquartil (`q3 - q1`) |
+| `skewness(numbers)` | — | Assimetria da distribuição |
+| `kurtosis(numbers)` | — | Curtose da distribuição |

@@ -1,0 +1,547 @@
+---
+title: Linguagem de expressões de configuração
+description: Referência completa das variantes de configuração e das instruções CEL para ajustar uma configuração em tempo de execução.
+---
+
+import { Callout } from 'fumadocs-ui/components/callout';
+import { Steps, Step } from 'fumadocs-ui/components/steps';
+
+Uma **variante** é um script com nome que ajusta sua configuração no momento da requisição. As variantes pertencem à mesma configuração e são selecionadas pela URL de instalação. Um único UUID pode servir a vários addons com comportamentos diferentes.
+
+Os scripts usam a **Linguagem de expressões de configuração (CEL)**. Enquanto a [Linguagem de expressões de streams](/reference/stream-expressions) é avaliada sobre uma lista de streams, a CEL é declarativa: uma lista de alterações aplicadas à configuração, de cima para baixo.
+
+---
+
+## Variantes ou configuração pai? [#variants-or-a-parent-config]
+
+| | Configuração pai/filha | Variante |
+| --- | --- | --- |
+| Configurações necessárias | Duas, cada uma com seu UUID | Uma |
+| Como se define | Estratégias de mesclagem escolhidas na interface | Algumas linhas de CEL |
+| Visualização do resultado | Após salvar, consultando as streams | Um diff antes de salvar |
+| A quem pertence | À outra pessoa, com credenciais próprias | A você, com ajustes específicos |
+
+Sempre que possível, prefira uma variante. As diferenças geralmente ocupam uma ou duas linhas. A prévia mostra o diff antes de salvar e não há uma segunda configuração para criar e manter.
+
+O compartilhamento, por si só, não determina a escolha. Para compartilhar sua configuração com alguém cuja TV não suporta Dolby Vision, crie uma variante: `add excludedVisualTags "DV Only"` e entregue `/v/no-dv`. Essa pessoa recebe exatamente sua configuração, menos o recurso incompatível com seu hardware, e continua existindo uma única configuração para alterar.
+
+Use uma configuração pai/filha quando a segunda configuração precisa pertencer a outra pessoa. Uma configuração filha é editável por quem a possui e contém credenciais próprias, que você nunca vê. Uma variante apenas apresenta sua configuração com os ajustes que você escreveu. Outro motivo é a preferência: uma configuração pai é definida por cliques, mas não permite visualizar a prévia da mesclagem.
+
+---
+
+## Início rápido [#quick-start]
+
+<Steps>
+
+<Step>
+Em **Avançado → Variantes** (modo avançado), adicione uma variante com o ID `phone`.
+</Step>
+
+<Step>
+Escreva o script:
+
+```
+set addonName = "AIOStreams (Phone)"
+set excludedResolutions = ["2160p", "1440p"]
+set size.global.movies = [0, 8000000000]
+set resultLimits.global = 10
+```
+
+</Step>
+
+<Step>
+Abra a prévia para verificar exatamente os campos alterados e salve.
+</Step>
+
+<Step>
+Em **Salvar/Instalar**, escolha a variante. Todos os links de instalação passam a incluir `/v/phone`:
+
+```
+https://your-instance/stremio/<uuid>/<password>/v/phone/manifest.json
+```
+
+</Step>
+
+</Steps>
+
+---
+
+## Local do seletor [#where-the-selector-goes]
+
+A opção **Localização do seletor** na página de instalação alterna entre dois formatos:
+
+```
+https://your-instance/stremio/<uuid>/<password>/v/phone/manifest.json
+https://your-instance/stremio/<uuid>/<password>/manifest.json?v=phone
+```
+
+Ambos fazem a mesma coisa e funcionam em todos os endpoints. O formato no caminho é o padrão porque funciona mesmo quando o cliente reconstrói as URLs a partir da URL base fornecida, em vez de seguir o endereço do manifesto. O outro formato exige que o cliente preserve a query string, o que nem todos fazem.
+
+As APIs Search e Newznab/Torznab aceitam apenas o formato de consulta, como `&v=`, pois são endpoints únicos e não uma URL base que o cliente completa.
+
+---
+
+## Seleção de variantes [#selecting-variants]
+
+Separe as variantes por vírgulas para combiná-las. São aplicadas da esquerda para a direita; as instruções posteriores prevalecem:
+
+```
+.../v/phone,rd2/manifest.json
+```
+
+Um ID desconhecido ou desativado gera um erro, apresentado como uma stream de erro, em vez de recorrer silenciosamente à configuração base. Os IDs não diferenciam maiúsculas de minúsculas, e repetições são ignoradas.
+
+O seletor também funciona nas URLs do ChillLink e da extensão Seanime.
+
+<Callout type="warn">
+A página de configuração sempre edita a configuração **base**, mesmo quando uma variante está selecionada.
+</Callout>
+
+---
+
+## Ativação condicional [#conditional-activation]
+
+Uma variante pode ser ativada automaticamente. Defina uma **condição de ativação** para aplicá-la sempre que a requisição recebida corresponder à condição, sem acrescentar nada à URL. Uma instalação pode servir uma configuração a um celular e outra a uma TV. As condições são verificadas a cada requisição, independentemente do link utilizado; a correspondência é aplicada sobre o que o link selecionou.
+
+A condição é uma [expressão de stream](/reference/stream-expressions) que resulta em verdadeiro ou falso, usando um [conjunto limitado de funções](/reference/stream-expressions#variant-condition-functions):
+
+```
+includes(userAgent, 'android')
+```
+
+Nomear uma variante na URL faz com que ela seja aplicada independentemente de sua condição. A seção [O que se aplica e em qual ordem](#what-applies-in-what-order) explica quando as duas formas coincidem.
+
+<Callout type="warn">
+Selecionar uma variante condicional faz com que ela seja aplicada a todas as requisições, não apenas às que correspondem à condição. Uma variante de indisponibilidade do Real-Debrid escolhida na página de instalação mantém o Real-Debrid desativado.
+</Callout>
+
+### O que uma condição pode consultar [#what-a-condition-can-read]
+
+| Nome | Descrição |
+| --- | --- |
+| `userAgent` | Cabeçalho `User-Agent` do cliente ou string vazia. No Jellyfin, o nome, a versão e o dispositivo do aplicativo são adicionados ao final |
+| `resource` | `stream`, `manifest.json`, `catalog`, `meta`, `subtitles`, `search`, ... |
+| `type` | `movie`, `series`, ... quando a requisição possui um tipo |
+| `id` | ID solicitado, como `tt0111161:1:2` |
+| `query('name')` | Parâmetro de consulta ou string vazia |
+| `header('name')` | Cabeçalho da requisição ou string vazia |
+| `health('id')` | Se a verificação de disponibilidade está sendo bem-sucedida |
+| `includes(a, b)` | Se `a` contém `b`, ignorando maiúsculas e minúsculas |
+| `matches(value, 'expr')` | Se uma expressão regular corresponde. Segue as regras de regex da instância |
+
+Encontrar o `userAgent` correto pode ser difícil, por isso **Avançado → Variantes** lista os últimos cinco que chegaram à sua configuração. Só são contabilizadas requisições de stream, catálogo, metadados, legendas e Jellyfin.
+
+### Cabeçalhos próprios dos aplicativos [#the-apps-own-headers]
+
+O Venaryo envia estas informações nas requisições do Jellyfin quando o servidor oferece suporte. Os cabeçalhos mantêm o prefixo AIOStreams por compatibilidade. Valores desconhecidos são omitidos.
+
+| Cabeçalho | Valores |
+| --- | --- |
+| `X-AIOStreams-Client` | `Venaryo Desktop`, `Venaryo Android`, `Venaryo Android TV`, `AIOStreams Web`, `AIOStreams webOS` ou `AIOStreams Tizen` |
+| `X-AIOStreams-Device` | Nome do dispositivo, como `Pixel 7`, ou navegador e sistema, como `Chrome on Windows`. Caracteres fora do ASCII simples chegam com codificação percentual |
+| `X-AIOStreams-Platform` | `android`, `ios`, `windows`, `macos`, `linux`, `webos` ou `tizen` |
+| `X-AIOStreams-Network` | `cellular`, `wifi`, `ethernet`, `bluetooth`, `wimax`, `mixed`, `other` ou `none`. Somente o Android informa esse valor |
+| `X-AIOStreams-Purpose` | `download` ao buscar uma versão para baixar, incluindo a lista aberta pelo botão Download |
+
+```
+header('x-aiostreams-client') == 'Venaryo Android' and header('x-aiostreams-network') == 'cellular'
+```
+
+### Verificações de disponibilidade [#health-checks]
+
+Uma verificação de disponibilidade é uma URL consultada pela instância para verificar se algo está funcionando. Defina-as em **Avançado → Verificações de disponibilidade** e consulte uma delas com `health('id')`:
+
+```
+not health('rd-up')
+```
+
+| Campo | Padrão | Significado |
+| --- | --- | --- |
+| URL | | Consultada com `GET` ou `HEAD`, se preferir |
+| Status esperado | `2xx` | Código (`200`), classe (`2xx`) ou intervalo (`200-299`) |
+| Caminho JSON | | Caminho separado por pontos no corpo JSON, como `debrid.rd` |
+| Valor esperado | | Comparado ao valor nesse caminho. Vazio significa qualquer valor verdadeiro por coerção booleana |
+| Corpo contém | | Texto que o corpo da resposta deve conter, ignorando maiúsculas e minúsculas |
+| Intervalo | 300s | Por quanto tempo o resultado é reutilizado até ser consultado novamente |
+| Tempo limite | 3000ms | Quanto tempo aguardar uma resposta |
+| Se a verificação falhar | Indisponível | Como interpretar um tempo limite excedido ou uma URL inacessível |
+
+`health()` não se limita às condições de variantes. Funciona nas condições de grupos, na condição de encerramento da busca dinâmica de addons, nos filtros e rankings de expressões de streams e nos seletores de pré-cache e pré-carregamento. Você pode ignorar um grupo ou excluir os resultados de um serviço enquanto estiver indisponível.
+
+Cada verificação é resolvida uma única vez por requisição, garantindo a mesma resposta em todos os pontos. Os resultados são armazenados em cache pelo intervalo definido e compartilhados por todos cujas verificações consultam a mesma URL. Isso evita consultar um serviço indisponível a cada requisição. Quando um resultado ultrapassa o intervalo, a requisição que detecta isso recebe a resposta anterior, e a atualização acontece em segundo plano. Assim, um endpoint lento nunca atrasa duas vezes uma requisição de stream.
+
+### Pontos importantes [#things-worth-knowing]
+
+- **Uma condição que falha conta como ausência de correspondência.** Expressão inválida, verificação inacessível ou erro de digitação: a variante não será aplicada, e a requisição será atendida normalmente. Apenas uma variante nomeada na URL gera erro quando não pode ser aplicada.
+- **Variantes automáticas não alteram o ID do addon.** Compartilham a URL de instalação, que é o objetivo. Ainda fazem parte da chave de cache, portanto dois clientes na mesma URL nunca veem os resultados um do outro.
+- **O cliente pode manter o manifesto em cache**, e o Stremio sincroniza instalações entre dispositivos. Uma condição funciona melhor com elementos que o manifesto não descreve: filtros, ordenação, formatação, proxy e o serviço pelo qual uma stream é reproduzida. Escrever em `presets`, `services`, `catalogModifications` ou `mergedCatalogs` altera os catálogos e recursos oferecidos; `addonName`, `addonLogo`, `addonBackground` e `addonDescription` modificam a apresentação. Os dados continuam sendo enviados corretamente a cada requisição, mas um cliente que guardou o manifesto no momento da instalação pode continuar exibindo o que viu naquela ocasião.
+
+---
+
+## O que se aplica e em qual ordem [#what-applies-in-what-order]
+
+Várias variantes podem ser aplicadas à mesma requisição: todas as selecionadas e todas cujas condições corresponderam. São sobrepostas a uma única cópia da configuração nesta ordem:
+
+1. Variantes cujas **condições corresponderam**, na ordem em que aparecem em **Avançado → Variantes**.
+2. Variantes **nomeadas na URL**, da esquerda para a direita.
+
+Dentro do script, as instruções são executadas de cima para baixo, e `use variant` executa as instruções de outra variante naquele ponto. Prevalece a última gravação de um campo: `set` substitui o que uma variante anterior escreveu, enquanto `add`, `remove`, `insert` e `move` trabalham sobre esse conteúdo. Prefira essas operações em variantes combináveis.
+
+| Requisição | Variantes aplicadas |
+| --- | --- |
+| `/v/phone,rd2` | `phone`, depois `rd2` |
+| Sem seletor, `phone` e `rd-down` correspondem | A primeira na lista, depois a outra |
+| `/v/no-dv` enquanto `rd-down` corresponde | `rd-down`, depois `no-dv` |
+| `/v/rd-down` enquanto `rd-down` também corresponde | Uma única vez, na posição da URL |
+
+As variantes de cada requisição compartilham um limite de trabalho. Cada instrução custa uma unidade, mais uma para cada entrada examinada pelo caminho e cada valor que escreve, incluindo `use variant`. Nomear uma entrada com `[key=value]` é uma consulta direta, não uma busca, portanto é barato independentemente do tamanho da lista. Uma requisição que esgota o limite para naquele ponto e informa o ocorrido.
+
+Uma variante incluída por `use variant` é executada novamente mesmo que já tenha sido aplicada por conta própria. A maioria das instruções produz o mesmo resultado nas duas execuções, de modo que isso geralmente é imperceptível.
+
+---
+
+## Quem recebe um addon ou catálogo [#who-gets-an-addon-or-catalog]
+
+Distribuir addons ou catálogos apenas para determinadas pessoas não exige scripts. Na página de configuração, o botão de pessoas ao lado de cada addon em **Meus addons** e cada catálogo em **Catálogos**, além de **Escolher quem recebe…** nos menus **Ações**, lista quem pode receber o item:
+
+- a configuração base, atendida pelo link de instalação sem variante;
+- cada variante instalada por link, sem condição de ativação e sem ser escolhida por um perfil;
+- cada [perfil](/configuration/accounts#profiles-and-pins), com o proprietário primeiro, quando houver mais de um ou o servidor de mídia estiver ligado.
+
+Marcar ou desmarcar uma linha altera apenas aquela linha. Internamente, o seletor escreve instruções comuns:
+
+- **A configuração base** recebe seu próprio botão de ativação/desativação do item.
+- **Uma variante instalada por link** recebe uma linha `enable` ou `disable` ao final.
+- **Um perfil** recebe a mesma linha em sua variante própria, com o ID do perfil ou `primary` para o proprietário. É criada e adicionada ao final da lista de variantes na primeira vez e removida quando fica vazia.
+
+```
+enable presets[instanceId="8ae"] # Torrentio
+disable catalogModifications[id="8ae1a2b.top"][type="movie"] # Popular
+```
+
+Uma linha só é escrita quando, sem ela, o item ficaria incorreto, e removida quando deixa de provocar alterações. O seletor lê a linha aplicando suas variantes. Instruções escritas manualmente também contam: `disable presets[type=torrentio]` nas variantes de um perfil faz com que ele seja mostrado sem Torrentio. Só são reescritas as linhas `enable` e `disable` que nomeiam exatamente aquele item.
+
+Algumas linhas não podem ser alteradas: um perfil que possui outra variante depois da própria, quando a outra também ativa ou desativa o item, e um perfil cujo ID já pertence a outra variante. O seletor identifica essas situações. Variantes condicionais não possuem linha porque dependem da requisição, mas o seletor nomeia as que alteram o item. Excluir um addon remove suas linhas e as dos seus catálogos de todas as variantes. Remover um perfil remove sua variante própria, a menos que ela ainda seja utilizada.
+
+---
+
+## Sintaxe [#syntax]
+
+Uma instrução por linha. `#` inicia um comentário, exceto dentro de uma string. Objetos e arrays literais podem ocupar várias linhas.
+
+```
+# Two comments and a multi-line literal
+set resultLimits.global = 10
+
+merge deduplicator = {
+  "enabled": true,
+  "keys": ["filename", "infoHash"]
+}
+```
+
+### Instruções [#instructions]
+
+| Instrução | Efeito |
+| --- | --- |
+| `set <path> = <value>` | Atribui um valor. Cria objetos intermediários ausentes. |
+| `merge <path> = { ... }` | Mesclagem profunda. Objetos são mesclados recursivamente, arrays são substituídos, um membro com `null` exclui aquela chave. |
+| `unset <path>` | Exclui uma chave ou remove um elemento de lista quando o caminho termina em um índice ou seletor. |
+| `clear <path>` | Esvazia uma lista ou objeto. |
+| `add <path> <value>, ...` | Adiciona ao final da lista, ignorando valores já presentes. Cria a lista se ausente. |
+| `prepend <path> <value>, ...` | Igual, mas insere no início. |
+| `insert <path> = <value>, ...` | Insere na posição nomeada pelo caminho. O valor ocupa aquela posição e o restante é deslocado para baixo. |
+| `insert after <path> = <value>` | Igual, mas insere depois da entrada indicada. `insert before` explicita o padrão. |
+| `insert <n> after <path> = <value>` | A `n` posições da entrada indicada: `2 after` deixa uma entrada no meio. `before` conta para trás. |
+| `move <path> before <anchor>` | Move as entradas selecionadas pelo caminho para perto da âncora, posição ou seletor na mesma lista. |
+| `move <path> <n> after <anchor>` | `after` move para depois da âncora. A contagem funciona como em `insert`. |
+| `remove <path> <value>, ...` | Remove de uma lista os valores correspondentes. |
+| `remove <path>` | Sem valores, o caminho seleciona os elementos a remover. |
+| `enable <path>` / `disable <path>` | Forma abreviada de `set <path>.enabled = true` / `false`. |
+| `use formatter <name>` | Carrega um dos formatadores salvos. |
+| `use variant <id>` | Aplica instruções de outra variante nesse ponto. |
+
+### Valores [#values]
+
+Strings (entre aspas simples ou duplas), números, `true`, `false`, `null`, arrays e objetos. Strings aceitam `\n`, `\t`, `\r`, `\b`, `\f`, `\\`, `\"`, `\'`, `\/` e `\uXXXX`.
+
+```
+set addonName = "Living room"
+set resultLimits.global = 10
+set excludeUncached = true
+set sortCriteria.global = [
+  { "key": "cached", "direction": "desc" },
+  { "key": "resolution", "direction": "desc" },
+  { "key": "size", "direction": "desc" }
+]
+```
+
+### Caminhos [#paths]
+
+Um caminho começa em um campo de configuração e percorre sua estrutura interna.
+
+| Segmento | Significado | Exemplo |
+| --- | --- | --- |
+| `.name` | Propriedade de um objeto | `deduplicator.enabled` |
+| `[0]` | Elemento de lista pela posição | `sortCriteria.global[0]` |
+| `[-1]` | Contagem a partir do final | `sortCriteria.global[-1]` |
+| `[*]` | Todos os elementos de uma lista | `presets[*].options.timeout` |
+| `[*]` | Todos os valores de um objeto | `sortCriteria[*]` |
+| `[key=value]` | Elementos cuja propriedade é igual ao valor | `services[id=realdebrid]` |
+| `[key!=value]` | Elementos cuja propriedade é diferente do valor | `presets[type!=torrentio]` |
+| `[key*=value]` | Elementos cuja propriedade contém o texto | `rankedRegexPatterns[name*="german"]` |
+| `[key!*=value]` | Elementos cuja propriedade não contém o texto | `presets[type!*=torrent]` |
+| `[=value]` | Entradas simples de uma lista, comparando a própria entrada | `excludedKeywords[="cam"]` |
+
+Um seletor pode corresponder a vários elementos, e a instrução se aplica a todos: `disable presets[type=torrentio]` desativa todas as instâncias do Torrentio.
+
+Seletores escritos em sequência restringem a mesma lista. Um elemento precisa corresponder a todos: `presets[type=torrentio][options.name*="4K"]` seleciona apenas as instâncias do Torrentio com 4K no nome.
+
+`[*]` é o único segmento que também percorre objetos. Uma instrução alcança as doze listas de ordenação: `add sortCriteria[*] { "key": "resolution", "direction": "desc" }` acrescenta o mesmo critério a cada lista definida. Os seletores `[key=value]` continuam restritos a listas, pois membros de objetos são acessados pelo nome.
+
+`=` e `!=` são comparações exatas e diferenciam maiúsculas de minúsculas. `*=` e `!*=` verificam substrings sem distinguir maiúsculas de minúsculas.
+
+### Listas de valores simples [#lists-of-plain-values]
+
+Omita a chave para comparar a própria entrada. Assim, você alcança listas de strings como `excludedKeywords` ou `syncedExcludedRegexUrls`, nas quais não há propriedade para nomear. Os quatro operadores funcionam desse modo:
+
+```
+remove excludedKeywords[="CAM"]           # exactly "CAM", nothing else
+remove excludedKeywords "CAM"             # the same thing, shorter
+remove excludedKeywords[*="cam"]          # "CAM", "hdcam" and "camrip"
+remove syncedExcludedRegexUrls[*="example.com"]   # every URL from one host
+```
+
+---
+
+## Seleção de uma entrada de uma lista [#targeting-one-entry-in-a-list]
+
+Listas diferentes identificam suas entradas de formas diferentes.
+
+**Serviços** são identificados por `id`:
+
+```
+set services[id=realdebrid].credentials.apiKey = "SECOND_ACCOUNT_KEY"
+```
+
+**Addons** possuem `instanceId`, mas é uma string hexadecimal aleatória e curta, como `8ae`. Prefira indicar o tipo do addon ou o nome que você atribuiu. Uma chave de seletor pode conter pontos, permitindo acessar o nome dentro de `options`:
+
+```
+disable presets[type=torrentio]                  # every Torrentio instance
+disable presets[options.name*="4K"]              # by the name shown in the UI
+disable presets[instanceId=8ae]                  # one exact instance
+```
+
+O editor completa automaticamente os IDs reais de instâncias depois de `presets[instanceId=`, mostrando o nome de cada addon.
+
+**Catálogos** são identificados por `id` e `type` em conjunto, pois um addon pode oferecer o mesmo catálogo para filmes e séries. Os IDs começam pelo ID da instância do addon:
+
+```
+disable catalogModifications[id="8ae1a2b.top"][type=movie]
+```
+
+**Padrões de regex classificados e substituições de regex** possuem um `name`:
+
+```
+set rankedRegexPatterns[name="HDR boost"].score = 500
+remove rankedRegexPatterns[name*="cam"]
+```
+
+**Expressões de streams** não possuem campo de nome. O nome de exibição fica dentro da expressão como comentário `/* Name */`, portanto faça a correspondência pelo texto usando `*=`:
+
+```
+disable excludedStreamExpressions[expression*="Low seeders"]
+disable rankedStreamExpressions[expression*="4K bonus"]
+```
+
+Usar a posição também funciona, mas deixa de funcionar quando você reorganiza a lista:
+
+```
+disable excludedStreamExpressions[0]
+```
+
+<Callout type="info">
+`enable` e `disable` definem uma propriedade `enabled`. `regexOverrides` e `selOverrides` usam uma propriedade invertida `disabled`. Nesses casos escreva `set regexOverrides[name*="hdr"].disabled = true`.
+</Callout>
+
+---
+
+## Inserção em uma posição [#inserting-at-a-position]
+
+`add` e `prepend` alcançam as extremidades de uma lista. `insert` alcança as demais posições: o caminho indica uma posição e o valor passa a ocupá-la.
+
+```
+insert excludedStreamExpressions[5] = { "expression": "/*No 4K*/ resolution(streams, '2160p')", "enabled": true }
+```
+
+A nova entrada passa a ser a número 5, e a que estava ali é deslocada para baixo. `insert before` é a mesma instrução escrita explicitamente.
+
+As posições mudam quando você reordena a lista. Use um seletor como âncora. Em geral, `after` é o desejado, pois acompanha a ordem de execução da lista:
+
+```
+insert after excludedStreamExpressions[expression*="Torbox Download Limit"] = {
+  "expression": "/*No 4K*/ resolution(streams, '2160p')",
+  "enabled": true
+}
+```
+
+Use uma contagem maior quando a posição vizinha não for a desejada. `1 after` é a posição ao lado da entrada, `2 after` deixa uma entrada no meio, e `before` conta da mesma forma para trás. A contagem precisa indicar a direção, portanto sempre acompanha uma dessas duas palavras-chave:
+
+```
+insert 2 after excludedStreamExpressions[expression*="Torbox Download Limit"] = { "expression": "/*No 4K*/ resolution(streams, '2160p')" }
+insert 3 before rankedStreamExpressions[expression*="4K bonus"] = { "expression": "visualTag(streams, 'HDR')", "score": 100 }
+```
+
+`[-1]` mantém o significado que tem nos demais casos, a última entrada. As duas extremidades são:
+
+```
+insert excludedKeywords[0] = "cam"          # the front, where prepend puts it
+insert after excludedKeywords[-1] = "cam"   # the end, where add puts it
+```
+
+Vários valores inseridos juntos mantêm sua ordem. Ao contrário de `add`, nenhum valor é ignorado por já estar presente. Para reorganizar entradas que a lista já possui, use [`move`](#moving-entries).
+
+<Callout type="info">
+Uma inserção indica uma posição por lista. Um caminho que alcança várias listas, como `presets[*].options.<list>`, escreve um valor em cada uma, como `add`. Dentro de uma lista, um seletor que corresponde a várias entradas usa a primeira e informa isso na prévia do editor. Uma posição fora da lista é ignorada em vez de ajustada ao limite, e um `[*]` no final é rejeitado.
+</Callout>
+
+---
+
+## Movimentação de entradas [#moving-entries]
+
+`move` reordena uma lista sem reescrever suas entradas. Isso importa principalmente para serviços, addons e catálogos, cujas entradas carregam todas as opções: uma cópia colada no script incluiria chaves de API e ficaria desatualizada quando você as alterasse. O caminho seleciona as entradas, e `before` ou `after` junto de uma âncora indica onde elas ficam:
+
+```
+move services[id=torbox] before [0]
+move presets[type=comet] before [0]
+move catalogModifications[id*="anime"] after [id="8ae1a2b.top"][type=movie]
+move sortCriteria[*][key=resolution] before [key=cached]
+```
+
+A âncora é uma posição ou conjunto de seletores, assim como a última parte de um caminho, e sempre se refere a uma entrada da mesma lista. Ela é lida depois que as entradas em movimento saem da lista, portanto `before [0]` é o início e `after [-1]` é o fim, independentemente de onde estavam.
+
+- **Várias entradas são movidas juntas**, na ordem que já possuíam. O segundo exemplo reúne todos os catálogos de anime depois daquele catálogo.
+- **A contagem funciona como em `insert`.** `move presets[type=comet] 2 after [type=torrentio]` deixa um addon no meio.
+- **`[*]` anteriormente no caminho move entradas dentro de cada lista alcançada.** O terceiro exemplo coloca resolução acima do status de cache em todas as listas de ordenação que possuem ambos, deixando as demais intactas.
+- **Uma âncora que corresponde a várias entradas usa a primeira**, e a prévia do editor informa isso. Um movimento cujo caminho ou âncora não corresponde a nada é ignorado.
+
+---
+
+## Receitas [#recipes]
+
+**Celular usando dados móveis.** Limite o tamanho do arquivo, ignore 4K e retorne menos resultados.
+
+```
+set addonName = "AIOStreams (Phone)"
+set excludedResolutions = ["2160p", "1440p"]
+set size.global.movies = [0, 8000000000]
+set size.global.series = [0, 3000000000]
+set resultLimits.global = 10
+```
+
+**Uma segunda conta debrid.**
+
+```
+set services[id=realdebrid].credentials.apiKey = "SECOND_ACCOUNT_KEY"
+```
+
+**Somente reprodução imediata.** Resultados em cache, sem tentativas de failover.
+
+```
+set excludeUncached = true
+set failover.enabled = false
+```
+
+**Um formatador diferente.** `use formatter` copia um dos formatadores salvos para o campo personalizado e passa a usá-lo. Assim, não é necessário incluir o modelo inteiro no script.
+
+```
+use formatter "Minimal"
+```
+
+Ou escolha um formatador integrado:
+
+```
+set formatter.id = "minimalisticgdrive"
+```
+
+**Depuração.** Mostre as streams de estatísticas e pare de ocultar erros dos addons.
+
+```
+set hideErrors = false
+set statistics = { "enabled": true, "position": "top", "statsToShow": ["addon", "filter", "timing"] }
+```
+
+**Apenas alguns addons.**
+
+```
+disable presets[*]
+enable presets[type=comet]
+enable presets[type=easynews]
+```
+
+**Um idioma diferente.** Os valores de idioma são os oferecidos pelo menu de filtros, mais `Original`, `Dual Audio`, `Multi`, `Dubbed` e `Unknown`.
+
+```
+set requiredLanguages = ["German", "Multi", "Dual Audio"]
+prepend preferredLanguages "German"
+```
+
+**Um idioma diferente, apenas com informações de mídia confirmadas.**
+
+```
+set requiredLanguages = ["German"]
+add excludedStreamExpressions { "expression": "mediaInfoQuality(streams, 'unknown')", "enabled": true }
+```
+
+**Reorganização da ordenação.** Coloque resolução acima do status de cache em um dispositivo no qual a espera não incomoda.
+
+```
+set sortCriteria.global = [
+  { "key": "resolution", "direction": "desc" },
+  { "key": "cached", "direction": "desc" },
+  { "key": "streamExpressionScore", "direction": "desc" },
+  { "key": "size", "direction": "desc" }
+]
+```
+
+Ou mova um critério para cima de outro em cada lista de ordenação definida, mantendo o restante:
+
+```
+move sortCriteria[*][key=resolution] before [key=cached]
+```
+
+**Sobreposição.** Referencie uma variante dentro de outra:
+
+```
+use variant phone
+add excludedVisualTags "3D"
+```
+
+ou mantenha-as independentes e combine-as durante a instalação com `/v/phone,no3d`. Em ambos os casos, [a ordem determina](#what-applies-in-what-order) qual prevalece quando as duas escrevem no mesmo campo.
+
+---
+
+## Limites [#limits]
+
+Os operadores da instância podem ajustar estes limites; estão indicados os valores padrão. Os scripts não possuem limite próprio de tamanho: toda a configuração está sujeita a `MAX_JSON_BODY_SIZE`.
+
+| Limite | Padrão | Variável de ambiente |
+| --- | --- | --- |
+| Disponibilidade | Todos | `VARIANT_ACCESS` (`all`, `trusted`, `none`) |
+| Variantes por configuração | 50 | `MAX_VARIANTS` |
+| Trabalho por requisição | 100000 | `MAX_VARIANT_WORK` |
+| Verificações de disponibilidade: acesso | Todos | `HEALTH_CHECK_ACCESS` (`all`, `trusted`, `none`) |
+| Verificações por configuração | 5 | `MAX_HEALTH_CHECKS` |
+| Intervalo mínimo da verificação | 60s | `HEALTH_CHECK_MIN_TTL` |
+| Tempo limite máximo da verificação | 10000ms | `HEALTH_CHECK_MAX_TIMEOUT` |
+| Leitura da resposta da verificação | 64KB | `HEALTH_CHECK_MAX_BYTES` |
+| URLs privadas nas verificações | Permitidas | `ALLOW_PRIVATE_URLS` |
+
+---
+
+## Notas sobre o comportamento [#behaviour-notes]
+
+- **Uma instrução que não corresponde a nada é ignorada** e apenas registrada nos logs. Se você remover o Real-Debrid depois, uma variante que trocava suas credenciais continuará funcionando em vez de quebrar as URLs de instalação compartilhadas. A prévia mostra essas ocorrências como avisos durante a edição.
+- **Erros de sintaxe e campos proibidos são rejeitados ao salvar**, portanto nunca chegam a requisições reais.
+- **O nome da variante é um rótulo** para a interface de configuração e a página de instalação. Use `set addonName` para alterar o que o cliente exibe.
+- **Variantes não são herdadas** de uma configuração pai: referenciam os IDs dos addons e os nomes dos formatadores salvos da própria configuração. Verificações de disponibilidade também não são herdadas.
+- **URLs de verificação de disponibilidade não podem acessar endereços privados** quando o proprietário da instância os desativa e nunca podem apontar para a própria instância.
