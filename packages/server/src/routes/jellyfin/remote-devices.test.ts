@@ -130,6 +130,16 @@ it('discovers and controls only authorized account devices, with login-bound soc
       f.password + '/' + f.current,
       'viewer-phone'
     );
+    const publicInfo = await fetch(f.origin + '/jellyfin/System/Info/Public');
+    expect(publicInfo.status).toBe(200);
+    expect(await publicInfo.json()).toMatchObject({
+      aiostreams: { features: { viewerSessions: 1, scopedDeviceSessions: 1 } },
+    });
+    const signedInfo = await send('/System/Info', viewer);
+    expect(signedInfo.status).toBe(200);
+    expect(await signedInfo.json()).toMatchObject({
+      aiostreams: { features: { viewerSessions: 1, scopedDeviceSessions: 1 } },
+    });
     const laptop = await signIn(
       f.uuid + '/Viewer',
       f.password + '/' + f.current,

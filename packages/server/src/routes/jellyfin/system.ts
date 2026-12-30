@@ -60,6 +60,8 @@ const FEATURES = {
   reviews: 1,
   deviceNotices: 1,
   viewerSessions: 1,
+  /** /Sessions activity and remote commands are scoped to the account and authorized profiles. */
+  scopedDeviceSessions: 1,
   /** `/AIOStreams/PlayedUpTo/{id}`. */
   playedUpTo: 1,
   /** A series rated `Likes=false` is dropped. */
