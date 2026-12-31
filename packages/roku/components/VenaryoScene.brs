@@ -28,6 +28,7 @@ sub bootstrap()
     m.userId = ""
     m.name = ""
     m.codeSecret = ""
+    m.quickBase = ""
     m.seq = 0
     m.stack = []
     m.rows = []
@@ -113,9 +114,12 @@ sub stopRequest()
     end if
 end sub
 
-sub callApi(op as string, path as string, method = "GET" as string, body = invalid as dynamic)
+sub callApi(op as string, path as string, method = "GET" as string, body = invalid as dynamic, target = "" as string)
     stopRequest()
-    job = {seq:m.seq, op:op, base:m.base, path:path, method:method, body:body, token:m.token, device:m.device, version:m.ver}
+    if target = "" then target = m.base
+    token = m.token
+    if op = "quickInfo" or op = "initCode" or op = "poll" or op = "exchange" then token = ""
+    job = {seq:m.seq, op:op, base:target, path:path, method:method, body:body, token:token, device:m.device, version:m.ver}
     m.request = observedApiTask(job,"received")
     m.request.control = "RUN"
 end sub
@@ -123,6 +127,7 @@ end sub
 sub resetCode()
     m.poll.control = "stop"
     m.codeSecret = ""
+    m.quickBase = ""
     m.pollTicks = 0
 end sub
 
@@ -158,8 +163,9 @@ sub render()
     else if k = "home"
         showRows("O que vamos assistir?", [actionRow("resume","Continuar assistindo","Volte de onde parou neste perfil."),actionRow("views","Catálogos","Explore os catálogos que seu servidor oferece."),actionRow("search","Buscar","Procure um filme ou uma série pelo nome."),actionRow("profiles","Trocar perfil","Abra outro perfil permitido para sua conta."),actionRow("sessions","Dispositivos","Veja as sessões recentes da sua conta."),actionRow("logout","Sair desta TV","Remove a conta salva deste aparelho.")])
     else if k = "quick"
+        resetCode()
         showRows("Acesso rápido", [actionRow("back","Cancelar")], "Pedindo um código ao servidor…")
-        callApi("initCode","/QuickConnect/Initiate","POST",{})
+        callApi("quickInfo","/System/Info/Public")
     else if k = "list"
         showRows(m.screen.title, [actionRow("back","Voltar")], "Consultando o servidor…")
         callApi("list",m.screen.path)
@@ -362,17 +368,20 @@ sub switchProfile(secret as string)
 end sub
 
 sub pollCode()
-    if m.screen.kind <> "quick" or m.codeSecret = "" then return
+    if m.screen.kind <> "quick" or not validToken(m.codeSecret) or not validServer(m.quickBase) then return
     m.pollTicks++
     if m.pollTicks >= 24
+        ' An in-flight poll may still deliver a successful reply. Invalidate its
+        ' sequence before clearing the secret and target so it cannot redeem.
+        stopRequest()
         resetCode()
         showRows("Código expirado",[actionRow("retry","Gerar outro código"),actionRow("back","Voltar")],"O código anterior não será usado.")
     else if m.request = invalid
-        callApi("poll","/QuickConnect/Connect?secret=" + m.codeSecret.encodeUriComponent())
+        callApi("poll","/QuickConnect/Connect?secret=" + m.codeSecret.encodeUriComponent(),"GET",invalid,m.quickBase)
     end if
 end sub
 
-sub acceptAuth(v as dynamic)
+sub acceptAuth(v as dynamic, target = "" as string)
     if not record(v) or not record(v.User)
         failed("O servidor não retornou uma conta válida.")
         return
@@ -383,6 +392,7 @@ sub acceptAuth(v as dynamic)
     end if
     clearAccountContext()
     resetCode()
+    if target <> "" then m.base = target
     m.token = v.AccessToken
     m.userId = v.User.Id
     m.name = txt(v.User.Name)
@@ -432,9 +442,21 @@ sub received(e as object)
         else
             forgetSession()
         end if
-    else if op = "auth" or op = "switch" or op = "exchange"
+    else if op = "auth" or op = "switch"
         acceptAuth(v)
+    else if op = "exchange"
+        if m.screen.kind <> "quick" or not validServer(m.quickBase) then return
+        acceptAuth(v,m.quickBase)
+    else if op = "quickInfo"
+        if m.screen.kind <> "quick" then return
+        m.quickBase = quickConnectTarget(m.base,v)
+        if not validServer(m.quickBase)
+            failed("O endereço para acesso rápido não é válido.")
+            return
+        end if
+        callApi("initCode","/QuickConnect/Initiate","POST",{},m.quickBase)
     else if op = "initCode"
+        if m.screen.kind <> "quick" or not validServer(m.quickBase) then return
         if not record(v) or not validToken(v.Secret) or txt(v.Code) = ""
             failed("Não foi possível gerar um código.")
             return
@@ -444,10 +466,12 @@ sub received(e as object)
         showRows("Seu código: " + txt(v.Code),[actionRow("back","Cancelar")],"Abra o acesso rápido no celular já conectado e confirme este código.")
         m.poll.control = "start"
     else if op = "poll"
+        if m.screen.kind <> "quick" or not validToken(m.codeSecret) or not validServer(m.quickBase) then return
         if record(v) and v.Authenticated = true
             secret = m.codeSecret
-            resetCode()
-            callApi("exchange","/Users/AuthenticateWithQuickConnect","POST",{Secret:secret})
+            m.poll.control = "stop"
+            m.codeSecret = ""
+            callApi("exchange","/Users/AuthenticateWithQuickConnect","POST",{Secret:secret},m.quickBase)
         end if
     else if op = "list"
         receiveList(v)

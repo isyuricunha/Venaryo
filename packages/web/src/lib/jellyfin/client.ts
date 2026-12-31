@@ -195,6 +195,7 @@ export class JellyfinClient {
       connectivity?: false;
       purpose?: Purpose;
       signal?: AbortSignal;
+      redirect?: RequestRedirect;
       observeSearch?: (data: T) => void;
       observeDiscovery?: (progress: DiscoveryProgress) => void;
     } = {}
@@ -213,6 +214,7 @@ export class JellyfinClient {
         body: init.body === undefined ? undefined : JSON.stringify(init.body),
         keepalive: init.keepalive,
         signal: init.signal,
+        ...(init.redirect && { redirect: init.redirect }),
         ...(init.query?.SearchTerm && { cache: 'no-store' as const }),
       });
     } catch (error) {

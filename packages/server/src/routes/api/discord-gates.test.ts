@@ -77,7 +77,7 @@ function startFixture(discordUrl: string) {
     fileURLToPath(
       new URL('../../../test/fixtures/self-pin.mjs', import.meta.url)
     ),
-    [],
+    ['--mail-picker'],
     {
       execArgv: ['--import', 'tsx'],
       silent: true,
@@ -121,6 +121,7 @@ function startFixture(discordUrl: string) {
 let fixture: ReturnType<typeof startFixture>;
 let origin: string;
 let sourceKey = '';
+let sourceApiKey = '';
 let adminCookie = '';
 
 async function request(
@@ -188,6 +189,7 @@ beforeAll(async () => {
   expect(ownerLogin.body.User.Name).toBe('Fixture owner');
   expect(ownerLogin.body.User.aiostreams.managedVersions).toBeUndefined();
   sourceKey = ownerLogin.body.AccessToken;
+  sourceApiKey = message.apiKey;
   const login = await request('/api/v1/auth/login', {
     method: 'POST',
     body: JSON.stringify({
@@ -423,6 +425,273 @@ describe('Discord callback gates (mocked Discord API)', () => {
     expect(
       (await request('/jellyfin/u/stream/Users/Me', { headers })).status
     ).toBe(401);
+  });
+
+  it('redeems a Discord Quick Connect from the shared entry without crossing scoped mounts', async () => {
+    const login = await discordCallback();
+    const landing = new URL(login.location, origin);
+    const guestToken = new URLSearchParams(landing.hash.slice(1)).get(
+      'discord-token'
+    );
+    expect(guestToken).toBeTruthy();
+    const guestBase = landing.pathname.replace('/web/index.html', '');
+    const guestHeaders = { 'X-Emby-Token': guestToken! };
+    const sourceBase = '/jellyfin/u/stream';
+    const sharedBase = '/jellyfin';
+    expect(
+      (await request(sourceBase + '/System/Info/Public')).body.aiostreams
+        .features.linkedSignIn
+    ).toBe(1);
+    expect(
+      (await request(guestBase + '/System/Info/Public')).body.aiostreams
+        .features.linkedSignIn
+    ).toBeUndefined();
+    const deviceHeaders = {
+      Authorization:
+        'MediaBrowser Client="Venaryo Android TV", DeviceId="fixture-tv", Version="1"',
+    };
+    const initiate = async (base: string) => {
+      const reply = await request(base + '/QuickConnect/Initiate', {
+        method: 'POST',
+        headers: deviceHeaders,
+      });
+      expect(reply.status).toBe(200);
+      expect(reply.body.Authenticated).toBe(false);
+      return reply.body as { Code: string; Secret: string };
+    };
+    const approve = (
+      code: string,
+      headers: Record<string, string>,
+      base: string
+    ) =>
+      request(base + '/QuickConnect/Authorize?code=' + code, {
+        method: 'POST',
+        headers,
+      });
+    const poll = (base: string, secret: string) =>
+      request(base + '/QuickConnect/Connect?secret=' + secret, {
+        headers: deviceHeaders,
+      });
+    const redeem = (base: string, secret: string) =>
+      request(base + '/Users/AuthenticateWithQuickConnect', {
+        method: 'POST',
+        headers: deviceHeaders,
+        body: JSON.stringify({ Secret: secret }),
+      });
+    // The old client approved a linked account while polling the owner's mount.
+    const old = await initiate(sourceBase);
+    expect((await approve(old.Code, guestHeaders, guestBase)).body).toBe(true);
+    expect((await poll(sourceBase, old.Secret)).body.Authenticated).toBe(false);
+    expect((await redeem(sourceBase, old.Secret)).status).toBe(401);
+    // A shared sign-in instead initiates, polls and redeems on the same root.
+    const code = await initiate(sharedBase);
+    expect((await approve(code.Code, guestHeaders, guestBase)).body).toBe(true);
+    expect((await poll(sharedBase, code.Secret)).body.Authenticated).toBe(true);
+    expect((await poll(sourceBase, code.Secret)).body.Authenticated).toBe(
+      false
+    );
+    const signed = await redeem(sharedBase, code.Secret);
+    expect(signed.status).toBe(200);
+    const receiver = { 'X-Emby-Token': signed.body.AccessToken };
+    const guest = await request(guestBase + '/Users/Me', {
+      headers: guestHeaders,
+    });
+    expect(
+      (await request(sharedBase + '/Users/Me', { headers: receiver })).body.Id
+    ).toBe(guest.body.Id);
+    expect(
+      (await request(sourceBase + '/Users/Me', { headers: receiver })).status
+    ).toBe(401);
+    expect((await redeem(sharedBase, code.Secret)).status).toBe(401);
+    // The administrator still works directly on the source mount.
+    const own = await initiate(sourceBase);
+    expect(
+      (await approve(own.Code, { 'X-Emby-Token': sourceKey }, sourceBase)).body
+    ).toBe(true);
+    expect((await poll(sourceBase, own.Secret)).body.Authenticated).toBe(true);
+    expect((await redeem(sourceBase, own.Secret)).status).toBe(200);
+    const ownShared = await initiate(sharedBase);
+    expect(
+      (await approve(ownShared.Code, { 'X-Emby-Token': sourceKey }, sourceBase))
+        .body
+    ).toBe(true);
+    const adminSigned = await redeem(sharedBase, ownShared.Secret);
+    expect(adminSigned.status).toBe(200);
+    expect(adminSigned.body.User.Id).toBe(
+      (
+        await request(sourceBase + '/Users/Me', {
+          headers: { 'X-Emby-Token': sourceKey },
+        })
+      ).body.Id
+    );
+    // An ordinary account-specific alias remains a scoped sign-in.
+    const personal = await initiate(guestBase);
+    expect((await approve(personal.Code, guestHeaders, guestBase)).body).toBe(
+      true
+    );
+    expect((await poll(guestBase, personal.Secret)).body.Authenticated).toBe(
+      true
+    );
+    const personalSigned = await redeem(guestBase, personal.Secret);
+    expect(personalSigned.status).toBe(200);
+    expect(personalSigned.body.User.Id).toBe(guest.body.Id);
+  });
+
+  it('abandons only the receiving login, leaving another session on the same device and its approver intact', async () => {
+    const linked = await discordCallback();
+    const landing = new URL(linked.location, origin);
+    const approverToken = new URLSearchParams(landing.hash.slice(1)).get(
+      'discord-token'
+    )!;
+    expect(approverToken).toBeTruthy();
+    const target = '/jellyfin';
+    const source = '/jellyfin/u/stream';
+    const deviceHeaders = {
+      Authorization:
+        'MediaBrowser Client="Venaryo Android TV", DeviceId="abandon-fixture", Version="1"',
+    };
+    const receive = async () => {
+      const code = await request(target + '/QuickConnect/Initiate', {
+        method: 'POST',
+        headers: deviceHeaders,
+      });
+      expect(code.status).toBe(200);
+      expect(
+        (
+          await request(
+            target + '/QuickConnect/Authorize?code=' + code.body.Code,
+            {
+              method: 'POST',
+              headers: { 'X-Emby-Token': approverToken },
+            }
+          )
+        ).body
+      ).toBe(true);
+      const result = await request(
+        target + '/Users/AuthenticateWithQuickConnect',
+        {
+          method: 'POST',
+          headers: deviceHeaders,
+          body: JSON.stringify({ Secret: code.body.Secret }),
+        }
+      );
+      expect(result.status).toBe(200);
+      expect(result.body.AccessToken).toBeTruthy();
+      return result.body;
+    };
+    const abandoned = await receive();
+    const fresh = await receive();
+    expect(abandoned.User.Id).toBe(fresh.User.Id);
+    expect(abandoned.AccessToken).not.toBe(fresh.AccessToken);
+    const headers = (token: string) => ({
+      ...deviceHeaders,
+      'X-Emby-Token': token,
+    });
+    const me = (token: string) =>
+      request(target + '/Users/Me', { headers: headers(token) });
+    const abandon = (base: string, token?: string) =>
+      request(base + '/QuickConnect/Abandon', {
+        method: 'POST',
+        headers: token ? headers(token) : deviceHeaders,
+        // A caller cannot nominate another login or user to revoke.
+        body: JSON.stringify({
+          SessionId: fresh.SessionInfo.Id,
+          UserId: fresh.User.Id,
+        }),
+      });
+    expect((await abandon(target)).status).toBe(401);
+    expect((await abandon(target, 'invalid')).status).toBe(401);
+    expect((await abandon(target, sourceApiKey)).status).toBe(403);
+    expect((await abandon(source, abandoned.AccessToken)).status).toBe(401);
+    for (const token of [
+      abandoned.AccessToken,
+      fresh.AccessToken,
+      approverToken,
+    ])
+      expect((await me(token)).status).toBe(200);
+    const discarded = await abandon(target, abandoned.AccessToken);
+    expect(discarded.status).toBe(204);
+    expect(discarded.setCookie).toEqual([]);
+    expect((await me(abandoned.AccessToken)).status).toBe(401);
+    expect((await abandon(target, abandoned.AccessToken)).status).toBe(401);
+    expect((await me(fresh.AccessToken)).status).toBe(200);
+    expect((await me(approverToken)).status).toBe(200);
+    expect((await me(sourceKey)).status).toBe(200);
+  });
+
+  it('rechecks a pending Quick Connect approval against the viewer policy without consuming it on denial', async () => {
+    const login = await discordCallback();
+    const token = new URLSearchParams(
+      new URL(login.location, origin).hash.slice(1)
+    ).get('discord-token')!;
+    expect(token).toBeTruthy();
+    const shared = '/jellyfin';
+    const approval = await request(shared + '/QuickConnect/Initiate', {
+      method: 'POST',
+    });
+    expect(approval.status).toBe(200);
+    const { Code, Secret } = approval.body;
+    const auth = await request(
+      shared + '/QuickConnect/Authorize?code=' + Code,
+      {
+        method: 'POST',
+        headers: { 'X-Emby-Token': token },
+      }
+    );
+    expect(auth.body).toBe(true);
+    const poll = async () =>
+      request(shared + '/QuickConnect/Connect?secret=' + Secret);
+    const redeem = async () =>
+      request(shared + '/Users/AuthenticateWithQuickConnect', {
+        method: 'POST',
+        body: JSON.stringify({ Secret }),
+      });
+    const check = async () => {
+      const pending = once(fixture.child, 'message');
+      fixture.child.send({ type: 'check-memberships' });
+      expect((await pending)[0]).toBe('checked');
+    };
+    const controls = '/api/v1/dashboard/viewer-controls';
+    const maintenance = (value: boolean) =>
+      request(controls, {
+        method: 'PUT',
+        headers: { Cookie: adminCookie },
+        body: JSON.stringify({ action: 'maintenance', value }),
+      });
+    const denied = async () => {
+      const status = await poll();
+      expect(status.status).toBe(200);
+      expect(status.body.Authenticated).toBe(false);
+      const result = await redeem();
+      expect(result.status).toBe(401);
+      expect(result.body.AccessToken).toBeUndefined();
+    };
+    expect((await poll()).body.Authenticated).toBe(true);
+    gateState.member = { ...passingMember(), roles: [] };
+    try {
+      await check();
+      await denied();
+    } finally {
+      gateState.member = passingMember();
+      await check();
+    }
+    expect((await poll()).body.Authenticated).toBe(true);
+
+    expect((await maintenance(true)).status).toBe(204);
+    try {
+      await denied();
+    } finally {
+      expect((await maintenance(false)).status).toBe(204);
+    }
+    expect((await poll()).body.Authenticated).toBe(true);
+    const accepted = await redeem();
+    expect(accepted.status).toBe(200);
+    expect(accepted.body.AccessToken).toBeTruthy();
+    const headers = { 'X-Emby-Token': token };
+    expect(accepted.body.User.Id).toBe(
+      (await request(shared + '/Users/Me', { headers })).body.Id
+    );
+    expect((await redeem()).status).toBe(401);
   });
 
   it('inherits only the two version flags and ignores guest overrides', async () => {

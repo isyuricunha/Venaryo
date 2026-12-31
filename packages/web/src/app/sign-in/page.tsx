@@ -23,11 +23,17 @@ import { BrandLogo } from '@/components/brand-logo';
 import {
   ConnectionError,
   JellyfinError,
-  type JellyfinClient,
+  JellyfinClient,
 } from '@/lib/jellyfin/client';
 import { useAction } from '@/lib/input';
 import { configureUrl } from '@/lib/paths';
 import { useServerInfo } from '@/lib/jellyfin/server-info';
+import {
+  linkedQuickConnectEnabled,
+  quickConnectRequestOptions,
+  quickConnectTarget,
+} from '@/lib/jellyfin/quick-connect';
+import { useLatest } from '@/hooks/use-latest';
 import type { SavedServer } from '@/lib/jellyfin/servers';
 import type {
   PickableUser,
@@ -529,23 +535,59 @@ function QuickConnectPage({
   onBack,
 }: {
   client: JellyfinClient;
-  onApproved: (secret: string) => Promise<void>;
+  onApproved: (
+    secret: string,
+    target: string,
+    signal: AbortSignal
+  ) => Promise<void>;
   onBack: () => void;
 }) {
   const info = useServerInfo();
-  useAction('back', onBack, packagedTv());
+  const linkedSignIn = linkedQuickConnectEnabled(
+    info.features.linkedSignIn,
+    info.personal
+  );
+  const target = quickConnectTarget(client.base, linkedSignIn);
+  const quickClient = React.useMemo(
+    () => (target === client.base ? client : new JellyfinClient(target)),
+    [client, target]
+  );
+  const controller = React.useRef<AbortController | null>(null);
+  const back = () => {
+    controller.current?.abort();
+    onBack();
+  };
+  useAction('back', back, packagedTv());
   const [attempt, setAttempt] = React.useState(0);
   const request = useQuery({
-    queryKey: ['jf-quick-connect', client.base, attempt],
-    queryFn: () => client.post<QuickConnectResult>('/QuickConnect/Initiate'),
+    queryKey: ['jf-quick-connect', client.base, target, linkedSignIn, attempt],
+    queryFn: ({ signal }) =>
+      quickClient.request<QuickConnectResult>(
+        'POST',
+        '/QuickConnect/Initiate',
+        {
+          signal,
+          ...quickConnectRequestOptions(client.base, target),
+        }
+      ),
     staleTime: Infinity,
     gcTime: 0,
   });
   const secret = request.data?.Secret ?? null;
   const status = useQuery({
-    queryKey: ['jf-quick-connect-status', client.base, secret],
-    queryFn: () =>
-      client.get<QuickConnectResult>('/QuickConnect/Connect', { secret }),
+    queryKey: [
+      'jf-quick-connect-status',
+      client.base,
+      target,
+      linkedSignIn,
+      secret,
+    ],
+    queryFn: ({ signal }) =>
+      quickClient.request<QuickConnectResult>('GET', '/QuickConnect/Connect', {
+        query: { secret },
+        signal,
+        ...quickConnectRequestOptions(client.base, target),
+      }),
     enabled: !!secret,
     refetchInterval: (query) =>
       query.state.data?.Authenticated ||
@@ -557,14 +599,47 @@ function QuickConnectPage({
   const approved = !!status.data?.Authenticated;
   const [error, setError] = React.useState<unknown>(null);
   const [redemptionAttempt, setRedemptionAttempt] = React.useState(0);
+  const redemption = React.useRef<string | null>(null);
+  const approvedCallback = useLatest(onApproved);
+  const [redeeming, setRedeeming] = React.useState(false);
   const temporary = isServerBusy(error) || isServerBusy(status.error);
   // The server forgets a code after a while, but contention is not expiry.
   const expired = status.isError && !temporary;
 
+  React.useLayoutEffect(() => {
+    const current = new AbortController();
+    controller.current = current;
+    setRedeeming(false);
+    return () => current.abort();
+  }, [client.base, target, linkedSignIn, secret, redemptionAttempt, attempt]);
+
   React.useEffect(() => {
     if (!approved || !secret) return;
-    onApproved(secret).catch((err: unknown) => setError(() => err));
-  }, [approved, secret, onApproved, redemptionAttempt]);
+    const current = controller.current!;
+    const key = `${client.base}|${target}|${linkedSignIn}|${secret}|${redemptionAttempt}`;
+    // StrictMode may replay effects before the first microtask. Only the
+    // still-mounted generation can actually submit the one-time redemption.
+    void Promise.resolve().then(async () => {
+      if (current.signal.aborted || redemption.current === key) return;
+      redemption.current = key;
+      setRedeeming(true);
+      try {
+        await approvedCallback.current(secret, target, current.signal);
+      } catch (err) {
+        if (!current.signal.aborted) setError(() => err);
+      } finally {
+        if (!current.signal.aborted) setRedeeming(false);
+      }
+    });
+  }, [
+    approved,
+    secret,
+    approvedCallback,
+    redemptionAttempt,
+    linkedSignIn,
+    target,
+    client.base,
+  ]);
 
   return (
     <Screen name="quick-connect">
@@ -613,7 +688,7 @@ function QuickConnectPage({
                   : null
           }
         />
-        {temporary && (
+        {temporary && !redeeming && (
           <Button
             intent="white"
             className="w-full rounded-full"
@@ -626,19 +701,23 @@ function QuickConnectPage({
             <Trans>Try again</Trans>
           </Button>
         )}
-        {!temporary && !!(expired || request.isError || error) && (
-          <Button
-            intent="white"
-            className="w-full rounded-full"
-            onClick={() => {
-              setError(null);
-              setAttempt((n) => n + 1);
-            }}
-          >
-            <Trans>New code</Trans>
-          </Button>
-        )}
-        <LinkRow links={[{ label: t`Back`, onClick: onBack }]} />
+        {!temporary &&
+          !redeeming &&
+          !!(expired || request.isError || error) && (
+            <Button
+              intent="white"
+              className="w-full rounded-full"
+              onClick={() => {
+                controller.current?.abort();
+                redemption.current = null;
+                setError(null);
+                setAttempt((n) => n + 1);
+              }}
+            >
+              <Trans>New code</Trans>
+            </Button>
+          )}
+        <LinkRow links={[{ label: t`Back`, onClick: back }]} />
       </motion.div>
     </Screen>
   );
@@ -661,7 +740,11 @@ export function SignInScreen({
   client: JellyfinClient;
   defaultUsername: string;
   onSignIn: (username: string, password: string) => Promise<void>;
-  onQuickConnect: (secret: string) => Promise<void>;
+  onQuickConnect: (
+    secret: string,
+    target: string,
+    signal: AbortSignal
+  ) => Promise<void>;
   onChangeServer?: () => void;
 }) {
   const info = useServerInfo();

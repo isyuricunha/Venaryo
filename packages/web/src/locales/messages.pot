@@ -734,6 +734,7 @@ msgstr ""
 msgid "Approve"
 msgstr ""
 
+#: src/app/settings/account.tsx
 #: src/app/sign-in/page.tsx
 msgid "Approved. Signing in…"
 msgstr ""
@@ -6084,10 +6085,6 @@ msgstr ""
 
 #: src/lib/downloads/index.ts
 msgid "The device could not save the download. Check the storage and permissions."
-msgstr ""
-
-#: src/app/settings/account.tsx
-msgid "The device is signed in"
 msgstr ""
 
 #: src/app/sign-in/page.tsx

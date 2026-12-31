@@ -68,11 +68,25 @@ sub Main()
     expect(m.rows[0].title = "Roku Ultra  •  Esta sessão" and m.rows[0].detail = "Último acesso: 29/12/2026 às 03:05","numeric epoch milliseconds displayed in TV time and PT-BR format")
     expect(m.rows[1].title = "Desktop" and m.rows[1].detail = "Último acesso não informado","missing date displayed explicitly")
     m.screen = {kind:"quick",index:0}
+    m.base = "https://fixture.example.test/jellyfin/u/stream"
+    m.token = ""
+    render()
+    expect(m.request.job.op = "quickInfo" and m.request.job.base = m.base,"inspect pairing capabilities at the entry mount")
+    received(payloadEvent({seq:m.seq,op:"quickInfo",status:200,value:{aiostreams:{features:{linkedSignIn:1}}}}))
+    expect(m.request.job.op = "initCode" and m.request.job.base = "https://fixture.example.test/jellyfin","linked code issued on shared root")
     received(payloadEvent({seq:m.seq,op:"initCode",status:200,value:{Code:"123456",Secret:"opaque-secret"}}))
     expect(m.codeSecret = "opaque-secret" and instr(1,m.heading.text,"123456") > 0,"public code, private polling secret")
     expect(instr(1,m.heading.text,m.codeSecret) = 0 and m.poll.control = "start","no secret in UI")
+    pollCode()
+    expect(m.request.job.base = m.quickBase and m.request.job.op = "poll","same root used for polling")
+    received(payloadEvent({seq:m.seq,op:"poll",status:200,value:{Authenticated:true}}))
+    expect(m.request.job.op = "exchange" and m.request.job.base = m.quickBase,"same root used for redemption")
+    received(payloadEvent({seq:m.seq,op:"exchange",status:200,value:{AccessToken:"linked-token",User:{Id:"a",Name:"Viewer"}}}))
+    expect(m.base = "https://fixture.example.test/jellyfin" and m.userId = "a","redeemed identity uses its issuing API")
+    saved = parseJson(m.top.persist.session)
+    expect(saved.base = m.base and saved.token = "linked-token","persist only issuing base")
     resetCode()
-    expect(m.codeSecret = "" and m.poll.control = "stop","back/cancel ends pending pairing")
+    expect(m.codeSecret = "" and m.quickBase = "" and m.poll.control = "stop","back/cancel ends pending pairing")
     ' In Roku's native API Video.position is invalid before its first sample.
     m.screen = {kind:"details",index:0,item:{Id:"m0",Name:"Fixture",Type:"Movie"}}
     m.candidates = [{id:"s1",live:false},{id:"s2",live:false}]
@@ -171,5 +185,53 @@ sub Main()
     m.loginName = "temporary"
     keyboardClosed(msg)
     expect(m.loginName = "" and m.keyboard = invalid,"system Back clears pending sign-in and releases focus")
+    ' Issue, poll and exchange must stay on the selected issuing API. A stock
+    ' server and a personal mount never inherit the shared account picker.
+    for each entry in [
+        {base:"https://fixture.example.test/custom",info:{ServerName:"Jellyfin"}},
+        {base:"https://fixture.example.test/jellyfin/u/personal",info:{aiostreams:{personal:true,features:{linkedSignIn:1}}}}
+    ]
+        m.base = entry.base
+        openScreen({kind:"quick"})
+        expect(m.request.job.op = "quickInfo" and m.request.job.token = "" and m.request.job.base = entry.base,"public capability probe never sends account token")
+        received(payloadEvent({seq:m.seq,op:"quickInfo",status:200,value:entry.info}))
+        expect(m.request.job.op = "initCode" and m.request.job.base = entry.base and m.request.job.token = "","stock/personal issues code at its original mount")
+        received(payloadEvent({seq:m.seq,op:"initCode",status:200,value:{Code:"123456",Secret:"opaque-secret"}}))
+        pollCode()
+        expect(m.request.job.op = "poll" and m.request.job.base = entry.base and m.request.job.token = "","stock/personal polls same mount")
+        received(payloadEvent({seq:m.seq,op:"poll",status:200,value:{Authenticated:true}}))
+        expect(m.request.job.op = "exchange" and m.request.job.base = entry.base and m.request.job.token = "","stock/personal redeems on same mount")
+        received(payloadEvent({seq:m.seq,op:"exchange",status:200,value:{AccessToken:"fixture-token",User:{Id:"viewer",Name:"Viewer"}}}))
+        expect(m.base = entry.base and m.token = "fixture-token","stock/personal session persists on original mount")
+        forgetSession()
+    end for
+    ' Reproduce the late success at expiry, across retry, and after Back.
+    m.base = "https://fixture.example.test/jellyfin/u/stream"
+    openScreen({kind:"quick"})
+    received(payloadEvent({seq:m.seq,op:"quickInfo",status:200,value:{aiostreams:{features:{linkedSignIn:1}}}}))
+    received(payloadEvent({seq:m.seq,op:"initCode",status:200,value:{Code:"123456",Secret:"opaque-secret"}}))
+    pollCode()
+    pending = m.seq
+    m.pollTicks = 23
+    pollCode()
+    expect(m.seq > pending and m.request = invalid and m.codeSecret = "" and m.quickBase = "","expiry invalidates active poll sequence and target")
+    received(payloadEvent({seq:pending,op:"poll",status:200,value:{Authenticated:true}}))
+    expect(m.request = invalid and m.token = "" and m.heading.text = "Código expirado","expired poll cannot redeem empty secret")
+    selected(payloadEvent(0))
+    expect(m.request.job.op = "quickInfo" and m.request.job.base = m.base,"retry starts clean from original mount")
+    received(payloadEvent({seq:pending,op:"poll",status:200,value:{Authenticated:true}}))
+    expect(m.request.job.op = "quickInfo" and m.token = "","late old poll cannot alter new attempt")
+    received(payloadEvent({seq:m.seq,op:"quickInfo",status:200,value:{aiostreams:{features:{linkedSignIn:1}}}}))
+    received(payloadEvent({seq:m.seq,op:"initCode",status:200,value:{Code:"567890",Secret:"new-secret"}}))
+    pollCode()
+    received(payloadEvent({seq:m.seq,op:"poll",status:200,value:{Authenticated:true}}))
+    redeemSeq = m.seq
+    backScreen()
+    received(payloadEvent({seq:redeemSeq,op:"exchange",status:200,value:{AccessToken:"late-token",User:{Id:"late",Name:"Late"}}}))
+    expect(m.request = invalid and m.token = "" and m.screen.kind = "login","late exchange cannot sign in after Back")
+    ' Even a result with the current sequence cannot redeem outside a valid attempt.
+    m.screen = {kind:"quick",index:0}
+    received(payloadEvent({seq:m.seq,op:"poll",status:200,value:{Authenticated:true}}))
+    expect(m.request = invalid and m.token = "","no exchange without active target and secret")
     print "VENARYO_ROKU_FLOWS_OK"
 end sub

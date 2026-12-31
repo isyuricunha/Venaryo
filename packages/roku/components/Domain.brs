@@ -32,6 +32,19 @@ function cleanServer(s as string) as string
     return ""
 end function
 
+' The linked source picker permits independent accounts. Keep all three
+' Quick Connect operations on the same origin and preserve personal mounts.
+function quickConnectTarget(base as string, info as dynamic) as string
+    if not validServer(base) or not record(info) then return base
+    if not record(info.aiostreams) then return base
+    if not record(info.aiostreams.features) then return base
+    if samplePosition(info.aiostreams.features.linkedSignIn) <= 0 then return base
+    if info.aiostreams.personal = true then return base
+    match = CreateObject("roRegex", "^(https://[^/]+/jellyfin)/u/[a-zA-Z0-9_-]+/?$", "i").match(base)
+    if match.count() = 2 then return match[1]
+    return base
+end function
+
 function validToken(x as dynamic) as boolean
     s = txt(x)
     return len(s) > 0 and len(s) <= 8192 and CreateObject("roRegex", "^[A-Za-z0-9_.~+/=-]+$", "").isMatch(s)

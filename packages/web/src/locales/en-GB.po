@@ -735,6 +735,7 @@ msgstr "Apply to styled subtitles too"
 msgid "Approve"
 msgstr "Approve"
 
+#: src/app/settings/account.tsx
 #: src/app/sign-in/page.tsx
 msgid "Approved. Signing in…"
 msgstr "Approved. Signing in…"
@@ -6086,10 +6087,6 @@ msgstr "The default for every profile. A profile that changes it keeps its own."
 #: src/lib/downloads/index.ts
 msgid "The device could not save the download. Check the storage and permissions."
 msgstr "The device could not save the download. Check the storage and permissions."
-
-#: src/app/settings/account.tsx
-msgid "The device is signed in"
-msgstr "The device is signed in"
 
 #: src/app/sign-in/page.tsx
 msgid "The Discord account limit has been reached. Contact the administrator."

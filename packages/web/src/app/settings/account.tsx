@@ -350,7 +350,7 @@ function QuickConnectDialog({
       .catch(() => false);
     setBusy(false);
     if (!approved) return setError(t`No device is waiting with that code.`);
-    toast.success(t`The device is signed in`);
+    toast.success(t`Approved. Signing in…`);
     onClose();
   };
   return (

@@ -5,8 +5,11 @@ import {
   quickConnectBySecret,
   quickConnectInitiate,
   profileById,
+  DirectMediaSessionRepository,
+  readToken,
   type QuickConnectEntry,
 } from '@aiostreams/core';
+import { viewerDenial } from '../../viewer-policy.js';
 import { jf, jfOptional, lockTag, qs, resolveConfig } from './context.js';
 
 const router: Router = Router({ mergeParams: true });
@@ -49,7 +52,7 @@ const initiate = jfOptional(async (req, res) => {
 router.get('/QuickConnect/Initiate', initiate);
 router.post('/QuickConnect/Initiate', initiate);
 
-/** An approval is valid only for the profile and lock that allowed it. */
+/** An approval must still match its profile, lock and current access policy. */
 export async function resolveQuickConnectApproval(
   entry: QuickConnectEntry,
   mount?: Request['jfMount']
@@ -61,12 +64,19 @@ export async function resolveQuickConnectApproval(
     profile === undefined ||
     pinTag === undefined ||
     (mount && mount.uuid !== uuid) ||
-    (mount?.profile && mount.profile !== profile)
+    (mount?.profile && mount.profile !== profile) ||
+    viewerDenial(uuid, profile)
   )
     return null;
   const userData = await resolveConfig(uuid, encryptedPassword);
   const approved = userData && profileById(userData, profile);
-  if (!userData || !approved || lockTag(approved) !== pinTag) return null;
+  if (
+    !userData ||
+    !approved ||
+    lockTag(approved) !== pinTag ||
+    viewerDenial(uuid, profile)
+  )
+    return null;
   return { uuid, encryptedPassword, userData, profile: approved };
 }
 
@@ -109,6 +119,33 @@ router.post(
         })
       : null;
     res.json(!!entry);
+  })
+);
+
+/*
+ * A receiving client can discard a login response it no longer needs.
+ * Unlike normal logout, this must not clear browser state, unregister a
+ * device or remove a SyncPlay participant: a newer login may already be
+ * using the same account and device.
+ */
+router.post(
+  '/QuickConnect/Abandon',
+  jf(async (_req, res, ctx) => {
+    const claim = readToken(ctx.token);
+    if (
+      ctx.apiKey ||
+      !claim ||
+      claim.a ||
+      claim.u !== ctx.uuid ||
+      (claim.k ?? '') !== ctx.profile.id ||
+      typeof claim.s !== 'string' ||
+      !claim.s
+    ) {
+      res.status(403).json({ Message: 'Personal login session required' });
+      return;
+    }
+    await DirectMediaSessionRepository.revoke(claim.s);
+    res.status(204).end();
   })
 );
 

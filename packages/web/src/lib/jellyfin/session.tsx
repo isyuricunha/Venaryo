@@ -3,6 +3,12 @@ import { t } from '@lingui/core/macro';
 import { toast } from 'sonner';
 import { useQueryClient } from '@tanstack/react-query';
 import { passwordLogin } from './password-login';
+import {
+  finishQuickConnect,
+  quickConnectRequestOptions,
+  quickConnectTarget,
+} from './quick-connect';
+import { currentServer } from './servers';
 import { cancelAppSignIn } from './app-auth';
 import { takeDiscordReturn } from './discord-return';
 import { configSessionToken, hasConfigSessionCookie } from './config-session';
@@ -204,6 +210,13 @@ export function useSessionPhase(
 ) {
   const queryClient = useQueryClient();
   const [phase, setPhase] = React.useState<SessionPhase>({ kind: 'loading' });
+  const quickConnectGeneration = React.useRef(0);
+  React.useLayoutEffect(() => {
+    quickConnectGeneration.current++;
+    return () => {
+      quickConnectGeneration.current++;
+    };
+  }, [base, phase.kind]);
   React.useEffect(() => watchServer(base), [base]);
   React.useEffect(() => {
     if (phase.kind === 'signed-out') stopDeviceNotices();
@@ -481,15 +494,71 @@ export function useSessionPhase(
 
   /** Signs in as the user the approving app chose. */
   const signInWithQuickConnect = React.useCallback(
-    async (secret: string) => {
+    async (secret: string, target: string, signal: AbortSignal) => {
+      if (target !== base && target !== quickConnectTarget(base, true)) return;
       cancelAppSignIn();
-      const auth = await new JellyfinClient(base).post<AuthenticationResult>(
-        '/Users/AuthenticateWithQuickConnect',
-        { Secret: secret }
+      const generation = quickConnectGeneration.current;
+      await finishQuickConnect(
+        target,
+        secret,
+        (address, code) =>
+          new JellyfinClient(address).request<AuthenticationResult>(
+            'POST',
+            '/Users/AuthenticateWithQuickConnect',
+            {
+              body: { Secret: code },
+              // A late completion belongs to the old screen, not global connectivity.
+              connectivity: false,
+              ...quickConnectRequestOptions(base, address),
+            }
+          ),
+        () =>
+          !signal.aborted &&
+          generation === quickConnectGeneration.current &&
+          (!__STANDALONE__ || currentServer() === base),
+        (target, auth) => {
+          if (target !== base) {
+            // The approving user may own a different configuration. Use only the
+            // API that minted the token; never copy it into the source picker.
+            saveCredentials(target, {
+              serverId: auth.ServerId ?? '',
+              token: auth.AccessToken!,
+              userId: auth.User!.Id!,
+              entryBase: base,
+            });
+            queryClient.removeQueries({ queryKey: ['jf'] });
+            openShared(target);
+            return;
+          }
+          adopt(new JellyfinClient(target, auth.AccessToken ?? null), auth);
+        },
+        async (target, auth) => {
+          const token = auth.AccessToken;
+          if (!token || readCredentials(target)?.token === token) return;
+          // Never call endSession here: it clears stored credentials and could
+          // sign out a later successful login. End only the abandoned token.
+          const cleanup = new AbortController();
+          const timeout = setTimeout(() => cleanup.abort(), 5_000);
+          try {
+            // The standard Logout also leaves SyncPlay for the device. Use
+            // self-session revocation; unsupported servers fail harmlessly.
+            await new JellyfinClient(target, token).request(
+              'POST',
+              '/QuickConnect/Abandon',
+              {
+                keepalive: true,
+                connectivity: false,
+                signal: cleanup.signal,
+                redirect: 'error',
+              }
+            );
+          } finally {
+            clearTimeout(timeout);
+          }
+        }
       );
-      adopt(new JellyfinClient(base, auth.AccessToken ?? null), auth);
     },
-    [adopt, base]
+    [adopt, base, openShared, queryClient]
   );
 
   const switchUser = React.useCallback(async () => {

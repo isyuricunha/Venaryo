@@ -739,6 +739,7 @@ msgstr "Aplicar também às legendas estilizadas"
 msgid "Approve"
 msgstr "Autorizar"
 
+#: src/app/settings/account.tsx
 #: src/app/sign-in/page.tsx
 msgid "Approved. Signing in…"
 msgstr "Aprovado. Entrando…"
@@ -6104,10 +6105,6 @@ msgstr "Padrão para todos os perfis. Cada um mantém suas alterações."
 #: src/lib/downloads/index.ts
 msgid "The device could not save the download. Check the storage and permissions."
 msgstr "O dispositivo não conseguiu salvar o download. Verifique o armazenamento e as permissões."
-
-#: src/app/settings/account.tsx
-msgid "The device is signed in"
-msgstr "Dispositivo autorizado"
 
 #: src/app/sign-in/page.tsx
 msgid "The Discord account limit has been reached. Contact the administrator."
