@@ -609,14 +609,40 @@ describe('Discord callback gates (mocked Discord API)', () => {
       approverToken,
     ])
       expect((await me(token)).status).toBe(200);
-    const discarded = await abandon(target, abandoned.AccessToken);
-    expect(discarded.status).toBe(204);
-    expect(discarded.setCookie).toEqual([]);
-    expect((await me(abandoned.AccessToken)).status).toBe(401);
-    expect((await abandon(target, abandoned.AccessToken)).status).toBe(401);
-    expect((await me(fresh.AccessToken)).status).toBe(200);
-    expect((await me(approverToken)).status).toBe(200);
-    expect((await me(sourceKey)).status).toBe(200);
+    // SyncPlay identifies a participant by user and device, not by login token.
+    // The abandoned response must never destroy the newer login's group.
+    const group = await request(target + '/SyncPlay/New', {
+      method: 'POST',
+      headers: headers(fresh.AccessToken),
+      body: JSON.stringify({ GroupName: 'Current receiver fixture' }),
+    });
+    expect(group.status).toBe(200);
+    expect(group.body.Participants).toHaveLength(1);
+    try {
+      const discarded = await abandon(target, abandoned.AccessToken);
+      expect(discarded.status).toBe(204);
+      expect(discarded.setCookie).toEqual([]);
+      expect((await me(abandoned.AccessToken)).status).toBe(401);
+      expect((await abandon(target, abandoned.AccessToken)).status).toBe(401);
+      expect((await me(fresh.AccessToken)).status).toBe(200);
+      expect((await me(approverToken)).status).toBe(200);
+      expect((await me(sourceKey)).status).toBe(200);
+      const stillPresent = await request(
+        target + '/SyncPlay/' + group.body.GroupId,
+        { headers: headers(fresh.AccessToken) }
+      );
+      expect(stillPresent.status).toBe(200);
+      expect(stillPresent.body.Participants).toEqual(group.body.Participants);
+    } finally {
+      expect(
+        (
+          await request(target + '/SyncPlay/Leave', {
+            method: 'POST',
+            headers: headers(fresh.AccessToken),
+          })
+        ).status
+      ).toBe(204);
+    }
   });
 
   it('rechecks a pending Quick Connect approval against the viewer policy without consuming it on denial', async () => {
