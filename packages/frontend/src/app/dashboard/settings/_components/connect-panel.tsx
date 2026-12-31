@@ -57,15 +57,15 @@ function RcloneRecipes({
   davUrl: string;
 }) {
   const remote = [
-    `rclone config create aiostreams webdav \\`,
+    `rclone config create venaryo webdav \\`,
     `  url=${davUrl} \\`,
     `  vendor=other \\`,
-    `  user=YOUR_AIOSTREAMS_USER \\`,
+    `  user=YOUR_VENARYO_USER \\`,
     `  pass="$(rclone obscure YOUR_PASSWORD)"`,
   ].join('\n');
 
   const mount = [
-    `rclone mount aiostreams: ${mountDir} \\`,
+    `rclone mount venaryo: ${mountDir} \\`,
     `  --links \\`,
     `  --read-only \\`,
     `  --dir-cache-time 20s \\`,
@@ -74,7 +74,7 @@ function RcloneRecipes({
   ].join('\n');
 
   const windows = [
-    `rclone mount aiostreams: Z: ^`,
+    `rclone mount venaryo: Z: ^`,
     `  --links ^`,
     `  --read-only ^`,
     `  --network-mode ^`,
@@ -128,8 +128,8 @@ function FuseRecipes({ mountPath }: { mountPath: string }) {
   const parent = mountPath.replace(/\/[^/]*$/, '') || '/';
   const compose = [
     `services:`,
-    `  aiostreams:`,
-    `    image: ghcr.io/viren070/aiostreams:latest`,
+    `  venaryo:`,
+    `    image: ghcr.io/isyuricunha/venaryo:latest`,
     `    cap_add:`,
     `      - SYS_ADMIN`,
     `    devices:`,
@@ -174,7 +174,7 @@ export function ConnectPanel() {
     (typeof window !== 'undefined' ? window.location.origin : '')
   ).replace(/\/$/, '');
   const davUrl = `${base}/webdav`;
-  let host = 'AIOSTREAMS_HOST';
+  let host = 'VENARYO_HOST';
   try {
     host = new URL(base).hostname || host;
   } catch {
