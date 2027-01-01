@@ -22,8 +22,10 @@ services:
       # META_CACHE_TTL: "86400"
       # CATALOG_CACHE_MAX_SIZE: "10000"
       # META_CACHE_MAX_SIZE: "50000"
-      # Optional: pre-warm an existing configuration (set its alias).
+      # Optional: warm eligible catalog configurations across this instance.
       # VENARYO_CACHE_WARM_ENABLED: "true"
+      # VENARYO_CACHE_WARM_SCOPE: "global"
+      # Optional approved additions, or the allowlist when scope is "aliases".
       # VENARYO_CACHE_WARM_ALIASES: "your-config-alias"
     volumes:
       - ./data:/app/data

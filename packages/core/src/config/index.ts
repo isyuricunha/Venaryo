@@ -103,7 +103,11 @@ export const settingsStore = new SettingsStore(
   runtimeSchemas,
   runtimeKeyAliases,
   ({ resources: { warm } }) => {
-    if (!warm.enabled || !warm.aliases.length || warm.profile === 'normal')
+    if (
+      !warm.enabled ||
+      (warm.scope === 'aliases' && !warm.aliases.length) ||
+      warm.profile === 'normal'
+    )
       return {};
     const maximum = warm.profile === 'maximum';
     return {

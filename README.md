@@ -96,7 +96,7 @@ The published image includes FFmpeg and FFprobe. Managed fallback requires an au
 
 Set separate lifetimes for catalog pages and title metadata. Give frequently updated shelves shorter lifetimes. The starter file includes commented examples for authenticated Redis, PostgreSQL and cache sizing. A single instance can use SQLite without Redis.
 
-To refresh a busy catalog before users open it, enable the two warming settings in Compose and replace the sample alias with a saved configuration alias. [Cache warming](docs/cache-warming.md) uses bounded requests for catalog pages and metadata. It never downloads the films. Environment overrides take precedence over dashboard settings.
+To refresh busy catalogs before users open them, enable cache warming and choose the global scope in Compose or in the dashboard. Equivalent catalog configurations share the work, and global warming does not read personal watch history. To keep warming limited to specific configurations, choose alias scope instead. [Cache warming](docs/cache-warming.md) uses bounded requests for catalog pages and title metadata; it never requests streams. Environment overrides take precedence over dashboard settings.
 
 ### Upgrade and roll back
 
