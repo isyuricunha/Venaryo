@@ -8,6 +8,7 @@
 } from '../utils/index.js';
 import { config as appConfig } from '../config/index.js';
 import { constants } from '../utils/index.js';
+import { rewriteRequestUrl } from '../utils/http/url.js';
 import { Wrapper } from './wrapper.js';
 import { CacheWarmSkipped } from './cache-warm.js';
 import { PresetManager } from '../presets/index.js';
@@ -148,18 +149,20 @@ export async function applyPresets(ctx: AIOStreamsContext): Promise<void> {
               serviceWrapped: true,
             }))
           );
-          logger.debug(
-            { preset: Preset.METADATA.NAME, count: p2pAddons.length },
-            'service wrap: generated p2p-mode addons'
-          );
+          if (!ctx.options?.cacheWarm?.global)
+            logger.debug(
+              { preset: Preset.METADATA.NAME, count: p2pAddons.length },
+              'service wrap: generated p2p-mode addons'
+            );
         } catch (error) {
-          logger.warn(
-            {
-              preset: Preset.METADATA.NAME,
-              err: error instanceof Error ? error.message : String(error),
-            },
-            'service wrap: failed to generate p2p addons'
-          );
+          if (!ctx.options?.cacheWarm?.global)
+            logger.warn(
+              {
+                preset: Preset.METADATA.NAME,
+                err: error instanceof Error ? error.message : String(error),
+              },
+              'service wrap: failed to generate p2p addons'
+            );
         }
       }
     } catch (error) {
@@ -168,10 +171,11 @@ export async function applyPresets(ctx: AIOStreamsContext): Promise<void> {
           addon: preset,
           error: error instanceof Error ? error.message : String(error),
         });
-        logger.error(
-          { err: error instanceof Error ? error.message : String(error) },
-          'failed to apply preset, skipping'
-        );
+        if (!ctx.options?.cacheWarm?.global)
+          logger.error(
+            { err: error instanceof Error ? error.message : String(error) },
+            'failed to apply preset, skipping'
+          );
       } else {
         throw error;
       }
@@ -236,8 +240,35 @@ export function validateAddon(ctx: AIOStreamsContext, addon: Addon): void {
   }
 }
 
+/** Global warming is not a user request. Avoid delegated in-instance calls
+ * (which can have their own and hence unbounded fan-out), and libraries even
+ * when registered as a custom preset. The normal reader remains unchanged. */
+function backgroundAddonAllowed(addon: Addon): boolean {
+  if (addon.library) return false;
+  try {
+    const url = new URL(addon.manifestUrl);
+    const origins = [
+      appConfig.bootstrap.baseUrl,
+      appConfig.bootstrap.internalUrl,
+    ];
+    const destination = rewriteRequestUrl(new URL(url));
+    return (
+      (url.protocol === 'https:' || url.protocol === 'http:') &&
+      !origins.some((origin) => {
+        if (!origin) return false;
+        const local = new URL(origin).origin;
+        return local === url.origin || local === destination.origin;
+      })
+    );
+  } catch {
+    return false;
+  }
+}
+
 export async function fetchManifests(ctx: AIOStreamsContext): Promise<void> {
   const fetchOne = async (addon: Addon): Promise<[string, Manifest | null]> => {
+    if (ctx.options?.cacheWarm?.global && !backgroundAddonAllowed(addon))
+      return [addon.instanceId!, null];
     let manifestRequested = false;
     try {
       validateAddon(ctx, addon);
@@ -265,10 +296,11 @@ export async function fetchManifests(ctx: AIOStreamsContext): Promise<void> {
                 .error_kind,
             }),
         });
-        logger.error(
-          { err: error.message },
-          'failed to fetch manifest, skipping'
-        );
+        if (!ctx.options?.cacheWarm?.global)
+          logger.error(
+            { err: error.message },
+            'failed to fetch manifest, skipping'
+          );
         return [addon.instanceId!, null];
       }
       throw error;
