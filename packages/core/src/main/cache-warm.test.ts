@@ -70,6 +70,11 @@ test('native cache warming shares foreground entries, refreshes by TTL, retains 
       res.on('close', () => clearTimeout(timer));
       return;
     }
+    if (path === '/redirect/manifest.json') {
+      res.writeHead(302, { Location: '/manifest.json' });
+      res.end('{}');
+      return;
+    }
     if (path === '/manifest.json') {
       res.end(
         JSON.stringify({
@@ -218,6 +223,41 @@ test('native cache warming shares foreground entries, refreshes by TTL, retains 
     CacheWarmSkipped
   );
   assert.equal(limited.stats.requested, 1);
+  const redirecting = new Wrapper({
+    ...addon,
+    manifestUrl: base + '/redirect/manifest.json',
+  });
+  const redirectedAt = requests.length;
+  for (const lane of ['public', 'approved'] as const) {
+    const global = new CacheWarmRun(
+      3,
+      5000,
+      10,
+      1500,
+      new CacheWarmBackoff(),
+      undefined,
+      undefined,
+      lane
+    );
+    await assert.rejects(
+      redirecting.getManifest({ warm: global }),
+      /cache warm manifest failed/
+    );
+    assert.equal(global.stats.requested, 1);
+  }
+  assert.deepEqual(requests.slice(redirectedAt), [
+    '/redirect/manifest.json',
+    '/redirect/manifest.json',
+  ]);
+  // Legacy reads retain supported redirect behavior.
+  assert.equal(
+    (await redirecting.getManifest({ warm: run() })).id,
+    'fixture.warm'
+  );
+  assert.deepEqual(requests.slice(redirectedAt + 2), [
+    '/redirect/manifest.json',
+    '/manifest.json',
+  ]);
   mode = 'slow';
   const controller = new AbortController();
   const slow = run(undefined, 1000, 20, undefined, controller.signal);

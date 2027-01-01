@@ -445,6 +445,98 @@ export class UserRepository {
     }
   }
 
+  /** Keyset page for the server's metadata-only scheduler; never return credentials. */
+  static async listCacheWarmConfigIds(after: string, limit: number) {
+    const rows = await getDb().query<{ uuid: string }>(
+      sql`SELECT uuid FROM users WHERE legacy_disabled = 0 AND uuid > ${after}
+          ORDER BY uuid LIMIT ${limit}`
+    );
+    return rows.map(({ uuid }) => uuid);
+  }
+
+  /**
+   * Load a saved config without touching last-seen timestamps or logging its
+   * identity. The server scheduler never creates or resets credentials. A
+   * legacy row may still have a valid install credential in a saved profile.
+   * Do not use the interactive getter's fallback to the unmerged child: a
+   * missing, disabled or unreadable inherited parent is not a warm target.
+   */
+  static async getCacheWarmConfig(uuid: string, approvedCredential?: string) {
+    if (!isConfigUuid(uuid)) return null;
+    const row = await getDb().maybeOne<
+      AuthorizationRow & { encrypted_password: string | null }
+    >(
+      sql`SELECT config, config_revision, config_salt, password_hash,
+          media_pin_revisions, encrypted_password
+          FROM users WHERE uuid = ${uuid} AND legacy_disabled = 0`
+    );
+    if (!row?.config) return null;
+    const encryptedPassword =
+      approvedCredential ||
+      row.encrypted_password ||
+      (await ConfigProfileRepository.secretForUuid(uuid))?.encryptedPassword;
+    if (!encryptedPassword) return null;
+    const password = decryptString(encryptedPassword);
+    if (!password.success || !password.data) return null;
+
+    try {
+      const key = await this.resolveConfigKey(uuid, password.data, row);
+      let data = this.prepareLoadedConfig(
+        this.decryptConfigWithKey(row.config, key),
+        uuid
+      );
+      const parentUuid = data.parentConfig?.uuid;
+      let parentRevision: string | undefined;
+      if (parentUuid) {
+        if (parentUuid === uuid || !isConfigUuid(parentUuid)) return null;
+        const revision = await this.getConfigRevision(parentUuid);
+        if (revision === null) return null;
+        parentRevision = revision;
+        const parentPassword =
+          data.parentConfig?.password ??
+          (await this.resolveParentPassword(parentUuid));
+        if (!parentPassword) return null;
+        const parent = await this.loadRawUser(
+          parentUuid,
+          parentPassword,
+          false
+        );
+        const trusted = parent.trusted || data.trusted;
+        data = mergeConfigs(parent, data);
+        data.trusted = trusted;
+      }
+      return {
+        data: { ...data, encryptedPassword },
+        revision: row.config_revision,
+        parentUuid,
+        parentRevision,
+      };
+    } catch {
+      // A stale credential, bad legacy row or parent race is ineligible.
+      return null;
+    }
+  }
+
+  /** A revision witness for both rows, including legacy embedded parents. */
+  static async isCacheWarmConfigCurrent(
+    uuid: string,
+    revision: string,
+    parentUuid?: string,
+    parentRevision?: string
+  ): Promise<boolean> {
+    if (!parentUuid) return (await this.getConfigRevision(uuid)) === revision;
+    const row = await getDb().maybeOne<{
+      revision: string;
+      parentRevision: string;
+    }>(
+      sql`SELECT child.config_revision AS revision,
+          parent.config_revision AS "parentRevision" FROM users AS child
+          JOIN users AS parent ON parent.uuid = ${parentUuid} AND parent.legacy_disabled = 0
+          WHERE child.uuid = ${uuid} AND child.legacy_disabled = 0`
+    );
+    return row?.revision === revision && row.parentRevision === parentRevision;
+  }
+
   /** A committed revision for caches. An empty value denotes a pre-migration row. */
   static async getConfigRevision(uuid: string): Promise<string | null> {
     const row = await getDb().maybeOne<{ config_revision: string }>(

@@ -75,6 +75,14 @@ async function failureOf(
     : plain;
 }
 
+async function warmFailureOf(
+  res: Awaited<ReturnType<typeof makeRequest>>
+): Promise<string> {
+  // Do not consume or log a provider's response body during a global pass.
+  await res.body?.cancel().catch(() => undefined);
+  return `cache warm request failed: ${res.status}`;
+}
+
 // `Cache.getInstance` accepts a lazy `maxSize` resolver so the per-resource
 // runtime-config override is honoured without reading it at module-load
 // (runtime config is not available before `initialiseConfig()` resolves).
@@ -231,25 +239,36 @@ export class Wrapper {
       signal: AbortSignal,
       fetchTimeout: number
     ): Promise<Manifest> => {
-      logger.debug(
-        { addon: this.addon.name, url: makeUrlLogSafe(this.manifestUrl) },
-        'fetching manifest'
-      );
+      if (!options?.warm?.global)
+        logger.debug(
+          { addon: this.addon.name, url: makeUrlLogSafe(this.manifestUrl) },
+          'fetching manifest'
+        );
       try {
         const res = await makeRequest(this.manifestUrl, {
           timeout: fetchTimeout,
           signal: AbortSignal.any([signal, AbortSignal.timeout(fetchTimeout)]),
           headers: this.addon.headers,
           forwardIp: this.addon.ip,
+          ...(options?.warm?.global ? { redirect: 'manual' } : {}),
         });
         if (!res.ok) {
-          throw Object.assign(new Error(await failureOf(res)), {
-            status: res.status,
-          });
+          throw Object.assign(
+            new Error(
+              await (options?.warm?.global
+                ? warmFailureOf(res)
+                : failureOf(res))
+            ),
+            {
+              status: res.status,
+            }
+          );
         }
         const data = await res.json();
         const manifest = ManifestSchema.safeParse(data);
         if (!manifest.success) {
+          if (options?.warm?.global)
+            throw new Error('cache warm manifest response could not be parsed');
           logger.error(
             {
               addon: this.getAddonName(this.addon),
@@ -265,6 +284,8 @@ export class Wrapper {
         manifestFailureCache.delete(cacheKey).catch(() => undefined);
         return manifest.data;
       } catch (error: any) {
+        if (options?.warm?.global)
+          throw new Error('cache warm manifest failed');
         if (!(error instanceof PossibleRecursiveRequestError)) {
           logger.error(
             { addon: this.getAddonName(this.addon), err: error.message },
@@ -533,6 +554,8 @@ export class Wrapper {
     const validator = (data: any): Meta => {
       const parsed = MetaSchema.safeParse(data.meta);
       if (!parsed.success) {
+        if (warm?.global)
+          throw new Error('cache warm meta could not be parsed');
         logger.error(
           {
             addon: this.getAddonName(this.addon),
@@ -961,11 +984,17 @@ export class Wrapper {
             signal,
             headers: this.addon.headers,
             forwardIp: this.addon.ip,
+            ...(warm.global ? { redirect: 'manual' } : {}),
           });
           if (!res.ok)
-            throw Object.assign(new Error(await failureOf(res)), {
-              status: res.status,
-            });
+            throw Object.assign(
+              new Error(
+                await (warm.global ? warmFailureOf(res) : failureOf(res))
+              ),
+              {
+                status: res.status,
+              }
+            );
           return validator(await res.json());
         },
       });

@@ -50,13 +50,18 @@ export class CacheWarmRun {
     readonly requestTimeoutMs: number,
     readonly backoff: CacheWarmBackoff,
     signal?: AbortSignal,
-    readonly authorize?: () => Promise<boolean>
+    readonly authorize?: () => Promise<boolean>,
+    readonly lane: 'aliases' | 'approved' | 'public' = 'aliases'
   ) {
     this.deadline = Date.now() + budgetMs;
     const deadlineSignal = AbortSignal.timeout(budgetMs);
     this.signal = signal
       ? AbortSignal.any([signal, deadlineSignal])
       : deadlineSignal;
+  }
+
+  get global(): boolean {
+    return this.lane !== 'aliases';
   }
 
   get done(): boolean {
