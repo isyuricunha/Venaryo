@@ -76,7 +76,13 @@ export type SessionPhase =
       users: PickableUser[];
       choose(userId: string, secret?: string): Promise<void>;
     }
-  | { kind: 'ready'; client: JellyfinClient; user: UserDto };
+  | {
+      kind: 'ready';
+      client: JellyfinClient;
+      user: UserDto;
+      /** A cached sign-in is displayed while the server validates its token. */
+      restoring?: true;
+    };
 
 const lastUserKey = (base: string) => `aiostreams-web-last-user:${base}`;
 /**
@@ -367,7 +373,7 @@ export function useSessionPhase(
         const saved = savedUser(base, stored!.userId);
         storage.remove(pickedKey(base));
         if (saved && !cancelled)
-          setPhase({ kind: 'ready', client, user: saved });
+          setPhase({ kind: 'ready', client, user: saved, restoring: true });
         const [me] = await Promise.all([
           client.get<UserDto>('/Users/Me').then(
             (user) => ({ user }),
@@ -380,6 +386,7 @@ export function useSessionPhase(
             setPhase((current) =>
               current.kind === 'ready' &&
               current.client === client &&
+              !current.restoring &&
               JSON.stringify(current.user) === JSON.stringify(me.user)
                 ? current
                 : { kind: 'ready', client, user: me.user }

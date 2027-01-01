@@ -1348,6 +1348,10 @@ msgstr "Contém spoilers"
 msgid "Continue"
 msgstr "Continuar"
 
+#: src/app.tsx
+msgid "Continue to {targetOrigin} to open this title?"
+msgstr "Continuar para {targetOrigin} e abrir este título?"
+
 #: src/app/home/page.tsx
 #: src/app/settings/browsing.tsx
 #: src/features/player/next-episode.tsx
@@ -3804,6 +3808,10 @@ msgstr "Opacidade: {backgroundOpacity}%"
 #: src/components/media/random-pick.tsx
 msgid "Open"
 msgstr "Abrir"
+
+#: src/app.tsx
+msgid "Open a shared title"
+msgstr "Abrir título compartilhado"
 
 #: src/app/discover/following.tsx
 msgid "Open a title and choose Follow series in More."

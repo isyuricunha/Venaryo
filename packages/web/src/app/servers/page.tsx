@@ -29,6 +29,7 @@ import { UserAvatar } from '@/components/user-avatar';
 import { JellyfinClient } from '@/lib/jellyfin/client';
 import { currentHost } from '@/lib/hosts';
 import { useVenaryoTitle } from '@/lib/i18n';
+import type { SharedAppTitle } from '@/lib/public-title';
 import { readCredentials } from '@/lib/jellyfin/credentials';
 import { endSession } from '@/lib/jellyfin/session';
 import {
@@ -56,10 +57,14 @@ import {
 
 function AddServer({
   initial,
+  sharedTitle,
+  onEditAddress,
   onAdded,
   onBack,
 }: {
   initial?: string | null;
+  sharedTitle?: SharedAppTitle | null;
+  onEditAddress?: () => void;
   onAdded(server: SavedServer): void;
   onBack?: () => void;
 }) {
@@ -73,7 +78,12 @@ function AddServer({
     setBusy(true);
     setError(null);
     try {
-      onAdded(await findServer(address));
+      onAdded(
+        await findServer(
+          address,
+          address === initial ? (sharedTitle ?? undefined) : undefined
+        )
+      );
     } catch (err) {
       setError((err as Error).message);
       shake();
@@ -103,7 +113,10 @@ function AddServer({
         label={t`Server address`}
         placeholder="https://aiostreams.example.com"
         value={address}
-        onValueChange={setAddress}
+        onValueChange={(value) => {
+          if (value !== initial) onEditAddress?.();
+          setAddress(value);
+        }}
         autoComplete="url"
         spellCheck={false}
         autoFocus
@@ -394,10 +407,14 @@ function ServerList({
 export function ServersPage({
   onChoose,
   address,
+  sharedTitle,
+  onCancelAddress,
 }: {
   onChoose(server: SavedServer): void;
   /** Filled into the add form, as from a link. */
   address?: string | null;
+  sharedTitle?: SharedAppTitle | null;
+  onCancelAddress?: () => void;
 }) {
   const queryClient = useQueryClient();
   const [servers, setServers] = React.useState(savedServers);
@@ -445,8 +462,17 @@ export function ServersPage({
             {adding ? (
               <AddServer
                 initial={address}
+                sharedTitle={sharedTitle}
+                onEditAddress={onCancelAddress}
                 onAdded={onChoose}
-                onBack={servers.length ? () => setAdding(false) : undefined}
+                onBack={
+                  servers.length
+                    ? () => {
+                        onCancelAddress?.();
+                        setAdding(false);
+                      }
+                    : undefined
+                }
               />
             ) : (
               <ServerList

@@ -1,5 +1,6 @@
 import { t } from '@lingui/core/macro';
 import { storage } from '@/lib/storage';
+import { sharedAppTitleMatches, type SharedAppTitle } from '@/lib/public-title';
 import { JellyfinClient } from './client';
 import { clearCredentials, readCredentials } from './credentials';
 import type { UserDto } from './types';
@@ -106,13 +107,18 @@ interface PublicInfo {
 /** Null when nothing answers in time, or the answer is not JSON. */
 async function quickGet<T>(
   url: string,
-  headers?: Record<string, string>
+  headers?: Record<string, string>,
+  redirect?: RequestRedirect
 ): Promise<{ status: number; body: T | null; url: string } | null> {
   // Older engines lack AbortSignal.timeout.
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 10_000);
   try {
-    const res = await fetch(url, { headers, signal: controller.signal });
+    const res = await fetch(url, {
+      headers,
+      signal: controller.signal,
+      redirect,
+    });
     return {
       status: res.status,
       body: res.ok ? ((await res.json()) as T) : null,
@@ -141,9 +147,14 @@ const INFO_PATH = '/System/Info/Public';
  * header when it follows a redirect to another origin, such as http to https.
  */
 async function publicInfo(
-  base: string
+  base: string,
+  redirect?: RequestRedirect
 ): Promise<{ info: PublicInfo; base: string } | null> {
-  const res = await quickGet<PublicInfo>(`${base}${INFO_PATH}`);
+  const res = await quickGet<PublicInfo>(
+    `${base}${INFO_PATH}`,
+    undefined,
+    redirect
+  );
   if (!res?.body) return null;
   const answered = res.url.endsWith(INFO_PATH)
     ? res.url.slice(0, -INFO_PATH.length)
@@ -195,7 +206,10 @@ export async function checkServer(base: string): Promise<ServerCheck> {
  * an AIOStreams addon's manifest URL. A bare host may be AIOStreams, whose API
  * lives under `/jellyfin`.
  */
-export async function findServer(input: string): Promise<SavedServer> {
+export async function findServer(
+  input: string,
+  sharedTitle?: SharedAppTitle
+): Promise<SavedServer> {
   const raw = input.trim().replace(/^stremio:\/\//i, 'https://');
   let url: URL;
   try {
@@ -214,8 +228,15 @@ export async function findServer(input: string): Promise<SavedServer> {
       '/jellyfin$1'
     );
   for (const candidate of path ? [path] : ['/jellyfin', '']) {
-    const found = await publicInfo(url.origin + candidate);
-    if (found?.info.Id) {
+    const base = url.origin + candidate;
+    if (sharedTitle && !sharedAppTitleMatches(sharedTitle, base)) continue;
+    // The person approved this exact origin. A server redirect must not bind
+    // a shared-title connection to a different origin without their approval.
+    const found = await publicInfo(base, sharedTitle ? 'error' : undefined);
+    if (
+      found?.info.Id &&
+      (!sharedTitle || sharedAppTitleMatches(sharedTitle, found.base))
+    ) {
       const { info, base } = found;
       return { base, ...labelOf(info, base), lastUsed: Date.now() };
     }

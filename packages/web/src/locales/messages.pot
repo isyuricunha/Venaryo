@@ -1343,6 +1343,10 @@ msgstr ""
 msgid "Continue"
 msgstr ""
 
+#: src/app.tsx
+msgid "Continue to {targetOrigin} to open this title?"
+msgstr ""
+
 #: src/app/home/page.tsx
 #: src/app/settings/browsing.tsx
 #: src/features/player/next-episode.tsx
@@ -3798,6 +3802,10 @@ msgstr ""
 #: src/components/media/item-menu.tsx
 #: src/components/media/random-pick.tsx
 msgid "Open"
+msgstr ""
+
+#: src/app.tsx
+msgid "Open a shared title"
 msgstr ""
 
 #: src/app/discover/following.tsx
