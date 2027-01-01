@@ -16,7 +16,17 @@ import {
   type Catalog,
 } from '@aiostreams/core';
 import { warmCatalogs, warmTitle } from './cache-warm-plan.js';
-import { publicWarmPreview, publicWarmSource } from './global-warm-scope.js';
+import {
+  globalWarmConfigScope,
+  publicWarmPreview,
+  publicWarmSource,
+} from './global-warm-scope.js';
+import {
+  approvedNoticeCatalog,
+  approvedNoticePreview,
+  currentApprovedNoticeScope,
+} from './approved-notice-scope.js';
+export { approvedNoticeScope } from './approved-notice-scope.js';
 
 export {
   globalWarmConfigScope,
@@ -43,11 +53,24 @@ interface Entry {
   scope: string;
   alias?: string;
   source?: string;
+  noticeOnly?: true;
   expires: number;
   bytes: number;
   text: string;
   searchLabels: CatalogSearchLabels;
   title: MetaPreview;
+}
+
+function noticeWords(term: string) {
+  return term.trim().length < 2 || term.length > 128
+    ? []
+    : normalize(term).split(' ').filter(Boolean).slice(0, 12);
+}
+
+function noticeTextMatches(entry: Entry, words: string[]) {
+  return words.every(
+    (word) => entry.text.startsWith(word) || entry.text.includes(' ' + word)
+  );
 }
 
 /** Only small display fields from opted-in shelves. No user searches, streams,
@@ -86,7 +109,7 @@ export class SearchIndex {
     max: number,
     expires: number
   ) {
-    if (!max) return;
+    if (!max || globalWarmConfigScope(engine.getUserData()) !== scope) return;
     const source = publicWarmSource(engine, catalog);
     if (!source) return;
     this.addEntries(
@@ -101,14 +124,39 @@ export class SearchIndex {
     );
   }
 
+  addApprovedNotice(
+    alias: string,
+    scope: string,
+    engine: AIOStreams,
+    catalog: Catalog,
+    items: readonly MetaPreview[],
+    max: number,
+    expires: number
+  ) {
+    if (
+      !max ||
+      config.resources.warm.scope !== 'global' ||
+      !config.resources.warm.aliases.includes(alias) ||
+      !approvedNoticeCatalog(engine, catalog)
+    )
+      return;
+    this.addEntries(
+      { alias, scope, noticeOnly: true },
+      items.slice(0, 500).flatMap((item) => approvedNoticePreview(item) ?? []),
+      max,
+      expires
+    );
+  }
+
   private addEntries(
-    owner: Pick<Entry, 'alias' | 'scope' | 'source'>,
+    owner: Pick<Entry, 'alias' | 'scope' | 'source' | 'noticeOnly'>,
     items: readonly MetaPreview[],
     max: number,
     expires: number
   ) {
     this.trim(max);
-    if (!max) return;
+    if (!max || !Number.isFinite(expires) || expires <= Date.now()) return;
+    expires = Math.min(expires, Date.now() + 60 * 60_000);
     for (const item of items.slice(0, 500)) {
       if (
         !warmTitle(item) ||
@@ -150,6 +198,7 @@ export class SearchIndex {
         owner.scope,
         owner.alias ?? '',
         owner.source ?? '',
+        owner.noticeOnly === true,
         title.type,
         title.id,
       ]);
@@ -183,19 +232,71 @@ export class SearchIndex {
   /** The admin picker uses only opted-in shelf metadata. It never fetches a
    * provider, enumerates accounts or exposes their credentials/watch data. */
   noticeTargets(term: string, aliases: readonly string[], now = Date.now()) {
-    const words = normalize(term).split(' ').filter(Boolean).slice(0, 12);
-    if (!words.length || term.trim().length < 2 || term.length > 128) return [];
+    const allowed = new Set(aliases);
+    return this.pickNotices(
+      term,
+      (entry) => !entry.noticeOnly && !!entry.alias && allowed.has(entry.alias),
+      now
+    );
+  }
+
+  async approvedNoticeTargets(term: string, aliases: readonly string[]) {
+    const words = noticeWords(term);
+    if (!words.length) return [];
+    const allowed = new Set(aliases);
+    const candidates = new Set<string>();
+    for (const entry of this.entries.values()) {
+      if (
+        entry.noticeOnly &&
+        entry.alias &&
+        allowed.has(entry.alias) &&
+        entry.expires > Date.now() &&
+        noticeTextMatches(entry, words)
+      )
+        candidates.add(entry.alias);
+      // Keep local DB work bounded even for a deliberately huge alias list.
+      if (candidates.size >= 25) break;
+    }
+    const bindings = new Map<string, string>();
+    for (const alias of candidates) {
+      const scope = await currentApprovedNoticeScope(alias).catch(
+        () => undefined
+      );
+      if (scope) bindings.set(alias, scope);
+    }
+    if (
+      !config.resources.warm.enabled ||
+      config.resources.warm.scope !== 'global' ||
+      config.resources.warm.profile === 'normal' ||
+      !config.resources.warm.indexMiB
+    )
+      return [];
+    const selected = new Set(config.resources.warm.aliases);
+    return this.pickNotices(
+      term,
+      (entry) =>
+        entry.noticeOnly === true &&
+        !!entry.alias &&
+        selected.has(entry.alias) &&
+        bindings.get(entry.alias) === entry.scope,
+      Date.now()
+    );
+  }
+
+  private pickNotices(
+    term: string,
+    allowed: (entry: Entry) => boolean,
+    now: number
+  ) {
+    const words = noticeWords(term);
+    if (!words.length) return [];
     const matches: (NoticeTarget & { year?: number })[] = [];
     const seen = new Set<string>();
     for (const entry of this.entries.values()) {
       if (
         entry.expires <= now ||
-        !entry.alias ||
-        !aliases.includes(entry.alias) ||
-        !words.every(
-          (word) =>
-            entry.text.startsWith(word) || entry.text.includes(' ' + word)
-        )
+        !allowed(entry) ||
+        !noticeTextMatches(entry, words)
       )
         continue;
       const meta = entry.title;
@@ -239,7 +340,7 @@ export class SearchIndex {
     return this.findEntries(
       scope,
       term,
-      (entry) => !!entry.alias && allowed.has(entry.alias),
+      (entry) => !entry.noticeOnly && !!entry.alias && allowed.has(entry.alias),
       max,
       now,
       isCurrent
@@ -254,7 +355,16 @@ export class SearchIndex {
     now = Date.now(),
     isCurrent = () => true
   ) {
-    if (!this.entries.size || !isCurrent()) return Promise.resolve([]);
+    if (
+      !this.entries.size ||
+      !isCurrent() ||
+      globalWarmConfigScope(engine.getUserData()) !== scope
+    )
+      return Promise.resolve([]);
+    const http = config.http;
+    const presets = config.presets;
+    const current = () =>
+      isCurrent() && config.http === http && config.presets === presets;
     const catalogs = warmCatalogs(
       exposedCatalogs(engine),
       engine.getUserData(),
@@ -269,10 +379,11 @@ export class SearchIndex {
     return this.findEntries(
       scope,
       term,
-      (entry) => !!entry.source && sources.has(entry.source),
+      (entry) =>
+        !entry.noticeOnly && !!entry.source && sources.has(entry.source),
       max,
       now,
-      isCurrent
+      current
     );
   }
 
