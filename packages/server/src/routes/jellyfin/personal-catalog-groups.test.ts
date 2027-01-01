@@ -20,7 +20,13 @@ vi.mock('./items.js', () => ({
     videoId: d.v,
   }),
 }));
-vi.mock('@aiostreams/core', () => ({
+vi.mock('@aiostreams/core', async () => ({
+  newestWatchRow: (
+    await import(
+      new URL('../../../../core/dist/watch-state/types.js', import.meta.url)
+        .pathname
+    )
+  ).newestWatchRow,
   itemKeyFor: (r: ContentRef) => 'e|' + r.videoId,
   watchRowsFor: mock.lookup,
   encodeItemId: vi.fn(),

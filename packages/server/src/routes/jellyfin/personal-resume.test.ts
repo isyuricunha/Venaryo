@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { Response } from 'express';
 import {
   closeDb,
   getWatchStateProvider,
@@ -78,7 +79,7 @@ vi.mock('./items.js', () => ({
       : { kind: 'movie', type: d.t, baseId: d.i },
 }));
 
-import { personalResumeRows } from './personal-resume.js';
+import { personalResumeRows, readResumePage } from './personal-resume.js';
 
 const owner = { uuid: 'test-account', profile: 'self' };
 const other = { uuid: 'test-account', profile: 'other' };
@@ -204,4 +205,115 @@ it('paginates equal timestamps by concrete key and applies media kind before LIM
   expect(page.map((r) => r.baseId)).toEqual(['fixture-c', 'fixture-b']);
   const next = await WatchStateRepository.listResume(scope, 2, kinds, page[1]);
   expect(next.map((r) => r.baseId)).toEqual(['fixture-a']);
+});
+
+it('keeps the exact import when its incomplete descriptor is not proof of a sibling episode', async () => {
+  const watch = { ...owner, profile: 'old-import' };
+  await WatchStateRepository.upsert(
+    watch,
+    {
+      itemKey: 'e|raw-history-only',
+      kind: 'episode',
+      mediaType: 'series',
+      baseId: 'legacy-title',
+      season: null,
+      episode: null,
+      videoId: null,
+    },
+    { positionMs: 9012, lastPlayedAt: 123, origin: 'import' }
+  );
+  const rows = await personalResumeRows(ctx(watch), 1, ['episode']);
+  expect(rows).toMatchObject([
+    { itemKey: 'e|raw-history-only', positionMs: 9012, origin: 'import' },
+  ]);
+});
+
+it('responds with retryable 503, not partial success, and stops starting page reads when time expires', async () => {
+  const provider = getWatchStateProvider();
+  const pending = Promise.withResolvers<WatchStateRow[]>();
+  const read = vi
+    .spyOn(provider, 'listResume')
+    .mockReturnValueOnce(pending.promise);
+  const closed = new AbortController();
+  const deadline = new AbortController();
+  const res = {
+    set: vi.fn().mockReturnThis(),
+    status: vi.fn().mockReturnThis(),
+    json: vi.fn(),
+    headersSent: false,
+  };
+  try {
+    const result = readResumePage(
+      ctx(owner),
+      50,
+      ['episode'],
+      res as unknown as Response,
+      closed.signal,
+      deadline.signal
+    );
+    expect(read).toHaveBeenCalledTimes(1);
+    deadline.abort();
+    expect(await result).toBeNull();
+    expect(res.status).toHaveBeenCalledWith(503);
+    expect(res.set).toHaveBeenCalledWith('Retry-After', '5');
+    expect(res.set).toHaveBeenCalledWith('Cache-Control', 'no-store');
+    expect(res.json).toHaveBeenCalledWith({
+      Message: expect.stringContaining('temporarily'),
+    });
+    pending.resolve([{} as WatchStateRow]);
+    await Promise.resolve();
+    expect(read).toHaveBeenCalledTimes(1);
+    res.status.mockClear();
+    closed.abort();
+    expect(
+      await readResumePage(
+        ctx(owner),
+        50,
+        ['episode'],
+        res as unknown as Response,
+        closed.signal
+      )
+    ).toBeNull();
+    expect(res.status).not.toHaveBeenCalled();
+    expect(read).toHaveBeenCalledTimes(1);
+    read.mockRejectedValueOnce(new Error('database unavailable'));
+    await expect(
+      readResumePage(
+        ctx(owner),
+        4,
+        ['episode'],
+        res as unknown as Response,
+        new AbortController().signal
+      )
+    ).rejects.toThrow('database unavailable');
+    expect(res.status).not.toHaveBeenCalled();
+  } finally {
+    pending.resolve([]);
+    read.mockRestore();
+  }
+});
+
+it('does not lose a resumable title when stored crosswalk and catalog aliases share a timestamp', async () => {
+  const watch = { ...owner, profile: 'import-tie' };
+  for (const [i, origin] of ['import', 'local'].entries()) {
+    const r = ref(editions[i]);
+    await WatchStateRepository.upsert(
+      watch,
+      {
+        ...r,
+        itemKey: itemKeyFor(r),
+        mediaType: r.type,
+        matchKey: 'e|common-address',
+      },
+      {
+        positionMs: i ? 22_000 : 10_000,
+        lastPlayedAt: 99,
+        origin: origin as 'local' | 'import',
+      }
+    );
+  }
+  const rows = await personalResumeRows(ctx(watch), 2, ['episode']);
+  expect(rows.map((row) => [row.itemKey, row.positionMs, row.origin])).toEqual([
+    [itemKeyFor(ref(editions[1])), 22_000, 'local'],
+  ]);
 });

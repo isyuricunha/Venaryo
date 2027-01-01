@@ -882,12 +882,14 @@ async function watchingPosition(
   ctx: JellyfinRequestContext,
   d: { t: string; i: string },
   last?: WatchStateRow,
-  includeZero = false
+  includeZero = false,
+  useProjectedAnchor = false
 ): Promise<{
   eps: EpisodeSlot[];
   from: number;
   build: (slot: EpisodeSlot) => JellyfinItem;
   resume?: JellyfinItem;
+  projectedAnchorAt?: number;
 } | null> {
   const meta = await getMeta(ctx, d.t, d.i);
   if (!meta) return null;
@@ -920,6 +922,30 @@ async function watchingPosition(
       slot.row
     );
   let from = eps.findLastIndex(slotPlayed);
+  // An explicit SeriesId only has a direct SQL anchor under its requested
+  // edition. The projected slots already contain this viewer's newest state
+  // across proven routes. Never infer an episode match from its number.
+  if (useProjectedAnchor && metaIsProjected(meta)) {
+    let anchor = -1;
+    let at = last?.sortAt ?? -Infinity;
+    for (const [index, slot] of eps.entries()) {
+      if (!slot.row || !(slotPlayed(slot) || slotResumable(slot))) continue;
+      if (slot.row.sortAt >= at) {
+        at = slot.row.sortAt;
+        anchor = index;
+      }
+    }
+    if (anchor >= 0)
+      return {
+        eps,
+        from,
+        build,
+        projectedAnchorAt: at,
+        ...(anchor > from && slotResumable(eps[anchor])
+          ? { resume: build(eps[anchor]) }
+          : {}),
+      };
+  }
   if (!last) return { eps, from, build };
   const anchorDescriptor = metaIsProjected(meta)
     ? descriptorForWatchRow(last)
@@ -961,13 +987,35 @@ async function watchingPosition(
   return { eps, from, build };
 }
 
+/** When the show was last watched, which Next Up orders by, beside the episode's own UserData. */
+export function withShowWatchedAt(
+  item: JellyfinItem,
+  at?: number
+): JellyfinItem {
+  if (!at) return item;
+  const extension = item.aiostreams as Record<string, unknown> | undefined;
+  return {
+    ...item,
+    aiostreams: {
+      ...extension,
+      showWatchedAt: new Date(at).toISOString(),
+    },
+  };
+}
+
 export async function nextUpForSeries(
   ctx: JellyfinRequestContext,
   d: { t: string; i: string },
   last?: WatchStateRow,
-  opts: { includeResumable?: boolean } = {}
+  opts: { includeResumable?: boolean; useProjectedAnchor?: boolean } = {}
 ): Promise<JellyfinItem | null> {
-  const at = await watchingPosition(ctx, d, last);
+  const at = await watchingPosition(
+    ctx,
+    d,
+    last,
+    false,
+    opts.useProjectedAnchor
+  );
   if (!at) return null;
   const pick = at.resume
     ? undefined
@@ -976,7 +1024,9 @@ export async function nextUpForSeries(
         .find((e) => !isUnairedVideo(e.video) && !slotPlayed(e));
   const next = at.resume ?? (pick ? at.build(pick) : null);
   if (next && opts.includeResumable === false && isResumable(next)) return null;
-  return next;
+  return next && opts.useProjectedAnchor
+    ? withShowWatchedAt(next, at.projectedAnchorAt ?? last?.sortAt)
+    : next;
 }
 
 /** Use calendar dates even when a provider labels anime as ordinary series. */

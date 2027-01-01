@@ -111,3 +111,92 @@ it('uses the current profile when selecting unplayed dates, including tracker da
     state.mockRestore();
   }
 });
+
+it('an explicit series resumes the exact projected episode even when progress was saved under a different title edition', async () => {
+  const catalog = await import('./catalog-work-meta.js');
+  const state = await import('./personal-catalog-groups.js');
+  const core = await import('@aiostreams/core');
+  const a = { id: 'p:s1e1', season: 1, episode: 1, released: '2020-01-01' };
+  const b = { id: 'p:s2e1', season: 2, episode: 1, released: '2021-01-01' };
+  const meta = {
+    id: 'work',
+    type: 'series',
+    videos: [a, b],
+    groups: [
+      { season: 1, videos: [a] },
+      { season: 2, videos: [b] },
+    ],
+  };
+  const d = { t: 'series', i: meta.id };
+  const ctx = (profile: string) =>
+    ({
+      meta,
+      watch: { uuid: 'viewer', profile },
+    }) as unknown as JellyfinRequestContext;
+  const projected = vi
+    .spyOn(catalog, 'metaIsProjected')
+    .mockImplementation((m) => m === (meta as unknown));
+  const lookup = vi
+    .spyOn(state, 'personalWatchRows')
+    .mockImplementation(async (c) =>
+      c.watch.profile === 'a'
+        ? new Map([
+            [
+              b.id,
+              {
+                itemKey: 'e|different-edition',
+                videoId: 'different-edition',
+                positionMs: 15000,
+                sortAt: 50,
+                played: false,
+              } as WatchStateRow,
+            ],
+          ])
+        : new Map()
+    );
+  const build = vi.spyOn(core, 'buildEpisode').mockImplementation((...args) => {
+    const [, , , g, v, row] = args;
+    return {
+      Id: v.id,
+      Name: v.id,
+      ServerId: 'test',
+      Type: 'Episode',
+      IsFolder: false,
+      ParentIndexNumber: g.season,
+      UserData: {
+        Played: !!row?.played,
+        PlaybackPositionTicks: (row?.positionMs ?? 0) * 10000,
+      },
+    };
+  });
+  try {
+    expect(
+      await nextUpForSeries(ctx('a'), d, undefined, {
+        useProjectedAnchor: true,
+      })
+    ).toMatchObject({
+      Id: b.id,
+      ParentIndexNumber: 2,
+      UserData: { PlaybackPositionTicks: 150000000 },
+      aiostreams: { showWatchedAt: new Date(50).toISOString() },
+    });
+    expect(
+      await nextUpForSeries(ctx('b'), d, undefined, {
+        useProjectedAnchor: true,
+      })
+    ).toMatchObject({ Id: a.id });
+    expect(
+      await nextUpForSeries(ctx('a'), d, undefined, {
+        useProjectedAnchor: true,
+        includeResumable: false,
+      })
+    ).toBeNull();
+    expect(await nextUpForSeries(ctx('a'), d, undefined)).toMatchObject({
+      Id: a.id,
+    });
+  } finally {
+    build.mockRestore();
+    lookup.mockRestore();
+    projected.mockRestore();
+  }
+});

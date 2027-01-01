@@ -4,15 +4,16 @@ import {
 } from '../db/repositories/watch-state.js';
 import { WatchAirTimeRepository } from '../db/repositories/watch-air-times.js';
 import { matchKeysFor } from './canonical.js';
-import { seriesKeyOfMatch, type ContentRef, type WatchScope } from './types.js';
+import {
+  newestWatchRow,
+  seriesKeyOfMatch,
+  type ContentRef,
+  type WatchScope,
+} from './types.js';
 
 /** When several spellings of one item hold a row, the latest speaks for it. */
 function latest(rows: WatchStateRow[]): WatchStateRow | undefined {
-  let best: WatchStateRow | undefined;
-  for (const row of rows) {
-    if (!best || row.sortAt > best.sortAt) best = row;
-  }
-  return best;
+  return rows.length ? rows.reduce(newestWatchRow) : undefined;
 }
 
 /** The latest row, holding the favourite when any spelling does: it is the title's. */

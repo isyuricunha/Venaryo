@@ -3,6 +3,7 @@ import {
   encodeItemId,
   watchRowsFor,
   itemKeyFor,
+  newestWatchRow,
   type ContentRef,
   type WatchStateRow,
   type ContentDescriptor,
@@ -120,8 +121,10 @@ function descriptorForRef(r: ContentRef): ContentDescriptor | undefined {
 
 export async function personalWatchRows(
   ctx: JellyfinRequestContext,
-  refs: ContentRef[]
+  refs: ContentRef[],
+  signal?: AbortSignal
 ): Promise<Map<string, WatchStateRow>> {
+  signal?.throwIfAborted();
   if (!refs.length) return new Map();
   if (typeof ctx.scope !== 'function') return watchRowsFor(ctx.watch, refs);
   const own = new Map(refs.map((r) => [itemKeyFor(r), r]));
@@ -132,6 +135,7 @@ export async function personalWatchRows(
   await Promise.all(
     Array.from({ length: Math.min(work.length, 4) }, async () => {
       for (let i = next++; i < work.length; i = next++) {
+        signal?.throwIfAborted();
         const [key, ref] = work[i];
         const d = descriptorForRef(ref);
         if (!d) continue;
@@ -156,6 +160,7 @@ export async function personalWatchRows(
       }
     })
   );
+  signal?.throwIfAborted();
   const rows = await watchRowsFor(ctx.watch, [...all.values()]);
   const result = new Map([...rows].filter(([key]) => own.has(key)));
   for (const [key, related] of aliases) {
@@ -165,14 +170,7 @@ export async function personalWatchRows(
     if (!known.length) continue;
     // Same ordering as the history: newest playback row owns its own position,
     // duration, and snapshot. Never add times across different renditions.
-    const newest = known.reduce((a, b) =>
-      a.sortAt > b.sortAt ||
-      (a.sortAt === b.sortAt &&
-        ((a.origin === 'local' && b.origin !== 'local') ||
-          (a.origin === b.origin && a.itemKey >= b.itemKey)))
-        ? a
-        : b
-    );
+    const newest = known.reduce(newestWatchRow);
     const favorite = known.find((r) => r.favorite);
     result.set(
       key,
