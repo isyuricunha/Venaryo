@@ -55,22 +55,30 @@ function strictName(v: string): string {
   return v.normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').trim();
 }
 export function catalogLookupNames(item: MetaPreview): string[] {
-  return Array.from(
-    new Set(
-      [item.name, item.originalTitle].flatMap((raw) => {
-        if (typeof raw !== 'string' || raw.length > 256) return [];
-        const base = raw
-          .trim()
-          .replace(
-            /\s*[\[(](?:dub(?:lado)?|dubbed|sub(?:bed)?|leg(?:endado)?|d|l)[\])]\s*$/iu,
-            ''
-          )
-          .trim()
-          .normalize('NFKC');
-        return base.length >= 3 ? [base] : [];
-      })
-    )
-  );
+  const labels = [item.name, item.originalTitle].flatMap((raw) => {
+    if (typeof raw !== 'string' || raw.length > 256) return [];
+    return [
+      raw
+        .trim()
+        .replace(
+          /\s*[\[(](?:dub(?:lado)?|dubbed|sub(?:bed)?|leg(?:endado)?|d|l)[\])]\s*$/iu,
+          ''
+        )
+        .trim(),
+    ];
+  });
+  if (typeof item.id === 'string' && item.id.startsWith('zeusanime2:')) {
+    const release = zeusFor(item);
+    // Unlike a parent-ID-backed record, the packet needs an exhaustive lookup
+    // of its exact edition label. Do not fold distinct punctuation, Unicode
+    // forms or whitespace into one edition, nor query an unrelated alias.
+    return release && labels.includes(release.title) ? [release.title] : [];
+  }
+  return [
+    ...new Set(
+      labels.map((n) => n.normalize('NFKC')).filter((n) => n.length >= 3)
+    ),
+  ];
 }
 export function catalogYear(item: MetaPreview): number | undefined {
   const y = /^(\d{4})(?:$|[^\d])/.exec(String(item.releaseInfo ?? ''))?.[1];
@@ -143,18 +151,19 @@ export function catalogLookupIds(
   item: MetaPreview
 ): { type: IdType; value: string }[] {
   if (!isTitle(item)) return [];
-  const { bad, ids } = keysFor(item);
-  return bad ? [] : [...ids].map(([type, value]) => ({ type, value }));
+  const { bad, ids, zeus } = keysFor(item);
+  // For single-release envelopes, provider IDs can veto but never rescue an
+  // empty, unavailable or over-budget edition-name lookup.
+  return bad || zeus ? [] : [...ids].map(([type, value]) => ({ type, value }));
 }
 export function needsCatalogNameLookup(item: MetaPreview) {
   if (!isTitle(item)) return false;
   const keys = keysFor(item);
   if (keys.zeus) {
-    const title = strictName(keys.zeus.title);
     return (
       !keys.bad &&
       item.type !== 'movie' &&
-      catalogLookupNames(item).some((name) => strictName(name) === title)
+      catalogLookupNames(item).length === 1
     );
   }
   // An opaque AFHD title has neither MAL nor an IMDb ID. Only associate its
@@ -232,17 +241,13 @@ function identifyZeusRelease(
   claimed: ReadonlyMap<IdType, string>
 ): CatalogIdentity | undefined {
   if (item.type !== 'series' && item.type !== 'anime') return;
-  const label = strictName(release.title);
-  if (!catalogLookupNames(item).some((n) => strictName(n) === label)) return;
+  const label = release.title;
+  if (!catalogLookupNames(item).includes(label)) return;
   // Keep competing specials/remakes when checking ambiguity. Never use an
   // upload date, a poster, or the supplied year to break ties.
   const matches = new Map(
     records
-      .filter((r) =>
-        [r.title, ...(r.synonyms ?? [])].some(
-          (n) => typeof n === 'string' && strictName(n) === label
-        )
-      )
+      .filter((r) => [r.title, ...(r.synonyms ?? [])].some((n) => n === label))
       .map((r) => [r.rid, r])
   );
   if (matches.size !== 1) return;
@@ -268,19 +273,15 @@ function identifyZeusRelease(
     return;
   // A placement not tied to any public parent doesn't prove that the
   // provider's local S01 and the public parent's numbered season correspond.
-  if (!(
-    (validId('imdbId', r.ids.imdbId) &&
-      r.imdb?.id === r.ids.imdbId &&
-      r.imdb?.fromSeason === pos.season) ||
-    (validId('themoviedbId', r.ids.themoviedbId) &&
-      r.tmdb?.seasonNumber === pos.season) ||
-    (validId('thetvdbId', r.ids.thetvdbId) &&
-      r.tvdb?.seasonNumber === pos.season)
-  ))
-    return;
   for (const k of canonicalParents) {
     const v = validId(k, r.ids[k]);
-    if (v)
+    const proved =
+      k === 'imdbId'
+        ? r.imdb?.id === v && r.imdb?.fromSeason === pos.season
+        : k === 'themoviedbId'
+          ? r.tmdb?.seasonNumber === pos.season
+          : r.tvdb?.seasonNumber === pos.season;
+    if (v && proved)
       return {
         key: work('series', k, v),
         member: { type: item.type, id: item.id, numbering: 'entry', ...pos },
@@ -481,6 +482,23 @@ export function catalogEpisodeCoordinate(
   const episode = member.firstEpisode + e - 1;
   if (episode > 32767) return;
   return { season: member.season, episode };
+}
+
+/** A release may supply exactly one video, not every video in the work.
+ * Return its verified coordinates in the composed, public season grid. */
+export function catalogMemberReleaseCoordinate(
+  member: CatalogMember
+): { season: number; episode: number } | undefined {
+  if (
+    member.numbering !== 'entry' ||
+    member.firstEpisode !== 1 ||
+    !member.id.startsWith('zeusanime2:')
+  )
+    return;
+  const release = zeusReleaseFields(member.id);
+  return (
+    release && catalogEpisodeCoordinate(member, release.season, release.episode)
+  );
 }
 
 function publicClaims(ids: ReadonlyMap<IdType, string | number>) {

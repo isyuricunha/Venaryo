@@ -21,10 +21,22 @@ export function zeusReleaseFields(id: string): ZeusRelease | undefined {
   const data = id.slice(prefix.length);
   if (!/^[A-Za-z0-9_-]+={0,2}$/.test(data)) return;
   try {
+    const compressed = Buffer.from(data, 'base64url');
+    const canonical = compressed.toString('base64url');
+    if (
+      data !== canonical &&
+      data !== canonical.padEnd(Math.ceil(canonical.length / 4) * 4, '=')
+    )
+      return;
+    // zlib accepts the first DEFLATE stream even with arbitrary trailing bytes.
+    // Its documented info result exposes the actual number of consumed bytes.
+    const inflated = inflateRawSync(compressed, {
+      maxOutputLength: 32768,
+      info: true,
+    }) as unknown as { buffer: Buffer; engine: { bytesWritten: number } };
+    if (inflated.engine.bytesWritten !== compressed.length) return;
     const payload: unknown = JSON.parse(
-      inflateRawSync(Buffer.from(data, 'base64url'), {
-        maxOutputLength: 32768,
-      }).toString('utf8')
+      new TextDecoder('utf-8', { fatal: true }).decode(inflated.buffer)
     );
     if (!payload || typeof payload !== 'object' || Array.isArray(payload))
       return;
