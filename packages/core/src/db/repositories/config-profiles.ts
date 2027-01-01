@@ -229,6 +229,19 @@ export class ConfigProfileRepository {
     );
   }
 
+  /** Security-sensitive readers need a committed binding, not the UI alias cache. */
+  static async lookupAlias(value: string): Promise<ConfigAliasTarget | null> {
+    const row = await getDb().maybeOne<
+      Pick<ConfigProfileDbRow, 'uuid' | 'encrypted_password'>
+    >(
+      sql`SELECT uuid, encrypted_password FROM config_profiles
+           WHERE alias = ${value} AND broken_at IS NULL`
+    );
+    return row
+      ? { uuid: row.uuid, encryptedPassword: row.encrypted_password }
+      : null;
+  }
+
   static async aliasMap(): Promise<Map<string, ConfigAliasTarget>> {
     const cached = this.aliases;
     if (cached && Date.now() - cached.at < ALIAS_TTL_MS) {
@@ -297,4 +310,17 @@ export async function resolveConfigAlias(
   } catch {
     return null;
   }
+}
+
+/** Resolve exactly one current alias for a security-sensitive background
+ * operation. Keep the same operator-defined precedence; a DB failure cannot
+ * authorize a stale saved alias. */
+export async function resolveConfigAliasFresh(
+  value: string
+): Promise<ConfigAliasTarget | null> {
+  if (!value || isConfigUuid(value)) return null;
+  const configured = appConfig.api.aliasedConfigurations[value];
+  if (configured?.uuid && configured.password)
+    return { uuid: configured.uuid, encryptedPassword: configured.password };
+  return ConfigProfileRepository.lookupAlias(value).catch(() => null);
 }

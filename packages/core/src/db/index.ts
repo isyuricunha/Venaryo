@@ -71,6 +71,7 @@ export {
 export {
   ConfigProfileRepository,
   resolveConfigAlias,
+  resolveConfigAliasFresh,
   MAX_PROFILES_PER_OWNER,
   type ConfigProfile,
   type ConfigAliasTarget,

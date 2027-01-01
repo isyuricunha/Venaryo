@@ -6,6 +6,7 @@ import type {
   UserData,
 } from '@aiostreams/core';
 import {
+  approvedNoticeScope,
   globalWarmConfigScope,
   indexBudget,
   prepareGlobalWarmData,
@@ -13,6 +14,20 @@ import {
 } from './search-index.js';
 import { publicWarmPreview, publicWarmSource } from './global-warm-scope.js';
 
+const binding = vi.hoisted(() => ({
+  state: null as {
+    revision: string;
+    parentUuid: string | null;
+    parentRevision: string | null;
+  } | null,
+  alias: null as { uuid: string; encryptedPassword: string } | null,
+  denied: new Set<string>(),
+  reads: 0,
+  accessKey: null as string | null,
+}));
+vi.mock('../../viewer-policy.js', () => ({
+  viewerDenial: (uuid: string) => (binding.denied.has(uuid) ? 'blocked' : null),
+}));
 const runtime = vi.hoisted(() => ({
   bootstrap: { baseUrl: 'https://fixture.invalid' },
   http: {
@@ -43,7 +58,18 @@ vi.mock('@aiostreams/core', async () => {
   const actual = createRequire(import.meta.url)(
     '../../../../core/dist/index.js'
   ) as typeof import('@aiostreams/core');
-  return { ...actual, config: runtime };
+  return {
+    ...actual,
+    config: runtime,
+    getConfigAccessKey: () => binding.accessKey,
+    resolveConfigAliasFresh: async () => {
+      binding.reads++;
+      return binding.alias;
+    },
+    UserRepository: {
+      getConfigRevisionWithParent: async () => binding.state,
+    },
+  };
 });
 
 const cine = {
@@ -97,7 +123,8 @@ function engineOf(
     unproven?: boolean;
     manifestUrl?: string;
     headers?: Record<string, string>;
-    provider?: 'cinemeta' | 'anime-kitsu';
+    provider?: 'cinemeta' | 'anime-kitsu' | 'custom';
+    library?: boolean;
   } = {}
 ): AIOStreams {
   const provider = options.provider ?? 'cinemeta';
@@ -108,10 +135,16 @@ function engineOf(
     findAddonCatalog: () => (options.unproven ? undefined : catalog),
     getAddon: () => ({
       preset: {
-        id: provider === 'cinemeta' ? cine.instanceId : kitsu.instanceId,
+        id:
+          provider === 'cinemeta'
+            ? cine.instanceId
+            : provider === 'custom'
+              ? privatePreset.instanceId
+              : kitsu.instanceId,
         type: provider,
       },
       enabled: true,
+      library: options.library,
       manifestUrl:
         options.manifestUrl ??
         (provider === 'cinemeta'
@@ -132,6 +165,11 @@ beforeEach(() => {
   runtime.resources.warm.enabled = true;
   runtime.resources.warm.scope = 'global';
   runtime.resources.warm.aliases = [];
+  binding.state = null;
+  binding.alias = null;
+  binding.denied.clear();
+  binding.reads = 0;
+  binding.accessKey = null;
 });
 
 describe('public warm scope', () => {
@@ -371,5 +409,200 @@ describe('shared provisional index', () => {
     expect(indexBudget()).toBe(0);
     runtime.resources.warm.aliases = ['approved'];
     expect(indexBudget()).toBe(max);
+  });
+});
+
+describe('approved alias notice picker', () => {
+  const catalog: Catalog = {
+    id: 'private-1abcd.top',
+    name: 'Featured',
+    type: 'movie',
+  };
+  const selected = () => {
+    runtime.resources.warm.aliases = ['approved'];
+    const data = account();
+    binding.alias = {
+      uuid: data.uuid!,
+      encryptedPassword: 'fixture-only-opaque',
+    };
+    binding.state = {
+      revision: 'r1',
+      parentUuid: 'parent-fixture',
+      parentRevision: 'p1',
+    };
+    const scope = approvedNoticeScope(
+      data.uuid!,
+      binding.alias.encryptedPassword,
+      'r1',
+      'parent-fixture',
+      'p1'
+    );
+    const engine = engineOf(data, { provider: 'custom', catalog });
+    return { scope, data, engine };
+  };
+  it('preserves custom canonical title notices only for the approved admin scope', async () => {
+    const { scope, engine, data } = selected();
+    const index = new SearchIndex();
+    index.addApprovedNotice(
+      'approved',
+      scope,
+      engine,
+      catalog,
+      [
+        {
+          ...title,
+          id: 'tmdb:12345',
+          poster: 'https://private.invalid/secret',
+        },
+      ],
+      max,
+      deadline()
+    );
+    expect(
+      await index.approvedNoticeTargets('Silver Harp', ['approved'])
+    ).toEqual([
+      {
+        kind: 'movie',
+        provider: 'tmdb',
+        id: '12345',
+        year: 2026,
+        label: title.name,
+      },
+    ]);
+    expect(index.noticeTargets('Silver Harp', ['approved'])).toEqual([]);
+    expect(await index.find(scope, 'Silver Harp', ['approved'], max)).toEqual(
+      []
+    );
+    expect(
+      await index.findGlobal(
+        globalWarmConfigScope(data)!,
+        engineOf(data),
+        'Silver Harp',
+        max
+      )
+    ).toEqual([]);
+    expect(
+      await index.approvedNoticeTargets('Silver Harp', ['unapproved'])
+    ).toEqual([]);
+    runtime.resources.warm.aliases = [];
+    expect(
+      await index.approvedNoticeTargets('Silver Harp', ['approved'])
+    ).toEqual([]);
+  });
+  it('invalidates notice-only data on credential, parent revision, policy, or alias changes', async () => {
+    const { scope, engine } = selected();
+    const index = new SearchIndex();
+    index.addApprovedNotice(
+      'approved',
+      scope,
+      engine,
+      catalog,
+      [title],
+      max,
+      deadline()
+    );
+    const find = () => index.approvedNoticeTargets('Silver Harp', ['approved']);
+    expect(await find()).toHaveLength(1);
+    binding.state!.parentRevision = 'p2';
+    expect(await find()).toEqual([]);
+    binding.state!.parentRevision = 'p1';
+    binding.denied.add('parent-fixture');
+    expect(await find()).toEqual([]);
+    binding.denied.clear();
+    binding.accessKey = 'rotated-fixture';
+    expect(await find()).toEqual([]);
+    binding.accessKey = null;
+    const previous = binding.alias!;
+    binding.alias = { ...previous, encryptedPassword: 'new-opaque' };
+    expect(await find()).toEqual([]);
+    binding.alias = { ...previous, uuid: 'another-fixture' };
+    expect(await find()).toEqual([]);
+    binding.alias = null;
+    expect(await find()).toEqual([]);
+  });
+  it('does not admit personal shelves, hidden owners, library providers, unknown IDs or expired writes', async () => {
+    const { scope, engine, data } = selected();
+    const index = new SearchIndex();
+    const personal = { ...catalog, name: 'My List' };
+    for (const [candidateEngine, candidateCatalog] of [
+      [engineOf(data, { provider: 'custom', catalog: personal }), personal],
+      [engineOf(data, { provider: 'custom', catalog, library: true }), catalog],
+      [
+        engineOf(account({ profiles: [{ id: '', hidden: true }] }), {
+          provider: 'custom',
+          catalog,
+        }),
+        catalog,
+      ],
+      [engineOf(data, { provider: 'custom', catalog, hidden: true }), catalog],
+      [
+        engineOf(data, { provider: 'custom', catalog, unproven: true }),
+        catalog,
+      ],
+    ] as const) {
+      index.addApprovedNotice(
+        'approved',
+        scope,
+        candidateEngine,
+        candidateCatalog,
+        [title],
+        max,
+        deadline()
+      );
+    }
+    index.addApprovedNotice(
+      'approved',
+      scope,
+      engine,
+      catalog,
+      [{ ...title, id: 'opaque:custom' }],
+      max,
+      deadline()
+    );
+    index.addApprovedNotice(
+      'approved',
+      scope,
+      engine,
+      catalog,
+      [title],
+      max,
+      Date.now() - 1
+    );
+    expect(
+      await index.approvedNoticeTargets('Silver Harp', ['approved'])
+    ).toEqual([]);
+    expect(index.stats().indexedTitles).toBe(0);
+  });
+  it('respects the shorter confirmed native expiry rather than wildcard settings', async () => {
+    const { scope, engine, data } = selected();
+    const index = new SearchIndex();
+    const expires = Date.now() + 1000;
+    index.addApprovedNotice(
+      'approved',
+      scope,
+      engine,
+      catalog,
+      [title],
+      max,
+      expires
+    );
+    index.addGlobal(
+      globalWarmConfigScope(data)!,
+      engineOf(data),
+      shelf,
+      [title],
+      max,
+      expires
+    );
+    expect(
+      await index.findGlobal(
+        globalWarmConfigScope(data)!,
+        engineOf(data),
+        'Silver Harp',
+        max,
+        expires + 1
+      )
+    ).toEqual([]);
+    expect(index.stats().indexedTitles).toBe(0);
   });
 });

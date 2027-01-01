@@ -963,6 +963,8 @@ async function handleItems(
     const budget = progressive ? indexBudget() : 0;
     if (budget) {
       const { scope: mode, aliases } = appConfig.resources.warm;
+      const http = appConfig.http;
+      const presets = appConfig.presets;
       const current = () =>
         !liveResults &&
         !signal.aborted &&
@@ -970,7 +972,9 @@ async function handleItems(
         appConfig.resources.warm.profile !== 'normal' &&
         appConfig.resources.warm.indexMiB > 0 &&
         appConfig.resources.warm.scope === mode &&
-        (mode === 'global' || appConfig.resources.warm.aliases === aliases);
+        (mode === 'global'
+          ? appConfig.http === http && appConfig.presets === presets
+          : appConfig.resources.warm.aliases === aliases);
       void Promise.resolve()
         .then(async () => {
           if (!current()) return;

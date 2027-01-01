@@ -103,17 +103,18 @@ router.get(
 );
 router.get(
   '/targets',
-  route((req, res) => {
+  route(async (req, res) => {
     const { q } = z
       .strictObject({ q: z.string().trim().min(2).max(128) })
       .parse(req.query);
-    // Automatic global metadata is never fed into the admin picker.
-    // Only explicitly opted-in legacy alias entries are eligible here.
+    // The global index never aggregates subscriber catalogs here.
+    // Explicitly opted-in aliases have their own notice-only namespace.
     const warm = config.resources.warm;
-    const items =
-      warm.scope !== 'global' && indexBudget()
-        ? titleIndex.noticeTargets(q, warm.aliases)
-        : [];
+    const items = indexBudget()
+      ? warm.scope === 'global'
+        ? await titleIndex.approvedNoticeTargets(q, warm.aliases)
+        : titleIndex.noticeTargets(q, warm.aliases)
+      : [];
     // A cached Cinemeta title also works when the private shelf index is cold.
     // Use the cache only. No private search text should leave this endpoint.
     const seen = new Set(
