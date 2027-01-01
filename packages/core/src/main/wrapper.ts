@@ -57,7 +57,12 @@ import {
   hasRetryableDiscoveryFailure,
 } from './discovery-retry.js';
 
-import { CacheWarmRun, CacheWarmSkipped, cacheWarmLead } from './cache-warm.js';
+import {
+  CacheWarmRun,
+  CacheWarmSkipped,
+  cacheWarmLead,
+  cacheWarmManifestProofLead,
+} from './cache-warm.js';
 
 const logger = createLogger('wrappers');
 
@@ -98,6 +103,19 @@ const publicManifestProofs = new Map<
   { digest: string; expires: number }
 >();
 const PUBLIC_MANIFEST_PROOF_LIMIT = 64;
+
+function hasPublicManifestProof(
+  cacheKey: string,
+  manifest?: Manifest
+): boolean {
+  const proof = publicManifestProofs.get(cacheKey);
+  return !!(
+    manifest &&
+    proof &&
+    proof.expires > Date.now() &&
+    proof.digest === getSimpleTextHash(JSON.stringify(manifest))
+  );
+}
 
 const catalogCache = Cache.getInstance<string, MetaPreview[]>(
   'catalog',
@@ -349,8 +367,16 @@ export class Wrapper {
         ttl: cacheTtl,
         warm,
         request: (signal, timeout) => fetchManifest(signal, timeout),
-        // Manifest entries have a native stale window of one original TTL.
-        lead: ttl,
+        // Normally keep the native stale window of one original TTL. A
+        // narrowly earlier proof window prevents ordinary foreground refreshes
+        // from always winning and leaving the automatic lane permanently cold.
+        lead:
+          warm.lane === 'public'
+            ? (cached) =>
+                hasPublicManifestProof(cacheKey, cached)
+                  ? ttl
+                  : cacheWarmManifestProofLead(ttl)
+            : ttl,
         requestTimeout: foregroundTimeout,
       });
       if (warm.lane === 'public') {
@@ -370,8 +396,7 @@ export class Wrapper {
               publicManifestProofs.keys().next().value!
             );
         }
-        const proof = publicManifestProofs.get(cacheKey);
-        if (!proof || proof.digest !== digest || proof.expires <= Date.now())
+        if (!hasPublicManifestProof(cacheKey, manifest))
           throw new CacheWarmSkipped();
       }
       return manifest;
@@ -906,7 +931,7 @@ export class Wrapper {
     ttl: number;
     warm: CacheWarmRun;
     request: (signal: AbortSignal, timeout: number) => Promise<T>;
-    lead?: number;
+    lead?: number | ((cached: T | undefined) => number);
     requestTimeout: number;
   }): Promise<T> {
     const { cache, key, ttl, warm, request } = options;
@@ -915,7 +940,10 @@ export class Wrapper {
       throw new CacheWarmSkipped();
     }
     const origin = new URL(this.manifestUrl).origin;
-    const lead = options.lead ?? cacheWarmLead(ttl, warm.refreshBeforeSeconds);
+    const leadFor = (cached: T | undefined) =>
+      typeof options.lead === 'function'
+        ? options.lead(cached)
+        : (options.lead ?? cacheWarmLead(ttl, warm.refreshBeforeSeconds));
     const read = async () => {
       const remaining = await cache.getTTL(key);
       const cached = remaining > 0 ? await cache.get(key) : undefined;
@@ -926,7 +954,10 @@ export class Wrapper {
       warm.stats.reused++;
       return value;
     };
-    if (initial.cached !== undefined && initial.remaining > lead)
+    if (
+      initial.cached !== undefined &&
+      initial.remaining > leadFor(initial.cached)
+    )
       return reuse(initial.cached);
     if (!warm.canRequest(origin)) {
       warm.stats.skipped++;
@@ -943,6 +974,8 @@ export class Wrapper {
       key,
       async () => {
         const current = await read();
+        // Re-evaluate proof and freshness while holding the native shared lock.
+        const lead = leadFor(current.cached);
         if (current.cached !== undefined && current.remaining > lead)
           return reuse(current.cached);
         if (!(await warm.authorized()) || !warm.take(origin)) {

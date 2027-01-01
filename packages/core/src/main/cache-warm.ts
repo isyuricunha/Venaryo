@@ -138,3 +138,9 @@ export class CacheWarmRun {
 export function cacheWarmLead(ttl: number, requestedLead: number): number {
   return Math.max(1, Math.min(requestedLead, Math.floor(ttl / 4)));
 }
+
+/** A short public proof-refresh window ahead of ordinary manifest staleness.
+ * Keep it strictly below the full native double-TTL lifetime. */
+export function cacheWarmManifestProofLead(ttl: number): number {
+  return ttl + Math.min(300, Math.max(0, Math.floor(ttl / 4)));
+}

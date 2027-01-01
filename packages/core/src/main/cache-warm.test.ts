@@ -18,6 +18,7 @@ import {
   CacheWarmRun,
   CacheWarmSkipped,
   cacheWarmLead,
+  cacheWarmManifestProofLead,
 } from './cache-warm.js';
 
 test('bounded request budget, backoff and short TTL lead', async () => {
@@ -34,6 +35,9 @@ test('bounded request budget, backoff and short TTL lead', async () => {
   assert.equal(run.take('b'), false);
   assert.equal(run.done, true);
   assert.equal(cacheWarmLead(40, 300), 10);
+  assert.equal(cacheWarmManifestProofLead(40), 50);
+  assert.equal(cacheWarmManifestProofLead(21600), 21900);
+  assert.equal(cacheWarmManifestProofLead(1), 1);
   const denied = new CacheWarmRun(
     2,
     5000,
@@ -83,7 +87,7 @@ test('native cache warming shares foreground entries, refreshes by TTL, retains 
       res.end('{}');
       return;
     }
-    if (path === '/manifest.json') {
+    if (path === '/manifest.json' || path === '/proof/manifest.json') {
       res.end(
         JSON.stringify({
           id: 'fixture.warm',
@@ -247,7 +251,6 @@ test('native cache warming shares foreground entries, refreshes by TTL, retains 
       fence
     );
   const manifestCache = Cache.getInstance<string, object>('manifest');
-  const manifestKey = base + '/manifest.json';
   const beforeUnknownManifest = requests.length;
   await assert.rejects(
     wrapper.getManifest({ warm: automatic() }),
@@ -258,28 +261,55 @@ test('native cache warming shares foreground entries, refreshes by TTL, retains 
     beforeUnknownManifest,
     'unproved historical manifest not adopted'
   );
-  // Ordinary eligible refresh establishes exact public proof, and an identical
-  // fresh read may reuse it without traffic. The warmer never clears caches.
-  await manifestCache.set(manifestKey, { id: 'fixture.unknown' }, 1, true);
+  // A foreground refresh wins before the next scheduled pass. It does
+  // not establish shared proof and the public lane must not force a fresh
+  // entry back to the upstream.
+  const proofKey = base + '/proof/manifest.json';
+  const proofWrapper = new Wrapper({ ...addon, manifestUrl: proofKey });
+  const foregroundManifest = await proofWrapper.getManifest();
+  const afterForegroundRefresh = requests.length;
+  assert.equal(afterForegroundRefresh, beforeUnknownManifest + 1);
+  await assert.rejects(
+    proofWrapper.getManifest({ warm: automatic() }),
+    CacheWarmSkipped
+  );
+  assert.equal(requests.length, afterForegroundRefresh);
+  // Model elapsed time without sleeps. Inside the bounded early-proof
+  // window (40 + 10s), foreground reads still reuse the existing entry but
+  // public warming can establish proof before ordinary staleness.
+  await manifestCache.set(proofKey, foregroundManifest, 47, true);
+  assert.equal((await proofWrapper.getManifest()).id, 'fixture.warm');
+  assert.equal(
+    (await proofWrapper.getManifest({ warm: run() })).id,
+    'fixture.warm'
+  );
+  assert.equal(requests.length, afterForegroundRefresh);
   const proven = automatic();
-  const publicManifest = await wrapper.getManifest({ warm: proven });
+  const publicManifest = await proofWrapper.getManifest({ warm: proven });
   assert.equal(publicManifest.id, 'fixture.warm');
   assert.ok(proven.lastVerifiedWriteExpiresAt! > Date.now());
   assert.ok(
     proven.lastVerifiedWriteExpiresAt! <=
-      Date.now() + (await manifestCache.getTTL(manifestKey)) * 1000
+      Date.now() + (await manifestCache.getTTL(proofKey)) * 1000
   );
   const afterProof = requests.length;
-  await wrapper.getManifest({ warm: automatic() });
+  assert.equal(afterProof, afterForegroundRefresh + 1);
+  assert.equal((await proofWrapper.getManifest()).id, 'fixture.warm');
+  await proofWrapper.getManifest({ warm: automatic() });
+  assert.equal(requests.length, afterProof);
+  // Once established, use the ordinary staleness rule even while inside
+  // the early-proof window; no repeated refresh simply for being public.
+  await manifestCache.set(proofKey, publicManifest, 47, true);
+  await proofWrapper.getManifest({ warm: automatic() });
   assert.equal(requests.length, afterProof);
   await manifestCache.set(
-    manifestKey,
+    proofKey,
     { ...publicManifest, id: 'fixture.unproved' },
     60,
     true
   );
   await assert.rejects(
-    wrapper.getManifest({ warm: automatic() }),
+    proofWrapper.getManifest({ warm: automatic() }),
     CacheWarmSkipped
   );
   assert.equal(requests.length, afterProof);
