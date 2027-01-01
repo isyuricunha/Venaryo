@@ -112,3 +112,41 @@ test('explicit collection members and successive catalogs share a canonical excl
     );
   }
 });
+
+test('bounded supplemental reads do not exceed the raw page budget or walk after cancellation', async () => {
+  const calls: number[] = [];
+  const controller = new AbortController();
+  let cancel = false;
+  const service = {
+    getUserData: () => ({ uuid: 'refill-budget-fixture' }),
+    getCatalog: async (_type: string, _id: string, extras?: string) => {
+      const skip = Number(new URLSearchParams(extras).get('skip')) || 0;
+      calls.push(skip);
+      if (cancel) controller.abort();
+      return { data: [item('item-' + skip)] };
+    },
+  } as unknown as AIOStreams;
+  const bounded = await getCatalogPage(service, catalog('budget'), {
+    startIndex: 1,
+    limit: 12,
+    maxPages: 4,
+    project,
+  });
+  assert.deepEqual(calls, [0, 1, 2, 3]);
+  assert.deepEqual(
+    bounded.items.map((x) => x.id),
+    ['item-1', 'item-2', 'item-3']
+  );
+  assert.equal(bounded.hasMore, true);
+  calls.length = 0;
+  cancel = true;
+  const interrupted = await getCatalogPage(service, catalog('budget'), {
+    startIndex: 0,
+    limit: 12,
+    maxPages: 4,
+    project,
+    signal: controller.signal,
+  });
+  assert.deepEqual(calls, [0]);
+  assert.equal(interrupted.items.length, 0);
+});

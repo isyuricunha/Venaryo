@@ -101,6 +101,8 @@ export interface CatalogPageOptions {
   cursorKey?: string;
   /** Entry keys to skip as if the catalog never held them. */
   exclude?: ReadonlySet<string>;
+  /** Optional raw-page budget for a bounded supplemental read. */
+  maxPages?: number;
   /** Ends the walk between pages, with what it has read. */
   signal?: AbortSignal;
   /** See {@link limitedCatalog}. */
@@ -321,6 +323,7 @@ export async function getCatalogPage(
   let exhausted = false;
   let capped = false;
   let guard = 0;
+  const pageBudget = Math.min(60, Math.max(0, opts.maxPages ?? 60));
   /* Learned from the first page; 0 until then, which keeps the walk serial. */
   let pageSize = 0;
   /* Set once a page arrives at a size the batched skips did not assume. */
@@ -380,7 +383,7 @@ export async function getCatalogPage(
     return res.data ?? [];
   };
 
-  while (!exhausted && guard < 60) {
+  while (!exhausted && guard < pageBudget) {
     if (opts.signal?.aborted) break;
     if (!opts.exactTotal && offset >= wantEnd) break;
     if (read >= cap) {
@@ -390,8 +393,13 @@ export async function getCatalogPage(
     /* Skip pages are independent, so once the first has shown the page size
      * the rest of the walk runs a few at a time. */
     const ahead =
-      canSkip && !opts.singlePage && pageSize > 0 && !variablePages
+      opts.maxPages === undefined &&
+      canSkip &&
+      !opts.singlePage &&
+      pageSize > 0 &&
+      !variablePages
         ? Math.min(
+            pageBudget - guard,
             WALK_CONCURRENCY,
             Math.max(1, Math.ceil((wantEnd - offset) / pageSize))
           )
@@ -402,6 +410,7 @@ export async function getCatalogPage(
     const pages = await Promise.all(skips.map(fetchPage));
 
     for (let i = 0; i < pages.length; i++) {
+      if (opts.signal?.aborted) break;
       const data = pages[i];
       if (!data.length) {
         exhausted = true;
