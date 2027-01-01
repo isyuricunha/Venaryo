@@ -203,7 +203,8 @@ export interface WatchStateProvider {
   listResume(
     scope: WatchScope,
     limit: number,
-    kinds?: WatchKind[]
+    kinds?: WatchKind[],
+    after?: Pick<WatchStateRow, 'sortAt' | 'itemKey'>
   ): Promise<WatchStateRow[]>;
   listRecentSeries(scope: WatchScope, limit: number): Promise<WatchStateRow[]>;
   recentSeries(scope: WatchScope, page: number): AsyncGenerator<WatchStateRow>;
