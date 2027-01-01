@@ -13,6 +13,8 @@ import {
   prepareCacheWarmConfig,
   profilesOf,
   resolveConfigAlias,
+  resolveConfigAliasFresh,
+  settingsStore,
   TaskManager,
   UserRepository,
   WatchStateRepository,
@@ -31,6 +33,7 @@ import {
 
 import { viewerDenial } from '../../viewer-policy.js';
 import {
+  approvedNoticeScope,
   globalWarmConfigScope,
   indexBudget,
   prepareGlobalWarmData,
@@ -38,6 +41,7 @@ import {
   titleIndex,
 } from './search-index.js';
 import { CacheWarmSweep } from './cache-warm-sweep.js';
+import { publicWarmPreview, publicWarmSource } from './global-warm-scope.js';
 
 const logger = createLogger('cache-warm');
 const TASK_ID = 'venaryo-cache-warm';
@@ -61,6 +65,7 @@ type WarmTarget = {
   lane: 'public' | 'approved' | 'aliases';
   indexScope?: string;
   alias?: string;
+  noticeScope?: string;
 };
 
 let aliasOffset = 0;
@@ -90,7 +95,9 @@ async function loadTarget(
   scope: WarmScope
 ): Promise<WarmTarget | null> {
   const alias = 'alias' in selection ? selection.alias : undefined;
-  const approved = alias ? await resolveConfigAlias(alias) : null;
+  const resolveAlias =
+    scope === 'global' ? resolveConfigAliasFresh : resolveConfigAlias;
+  const approved = alias ? await resolveAlias(alias) : null;
   const uuid = 'uuid' in selection ? selection.uuid : approved?.uuid;
   const global = scope === 'global';
   if (!uuid || (global && viewerDenial(uuid, ''))) return null;
@@ -115,7 +122,7 @@ async function loadTarget(
       return false;
     if (alias) {
       if (!cfg.aliases.includes(alias)) return false;
-      const found = await resolveConfigAlias(alias);
+      const found = await resolveAlias(alias);
       if (
         !found ||
         found.uuid !== uuid ||
@@ -183,6 +190,16 @@ async function loadTarget(
     revision: JSON.stringify([uuid, revision, parentUuid, parentRevision]),
     lane: global ? 'approved' : 'aliases',
     alias,
+    noticeScope:
+      global && approved
+        ? approvedNoticeScope(
+            uuid,
+            approved.encryptedPassword,
+            revision,
+            parentUuid,
+            parentRevision
+          )
+        : undefined,
     // Private/explicit aliases only retain their old user-scoped previews
     // in legacy aliases mode. Global index reads use only the public lane.
     indexScope: global
@@ -259,9 +276,16 @@ async function run(
     publicFirst = true;
   }
   const deadline = Date.now() + cfg.budgetSeconds * 1000;
+  // SettingsStore atomically replaces its snapshot on reload, even when
+  // values are restored to their previous contents. Identity (not a hash of
+  // mutable values) fences every global request against A→B→A changes.
+  const policy = settingsStore.current;
+  const policyCurrent = () =>
+    scope === 'aliases' || settingsStore.current === policy;
   let warmRun: CacheWarmRun | undefined;
   try {
-    const stopped = () => signal.aborted || Date.now() >= deadline;
+    const stopped = () =>
+      signal.aborted || !policyCurrent() || Date.now() >= deadline;
     const nextApproved = () =>
       aliases.length
         ? nextAliasTarget(
@@ -291,7 +315,7 @@ async function run(
     } else {
       target = await nextApproved();
     }
-    if (!target || signal.aborted)
+    if (!target || stopped())
       return {
         ok: true,
         message:
@@ -311,7 +335,8 @@ async function run(
       backoff,
       signal,
       target.current,
-      target.lane
+      target.lane,
+      policyCurrent
     ));
     const engine = await new AIOStreams(target.data, {
       path: 'jellyfin',
@@ -354,6 +379,12 @@ async function run(
     const shelfTitles: WarmTitle[][] = [];
     const visitCatalog = async (catalog: Catalog) => {
       const refreshedBefore = warm.stats.refreshed;
+      warm.lastVerifiedWriteExpiresAt = undefined;
+      const source =
+        target.lane === 'public'
+          ? publicWarmSource(engine, catalog)
+          : undefined;
+      if (target.lane === 'public' && !source) return;
       const page = await limitedCatalog(
         target.data.uuid!,
         () =>
@@ -367,43 +398,80 @@ async function run(
         warm.signal
       );
       pages++;
-      if (page) {
-        shelfTitles.push(pageTitles(page, cfg.titlesPerCatalog));
-        const budget = indexBudget();
-        if (
-          target.indexScope &&
-          budget &&
-          // Old native entries can predate an operator's URL/proxy
-          // change. Shared previews need a response from the vetted lane.
-          (target.lane !== 'public' ||
-            warm.stats.refreshed > refreshedBefore) &&
-          (await target.current())
-        ) {
-          const expires =
-            Date.now() +
+      if (!page) return;
+      const publicPage =
+        source &&
+        warm.stats.refreshed > refreshedBefore &&
+        warm.lastVerifiedWriteExpiresAt !== undefined &&
+        (await warm.authorized())
+          ? page.slice(0, 500).flatMap((item) => {
+              const safe = publicWarmPreview(source, item);
+              // Preserve release recency for bounded metadata priority.
+              return safe ? [{ ...safe, released: item.released }] : [];
+            })
+          : undefined;
+      if (target.lane !== 'public' || publicPage)
+        shelfTitles.push(pageTitles(publicPage ?? page, cfg.titlesPerCatalog));
+
+      const budget = indexBudget();
+      if (!budget || !(await warm.authorized())) return;
+      if (
+        target.lane === 'public' &&
+        target.indexScope &&
+        publicPage &&
+        warm.lastVerifiedWriteExpiresAt !== undefined
+      ) {
+        const expires = Math.min(
+          Date.now() + 3600_000,
+          warm.lastVerifiedWriteExpiresAt
+        );
+        if (expires > Date.now())
+          titleIndex.addGlobal(
+            target.indexScope,
+            engine,
+            catalog,
+            publicPage,
+            budget,
+            expires
+          );
+      } else if (
+        target.lane === 'approved' &&
+        target.alias &&
+        target.noticeScope &&
+        warm.stats.refreshed > refreshedBefore &&
+        warm.lastVerifiedWriteExpiresAt !== undefined
+      ) {
+        const expires = Math.min(
+          Date.now() + 3600_000,
+          warm.lastVerifiedWriteExpiresAt
+        );
+        if (expires > Date.now())
+          titleIndex.addApprovedNotice(
+            target.alias,
+            target.noticeScope,
+            engine,
+            catalog,
+            page,
+            budget,
+            expires
+          );
+      } else if (
+        target.lane === 'aliases' &&
+        target.indexScope &&
+        target.alias
+      ) {
+        titleIndex.add(
+          target.alias,
+          target.indexScope,
+          page,
+          budget,
+          Date.now() +
             Math.min(
               3600,
               Math.max(1, appConfig.resources.cache.catalog.ttl['*'] ?? 300)
             ) *
-              1000;
-          if (target.lane === 'public')
-            titleIndex.addGlobal(
-              target.indexScope,
-              engine,
-              catalog,
-              page,
-              budget,
-              expires
-            );
-          else if (target.alias)
-            titleIndex.add(
-              target.alias,
-              target.indexScope,
-              page,
-              budget,
-              expires
-            );
-        }
+              1000
+        );
       }
     };
     // A few foreground-relevant titles first; reserve the rest for shelves.
