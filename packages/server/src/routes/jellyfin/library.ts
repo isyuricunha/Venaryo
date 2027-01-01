@@ -4,6 +4,7 @@ import {
   publishCatalogTitle,
 } from '../public-title/catalog.js';
 import { Router, type Request, type Response } from 'express';
+import { personalResumeRows } from './personal-resume.js';
 import { personalGroups, personalGroup } from './personal-catalog-groups.js';
 import { catalogProjectionFor, workScope } from './catalog-work-projection.js';
 import {
@@ -36,7 +37,6 @@ import {
   getWatchStateProvider,
   isLeafEntry,
   knownCatalogKinds,
-  latestSpellings,
   itemIdForWatchRow,
   listResult,
   listChannels,
@@ -784,13 +784,10 @@ async function handleItems(
     const rawRows = wantsFavorites
       ? await provider.listFavorites(ctx.watch, kinds)
       : wantsResumable
-        ? await latestSpellings(
-            ctx.watch,
-            await provider.listResume(
-              ctx.watch,
-              startIndex + limit,
-              kinds ?? ['movie', 'episode']
-            )
+        ? await personalResumeRows(
+            ctx,
+            startIndex + limit,
+            kinds ?? ['movie', 'episode']
           )
         : await provider.listPlayed(ctx.watch, kinds);
     // Group before sorting and slicing so a second saved edition cannot
@@ -1177,13 +1174,10 @@ router.get(
       'movie',
       'episode',
     ];
-    const rows = await latestSpellings(
-      ctx.watch,
-      await getWatchStateProvider().listResume(
-        ctx.watch,
-        startIndex + limit,
-        kinds.length ? kinds : ['movie', 'episode']
-      )
+    const rows = await personalResumeRows(
+      ctx,
+      startIndex + limit,
+      kinds.length ? kinds : ['movie', 'episode']
     );
     const items = await itemsFromRows(ctx, rows);
     send(

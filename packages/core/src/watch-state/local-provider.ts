@@ -57,8 +57,13 @@ export class LocalWatchStateProvider implements WatchStateProvider {
     return WatchStateRepository.getMany(scope, itemKeys);
   }
 
-  listResume(scope: WatchScope, limit: number, kinds?: WatchKind[]) {
-    return WatchStateRepository.listResume(scope, limit, kinds);
+  listResume(
+    scope: WatchScope,
+    limit: number,
+    kinds?: WatchKind[],
+    after?: Pick<WatchStateRow, 'sortAt' | 'itemKey'>
+  ) {
+    return WatchStateRepository.listResume(scope, limit, kinds, after);
   }
 
   listRecentSeries(scope: WatchScope, limit: number) {

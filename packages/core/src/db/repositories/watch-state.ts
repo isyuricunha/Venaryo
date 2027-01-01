@@ -528,20 +528,28 @@ export class WatchStateRepository {
     );
   }
 
-  /** Ordered on `last_played_at`: an imported batch shares one `updated_at`. */
+  /** Cursor names the last concrete row, before display-time alias grouping. */
   static async listResume(
     scope: WatchScope,
     limit: number,
-    kinds: WatchKind[] = ['movie', 'episode']
+    kinds: WatchKind[] = ['movie', 'episode'],
+    after?: Pick<WatchStateRow, 'sortAt' | 'itemKey'>
   ): Promise<WatchStateRow[]> {
+    const kindFilter = kinds.length
+      ? sql`AND kind IN (${join(kinds.map((k) => sql`${k}`))})`
+      : raw('');
+    const cursor = after
+      ? sql`AND (sort_at < ${after.sortAt}
+              OR (sort_at = ${after.sortAt} AND item_key < ${after.itemKey}))`
+      : raw('');
     const rows = await getDb().query<DbRow>(
       sql`SELECT * FROM watch_state
            WHERE uuid = ${scope.uuid} AND persona = ${scope.profile}
-             AND position_ms > 0
-           ORDER BY sort_at DESC
-           LIMIT ${Math.max(limit * 3, 30)}`
+             AND position_ms > 0 ${kindFilter} ${cursor}
+           ORDER BY sort_at DESC, item_key DESC
+           LIMIT ${limit}`
     );
-    return filterKinds(rows.map(toRow), kinds).slice(0, limit);
+    return rows.map(toRow);
   }
 
   /**
