@@ -105,9 +105,12 @@ covers only the index. It excludes Redis, the suggestion feed and other heap
 allocations. Logs include `indexedTitles` and `indexBytes`. Restarting clears
 the index. With Redis, only the process performing a pass indexes those pages.
 Global mode shares provisional title results only between configurations
-whose compatible public catalog context can be verified. Regular search
-remains available when no compatible warm index is present. The notice editor
-does not read the global index across configurations. In alias scope,
+whose compatible public catalog context can be verified. An existing native
+cache entry can still serve ordinary requests, but it does not seed the
+shared index until a scheduled refresh verifies the public catalog fetch.
+Global warming does not purge the cache or force an extra refresh for the
+index. Regular search is available before the shared index is ready. The
+notice editor does not read the global index across configurations. In alias scope,
 inherited configurations use both the child and parent revisions for scoped
 lookups. If an alias is unavailable, the higher profiles try the next alias
 within the same deadline, still warming at most one configuration per pass.
