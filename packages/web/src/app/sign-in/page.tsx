@@ -456,13 +456,17 @@ export function SignInPage({
 export function Unreachable({
   address,
   busy,
+  verifySession,
   onRetry,
   onChangeServer,
+  onBack,
 }: {
   address: string;
   busy?: boolean;
+  verifySession?: boolean;
   onRetry: () => void;
   onChangeServer?: () => void;
+  onBack?: () => void;
 }) {
   return (
     <Screen name="unreachable">
@@ -472,14 +476,16 @@ export function Unreachable({
         className={cn(AUTH_CARD, 'text-center')}
       >
         <h1 data-ui="page-title" className="text-xl font-semibold">
-          {busy ? (
+          {verifySession ? (
+            <Trans>Could not verify your sign-in</Trans>
+          ) : busy ? (
             <Trans>The server is busy</Trans>
           ) : (
             <Trans>Can’t reach the server</Trans>
           )}
         </h1>
         <p className="text-sm text-[--muted] [overflow-wrap:anywhere]">
-          {busy ? (
+          {busy || verifySession ? (
             <Trans>Your sign-in is still saved. Try again shortly.</Trans>
           ) : (
             <Trans>
@@ -497,6 +503,7 @@ export function Unreachable({
         </Button>
         <LinkRow
           links={[
+            !!onBack && { label: t`Back`, onClick: onBack },
             !!onChangeServer && {
               label: t`Change server`,
               onClick: onChangeServer,

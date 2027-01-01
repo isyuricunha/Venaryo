@@ -16,7 +16,7 @@ import {
   clearDirectMediaAccess,
   startDirectMediaAccess,
 } from './direct-media-access';
-import { JellyfinClient, JellyfinError } from './client';
+import { ConnectionError, JellyfinClient, JellyfinError } from './client';
 import { currentHost } from '@/lib/hosts';
 import {
   clearCredentials,
@@ -82,6 +82,8 @@ export type SessionPhase =
       user: UserDto;
       /** A cached sign-in is displayed while the server validates its token. */
       restoring?: true;
+      /** The bounded server validation failed; the cached user stays usable offline. */
+      restoreFailed?: true;
     };
 
 const lastUserKey = (base: string) => `aiostreams-web-last-user:${base}`;
@@ -325,6 +327,7 @@ export function useSessionPhase(
 
   React.useEffect(() => {
     let cancelled = false;
+    const boot = new AbortController();
     const anonymous = new JellyfinClient(base);
     const run = async () => {
       // Let StrictMode discard the first effect before taking the one-shot result.
@@ -370,39 +373,88 @@ export function useSessionPhase(
           return;
         }
         // Opens with the saved user at once; the server's answer replaces it.
+        // A cached identity alone cannot consume an incoming shared title.
         const saved = savedUser(base, stored!.userId);
         storage.remove(pickedKey(base));
         if (saved && !cancelled)
           setPhase({ kind: 'ready', client, user: saved, restoring: true });
-        const [me] = await Promise.all([
-          client.get<UserDto>('/Users/Me').then(
-            (user) => ({ user }),
-            (error: unknown) => ({ error })
-          ),
-        ]);
+        const stillCurrent = () =>
+          !cancelled &&
+          (!__STANDALONE__ || currentServer() === base) &&
+          readCredentials(base)?.token === bootToken &&
+          readCredentials(base)?.userId === stored!.userId;
+        const validate = async (): Promise<
+          { user: UserDto } | { error: unknown; timedOut?: boolean }
+        > => {
+          const controller = new AbortController();
+          const cancel = () => controller.abort();
+          boot.signal.addEventListener('abort', cancel, { once: true });
+          let timedOut = false;
+          const timer = setTimeout(() => {
+            timedOut = true;
+            controller.abort();
+          }, 5000);
+          try {
+            const user = await client.request<UserDto>('GET', '/Users/Me', {
+              signal: controller.signal,
+            });
+            if (user.Id !== stored!.userId)
+              throw new Error('Invalid saved identity');
+            return { user };
+          } catch (error) {
+            return { error, timedOut };
+          } finally {
+            clearTimeout(timer);
+            boot.signal.removeEventListener('abort', cancel);
+          }
+        };
+        let me = await validate();
+        // A gateway outage is not a rejection of the token. Try briefly
+        // again, but leave the offline session usable if it doesn't recover.
+        // Never retry a permission refusal or accept a mismatched user.
+        for (const delay of [350, 1000]) {
+          if (
+            !stillCurrent() ||
+            'user' in me ||
+            !(
+              me.timedOut ||
+              me.error instanceof ConnectionError ||
+              (me.error instanceof JellyfinError && me.error.status >= 500)
+            )
+          )
+            break;
+          await new Promise((resolve) => setTimeout(resolve, delay));
+          if (!stillCurrent()) return;
+          me = await validate();
+        }
+        if (!stillCurrent()) return;
         if ('user' in me) {
-          saveUser(base, me.user);
-          if (!cancelled)
-            setPhase((current) =>
-              current.kind === 'ready' &&
-              current.client === client &&
-              !current.restoring &&
-              JSON.stringify(current.user) === JSON.stringify(me.user)
-                ? current
-                : { kind: 'ready', client, user: me.user }
-            );
+          const { user } = me;
+          saveUser(base, user);
+          setPhase((current) =>
+            current.kind === 'ready' &&
+            current.client === client &&
+            !current.restoring &&
+            JSON.stringify(current.user) === JSON.stringify(user)
+              ? current
+              : { kind: 'ready', client, user }
+          );
           return;
         }
         if (!isUnauthorized(me.error)) {
-          // Out of reach, a PIN can't be checked, so the last user comes in.
-          if (!cancelled)
-            setPhase((current) =>
-              current.kind === 'ready'
-                ? current
-                : saved
-                  ? { kind: 'ready', client, user: saved }
-                  : { kind: 'unreachable' }
-            );
+          setPhase((current) =>
+            current.kind === 'ready' && current.client !== client
+              ? current
+              : saved
+                ? {
+                    kind: 'ready',
+                    client,
+                    user: saved,
+                    restoring: true,
+                    restoreFailed: true,
+                  }
+                : { kind: 'unreachable' }
+          );
           return;
         }
         clearCredentials(base);
@@ -457,6 +509,7 @@ export function useSessionPhase(
     });
     return () => {
       cancelled = true;
+      boot.abort();
     };
   }, [base, enter, pick, askWho, attempt, adopt, queryClient]);
 

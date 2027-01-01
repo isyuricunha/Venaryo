@@ -1578,6 +1578,10 @@ msgstr "Could not update your picture. Choose a JPG, PNG or WebP up to 10 MB."
 msgid "Could not verify access to this video. Check your connection and try again."
 msgstr "Could not verify access to this video. Check your connection and try again."
 
+#: src/app/sign-in/page.tsx:480
+msgid "Could not verify your sign-in"
+msgstr "Could not verify your sign-in"
+
 #: src/app/history/_components/sessions.tsx
 #: src/app/settings/_components/device-sessions.tsx
 #: src/features/remote/remote-sheet.tsx

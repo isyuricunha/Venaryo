@@ -58,12 +58,14 @@ import {
 function AddServer({
   initial,
   sharedTitle,
+  addSignal,
   onEditAddress,
   onAdded,
   onBack,
 }: {
   initial?: string | null;
   sharedTitle?: SharedAppTitle | null;
+  addSignal: AbortSignal;
   onEditAddress?: () => void;
   onAdded(server: SavedServer): void;
   onBack?: () => void;
@@ -73,21 +75,41 @@ function AddServer({
   const [error, setError] = React.useState<string | null>(null);
   const [scope, shake] = useShake<HTMLFormElement>();
 
+  const pending = React.useRef<AbortController | null>(null);
+  const cancel = React.useCallback(() => {
+    pending.current?.abort();
+    pending.current = null;
+  }, []);
+  React.useLayoutEffect(() => cancel, [cancel]);
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (addSignal.aborted) return;
+    cancel();
+    const controller = new AbortController();
+    pending.current = controller;
+    const abort = () => controller.abort();
+    addSignal.addEventListener('abort', abort, { once: true });
     setBusy(true);
     setError(null);
     try {
-      onAdded(
-        await findServer(
-          address,
-          address === initial ? (sharedTitle ?? undefined) : undefined
-        )
+      const server = await findServer(
+        address,
+        address === initial ? (sharedTitle ?? undefined) : undefined,
+        controller.signal
       );
+      if (!controller.signal.aborted && pending.current === controller)
+        onAdded(server);
     } catch (err) {
+      if (controller.signal.aborted || pending.current !== controller) return;
       setError((err as Error).message);
       shake();
-      setBusy(false);
+    } finally {
+      addSignal.removeEventListener('abort', abort);
+      if (pending.current === controller) {
+        pending.current = null;
+        setBusy(false);
+      }
     }
   };
 
@@ -114,6 +136,11 @@ function AddServer({
         placeholder="https://aiostreams.example.com"
         value={address}
         onValueChange={(value) => {
+          if (value !== address) {
+            cancel();
+            setBusy(false);
+            setError(null);
+          }
           if (value !== initial) onEditAddress?.();
           setAddress(value);
         }}
@@ -131,7 +158,17 @@ function AddServer({
       >
         <Trans>Connect</Trans>
       </Button>
-      <LinkRow links={[!!onBack && { label: t`Back`, onClick: onBack }]} />
+      <LinkRow
+        links={[
+          !!onBack && {
+            label: t`Back`,
+            onClick: () => {
+              cancel();
+              onBack();
+            },
+          },
+        ]}
+      />
     </form>
   );
 }
@@ -408,12 +445,14 @@ export function ServersPage({
   onChoose,
   address,
   sharedTitle,
+  addSignal,
   onCancelAddress,
 }: {
   onChoose(server: SavedServer): void;
   /** Filled into the add form, as from a link. */
   address?: string | null;
   sharedTitle?: SharedAppTitle | null;
+  addSignal: AbortSignal;
   onCancelAddress?: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -463,6 +502,7 @@ export function ServersPage({
               <AddServer
                 initial={address}
                 sharedTitle={sharedTitle}
+                addSignal={addSignal}
                 onEditAddress={onCancelAddress}
                 onAdded={onChoose}
                 onBack={
