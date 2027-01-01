@@ -41,6 +41,7 @@ import {
   titleIndex,
 } from './search-index.js';
 import { CacheWarmSweep } from './cache-warm-sweep.js';
+import { VerifiedPublicWarmQueue } from './cache-warm-pending.js';
 import { publicWarmPreview, publicWarmSource } from './global-warm-scope.js';
 
 const logger = createLogger('cache-warm');
@@ -71,6 +72,7 @@ type WarmTarget = {
 let aliasOffset = 0;
 let publicFirst = true;
 const sweep = new CacheWarmSweep<WarmTarget>();
+const publicPending = new VerifiedPublicWarmQueue();
 const offsets = new Map<string, { revision: string; offset: number }>();
 let active:
   | {
@@ -273,6 +275,7 @@ async function run(
     };
   if (scope === 'aliases') {
     sweep.reset();
+    publicPending.clear();
     publicFirst = true;
   }
   const deadline = Date.now() + cfg.budgetSeconds * 1000;
@@ -280,6 +283,7 @@ async function run(
   // values are restored to their previous contents. Identity (not a hash of
   // mutable values) fences every global request against A→B→A changes.
   const policy = settingsStore.current;
+  if (scope === 'global') publicPending.usePolicy(policy);
   const policyCurrent = () =>
     scope === 'aliases' || settingsStore.current === policy;
   let warmRun: CacheWarmRun | undefined;
@@ -354,19 +358,21 @@ async function run(
       prior?.revision === target.revision ? prior.offset : 0,
       cfg.catalogsPerRun
     );
+    const publicScope =
+      target.lane === 'public' ? target.indexScope : undefined;
     const seen = new Set<string>();
     let metas = 0,
       pages = 0,
       next = window.start;
     const visitTitle = async (title: WarmTitle) => {
       const key = `${title.type}|${title.id}`;
+      if (warm.done || metas >= cfg.metadataPerRun || seen.has(key)) return;
       if (
-        warm.done ||
-        metas >= cfg.metadataPerRun ||
-        seen.has(key) ||
-        !engine.canGetMeta(title.type, title.id)
+        target.lane === 'public' &&
+        (!publicScope || !publicPending.take(publicScope, title))
       )
         return;
+      if (!engine.canGetMeta(title.type, title.id)) return;
       seen.add(key);
       metas++;
       await limitedCatalog(
@@ -410,8 +416,23 @@ async function run(
               return safe ? [{ ...safe, released: item.released }] : [];
             })
           : undefined;
-      if (target.lane !== 'public' || publicPage)
-        shelfTitles.push(pageTitles(publicPage ?? page, cfg.titlesPerCatalog));
+      if (
+        publicScope &&
+        publicPage &&
+        warm.lastVerifiedWriteExpiresAt !== undefined
+      ) {
+        const titles = pageTitles(publicPage, cfg.titlesPerCatalog);
+        // Preserve verified candidates even if this catalog used the last
+        // outbound request of the pass. Never recover IDs from old pages.
+        publicPending.add(
+          publicScope,
+          titles.filter(({ type, id }) => !seen.has(`${type}|${id}`)),
+          Math.min(Date.now() + 3600_000, warm.lastVerifiedWriteExpiresAt)
+        );
+        shelfTitles.push(titles);
+      } else if (target.lane !== 'public') {
+        shelfTitles.push(pageTitles(page, cfg.titlesPerCatalog));
+      }
 
       const budget = indexBudget();
       if (!budget || !(await warm.authorized())) return;
@@ -482,6 +503,19 @@ async function run(
         Math.min(8, Math.max(1, Math.floor(cfg.metadataPerRun / 4)))
       )) {
         if (warm.done || !(await target.current())) break;
+        await visitTitle(title);
+      }
+    }
+    // A bounded share of the next eligible pass is reserved for already
+    // verified, unexpired metadata. At maxRequests=1 this ensures a page
+    // refresh can be followed by its metadata instead of refreshing forever.
+    if (publicScope) {
+      const limit = Math.min(
+        cfg.metadataPerRun,
+        Math.max(1, Math.floor(cfg.maxRequests / 4))
+      );
+      for (const title of publicPending.peek(publicScope, limit)) {
+        if (warm.done || !(await warm.authorized())) break;
         await visitTitle(title);
       }
     }
