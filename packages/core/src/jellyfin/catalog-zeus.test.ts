@@ -4,11 +4,13 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
+import { createHash } from 'node:crypto';
 import '../index.js';
 import type { AnimeRecord } from '../anime-database/types.js';
 import { AnimeRepository } from '../db/repositories/anime.js';
 import { initialiseConfig } from '../config/index.js';
 import { closeDb, initDb } from '../db/db.js';
+import { Cache } from '../utils/cache.js';
 import { zeusReleaseFields } from './catalog-zeus.js';
 import {
   catalogEpisodeCoordinate,
@@ -317,22 +319,104 @@ test('catalog projection joins releases across pages and isolates a saturated wo
     imdb: { id: 'tt' + (300000 + i), fromSeason: 2, fromEpisode: 1 },
     tmdb: undefined,
   })) as AnimeRecord[];
+  const medium = ['Medium Alpha', 'Medium Beta'].flatMap((title, group) =>
+    Array.from({ length: 300 }, (_, i) => ({
+      ...crowded[i],
+      title,
+      rid: 40000 + group * 300 + i,
+    }))
+  );
+  const fingerprint = 'zeus-crowded-fixture';
   await AnimeRepository.publish({
-    records: crowded,
-    fingerprint: 'zeus-crowded-fixture',
+    records: [...crowded, other, ...medium],
+    fingerprint,
     sources: ['fixture'],
     allSources: ['fixture'],
   });
   const only = { ...card({ t: 'Crowded Title' }), ids: { imdb: 'tt300000' } };
-  assert.equal(
-    (await AnimeRepository.findCatalogTitles(['Crowded Title'])).size,
-    0
+  const missing = card({ t: 'No matching edition' });
+  const exact = await AnimeRepository.findCatalogTitles([
+    only.name,
+    other.title!,
+    missing.name,
+    'Medium Alpha',
+    'Medium Beta',
+  ]);
+  assert.equal(exact.has(only.name), false);
+  assert.deepEqual(
+    exact.get(other.title!)?.map((r) => r.rid),
+    [other.rid]
   );
+  assert.deepEqual(exact.get(missing.name), []);
+  assert.equal(exact.get('Medium Alpha')?.length, 300);
+  assert.equal(exact.has('Medium Beta'), false);
+  // The old namespace may contain a false negative from a saturated batch.
+  // Never reuse it under the new explicit-completeness contract.
+  const key = createHash('sha256')
+    .update(JSON.stringify([fingerprint, other.title]))
+    .digest('hex');
+  await Cache.getInstance<string, AnimeRecord[]>(
+    'venaryo:anime-catalog-exact-name-v1',
+    2048,
+    'memory'
+  ).set(key, [], 3600);
+  const attempts: string[][] = [];
+  const query = AnimeRepository.findCatalogTitles.bind(AnimeRepository);
+  t.mock.method(
+    AnimeRepository,
+    'findCatalogTitles',
+    async (names: readonly string[]) => {
+      attempts.push([...names]);
+      return query(names);
+    }
+  );
+  const firstPage = [
+    only,
+    ...neighbor,
+    missing,
+    {
+      ...card(),
+      id: 'afhd:90000',
+      name: other.title!,
+      originalTitle: only.name,
+    },
+  ];
   const exhausted = await projectCatalogWorks(
     catalogWorkScope('saturated-label', 'viewer-a'),
-    [only],
+    firstPage,
     engine
   );
+  assert.equal(exhausted.length, 4);
   assert.equal(exhausted[0].item.id, only.id);
   assert.equal(exhausted[0].work, undefined);
+  assert.equal(exhausted[1].work?.members.length, 2);
+  assert.equal(exhausted[2].item.id, missing.id);
+  assert.equal(exhausted[2].work, undefined);
+  assert.equal(exhausted[3].item.id, 'afhd:90000');
+  assert.equal(exhausted[3].work, undefined);
+  assert.deepEqual(
+    new Set(attempts[0]),
+    new Set([only.name, other.title, missing.name])
+  );
+  const next = await projectCatalogWorks(
+    catalogWorkScope('saturated-label-next', 'viewer-a'),
+    [only, ...neighbor, missing],
+    engine
+  );
+  assert.equal(next.length, 3);
+  assert.equal(next[1].work?.key, 'series:tt1000222');
+  assert.equal(next[1].work?.members.length, 2);
+  assert.deepEqual(attempts[1], [only.name]); // cache true positive/negative only
+  assert.equal(next[0].work, undefined);
+  assert.equal(next[2].work, undefined);
+  // A label deferred by the aggregate budget must be queryable later.
+  const alpha = card({ t: 'Medium Alpha' }),
+    beta = card({ t: 'Medium Beta' });
+  const deferred = await projectCatalogWorks(scope, [alpha, beta], engine);
+  assert.equal(deferred.length, 2);
+  assert.deepEqual(attempts[2], ['Medium Alpha', 'Medium Beta']);
+  const retried = await projectCatalogWorks(scope, [alpha, beta], engine);
+  assert.equal(retried.length, 2);
+  assert.deepEqual(attempts[3], ['Medium Beta']);
+  assert.equal((await query(['Medium Beta'])).get('Medium Beta')?.length, 300);
 });

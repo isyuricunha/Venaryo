@@ -115,7 +115,7 @@ async function immutableCacheWrites(
       WHERE cache.expires_at<=${now + TTL - REFRESH} OR cache.value<>excluded.value`);
   }
 }
-const ttlName = 'venaryo:anime-catalog-exact-name-v1';
+const ttlName = 'venaryo:anime-catalog-exact-name-v2';
 const localNames = () =>
   Cache.getInstance<string, AnimeRecord[]>(ttlName, 2048, 'memory');
 async function namesFor(names: string[]) {
@@ -133,7 +133,10 @@ async function namesFor(names: string[]) {
     for (const [k, v] of await AnimeRepository.findCatalogTitles(part))
       fresh.set(k, v);
   for (const [i, n] of names.entries()) {
-    const r = found[i] ?? fresh.get(n) ?? [];
+    const r = found[i] ?? fresh.get(n);
+    // An omitted label is inconclusive, not a negative lookup. Retry it in
+    // a later batch without poisoning the fingerprint-scoped result cache.
+    if (r === undefined) continue;
     result.set(n, r);
     if (found[i] === undefined) await cache.set(keys[i], r, 3600);
   }
@@ -178,15 +181,18 @@ async function identify(items: readonly MetaPreview[]) {
     })(),
   ]);
   return items.map((item) => {
+    const labels = needsCatalogNameLookup(item) ? catalogLookupNames(item) : [];
+    // A second alias may hide a conflicting edition when its complete set
+    // was omitted, so do not admit a partly verified name-based identity.
+    if (labels.some((label) => !named.has(label)))
+      return { item, records: [], identity: undefined };
     const records = [
       ...new Map(
         [
           ...catalogLookupIds(item).flatMap(
             (v) => dbRows.get(v.type + ':' + v.value) ?? []
           ),
-          ...(needsCatalogNameLookup(item)
-            ? catalogLookupNames(item).flatMap((n) => named.get(n) ?? [])
-            : []),
+          ...labels.flatMap((n) => named.get(n)!),
         ].map((r) => [r.rid, r])
       ).values(),
     ];

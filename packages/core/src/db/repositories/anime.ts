@@ -287,8 +287,9 @@ export class AnimeRepository {
 
   /** Exact labels in the published anime dataset for provider-local title
    * namespaces. Never fuzzy-match, or select the first of several records.
-   * Candidates are batched, not scanned once per name. Exceeding the bound makes the
-   * whole name lookup unavailable, never incorrectly unique. */
+   * The map contains only complete results: [] means no matches, while an
+   * omitted label is over budget. One scan per metadata field, with at most
+   * 512 candidate rows hydrated across the entire batch. */
   static async findCatalogTitles(
     names: readonly string[]
   ): Promise<Map<string, AnimeRecord[]>> {
@@ -306,25 +307,39 @@ export class AnimeRepository {
           : `(CAST(r.${col} AS jsonb)->>'title')`
       );
     const rows = await db.query<
-      RecordRow & { label: string; synonym: string | null }
+      | (RecordRow & { label: string; synonym: string | null })
+      | { label: string; rid: null }
     >(sql`WITH wanted(label) AS
-      (VALUES ${join(labels.map((v) => sql`(CAST(${v} AS TEXT))`))}), terms AS (SELECT lower(label) term FROM wanted), hits(term,rid) AS (
+      (VALUES ${join(labels.map((v) => sql`(CAST(${v} AS TEXT))`))}), terms AS (SELECT DISTINCT lower(label) term FROM wanted), hits(term,rid) AS (
       SELECT lower(r.title),r.rid FROM anime_records r WHERE lower(r.title) IN (SELECT term FROM terms)
       UNION SELECT lower(s.synonym),s.rid FROM anime_synonyms s WHERE lower(s.synonym) IN (SELECT term FROM terms)
       UNION SELECT lower(${field('imdb')}),r.rid FROM anime_records r WHERE lower(${field('imdb')}) IN (SELECT term FROM terms)
       UNION SELECT lower(${field('trakt')}),r.rid FROM anime_records r WHERE lower(${field('trakt')}) IN (SELECT term FROM terms)
-    ), limited AS (SELECT DISTINCT w.label,h.rid FROM hits h JOIN wanted w ON h.term=lower(w.label) LIMIT 513)
-    SELECT l.label, r.*, s.synonym FROM limited l JOIN anime_records r ON l.rid=r.rid
-    LEFT JOIN anime_synonyms s ON s.rid=r.rid WHERE (SELECT count(*) FROM limited)<=512
-    ORDER BY l.label,r.rid,s.ord`);
+    ), counts AS (SELECT term, count(*) n FROM hits GROUP BY term),
+    eligible AS (
+      SELECT w.label, lower(w.label) term, COALESCE(c.n,0) n
+        FROM wanted w LEFT JOIN counts c ON c.term=lower(w.label)
+        WHERE COALESCE(c.n,0)<=512
+    ), budgeted AS (
+      SELECT label, term, SUM(n) OVER (ORDER BY n,label ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) used
+        FROM eligible
+    )
+    SELECT b.label, r.*, s.synonym FROM budgeted b
+      LEFT JOIN hits h ON h.term=b.term
+      LEFT JOIN anime_records r ON h.rid=r.rid
+      LEFT JOIN anime_synonyms s ON r.rid=s.rid
+      WHERE b.used<=512
+      ORDER BY b.label,r.rid,s.ord`);
     const result = new Map<string, AnimeRecord[]>();
     let previous = '';
     for (const row of rows) {
       const group = result.get(row.label) ?? [];
+      result.set(row.label, group);
+      // LEFT JOIN emits an explicit row for a proven zero-hit label.
+      if (row.rid === null) continue;
       const key = JSON.stringify([row.label, num(row.rid)]);
       if (previous !== key) {
         group.push(rowToRecord(row, []));
-        result.set(row.label, group);
         previous = key;
       }
       if (row.synonym != null)
