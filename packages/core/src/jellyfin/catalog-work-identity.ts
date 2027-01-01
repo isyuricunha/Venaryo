@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
+import { zeusReleaseFields, type ZeusRelease } from './catalog-zeus.js';
 import { nikaCatalogFields as nika } from './catalog-nika.js';
 import type { AnimeRecord } from '../anime-database/types.js';
 import type { MetaPreview } from '../db/schemas.js';
 import { IdParser, type IdType } from '../utils/id-parser.js';
 import { defaultVideoIdOf } from './dto.js';
-import { providerIdsFrom } from './enrichment.js';
+import { providerIdClaimsFrom, providerIdsFrom } from './enrichment.js';
 
 export type CatalogMember = {
   type: string;
@@ -88,10 +89,25 @@ function isTitle(item: MetaPreview): boolean {
     item.id.length <= 8192
   );
 }
+// The lookup and projection steps can share a preview. Inflate its envelope
+// only once without retaining either private IDs or feed objects globally.
+const zeusByPreview = new WeakMap<
+  MetaPreview,
+  { id: string; value?: ZeusRelease }
+>();
+function zeusFor(item: MetaPreview): ZeusRelease | undefined {
+  if (!item.id.startsWith('zeusanime2:')) return;
+  const cached = zeusByPreview.get(item);
+  if (cached?.id === item.id) return cached.value;
+  const value = zeusReleaseFields(item.id);
+  zeusByPreview.set(item, { id: item.id, value });
+  return value;
+}
 type Keys = {
   ids: Map<IdType, string>;
   parsed: ReturnType<typeof IdParser.parse>;
   nika?: ReturnType<typeof nika>;
+  zeus?: ZeusRelease;
   bad: boolean;
 };
 function keysFor(item: MetaPreview): Keys {
@@ -109,15 +125,19 @@ function keysFor(item: MetaPreview): Keys {
     (canonicalParents.includes(parsed.type) || entries.includes(parsed.type))
   )
     add(parsed.type, parsed.value);
-  for (const [k, v] of Object.entries(providerIdsFrom(item)))
-    if (providers[k]) add(providers[k], v);
+  const claims = item.id.startsWith('zeusanime2:')
+    ? providerIdClaimsFrom(item)
+    : Object.entries(providerIdsFrom(item));
+  for (const [k, v] of claims) if (providers[k]) add(providers[k], v);
   const packet = item.id.startsWith('nikaanime2:') ? nika(item.id) : undefined;
   if (item.id.startsWith('nikaanime2:') && !packet) bad = true;
   if (packet) {
     add('malId', packet.mal);
     add('anilistId', packet.anilist);
   }
-  return { parsed, ids, nika: packet, bad };
+  const zeus = zeusFor(item);
+  if (item.id.startsWith('zeusanime2:') && !zeus) bad = true;
+  return { parsed, ids, nika: packet, zeus, bad };
 }
 export function catalogLookupIds(
   item: MetaPreview
@@ -129,6 +149,14 @@ export function catalogLookupIds(
 export function needsCatalogNameLookup(item: MetaPreview) {
   if (!isTitle(item)) return false;
   const keys = keysFor(item);
+  if (keys.zeus) {
+    const title = strictName(keys.zeus.title);
+    return (
+      !keys.bad &&
+      item.type !== 'movie' &&
+      catalogLookupNames(item).some((name) => strictName(name) === title)
+    );
+  }
   // An opaque AFHD title has neither MAL nor an IMDb ID. Only associate its
   // exact label with a unique authoritative record (never two provider cards
   // with each other), and only in this known anime-specific namespace.
@@ -192,6 +220,78 @@ function placement(
   return { season: Number(seasons[0]), firstEpisode: Number(starts[0] ?? 1) };
 }
 
+/**
+ * A Zeus release isn't a show ID. Only accept an exact edition label, not a
+ * franchise's shared IMDb title. The local index must independently connect
+ * that edition to a public parent and unambiguous episode numbering.
+ */
+function identifyZeusRelease(
+  item: MetaPreview,
+  release: ZeusRelease,
+  records: readonly AnimeRecord[],
+  claimed: ReadonlyMap<IdType, string>
+): CatalogIdentity | undefined {
+  if (item.type !== 'series' && item.type !== 'anime') return;
+  const label = strictName(release.title);
+  if (!catalogLookupNames(item).some((n) => strictName(n) === label)) return;
+  // Keep competing specials/remakes when checking ambiguity. Never use an
+  // upload date, a poster, or the supplied year to break ties.
+  const matches = new Map(
+    records
+      .filter((r) =>
+        [r.title, ...(r.synonyms ?? [])].some(
+          (n) => typeof n === 'string' && strictName(n) === label
+        )
+      )
+      .map((r) => [r.rid, r])
+  );
+  if (matches.size !== 1) return;
+  const r = [...matches.values()][0];
+  const year = catalogYear(item);
+  if (
+    (r.type !== 'TV' && r.type !== 'ONA') ||
+    r.tmdb?.type === 'movie' ||
+    r.trakt?.type === 'movies' ||
+    (item.releaseInfo != null &&
+      String(item.releaseInfo).trim() !== '' &&
+      (!year || year !== r.animeSeason?.year)) ||
+    !entries.some((k) => validId(k, r.ids[k])) ||
+    [...claimed].some(([k, v]) => validId(k, r.ids[k]) !== v)
+  )
+    return;
+  const pos = placement(r);
+  if (
+    !pos ||
+    pos.firstEpisode !== 1 ||
+    !(release.season === 1 || release.season === pos.season)
+  )
+    return;
+  // A placement not tied to any public parent doesn't prove that the
+  // provider's local S01 and the public parent's numbered season correspond.
+  if (!(
+    (validId('imdbId', r.ids.imdbId) &&
+      r.imdb?.id === r.ids.imdbId &&
+      r.imdb?.fromSeason === pos.season) ||
+    (validId('themoviedbId', r.ids.themoviedbId) &&
+      r.tmdb?.seasonNumber === pos.season) ||
+    (validId('thetvdbId', r.ids.thetvdbId) &&
+      r.tvdb?.seasonNumber === pos.season)
+  ))
+    return;
+  for (const k of canonicalParents) {
+    const v = validId(k, r.ids[k]);
+    if (v)
+      return {
+        key: work('series', k, v),
+        member: { type: item.type, id: item.id, numbering: 'entry', ...pos },
+        // Prefer a complete entry over a single-episode announcement.
+        rank: 5,
+        claims: publicClaims(
+          new Map(Object.entries(r.ids) as [IdType, string | number][])
+        ),
+      };
+  }
+}
 /** A verified group key is derived from a public provider ID, never a name,
  * opaque addon ID, URL, bitmap/poster or the dataset's unstable row number. */
 export function identifyCatalogWork(
@@ -201,7 +301,8 @@ export function identifyCatalogWork(
   matchedProvider = false
 ): CatalogIdentity | undefined {
   if (!isTitle(item)) return;
-  const { ids, parsed, nika: packet, bad } = keysFor(item);
+  const { ids, parsed, nika: packet, zeus, bad } = keysFor(item);
+  if (!bad && zeus) return identifyZeusRelease(item, zeus, records, ids);
   if (bad || (!ids.size && !needsCatalogNameLookup(item))) return;
   const kind = item.type === 'movie' ? 'movie' : 'series';
   const names = catalogLookupNames(item);
@@ -396,6 +497,7 @@ export function catalogWorkDiscoveryEligible(item: MetaPreview): boolean {
   if (k.bad) return false;
   return !!(
     k.ids.size ||
+    (k.zeus && needsCatalogNameLookup(item)) ||
     (catalogLookupNames(item).length &&
       (k.nika?.candidateKeys.length ||
         (needsCatalogNameLookup(item) && catalogYear(item))))

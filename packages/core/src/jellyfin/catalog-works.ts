@@ -226,21 +226,27 @@ async function getGroups(
   const db = getDb(),
     result = new Map<string, CatalogWork>();
   for (const part of chunks([...new Set(keys)], 24)) {
-    const spans = join(
+    // Cap each indexed range independently. One large show must not consume
+    // the entire page budget or make a truncated set appear complete.
+    const ranges = join(
       part.map((k) => {
         const p = workBase(scope, k);
-        return sql`(key >= ${p + '0'} AND key <= ${p + 'f'.repeat(32)})`;
+        return sql`SELECT CAST(${k} AS TEXT) AS work_key, members.* FROM (SELECT key,value,expires_at FROM cache
+          WHERE key >= ${p + '0'} AND key <= ${p + 'f'.repeat(32)}
+            AND expires_at>${now} LIMIT ${GROUP_LIMIT + 1}) AS members`;
       }),
-      ' OR '
+      ' UNION ALL '
     );
-    const rows = await db.query<CacheRow>(
-      sql`SELECT key,value,expires_at FROM cache WHERE (${spans}) AND expires_at>${now} LIMIT ${part.length * GROUP_LIMIT + 1}`
-    );
-    if (rows.length > part.length * GROUP_LIMIT) continue;
+    const rows = await db.query<CacheRow & { work_key: string }>(ranges);
+    const counts = new Map<string, number>();
+    for (const r of rows) {
+      counts.set(r.work_key, (counts.get(r.work_key) ?? 0) + 1);
+    }
     const stored = rows.flatMap((r) => {
+      if ((counts.get(r.work_key) ?? 0) > GROUP_LIMIT) return [];
       const v = parse(r.value);
       return v &&
-        part.includes(v.key) &&
+        v.key === r.work_key &&
         workBase(scope, v.key) + v.jid === r.key
         ? [v]
         : [];

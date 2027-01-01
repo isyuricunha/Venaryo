@@ -187,16 +187,23 @@ const ID_FALLBACKS: [string, string][] = [
   ['anidb_id', 'anidb'],
 ];
 
-export function providerIdsFrom(source: AnyObject): Record<string, string> {
-  const out: Record<string, string> = {};
+/** Preserve duplicate declarations for consumers that must reject disagreement. */
+export function* providerIdClaimsFrom(
+  source: AnyObject
+): Generator<[string, string]> {
   const declared = isObject(source.ids) ? Object.entries(source.ids) : [];
   const fallbacks = ID_FALLBACKS.map(([field, key]) => [key, source[field]]);
   for (const [key, raw] of [...declared, ...fallbacks]) {
     const jf = PROVIDER_KEYS[key as string];
     const v = str(raw);
-    if (!jf || !v || out[jf]) continue;
-    out[jf] = key === 'imdb' && /^\d+$/.test(v) ? `tt${v}` : v;
+    if (!jf || !v) continue;
+    yield [jf, key === 'imdb' && /^\d+$/.test(v) ? `tt${v}` : v];
   }
+}
+
+export function providerIdsFrom(source: AnyObject): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of providerIdClaimsFrom(source)) if (!out[k]) out[k] = v;
   return out;
 }
 
