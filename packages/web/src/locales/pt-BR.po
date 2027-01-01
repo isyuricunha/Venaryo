@@ -374,6 +374,14 @@ msgstr "0 a 9"
 msgid "1 jumps a tenth of the way in, 5 halfway and 0 back to the start."
 msgstr "1 avança para 10% do vídeo, 5 vai para a metade e 0 volta ao início."
 
+#: src/app/search/search-results.tsx
+msgid "1 title"
+msgstr "1 título"
+
+#: src/app/search/search-results.tsx
+msgid "1–{shownCount} of {titleCount} titles"
+msgstr "1–{shownCount} de {titleCount} títulos"
+
 #: src/app/settings/interface.tsx
 msgid "12-hour ({twelve})"
 msgstr "12 horas ({twelve})"
@@ -5297,6 +5305,10 @@ msgstr "Mostrar mensagens sobre o vídeo"
 msgid "Show more notices"
 msgstr "Ver mais avisos"
 
+#: src/app/search/search-results.tsx
+msgid "Show more results"
+msgstr "Mostrar mais resultados"
+
 #: src/features/reviews/reviews.tsx
 msgid "Show more reviews"
 msgstr "Mostrar mais críticas"
@@ -7559,3 +7571,7 @@ msgstr "Seu histórico de exibição e totais."
 #: src/lib/playback/links.ts
 msgid "YouTube video"
 msgstr ""
+
+#: src/app/search/search-results.tsx
+msgid "No results in this filter"
+msgstr "Nenhum resultado neste filtro"

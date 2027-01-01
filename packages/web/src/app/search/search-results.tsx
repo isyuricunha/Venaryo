@@ -9,13 +9,15 @@ import {
   LuFilm,
   LuLayoutGrid,
   LuList,
+  LuPlus,
   LuTvMinimal,
 } from 'react-icons/lu';
 import { DropdownMenu, DropdownMenuItem } from '@aiostreams/ui/dropdown-menu';
-import { IconButton } from '@aiostreams/ui/button';
+import { Button, IconButton } from '@aiostreams/ui/button';
 import { cn } from '@aiostreams/ui/core/styling';
 import { focusOn, useAction, usingKeys } from '@/lib/input';
 import { formatLocale } from '@/lib/i18n';
+import { currentHost } from '@/lib/hosts';
 import {
   titleCards,
   titleGrouping,
@@ -37,6 +39,7 @@ import { PosterCard } from '@/components/media/cards';
 import { ItemMenu } from '@/components/media/item-menu';
 import { PeopleRow } from '@/components/media/people';
 import { orderCards, resultPage, type Order } from './results';
+import { searchPageSize } from './result-window';
 import { SearchList, titleInfo } from './search-list';
 
 function nameWords(text: string): string[] {
@@ -57,6 +60,9 @@ interface ResultsProps {
   collections: BaseItemDto[];
   episodes: BaseItemDto[];
   channels: BaseItemDto[];
+  updating: boolean;
+  list: boolean;
+  onLayoutChange(list: boolean): void;
   onPick(): void;
   empty: React.ReactNode;
 }
@@ -79,6 +85,9 @@ export function SearchResults({
   collections,
   episodes,
   channels,
+  updating,
+  list,
+  onLayoutChange,
   onPick,
   empty,
 }: ResultsProps) {
@@ -86,8 +95,8 @@ export function SearchResults({
   const grouping = titleGrouping(!!features.canonicalTitles, !stock);
   const [filter, setFilter] = React.useState<Kind>('all');
   const [order, setOrder] = React.useState<Order>('relevance');
-  const [list, setList] = React.useState(false);
   const [selected, setSelected] = React.useState<string>();
+  const [expandedCount, setExpandedCount] = React.useState(0);
   const [size] = useSetting(settings.interface.posterSize);
   const box = React.useRef<HTMLDivElement>(null);
   const [width, setWidth] = React.useState(0);
@@ -100,10 +109,13 @@ export function SearchResults({
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
-  // Two complete rows, also when the navigation or poster preference changes.
+  // Mobile reveal batches need no more requests: the search already returned these items.
+  const tv = !!currentHost().tv;
+  const narrow = width < 640;
+  const compact = !tv && narrow;
   const target = { small: 135, medium: 166, large: 214 }[size];
   const columns = Math.max(2, Math.min(12, Math.round((width + 16) / target)));
-  const perPage = list ? (width < 640 ? 4 : 6) : columns * 2;
+  const perPage = searchPageSize({ columns, list, narrow, tv });
   const cards = React.useMemo(
     () => titleCards(titles, grouping),
     [titles, grouping]
@@ -142,7 +154,10 @@ export function SearchResults({
     { key: 'Episode', label: t`Episodes`, count: episodes.length },
     { key: 'TvChannel', label: t`Channels`, count: channels.length },
   ];
-  const active = tabs.find((tab) => tab.key === filter && tab.count) ?? tabs[0];
+  // A progressive response may temporarily have zero items in the selected tab.
+  // Keep the user's filter rather than replacing it with another one mid-search.
+  const active =
+    tabs.find((tab) => tab.key === filter && (!tv || tab.count > 0)) ?? tabs[0];
   const show = (kind: Kind) => active.key === 'all' || active.key === kind;
   const sorted = orderCards(
     cards.filter((c) => active.key === 'all' || c.item.Type === active.key),
@@ -150,39 +165,50 @@ export function SearchResults({
     formatLocale()
   );
   const separate = !combine && !list && active.key === 'all';
-  const { page, pages, visible, current } = resultPage(
-    sorted,
-    selected,
-    perPage
-  );
+  const paged = resultPage(sorted, selected, perPage);
+  const append = compact && !separate;
+  const { page, pages } = paged;
+  const visible = append
+    ? sorted.slice(0, Math.max(perPage, expandedCount))
+    : paged.visible;
+  const current = append
+    ? (visible.find((card) => card.item.Id === selected) ?? visible[0])
+    : paged.current;
   const showingList = list && !!current;
-  const focusNext = React.useRef<'layout' | 'page' | null>(null);
+  const focusNext = React.useRef<'layout' | 'page' | { index: number } | null>(
+    null
+  );
   function changeLayout(next: boolean) {
     if (next === list) return;
     focusNext.current = 'layout';
-    setList(next);
+    onLayoutChange(next);
   }
   useAction('back', () => changeLayout(false), showingList);
   React.useLayoutEffect(() => {
     const root = box.current;
-    if (!focusNext.current || !root) return;
-    const paged = focusNext.current === 'page';
+    const reason = focusNext.current;
+    if (!reason || !root) return;
     focusNext.current = null;
-    if (paged) root.scrollIntoView({ block: 'start' });
+    const pageChange = reason === 'page';
+    if (pageChange) root.scrollIntoView({ block: 'start' });
     const next = root.querySelector<HTMLElement>(
-      showingList
-        ? paged
-          ? '[data-ui=search-list-item]'
-          : '[data-ui=search-details]'
-        : '[data-selected] [data-ui=poster-card]'
+      typeof reason === 'object'
+        ? showingList
+          ? `[data-ui=search-list-item][data-result-index="${reason.index}"]`
+          : `[data-result-index="${reason.index}"] [data-ui=poster-card]`
+        : showingList
+          ? pageChange
+            ? '[data-ui=search-list-item]'
+            : '[data-ui=search-details]'
+          : '[data-selected] [data-ui=poster-card]'
     );
     if (!next) return;
     if (usingKeys()) focusOn(next);
     else {
       next.focus({ preventScroll: true });
-      if (!paged) next.scrollIntoView({ block: 'nearest' });
+      if (reason === 'layout') next.scrollIntoView({ block: 'nearest' });
     }
-  }, [showingList, page]);
+  }, [showingList, page, visible.length]);
   const pick = (item: BaseItemDto) => {
     onPick();
     navigate(itemPath(item));
@@ -201,9 +227,24 @@ export function SearchResults({
     />
   );
   const go = (n: number) => {
+    const next = sorted[n * perPage];
+    if (!next) return;
     focusNext.current = 'page';
-    setSelected(sorted[n * perPage].item.Id);
+    setSelected(next.item.Id);
   };
+  const more = () => {
+    if (visible.length >= sorted.length) return;
+    focusNext.current = { index: visible.length };
+    setExpandedCount(visible.length + perPage);
+  };
+  const shownCount = visible.length;
+  const titleCount = sorted.length;
+  const range =
+    append && shownCount > 0
+      ? titleCount === 1
+        ? t`1 title`
+        : t`1–${shownCount} of ${titleCount} titles`
+      : null;
   return (
     <div ref={box} className="scroll-mt-[calc(var(--top-bar,0px)+1rem)]">
       {!total ? (
@@ -216,13 +257,19 @@ export function SearchResults({
             list={list}
             order={order}
             hasTitles={!!sorted.length}
+            compact={compact}
+            range={range}
             onFilter={(kind) => {
+              if (kind === filter) return;
               setFilter(kind);
               setSelected(undefined);
+              setExpandedCount(0);
             }}
             onOrder={(value) => {
+              if (value === order) return;
               setOrder(value);
               setSelected(undefined);
+              setExpandedCount(0);
             }}
             changeLayout={changeLayout}
           />
@@ -269,9 +316,10 @@ export function SearchResults({
                     <div
                       key={card.item.Id}
                       data-selected={card === current || undefined}
+                      data-result-index={i}
                       className="search-tile"
                       style={{
-                        animationDelay: `${Math.min(180, i * 22)}ms`,
+                        animationDelay: `${Math.min(180, (i % perPage) * 22)}ms`,
                       }}
                     >
                       <ResultPoster card={card} onPick={pick} />
@@ -280,7 +328,32 @@ export function SearchResults({
                 </div>
               )
             )}
-            {!separate && pages > 1 && (
+            {!active.count && !updating && (
+              <p
+                role="status"
+                className="py-8 text-center text-sm text-white/65"
+              >
+                {t`No results in this filter`}
+              </p>
+            )}
+            {append && visible.length < sorted.length && (
+              <div
+                data-ui="search-pages"
+                data-append
+                className="flex justify-center"
+              >
+                <Button
+                  data-ui="search-more"
+                  intent="gray-subtle"
+                  className="min-h-11 w-full max-w-xs justify-center gap-2 rounded-full"
+                  onClick={more}
+                >
+                  <LuPlus aria-hidden />
+                  {t`Show more results`}
+                </Button>
+              </div>
+            )}
+            {!append && !separate && pages > 1 && (
               <div
                 data-ui="search-pages"
                 className="flex items-center justify-center gap-4 text-sm tabular-nums text-white/75"
@@ -339,6 +412,8 @@ function SearchToolbar({
   list,
   order,
   hasTitles,
+  compact,
+  range,
   onFilter,
   onOrder,
   changeLayout,
@@ -348,6 +423,8 @@ function SearchToolbar({
   list: boolean;
   order: Order;
   hasTitles: boolean;
+  compact: boolean;
+  range: string | null;
   onFilter(kind: Kind): void;
   onOrder(value: Order): void;
   changeLayout(list: boolean): void;
@@ -355,17 +432,26 @@ function SearchToolbar({
   return (
     <div
       data-ui="search-toolbar"
-      className="mb-5 flex items-center justify-between gap-2 border-b border-white/15"
+      data-compact={compact || undefined}
+      className={cn(
+        'mb-5 flex gap-2',
+        compact
+          ? 'flex-col'
+          : 'items-center justify-between border-b border-white/15'
+      )}
     >
       <div
         role="group"
         aria-label={t`Filter`}
         data-ui="search-filters"
         data-nav-group
-        className="flex min-w-0 gap-4 overflow-x-auto scrollbar-hide sm:flex-wrap sm:gap-x-7 sm:gap-y-0"
+        className={cn(
+          'flex min-w-0 gap-4 overflow-x-auto scrollbar-hide sm:flex-wrap sm:gap-x-7 sm:gap-y-0',
+          compact && 'border-b border-white/15'
+        )}
       >
         {tabs
-          .filter((tab) => tab.count > 0)
+          .filter((tab) => tab.count > 0 || tab === active)
           .map((tab) => (
             <button
               type="button"
@@ -393,9 +479,32 @@ function SearchToolbar({
           ))}
       </div>
       {hasTitles && (
-        <div className="flex flex-none items-center sm:gap-4">
-          <OrderMenu value={order} onChange={onOrder} />
-          <div className="flex items-center gap-0.5 sm:border-s sm:border-white/15 sm:ps-4">
+        <div
+          className={cn(
+            'flex items-center sm:gap-4',
+            compact ? 'justify-end gap-1.5' : 'flex-none'
+          )}
+        >
+          {compact && (
+            <span
+              data-ui="search-range"
+              aria-live="polite"
+              className="me-auto min-w-0 text-xs tabular-nums text-white/65"
+            >
+              {range}
+            </span>
+          )}
+          <OrderMenu value={order} onChange={onOrder} compact={compact} />
+          <div
+            role="group"
+            aria-label={t`View`}
+            className={cn(
+              'flex items-center gap-0.5',
+              compact
+                ? 'flex-none rounded-xl border border-white/10 bg-white/[0.04] p-0.5'
+                : 'sm:border-s sm:border-white/15 sm:ps-4'
+            )}
+          >
             {[false, true].map((mode) => {
               const label = mode ? t`List with preview` : t`Poster grid`;
               return (
@@ -410,7 +519,10 @@ function SearchToolbar({
                   className={cn(
                     'grid size-11 place-items-center rounded-lg text-xl transition-colors sm:size-9',
                     mode === list
-                      ? 'bg-white/10 text-white max-sm:hidden'
+                      ? cn(
+                          'bg-white/10 text-white',
+                          !compact && 'max-sm:hidden'
+                        )
                       : 'text-white/65 hover:bg-white/5 hover:text-white'
                   )}
                   onClick={() => changeLayout(mode)}
@@ -429,9 +541,11 @@ function SearchToolbar({
 function OrderMenu({
   value,
   onChange,
+  compact,
 }: {
   value: Order;
   onChange(value: Order): void;
+  compact: boolean;
 }) {
   const options: Record<Order, string> = {
     relevance: t`Relevance`,
@@ -450,7 +564,9 @@ function OrderMenu({
           className="flex h-11 min-w-11 items-center justify-center gap-2 rounded-md text-sm font-medium text-white/75 transition-colors hover:text-white"
         >
           <LuArrowDownWideNarrow className="text-xl" />
-          <span className="hidden sm:block">{options[value]}</span>
+          <span className={compact ? 'max-w-24 truncate' : 'hidden sm:block'}>
+            {options[value]}
+          </span>
           <LuChevronDown className="hidden sm:block" />
         </button>
       }

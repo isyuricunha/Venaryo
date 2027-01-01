@@ -42,7 +42,7 @@ export function SearchList({
       className="flex flex-col-reverse gap-4 sm:grid sm:grid-cols-[1fr_1.12fr] lg:gap-6"
     >
       <div data-nav-group className="min-w-0 space-y-1">
-        {cards.map((card) => {
+        {cards.map((card, i) => {
           const { item, alternatives } = card;
           const progress = progressOf(item);
           return (
@@ -50,6 +50,7 @@ export function SearchList({
               <button
                 type="button"
                 data-ui="search-list-item"
+                data-result-index={i}
                 aria-pressed={card === current}
                 onClick={() => onPick(item)}
                 className="flex w-full items-center gap-3.5 rounded-xl p-2 pe-4 text-start transition-colors hover:bg-white/5"

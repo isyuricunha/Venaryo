@@ -49,6 +49,8 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
   // A term picked rather than typed, which searches at once and suggests nothing.
   const [chosen, setChosen] = React.useState('');
   const [expanded, setExpanded] = React.useState(false);
+  // A new term resets filters/results, not the reading mode on this page.
+  const [list, setList] = React.useState(false);
   const typed = term.trim();
   const debounced = useDebounce(typed, 250);
   // A link plays rather than searches, and isn't kept as a recent search.
@@ -339,6 +341,9 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
             collections={stock ? items(collections) : []}
             episodes={stock ? items(episodes) : []}
             channels={live ? items(channels) : []}
+            updating={updating}
+            list={list}
+            onLayoutChange={setList}
             onPick={() => history.add(query)}
             empty={
               updating ? (

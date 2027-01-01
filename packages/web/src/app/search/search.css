@@ -150,7 +150,9 @@ html[data-nav='top'] [data-page='search'] [data-ui='page-body'] {
   }
 }
 @media (max-width: 360px) {
-  [data-ui='search-filter'][aria-pressed='false'] [data-ui='search-count'] {
+  [data-ui='search-toolbar']:not([data-compact])
+    [data-ui='search-filter'][aria-pressed='false']
+    [data-ui='search-count'] {
     display: none;
   }
   [data-ui='search-suggestion'] svg {
@@ -210,4 +212,9 @@ html[data-nav='top'] [data-page='search'] [data-ui='page-body'] {
     opacity: 1;
     transform: none;
   }
+}
+
+/* New results go where this button was, not above the reader's scroll anchor. */
+[data-ui='search-pages'][data-append] {
+  overflow-anchor: none;
 }

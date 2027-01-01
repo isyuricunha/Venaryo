@@ -369,6 +369,14 @@ msgstr ""
 msgid "1 jumps a tenth of the way in, 5 halfway and 0 back to the start."
 msgstr ""
 
+#: src/app/search/search-results.tsx
+msgid "1 title"
+msgstr ""
+
+#: src/app/search/search-results.tsx
+msgid "1–{shownCount} of {titleCount} titles"
+msgstr ""
+
 #: src/app/settings/interface.tsx
 msgid "12-hour ({twelve})"
 msgstr ""
@@ -5285,6 +5293,10 @@ msgstr ""
 msgid "Show more notices"
 msgstr ""
 
+#: src/app/search/search-results.tsx
+msgid "Show more results"
+msgstr ""
+
 #: src/features/reviews/reviews.tsx
 msgid "Show more reviews"
 msgstr ""
@@ -7524,4 +7536,8 @@ msgstr ""
 
 #: src/lib/playback/links.ts
 msgid "YouTube video"
+msgstr ""
+
+#: src/app/search/search-results.tsx
+msgid "No results in this filter"
 msgstr ""
