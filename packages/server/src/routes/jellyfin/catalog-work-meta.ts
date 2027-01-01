@@ -5,7 +5,10 @@ import type {
   ParsedMeta,
   ParsedStream,
 } from '@aiostreams/core';
-import { hasProgrammeVideos } from '@aiostreams/core';
+import {
+  catalogMemberReleaseCoordinate,
+  hasProgrammeVideos,
+} from '@aiostreams/core';
 
 type Video = NonNullable<ParsedMeta['videos']>[number];
 type Episode = Extract<ContentDescriptor, { k: 'episode' }>;
@@ -89,6 +92,33 @@ function coordinates(
   if (!Number.isSafeInteger(episode)) return;
   return { season, episode, local, localEpisode: video.episode };
 }
+function isSingleRelease(id: string): boolean {
+  return id.startsWith('zeusanime2:');
+}
+
+function restrictReleaseGrid(row: RawWorkMeta): RawWorkMeta {
+  const { member, meta } = row;
+  if (!isSingleRelease(member.id)) return row;
+  const expected = catalogMemberReleaseCoordinate(member);
+  // A release only proves its own episode. An otherwise verified sibling's
+  // metadata cannot attest this release's edition. Never infer coordinates
+  // by list position or import an unrelated entry from a full returned grid.
+  const videos =
+    expected && same(member, meta)
+      ? (meta.videos ?? []).filter((v) => {
+          if (!numbered(v.season, 1)) return false;
+          const slot = coordinates(member, v);
+          return (
+            slot?.season === expected.season &&
+            slot.episode === expected.episode
+          );
+        })
+      : [];
+  // Retain a projected title even when its scoped release has no admissible
+  // video. An empty grid is not permission to fall back to the rejected list.
+  return { member, meta: { ...meta, videos } };
+}
+
 export function composeCatalogMeta(
   work: CatalogWork,
   rows: readonly RawWorkMeta[]
@@ -115,11 +145,13 @@ export function composeCatalogMeta(
         ))
   );
   if (!inputs.length) return null;
-  const sorted = [...inputs].sort(
-    (a, b) =>
-      Number(same(b.member, work.primary)) -
-      Number(same(a.member, work.primary))
-  );
+  const sorted = inputs
+    .map(restrictReleaseGrid)
+    .sort(
+      (a, b) =>
+        Number(same(b.member, work.primary)) -
+        Number(same(a.member, work.primary))
+    );
   const first = sorted[0].meta;
   const projected: ParsedMeta = {
     ...first,
@@ -214,9 +246,9 @@ function videoSlots(p: Projection) {
   }
   return p.slotsByVideo;
 }
-export function catalogDeclaresEpisodeVideo(meta: ParsedMeta, videoId: string) {
+export function catalogRejectsRawEpisodeFallback(meta: ParsedMeta, d: Episode) {
   const p = projections.get(meta);
-  return p != null && videoSlots(p).has(videoId);
+  return p != null && (videoSlots(p).has(d.v) || isSingleRelease(d.i));
 }
 function findSlot(p: Projection, d: Episode): Slot | undefined {
   // Any verified member may have been the representative of an earlier

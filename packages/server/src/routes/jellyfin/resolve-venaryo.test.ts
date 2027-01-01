@@ -18,6 +18,8 @@ const fixture = vi.hoisted(() => {
     legacyPointers,
     knownMode,
     work: vi.fn().mockResolvedValue(null),
+    releaseCoordinate:
+      vi.fn<() => { season: number; episode: number } | undefined>(),
     rememberMode: vi.fn(
       async (memo: ModeMemo, scope: string, live: boolean) => {
         knownMode.set(modeKey(memo, scope), live);
@@ -39,6 +41,7 @@ const fixture = vi.hoisted(() => {
 vi.mock('@aiostreams/core', () => ({
   catalogWorkScope: () => 'fixture',
   catalogWorkFor: fixture.work,
+  catalogMemberReleaseCoordinate: fixture.releaseCoordinate,
   config: {
     jellyfin: { maxVersions: 1, maxAppVersions: 10 },
     bootstrap: { baseUrl: 'https://player.example.test' },
@@ -1102,4 +1105,45 @@ it('does not fall back to a raw ID when a projected catalog contradicts the save
     videoId: 'reused',
   });
   expect(read).toHaveBeenCalledTimes(2);
+});
+
+it('does not re-open a video that a single-episode work member had to exclude', async () => {
+  const ctx = context();
+  const root = { type: 'series', id: 'tt12345', numbering: 'show' };
+  const entry = {
+    type: 'series',
+    id: 'zeusanime2:fixture',
+    numbering: 'entry',
+    season: 2,
+    firstEpisode: 1,
+  };
+  fixture.work.mockResolvedValueOnce({
+    key: 'series:tt12345',
+    primary: root,
+    members: [root, entry],
+  });
+  fixture.releaseCoordinate.mockReturnValueOnce({ season: 2, episode: 7 });
+  const engine = await ctx.engine();
+  ctx.engine = async () =>
+    Object.assign(engine, {
+      getMeta: async (type: string, id: string) => ({
+        data: {
+          type,
+          id,
+          name: 'Fixture',
+          videos:
+            id === entry.id ? [{ id: 'wrong', season: 1, episode: 8 }] : [],
+        },
+      }),
+    });
+  await expect(
+    playTargetFor(ctx, {
+      k: 'episode',
+      t: entry.type,
+      i: entry.id,
+      s: 1,
+      e: 8,
+      v: 'wrong',
+    })
+  ).resolves.toBeNull();
 });

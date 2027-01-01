@@ -12,7 +12,7 @@ import {
   mergedEpisode,
   composeCatalogMeta,
   catalogPlayTargets,
-  catalogDeclaresEpisodeVideo,
+  catalogRejectsRawEpisodeFallback,
   catalogDescriptorAliases,
   type WorkPlayTarget,
 } from './catalog-work-meta.js';
@@ -330,7 +330,8 @@ export async function playTargetFor(
     if (meta && metaIsProjected(meta) && !proven?.length) {
       // If this grid declares the ID but the saved coordinates do not prove
       // exactly one slot, looking up the same raw ID cannot disambiguate it.
-      if (catalogDeclaresEpisodeVideo(meta, d.v)) return null;
+      // A single-episode membership may have explicitly filtered this ID.
+      if (catalogRejectsRawEpisodeFallback(meta, d)) return null;
       // If upstream metadata changed, a legacy opaque ID still works when
       // the exact original metadata continues to declare it.
       const original = await readRawMeta(ctx, d.t, d.i);
