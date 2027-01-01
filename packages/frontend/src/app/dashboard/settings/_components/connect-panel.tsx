@@ -149,7 +149,7 @@ function FuseRecipes({ mountPath }: { mountPath: string }) {
     <>
       <Snippet
         title="Docker: give the container what a mount needs"
-        note={`AIOStreams mounts the library at ${mountPath} inside its own container. Every container that reads it (Sonarr, Radarr, Plex, Jellyfin) binds the same parent directory with rslave so the mount shows up at the same path.`}
+        note={`Venaryo mounts the library at ${mountPath} inside its own container. Every container that reads it (Sonarr, Radarr, Plex, Jellyfin) binds the same parent directory with rslave so the mount shows up at the same path.`}
         command={compose}
       />
       <p className="text-xs text-[--muted]">
