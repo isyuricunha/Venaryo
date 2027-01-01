@@ -144,3 +144,73 @@ test('a late exact result overtakes the provisional looser matches', async () =>
     [exact.id, ...previews[0]]
   );
 });
+
+test('a bulk browse shelf retains a multi-prefix match through the live final order', async () => {
+  const visits = [
+    {
+      ...catalog('browse', 'series'),
+      extra: [{ name: 'search', isRequired: false }],
+    },
+    catalog('late', 'movie'),
+  ];
+  const match: MetaPreview = {
+    id: 'fixture:prefix',
+    type: 'series',
+    name: 'Silver Harp Vale',
+  };
+  const exact: MetaPreview = {
+    id: 'fixture:exact-prefix',
+    type: 'movie',
+    name: 'Sil Ha',
+  };
+  const previews: string[][] = [];
+  let resolved!: () => void;
+  const first = new Promise<void>((resolve) => {
+    resolved = resolve;
+  });
+  const engine = {
+    getCatalogs: () => visits,
+    getUserData: () => ({ uuid: 'search-prefix-fixture' }),
+    getCatalog: async (_: string, id: string) => {
+      if (id === 'late') {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          await Promise.race([
+            first,
+            new Promise<void>((resolve) => {
+              timer = setTimeout(resolve, 500);
+            }),
+          ]);
+        } finally {
+          clearTimeout(timer);
+        }
+        return { data: [exact] };
+      }
+      return {
+        data: [
+          ...Array.from({ length: 11 }, (_, i) => noise(i, 'series')),
+          match,
+        ],
+      };
+    },
+  } as unknown as AIOStreams;
+  const found = await searchCatalogs(
+    engine,
+    'Sil Ha',
+    2,
+    undefined,
+    undefined,
+    {
+      project: async (rows) => rows.map((item) => ({ item })),
+      preview: async (rows) => {
+        previews.push(rows.map((row) => row.id));
+        resolved();
+      },
+    }
+  );
+  assert.deepEqual(previews[0], [match.id]);
+  assert.deepEqual(
+    found.map((row) => row.id),
+    [exact.id, match.id]
+  );
+});

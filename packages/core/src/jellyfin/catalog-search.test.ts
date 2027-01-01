@@ -126,3 +126,31 @@ test('high evidence survives a capped window, with stable ties and no duplicate 
   ]);
   assert.ok(catalogSearchScorer('tt3567288')!(visit) > score(visit));
 });
+
+test('retains multi-token prefix hits on a bulk browse shelf without joining aliases', () => {
+  const match: MetaPreview = {
+    id: 'fixture:silver-harp-vale',
+    type: 'series',
+    name: 'Silver Harp Vale',
+  };
+  const split: MetaPreview = {
+    id: 'fixture:split',
+    type: 'series',
+    name: 'Silver Forest',
+    aliases: ['Golden Harp'],
+    description: 'A silver harp...',
+  };
+  const page = [...shelf.slice(0, 10), split, match];
+  assert.equal(page.length, 12);
+  for (const term of ['Sil Ha', 'Silver H', 'Sil Harp']) {
+    assert.deepEqual(relevantCatalogHits(page, term, true), [match]);
+  }
+  const score = catalogSearchScorer('Sil Ha')!;
+  const strong = { ...match, id: 'fixture:exact', name: 'Sil Ha' };
+  const lastPrefix = { ...match, id: 'fixture:word', name: 'Sil Harbor' };
+  assert.deepEqual(
+    rankCatalogSearch([match, split, lastPrefix, strong], score),
+    [strong, lastPrefix, match, split]
+  );
+  assert.equal(score(split), 0);
+});

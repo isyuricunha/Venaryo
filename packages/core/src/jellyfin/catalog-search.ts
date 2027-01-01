@@ -21,6 +21,7 @@ const queryYear = new RegExp(`^(.+) (${yearLabel})$`);
 
 enum Relevance {
   Unknown,
+  MultiWordPrefix,
   WordPrefix,
   Words,
   Phrase,
@@ -82,6 +83,13 @@ function labelRelevance(
     parts.some((word) => word.startsWith(last))
   )
     return Relevance.WordPrefix;
+  // Keep partial input discoverable on browse shelves, but rank it below a
+  // match with completed words. All prefixes must occur in one asserted label.
+  if (
+    tokens.length > 1 &&
+    tokens.every((prefix) => parts.some((word) => word.startsWith(prefix)))
+  )
+    return Relevance.MultiWordPrefix;
   return Relevance.Unknown;
 }
 
