@@ -64,7 +64,12 @@ import {
   type WatchStateRow,
 } from '@aiostreams/core';
 import { discoveryResponse } from './venaryo-discovery-progress.js';
-import { indexBudget, searchIndexScope, titleIndex } from './search-index.js';
+import {
+  globalWarmConfigScope,
+  indexBudget,
+  searchIndexScope,
+  titleIndex,
+} from './search-index.js';
 import { refreshWatchState } from './handoff.js';
 import {
   jf,
@@ -929,13 +934,24 @@ async function handleItems(
     >(res, progressive, 4 * 1024 * 1024);
     let firstPreviewMs: number | undefined;
     let liveResults = false;
-    const preview = async (rows: MetaPreview[], local = false) => {
-      if (!response.observe || !rows.length || signal.aborted) return;
+    const preview = async (
+      rows: MetaPreview[],
+      local = false,
+      isCurrent = () => true
+    ) => {
+      if (!response.observe || !rows.length || signal.aborted || !isCurrent())
+        return;
       const items = filterByType(
         await itemsFromPreviews(ctx, rows),
         types
       ).slice(0, limit);
-      if (!items.length || signal.aborted || (local && liveResults)) return;
+      if (
+        !items.length ||
+        signal.aborted ||
+        (local && liveResults) ||
+        !isCurrent()
+      )
+        return;
       if (!local) liveResults = true;
       const sent = response.observe({
         data: listResult(items.map(stripInternal), items.length, 0),
@@ -946,22 +962,52 @@ async function handleItems(
     // fan-out. An index result may only precede the live snapshots.
     const budget = progressive ? indexBudget() : 0;
     if (budget) {
-      void searchIndexScope(ctx.scope(), ctx.userData.parentConfig?.uuid)
-        .then(async (scope) => {
-          const current = () => !liveResults && !signal.aborted;
-          if (!scope || !current()) return;
-          const local = await titleIndex.find(
-            scope,
-            searchTerm,
-            appConfig.resources.warm.aliases,
-            budget,
-            Date.now(),
-            current
-          );
-          return preview(
-            local.filter((item) => engine.canGetMeta(item.type, item.id)),
-            true
-          );
+      const { scope: mode, aliases } = appConfig.resources.warm;
+      const current = () =>
+        !liveResults &&
+        !signal.aborted &&
+        appConfig.resources.warm.enabled &&
+        appConfig.resources.warm.profile !== 'normal' &&
+        appConfig.resources.warm.indexMiB > 0 &&
+        appConfig.resources.warm.scope === mode &&
+        (mode === 'global' || appConfig.resources.warm.aliases === aliases);
+      void Promise.resolve()
+        .then(async () => {
+          if (!current()) return;
+          const now = Date.now();
+          let local: MetaPreview[];
+          if (mode === 'global') {
+            const scope = globalWarmConfigScope(ctx.userData);
+            if (!scope) return;
+            local = await titleIndex.findGlobal(
+              scope,
+              engine,
+              searchTerm,
+              budget,
+              now,
+              current
+            );
+          } else {
+            const scope = await searchIndexScope(
+              ctx.scope(),
+              ctx.userData.parentConfig?.uuid
+            );
+            if (!scope || !current()) return;
+            local = await titleIndex.find(
+              scope,
+              searchTerm,
+              aliases,
+              budget,
+              now,
+              current
+            );
+          }
+          if (current())
+            return preview(
+              local.filter((item) => engine.canGetMeta(item.type, item.id)),
+              true,
+              current
+            );
         })
         .catch(() => undefined);
     }

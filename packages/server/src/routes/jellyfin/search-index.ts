@@ -2,6 +2,7 @@ import { setImmediate as yieldToRequests } from 'node:timers/promises';
 import {
   config,
   defaultVideoIdOf,
+  exposedCatalogs,
   providerIdsFrom,
   canonicalNoticeTarget,
   catalogSearchLabels,
@@ -11,8 +12,16 @@ import {
   type NoticeTarget,
   UserRepository,
   type MetaPreview,
+  type AIOStreams,
+  type Catalog,
 } from '@aiostreams/core';
-import { warmTitle } from './cache-warm-plan.js';
+import { warmCatalogs, warmTitle } from './cache-warm-plan.js';
+import { publicWarmPreview, publicWarmSource } from './global-warm-scope.js';
+
+export {
+  globalWarmConfigScope,
+  prepareGlobalWarmData,
+} from './global-warm-scope.js';
 
 // Provisional results are optional. Leave CPU to live results, especially
 // with the maximum per-process cache size and fast typing.
@@ -32,7 +41,8 @@ function normalize(value: string) {
 
 interface Entry {
   scope: string;
-  alias: string;
+  alias?: string;
+  source?: string;
   expires: number;
   bytes: number;
   text: string;
@@ -61,6 +71,38 @@ export class SearchIndex {
   add(
     alias: string,
     scope: string,
+    items: readonly MetaPreview[],
+    max: number,
+    expires: number
+  ) {
+    this.addEntries({ alias, scope }, items, max, expires);
+  }
+
+  addGlobal(
+    scope: string,
+    engine: AIOStreams,
+    catalog: Catalog,
+    items: readonly MetaPreview[],
+    max: number,
+    expires: number
+  ) {
+    if (!max) return;
+    const source = publicWarmSource(engine, catalog);
+    if (!source) return;
+    this.addEntries(
+      { scope, source: source.key },
+      items
+        .slice(0, 500)
+        .flatMap((item) => publicWarmPreview(source, item) ?? []),
+      max,
+      // Only the verified automatic refresh lane calls this method, with
+      // expiry bounded by the native persistence result.
+      expires
+    );
+  }
+
+  private addEntries(
+    owner: Pick<Entry, 'alias' | 'scope' | 'source'>,
     items: readonly MetaPreview[],
     max: number,
     expires: number
@@ -104,7 +146,13 @@ export class SearchIndex {
         originalTitle: original,
         aliases: item.aliases,
       });
-      const key = JSON.stringify([scope, title.type, title.id]);
+      const key = JSON.stringify([
+        owner.scope,
+        owner.alias ?? '',
+        owner.source ?? '',
+        title.type,
+        title.id,
+      ]);
       const labelBytes =
         2 * searchLabels.labels.join(' ').length +
         8 * searchLabels.labels.length +
@@ -120,8 +168,7 @@ export class SearchIndex {
         this.bytes -= old.bytes;
       }
       this.entries.set(key, {
-        alias,
-        scope,
+        ...owner,
         expires,
         text,
         searchLabels,
@@ -143,6 +190,7 @@ export class SearchIndex {
     for (const entry of this.entries.values()) {
       if (
         entry.expires <= now ||
+        !entry.alias ||
         !aliases.includes(entry.alias) ||
         !words.every(
           (word) =>
@@ -179,7 +227,7 @@ export class SearchIndex {
     return matches;
   }
 
-  async find(
+  find(
     scope: string,
     term: string,
     aliases: readonly string[],
@@ -187,17 +235,68 @@ export class SearchIndex {
     now = Date.now(),
     isCurrent = () => true
   ) {
+    const allowed = new Set(aliases);
+    return this.findEntries(
+      scope,
+      term,
+      (entry) => !!entry.alias && allowed.has(entry.alias),
+      max,
+      now,
+      isCurrent
+    );
+  }
+
+  findGlobal(
+    scope: string,
+    engine: AIOStreams,
+    term: string,
+    max: number,
+    now = Date.now(),
+    isCurrent = () => true
+  ) {
+    if (!this.entries.size || !isCurrent()) return Promise.resolve([]);
+    const catalogs = warmCatalogs(
+      exposedCatalogs(engine),
+      engine.getUserData(),
+      (type, id) => engine.findAddonCatalog(type, id)
+    );
+    const sources = new Set<string>();
+    for (const catalog of catalogs.slice(0, 500)) {
+      const source = publicWarmSource(engine, catalog);
+      if (source) sources.add(source.key);
+    }
+    if (!sources.size) return Promise.resolve([]);
+    return this.findEntries(
+      scope,
+      term,
+      (entry) => !!entry.source && sources.has(entry.source),
+      max,
+      now,
+      isCurrent
+    );
+  }
+
+  private async findEntries(
+    scope: string,
+    term: string,
+    allowed: (entry: Entry) => boolean,
+    max: number,
+    now: number,
+    isCurrent: () => boolean
+  ) {
     this.trim(max);
     const rank = catalogSearchRanker(term);
     if (!rank || !isCurrent()) return [];
-    const allowed = new Set(aliases);
     const deadline = performance.now() + WARM_DEADLINE_MS;
     let yieldAt = performance.now() + WARM_SLICE_MS;
     let left = this.entries.size;
     let inspected = 0;
     let sampled = 0;
     const counts = new Map<number, number>();
-    const matches: { key: string; entry: Entry; score: number }[] = [];
+    const matches = new Map<
+      string,
+      { key: string; entry: Entry; score: number }
+    >();
     for (const [key, entry] of this.entries) {
       if (!left--) break;
       if (++inspected % 64 === 0 && performance.now() >= yieldAt) {
@@ -211,24 +310,29 @@ export class SearchIndex {
         // a fresh replacement (or subtract an old entry's bytes a second time).
         if (this.entries.get(key) !== entry) continue;
       }
-      if (entry.expires <= now || !allowed.has(entry.alias)) {
+      if (entry.expires <= now) {
         this.bytes -= entry.bytes;
         this.entries.delete(key);
         continue;
       }
-      if (entry.scope !== scope) continue;
+      if (entry.scope !== scope || !allowed(entry)) continue;
+      const identity = `${entry.title.type}|${entry.title.id}`;
       // Weak matches already have a representative sample; cheaply check
       // exact labels/IDs beyond it without doing fuzzy work for the whole index.
       const score = rank(entry.searchLabels, sampled++ >= WARM_FULL_MATCHES);
       const count = counts.get(score) ?? 0;
-      if (score && count < WARM_RESULTS) {
+      const prior = matches.get(identity);
+      if (score && count < WARM_RESULTS && (!prior || score > prior.score)) {
+        if (prior) counts.set(prior.score, (counts.get(prior.score) ?? 1) - 1);
         counts.set(score, count + 1);
-        matches.push({ key, entry, score });
+        matches.set(identity, { key, entry, score });
       }
     }
     if (!isCurrent()) return [];
     return rankCatalogSearch(
-      matches.filter(({ key, entry }) => this.entries.get(key) === entry),
+      [...matches.values()].filter(
+        ({ key, entry }) => this.entries.get(key) === entry
+      ),
       ({ score }) => score,
       WARM_RESULTS
     ).map(({ entry }) => entry.title);
@@ -253,7 +357,9 @@ export const titleIndex = new SearchIndex();
 export function indexBudget() {
   const warm = config.resources.warm;
   const budget =
-    warm.enabled && warm.profile !== 'normal' && warm.aliases.length
+    warm.enabled &&
+    warm.profile !== 'normal' &&
+    (warm.scope === 'global' || warm.aliases.length)
       ? warm.indexMiB * 1024 ** 2
       : 0;
   titleIndex.trim(budget);
