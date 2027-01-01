@@ -133,6 +133,8 @@ const feeds = new Map([
       .map((x) => x.card),
   ],
   ['earlier', groups[4].map((x) => x.card)],
+  ['single-member', [groups[1][2].card]],
+  ['no-trustworthy-member', groups[1].slice(0, 2).map((x) => x.card)],
 ]);
 const catalogs = [...feeds.keys()].map((id) => ({
   type: 'series',
@@ -164,6 +166,23 @@ const contaminated = {
   getMeta: async (type, id) => {
     const result = await engine.getMeta(type, id);
     if (!result.data) return result;
+    if (groups[1].slice(0, 2).some((row) => id === row.card.id))
+      return { data: { ...result.data, id: 'not-the-requested-member' } };
+    if (id === groups[1][2].card.id)
+      return {
+        data: {
+          ...result.data,
+          videos: [
+            ...result.data.videos,
+            {
+              id: 'not-in-this-episode',
+              title: 'Other episode',
+              season: 1,
+              episode: 99,
+            },
+          ],
+        },
+      };
     if (id === groups[0][0].card.id)
       return { data: { ...result.data, id: groups[0][2].card.id } };
     if (id !== groups[0][1].card.id) return result;
@@ -201,7 +220,7 @@ const context = (profile) => ({
   },
   scope: () => configRevision,
   engine: async () =>
-    profile === 'malformed-provider' ? contaminated : engine,
+    profile.startsWith('malformed-') ? contaminated : engine,
   metas: new Map(),
   leafEvidence: async () => ({
     decided: new Set(['series']),
@@ -273,7 +292,15 @@ describe('one catalog card per proven work, with provider episode versions intac
       // Everything after req.jf is the real route, DB, and serialization.
       app.use((req, _res, next) => {
         const profile = req.get('x-fixture-viewer');
-        if (['viewer-a', 'viewer-b', 'malformed-provider'].includes(profile))
+        if (
+          [
+            'viewer-a',
+            'viewer-b',
+            'malformed-provider',
+            'malformed-single',
+            'malformed-all',
+          ].includes(profile)
+        )
           req.jf = context(profile);
         next();
       });
@@ -394,6 +421,34 @@ describe('one catalog card per proven work, with provider episode versions intac
         [group.find((r) => r.ep === ep.IndexNumber).video.id]
       );
     }
+  });
+
+  it('applies the same evidence gate with no siblings and with no trustworthy detail at all', async () => {
+    const read = async (feed, member, viewer) => {
+      await shelf(feed, 0, 100, viewer);
+      const item = core.encodeItemId({
+        k: 'series',
+        t: 'series',
+        i: member.card.id,
+      });
+      await core.flushPendingIds();
+      const page = await request(
+        '/jellyfin/Shows/' + item + '/Episodes',
+        viewer
+      );
+      return page.Items.map((ep) => [ep.ParentIndexNumber, ep.IndexNumber]);
+    };
+    const single = await read(
+      'single-member',
+      groups[1][2],
+      'malformed-single'
+    );
+    const none = await read(
+      'no-trustworthy-member',
+      groups[1][0],
+      'malformed-all'
+    );
+    assert.deepEqual({ single, none }, { single: [[1, 10]], none: [] });
   });
 
   it('refuses ambiguous names, a contradictory year, a special, a conflicting display title, and an unknown title', async () => {
