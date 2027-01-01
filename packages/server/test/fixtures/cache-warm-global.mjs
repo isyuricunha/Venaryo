@@ -165,7 +165,9 @@ const favorite = (user, id, profile = '') =>
     { favorite: true }
   );
 const timestamps = () =>
-  core.getDb().any(core.sql`SELECT uuid, accessed_at FROM users ORDER BY uuid`);
+  core
+    .getDb()
+    .query(core.sql`SELECT uuid, accessed_at FROM users ORDER BY uuid`);
 const clearNative = async () => {
   for (const cache of ['manifest', 'catalog', 'meta'])
     await core.Cache.getInstance(cache).clear();
