@@ -2,6 +2,7 @@ import { catalogProjection, publishCatalogTitle } from './catalog.js';
 const snapshots = new Map<string, unknown>();
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
+import { publicTitleActions } from './app-link.js';
 import express from 'express';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -293,6 +294,176 @@ describe('public title HTML route', () => {
       const unavailable = await fetch(url);
       expect(unavailable.status).toBe(503);
       expect(await unavailable.text()).not.toContain('private upstream detail');
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((r) => server.close(() => r()));
+    }
+  });
+});
+
+const androidChrome =
+  'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+const macSafari =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.3 Safari/605.1.15';
+
+describe('public title native app action', () => {
+  const origin = 'https://public.example.test';
+  const id = 'a121020000000e6b33ffffffff000000';
+  const catalogId = 'b27e2f1f7c6719814948d7eb75fc4da0';
+  const target = (id: string) =>
+    '//item/' + id + '?server=' + encodeURIComponent(origin) + '&shared=1';
+  const login = (id: string) => '/jellyfin/web/?venaryoTitle=' + id;
+  const action = (html: string) =>
+    html
+      .match(/<a [^>]*id="open-app"[^>]*href="([^"]+)"/)?.[1]
+      ?.replaceAll('&amp;', '&');
+
+  it('does not encode credentials, fragments or invalid item IDs', () => {
+    for (const invalid of [
+      'https://user:secret@public.example.test/title/movie/tt3567288',
+      'https://public.example.test/title/movie/tt3567288?token=secret',
+      'https://public.example.test/title/movie/tt3567288#fragment',
+      'javascript:alert(1)',
+      'not a URL',
+    ])
+      expect(publicTitleActions(invalid, id, androidChrome)).toEqual({
+        login: login(id),
+      });
+    for (const invalid of [
+      id + '\n',
+      '<script>',
+      id.slice(2),
+      id.toUpperCase(),
+    ])
+      expect(() =>
+        publicTitleActions(
+          origin + '/title/movie/tt3567288',
+          invalid,
+          androidChrome
+        )
+      ).toThrow('Invalid title identity');
+  });
+
+  it('renders scoped links only for recognized non-TV clients on both public routes', async () => {
+    const app = express();
+    app.use(
+      '/title',
+      createPublicTitleRouter({
+        enabled: () => true,
+        origin: () => origin,
+        lookup: async () => title,
+        itemId: () => id,
+      })
+    );
+    const token = await publishCatalogTitle(title, catalogId);
+    const server = app.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const root = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
+    const request = async (
+      userAgent: string,
+      path = '/title/series/tt0944947'
+    ) => {
+      const res = await fetch(root + path + '?token=fixture-secret', {
+        headers: {
+          Host: 'untrusted.example.test',
+          'X-Forwarded-Host': 'untrusted.example.test',
+          'User-Agent': userAgent,
+          Cookie: 'session=fixture-secret',
+          Authorization: 'Bearer fixture-secret',
+        },
+      });
+      expect(res.status).toBe(200);
+      expect(res.headers.get('cache-control')).toBe('no-store');
+      const html = await res.text();
+      expect(html).toContain('Entrar para assistir');
+      expect(html).not.toMatch(/untrusted\.example|fixture-secret/);
+      return html;
+    };
+    try {
+      for (const [path, itemId] of [
+        ['/title/series/tt0944947', id],
+        ['/title/catalog/' + token, catalogId],
+      ]) {
+        const html = await request(androidChrome, path);
+        const href = action(html);
+        expect(html).toContain('href="' + login(itemId) + '"');
+        expect(html).toContain('Abrir no app</a>');
+        expect(href).toBe(
+          'intent:' +
+            target(itemId) +
+            '#Intent;scheme=aiostreams;package=io.github.isyuricunha.venaryo;S.browser_fallback_url=' +
+            encodeURIComponent(origin + login(itemId)) +
+            ';end'
+        );
+        expect(href).not.toContain(token);
+      }
+
+      for (const [platform, ua] of [
+        [
+          'android',
+          'Mozilla/5.0 (Android 14; Mobile; rv:130.0) Gecko/130.0 Firefox/130.0',
+        ],
+        [
+          'android',
+          'Mozilla/5.0 (Android 14; Tablet; rv:130.0) Gecko/130.0 Firefox/130.0',
+        ],
+        [
+          'android',
+          'Mozilla/5.0 (Linux; Android 11; KFTRWI) AppleWebKit/537.36 Silk/124.5.2 Safari/537.36',
+        ],
+        [
+          'windows',
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0',
+        ],
+        ['macos', macSafari],
+        [
+          'linux',
+          'Mozilla/5.0 (X11; Linux x86_64; rv:130.0) Gecko/20100101 Firefox/130.0',
+        ],
+      ]) {
+        const html = await request(ua);
+        expect(html).toContain('data-platform="' + platform + '"');
+        expect(action(html)).toBe('aiostreams:' + target(id));
+        if (platform === 'macos') {
+          // iPadOS desktop browsing sends this same UA. The small client
+          // guard must opt a non-touch Mac into the action before showing it.
+          expect(html).toMatch(/<a [^>]*id="open-app"[^>]* hidden>/);
+          expect(html).toContain('navigator.maxTouchPoints');
+        }
+      }
+
+      const reducedTablet = await request(
+        'Mozilla/5.0 (Linux; Android 10; K) Chrome/131.0.0.0 Safari/537.36'
+      );
+      expect(reducedTablet).toMatch(
+        /<a [^>]*id="open-app"[^>]* data-guard="tablet-touch" hidden>/
+      );
+      expect(action(reducedTablet)).toMatch(/^intent:/);
+
+      for (const ua of [
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Version/18.0 Mobile/15E148 Safari/604.1',
+        'Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) Version/18.0 Mobile/15E148 Safari/604.1',
+        'Mozilla/5.0 (Windows Phone 10.0; Android 6.0.1; Microsoft) Mobile Safari/537.36',
+        'Mozilla/5.0 (X11; CrOS x86_64 15917.0.0) Chrome/129.0.0.0',
+        'Mozilla/5.0 (Linux; Android 9; AFTB Build/NS6264) Chrome/110.0.0.0 Mobile Safari/537.36 cordova-amazon-fireos/3.4.0',
+        'Mozilla/5.0 (Linux; Android 11; AFTMM) Chrome/110.0.0.0 Mobile Safari/537.36',
+        'Mozilla/5.0 (Linux; Android 12; Android TV) Chrome/110.0.0.0 Mobile Safari/537.36',
+        'Mozilla/5.0 (Linux; U; Android 12; Mobile; Chromecast) Chrome/80.0.3987.0 CrKey/1.54',
+        'Mozilla/5.0 (SMART-TV; Linux; Tizen 7.0) AppleWebKit/537.36',
+        'Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.41',
+        'Roku/DVP-12.0 (12.0.0.4182-CR)',
+        'Mozilla/5.0 (X11; Linux x86_64) HbbTV/1.6.1',
+        'AppleTV11,1/17.1',
+        'Mozilla/5.0 (PlayStation 5) AppleWebKit/605.1.15',
+        'Unknown "><script>fixture-ua</script>',
+        '',
+      ]) {
+        const html = await request(ua);
+        expect(html).toContain('href="' + login(id) + '"');
+        expect(html).not.toContain('id="open-app"');
+        expect(html).not.toContain('fixture-ua');
+        expect(action(html)).toBeUndefined();
+      }
     } finally {
       server.closeAllConnections();
       await new Promise<void>((r) => server.close(() => r()));

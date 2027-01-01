@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { PublicTitle } from './metadata.js';
+import { publicTitleActions } from './app-link.js';
 
 const escape = (value: string | number) =>
   String(value).replace(
@@ -11,6 +12,19 @@ const escape = (value: string | number) =>
   );
 const shareScript = `(() => {
   const byId = id => document.getElementById(id);
+  const openApp = byId('open-app');
+  // iPadOS can present a Mac UA; Android tablets can share a TV-like UA.
+  // Use local input signals only to expose a control, never to navigate.
+  if (openApp && openApp.dataset.guard) {
+    const touch = navigator.maxTouchPoints || 0;
+    const guard = openApp.dataset.guard;
+    const supported = (guard === 'not-ipad' && touch < 2) ||
+      (guard === 'tablet-touch' && touch > 0 && window.matchMedia('(pointer: coarse)').matches);
+    if (supported) {
+      openApp.hidden = false;
+      byId('app-hint').hidden = false;
+    }
+  }
   const status = byId('share-status');
   const url = byId('share-url');
   let timer;
@@ -133,6 +147,10 @@ h1.long { font-size:clamp(38px,4.3vw,66px); max-width:950px }
 .action { display:inline-flex; justify-content:center; gap:8px; background:#fff; color:#121214; border-radius:99px; padding:0 26px; font-size:16px; font-weight:600; min-height:49px; letter-spacing:-.25px }
 .action svg { width:17px }
 .action:hover { background:#dedee1 }
+.title-actions { display:flex; flex-wrap:wrap; justify-content:center; gap:10px; width:100% }
+.app-action { background:#151516; border:1px solid #ffffff55; color:#f5f5f7 }
+.app-action:hover { background:#272729 }
+#app-hint { margin:10px 0 0; font-size:13px; color:#e2e2e6; text-shadow:0 1px 5px #0008 }
 .action:active,#share:active { transform:scale(.98) }
 .overview { display:grid; grid-template-columns:minmax(0,1.9fr) minmax(0,1fr); gap:7%; padding:22px 0 36px }
 .overview>:only-child { grid-column:1/-1; max-width:840px }
@@ -180,6 +198,8 @@ h1.long { font-size:34px }
 .facts { font-size:13px; margin:12px auto 20px; max-width:400px }
 .facts span+span:before { margin:0 6px }
 .action { min-height:48px; width:min(100%,330px) }
+.title-actions { display:grid; gap:8px; width:min(100%,330px) }
+.title-actions .action { width:100% }
 .overview { display:block; padding:10px 0 26px }
 .overview div+.info { margin-top:18px }
 #synopsis { font-size:16px }
@@ -200,6 +220,9 @@ const icon = (path: string) =>
   `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9">${path}</svg>`;
 const arrow = icon('<path d="m6 9 6 6 6-6"/>');
 const play = icon('<path fill="currentColor" d="M6 4v16l14-8z"/>');
+const open = icon(
+  '<path d="M13 5h6v6m0-6-8 8m-2-7H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/>'
+);
 const share = icon(
   '<path d="M8 9H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2h-2M12 15V2m-4 4 4-4 4 4"/>'
 );
@@ -305,10 +328,12 @@ export function renderTitle(
   t: PublicTitle,
   canonical: string,
   itemId: string,
-  indexable = false
+  indexable = false,
+  userAgent?: string
 ) {
-  if (!/^[0-9a-f]{32}$/.test(itemId)) throw Error('Invalid title identity');
+  const { login, app } = publicTitleActions(canonical, itemId, userAgent);
   const e = escape;
+  const guard = app?.guard ? ' data-guard="' + app.guard + '" hidden' : '';
   const movie = t.key.kind === 'movie';
   const name = t.title + (t.year ? ' (' + t.year + ')' : '') + ' | Venaryo';
   const episodes = t.episodes.length > 0;
@@ -333,7 +358,11 @@ export function renderTitle(
   ${t.poster && !t.background ? `<img class="poster" width="224" height="336" src="${e(t.poster)}" alt="" referrerpolicy="no-referrer">` : ''}
   <h1${t.title.length > 24 ? ' class="long"' : ''}>${e(t.title)}</h1>
   <div class="facts"><span>${movie ? 'Filme' : 'Série'}</span>${facts}${t.rating ? `<span class="rating"><b>IMDb</b>${e(t.rating)}</span>` : ''}</div>
-  <a class="action" href="/jellyfin/web/?venaryoTitle=${itemId}">${play}Entrar para assistir</a>
+  <div class="title-actions" role="group" aria-label="Opções para assistir">
+  <a class="action" href="${e(login)}">${play}Entrar para assistir</a>
+  ${app ? `<a class="action app-action" id="open-app" data-platform="${app.platform}" href="${e(app.href)}" aria-describedby="app-hint"${guard}>${open}Abrir no app</a>` : ''}
+  </div>
+  ${app ? `<p id="app-hint"${app.guard ? ' hidden' : ''}>Se o app não abrir, continue pelo navegador.</p>` : ''}
   </div></div>
   <div class="wrap">
   ${

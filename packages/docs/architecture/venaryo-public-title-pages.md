@@ -69,6 +69,24 @@ normal session is ready. It opens the title, not a player or source list.
 No auth decisions or permissions are changed. Existing client preferences
 and private metadata resolution still apply. The receiving account needs matching metadata support to resolve the title. Clients that do not advertise the feature are unchanged.
 
+The Open in app action is shown alongside Enter to watch for recognized
+Android phones/tablets and Windows, macOS and Linux desktops. The link names
+only the same public item ID and configured server origin. It opens title
+details through the normal app session, not playback. A compatible Android
+Chromium browser targets the released Android Mobile package explicitly and
+has a [browser fallback](https://developer.chrome.com/docs/android/intents) to
+the same web sign-in. Other supported clients use the existing app protocol
+handler and can still choose Enter to watch if the app does not open. No app
+launch is attempted until the recipient selects the action.
+
+Recognized TV, console and unsupported mobile browsers get the browser
+action only. User agent signals are conservative and cannot prove either the
+device model or installation; unknown or ambiguous clients can always use
+Enter to watch. A reduced Android tablet user agent needs a local touch
+signal before the action is shown, and desktop-mode iPads that identify as
+Macintosh are excluded by their touchscreen signal. No installation or login
+credentials are sent via the link.
+
 The public route is disabled by the operator independently of playback and
 does not grant anonymous access to playback or account data.
 See the [Stremio metadata contract](https://stremio.github.io/stremio-addon-sdk/api/responses/meta.html),

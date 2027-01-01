@@ -69,7 +69,9 @@ export function createPublicTitleRouter(
         renderTitle(
           snapshot.title,
           origin + '/title/catalog/' + token,
-          snapshot.itemId
+          snapshot.itemId,
+          false,
+          req.get('user-agent')
         )
       );
   });
@@ -103,7 +105,8 @@ export function createPublicTitleRouter(
             title,
             origin + '/title/' + key.kind + '/' + key.id,
             item,
-            indexable
+            indexable,
+            req.get('user-agent')
           )
         );
     } catch (error) {
