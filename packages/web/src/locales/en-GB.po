@@ -1578,7 +1578,7 @@ msgstr "Could not update your picture. Choose a JPG, PNG or WebP up to 10 MB."
 msgid "Could not verify access to this video. Check your connection and try again."
 msgstr "Could not verify access to this video. Check your connection and try again."
 
-#: src/app/sign-in/page.tsx:480
+#: src/app/sign-in/page.tsx
 msgid "Could not verify your sign-in"
 msgstr "Could not verify your sign-in"
 
@@ -3459,6 +3459,10 @@ msgstr "No playlists yet. Make one here, or add a title to one from its menu."
 #: src/features/discovery/rows.tsx
 msgid "No recommendations yet."
 msgstr "No recommendations yet."
+
+#: src/app/search/search-results.tsx
+msgid "No results in this filter"
+msgstr "No results in this filter"
 
 #: src/features/reviews/reviews.tsx
 msgid "No reviews found."
@@ -7093,6 +7097,7 @@ msgstr "Video preparation timed out"
 msgid "Video preparation was cancelled. Try again."
 msgstr "Video preparation was cancelled. Try again."
 
+#: src/app/search/search-results.tsx
 #: src/app/settings/_components/licenses.tsx
 msgid "View"
 msgstr "View"
@@ -7550,7 +7555,3 @@ msgstr "Your watch history and totals."
 #: src/lib/playback/links.ts
 msgid "YouTube video"
 msgstr "YouTube video"
-
-#: src/app/search/search-results.tsx
-msgid "No results in this filter"
-msgstr "No results in this filter"
