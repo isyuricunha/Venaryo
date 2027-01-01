@@ -112,12 +112,31 @@ function readRawMeta(
   }
   return value;
 }
+// Unlike an ordinary parent, a release-scoped catalog member proves just
+// one episode. Even a singleton S01 entry must have its grid constrained.
+const releaseGuardedMetas = new WeakMap<JellyfinRequestContext, Set<string>>();
+function isReleaseMember(member: CatalogWork['primary']) {
+  return member.id.startsWith('zeusanime2:');
+}
 function needsComposition(work: CatalogWork) {
   return (
     work.members.length > 1 ||
+    isReleaseMember(work.primary) ||
     (work.primary.numbering === 'entry' &&
       ((work.primary.season ?? 1) > 1 || (work.primary.firstEpisode ?? 1) > 1))
   );
+}
+function guardReleaseMeta(ctx: JellyfinRequestContext, key: string) {
+  let guarded = releaseGuardedMetas.get(ctx);
+  if (!guarded) releaseGuardedMetas.set(ctx, (guarded = new Set()));
+  guarded.add(key);
+}
+function releaseMetaGuarded(
+  ctx: JellyfinRequestContext,
+  type: string,
+  id: string
+) {
+  return releaseGuardedMetas.get(ctx)?.has(JSON.stringify([type, id])) === true;
 }
 async function fetchMeta(
   ctx: JellyfinRequestContext,
@@ -127,6 +146,17 @@ async function fetchMeta(
   const raw = () => readRawMeta(ctx, type, id);
   // Never expand an unknown input just because an addon repeats its title.
   const work = await catalogWorkFor(workScope(ctx), type, id).catch(() => null);
+  if (
+    work?.members.some(
+      (member) =>
+        member.type === type && member.id === id && isReleaseMember(member)
+    )
+  ) {
+    // Keep the evidence in this request even when the provider has returned
+    // no trustworthy metadata. Later saved-link resolution must not treat a
+    // rejected verified release as an unknown, ordinary legacy item.
+    guardReleaseMeta(ctx, JSON.stringify([type, id]));
+  }
   let meta: ParsedMeta | null = null;
   if (work && needsComposition(work)) {
     const rows = [];
@@ -143,7 +173,7 @@ async function fetchMeta(
     }
     meta = composeCatalogMeta(work, rows);
   }
-  meta ??= await raw();
+  if (!releaseMetaGuarded(ctx, type, id)) meta ??= await raw();
   if (
     meta &&
     type !== 'movie' &&
@@ -318,6 +348,8 @@ export async function playTargetFor(
 ): Promise<PlayTarget | null> {
   if (d.k === 'episode') {
     const meta = await getMeta(ctx, d.t, d.i).catch(() => null);
+    if (releaseMetaGuarded(ctx, d.t, d.i) && (!meta || !metaIsProjected(meta)))
+      return null;
     const video = (
       meta && metaIsProjected(meta)
         ? mergedEpisode(meta, d)

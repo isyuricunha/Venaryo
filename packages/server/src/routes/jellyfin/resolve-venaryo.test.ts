@@ -1147,3 +1147,146 @@ it('does not re-open a video that a single-episode work member had to exclude', 
     })
   ).resolves.toBeNull();
 });
+
+describe('verification of episode-scoped release metadata across fetch fallbacks', () => {
+  const release = {
+    type: 'series',
+    id: 'zeusanime2:fixture-single',
+    numbering: 'entry',
+    season: 1,
+    firstEpisode: 1,
+  };
+  const publicSeries = { type: 'series', id: 'tt12345', numbering: 'show' };
+  const d = {
+    k: 'episode' as const,
+    t: release.type,
+    i: release.id,
+    s: 1,
+    e: 7,
+    v: 'correct',
+  };
+  const videos = [
+    { id: 'correct', season: 1, episode: 7 },
+    { id: 'wrong', season: 1, episode: 8 },
+  ];
+
+  it('composes even a verified singleton release in the first season', async () => {
+    const ctx = context();
+    fixture.work.mockResolvedValueOnce({
+      key: 'series:tt12345',
+      primary: release,
+      members: [release],
+    });
+    fixture.releaseCoordinate.mockReturnValueOnce({ season: 1, episode: 7 });
+    const engine = await ctx.engine();
+    const read = vi.fn(async () => ({
+      data: { type: release.type, id: release.id, name: 'Fixture', videos },
+    }));
+    ctx.engine = async () => Object.assign(engine, { getMeta: read });
+    expect(
+      (await getMeta(ctx, release.type, release.id))?.videos?.map((v) => v.id)
+    ).toEqual(['correct']);
+    await expect(playTargetFor(ctx, d)).resolves.toMatchObject({
+      videoId: 'correct',
+      catalogTargets: [{ type: 'series', videoId: 'correct' }],
+    });
+    await expect(
+      playTargetFor(ctx, { ...d, v: 'wrong', e: 8 })
+    ).resolves.toBeNull();
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(videos).toHaveLength(2);
+  });
+
+  it.each(['wrong-title', 'unavailable', 'collection'])(
+    'never restores untrusted raw metadata for a known release when composition failed: %s',
+    async (mode) => {
+      const ctx = context();
+      fixture.work.mockResolvedValueOnce({
+        key: 'series:tt12345',
+        primary: publicSeries,
+        members: [publicSeries, release],
+      });
+      const engine = await ctx.engine();
+      const read = vi.fn(async (type: string, id: string) => ({
+        data:
+          id !== release.id || mode === 'unavailable'
+            ? null
+            : {
+                type,
+                id: mode === 'wrong-title' ? 'unrelated' : id,
+                name: 'Fixture',
+                videos,
+                ...(mode === 'collection' && { collection: true }),
+              },
+      }));
+      ctx.engine = async () => Object.assign(engine, { getMeta: read });
+      const result = await playTargetFor(ctx, d); // Direct saved link, before a catalog listing.
+      expect(await getMeta(ctx, release.type, release.id)).toBeNull();
+      expect(result).toBeNull();
+      await expect(
+        playTargetFor(ctx, { ...d, v: 'wrong', e: 8 })
+      ).resolves.toBeNull();
+      expect(read).toHaveBeenCalledTimes(2);
+    }
+  );
+
+  it('accepts a legit direct legacy link and verified alternative even if the release grid is partial', async () => {
+    const ctx = context();
+    const alternate = { ...release, id: 'zeusanime2:fixture-alt' };
+    fixture.work.mockResolvedValueOnce({
+      key: 'series:tt12345',
+      primary: publicSeries,
+      members: [publicSeries, release, alternate],
+    });
+    fixture.releaseCoordinate
+      .mockReturnValueOnce({ season: 1, episode: 7 })
+      .mockReturnValueOnce({ season: 1, episode: 7 });
+    const engine = await ctx.engine();
+    ctx.engine = async () =>
+      Object.assign(engine, {
+        getMeta: async (type: string, id: string) => ({
+          data:
+            id === publicSeries.id
+              ? null
+              : {
+                  type,
+                  id,
+                  name: 'Fixture',
+                  videos:
+                    id === release.id
+                      ? [videos[0]]
+                      : [{ id: 'alt', season: 1, episode: 7 }],
+                },
+        }),
+      });
+    expect(
+      (await getMeta(ctx, release.type, release.id))?.videos?.map((v) => v.id)
+    ).toEqual(['correct']);
+    await expect(playTargetFor(ctx, d)).resolves.toMatchObject({
+      videoId: 'correct',
+      catalogTargets: [{ videoId: 'correct' }, { videoId: 'alt' }],
+    });
+    await expect(playTargetFor(ctx, { ...d, v: 'alt' })).resolves.toMatchObject(
+      {
+        videoId: 'alt',
+        catalogTargets: [{ videoId: 'correct' }, { videoId: 'alt' }],
+      }
+    );
+  });
+
+  it.each(['zeusanime2:unproved', 'provider:unproved'])(
+    'does not change fallback policy for unproved opaque descriptors: %s',
+    async (id) => {
+      const ctx = context();
+      fixture.work.mockResolvedValueOnce(null);
+      const engine = await ctx.engine();
+      ctx.engine = async () =>
+        Object.assign(engine, { getMeta: async () => ({ data: null }) });
+      expect(await getMeta(ctx, 'series', id)).toBeNull();
+      await expect(playTargetFor(ctx, { ...d, i: id })).resolves.toMatchObject({
+        type: 'series',
+        videoId: 'correct',
+      });
+    }
+  );
+});
