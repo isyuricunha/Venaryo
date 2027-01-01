@@ -88,6 +88,7 @@ import {
   nextUpForSeries,
   rememberListMarkers,
   seasonsForSeries,
+  withShowWatchedAt,
   userViews,
   viewItems,
 } from './items.js';
@@ -1190,22 +1191,6 @@ router.get(
   })
 );
 
-/** When the show was last watched, which Next Up orders by, beside the episode's own UserData. */
-function withShowWatchedAt(
-  item: JellyfinItem,
-  row?: WatchStateRow
-): JellyfinItem {
-  if (!row?.sortAt) return item;
-  const extension = item.aiostreams as Record<string, unknown> | undefined;
-  return {
-    ...item,
-    aiostreams: {
-      ...extension,
-      showWatchedAt: new Date(row.sortAt).toISOString(),
-    },
-  };
-}
-
 function availableAt(item: JellyfinItem, row: WatchStateRow): number {
   const aired =
     typeof item.PremiereDate === 'string' ? releaseTime(item.PremiereDate) : 0;
@@ -1247,8 +1232,9 @@ router.get(
         const last = rows.find((r) => r.played || r.positionMs > 0);
         const next = await nextUpForSeries(ctx, d.descriptor, last, {
           includeResumable,
+          useProjectedAnchor: true,
         });
-        if (next) items.push(withShowWatchedAt(next, last));
+        if (next) items.push(next);
       }
     } else {
       const recent = provider.recentSeries(ctx.watch, limit * 4);
@@ -1267,7 +1253,7 @@ router.get(
         }).catch(() => null);
         return (
           item && {
-            item: withShowWatchedAt(item, row),
+            item: withShowWatchedAt(item, row.sortAt),
             at: availableAt(item, row),
           }
         );
