@@ -213,6 +213,7 @@ export const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
 
           <SelectPrimitive.Root
             dir={dir}
+            disabled={basicFieldProps.disabled}
             value={_value}
             onValueChange={handleOnValueChange}
             open={open}
