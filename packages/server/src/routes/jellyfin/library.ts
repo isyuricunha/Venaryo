@@ -6,7 +6,11 @@ import {
 import { Router, type Request, type Response } from 'express';
 import { personalResumeRows } from './personal-resume.js';
 import { personalGroups, personalGroup } from './personal-catalog-groups.js';
-import { catalogProjectionFor, workScope } from './catalog-work-projection.js';
+import {
+  catalogProjectionFor,
+  firstCatalogListing,
+  workScope,
+} from './catalog-work-projection.js';
 import {
   releaseTime,
   buildContentItem,
@@ -1026,13 +1030,15 @@ async function handleItems(
   );
   const want = startIndex + limit;
   const items: JellyfinItem[] = [];
-  const crawled = new Set<string>();
+  const firstListing = firstCatalogListing();
   let offset = 0;
   let more = false;
   const pageAt = readAhead(views.length, (i) =>
     getScopedCatalogPage(ctx, engine, views[i].catalog, {
       startIndex: 0,
-      limit: Math.min(want - offset, 50),
+      // A later shelf can start with titles already seen in earlier ones.
+      // Keep the same bounded window regardless of read-ahead timing.
+      limit: Math.min(want, 50),
     }).catch(() => null)
   );
   for (const [i, view] of views.entries()) {
@@ -1051,8 +1057,7 @@ async function handleItems(
       types
     );
     for (const item of built) {
-      if (crawled.has(item.Id)) continue;
-      crawled.add(item.Id);
+      if (!firstListing(item)) continue;
       if (offset >= startIndex && items.length < limit) items.push(item);
       offset++;
     }
@@ -1101,6 +1106,7 @@ router.get(
     const parentId = qs(req, 'ParentId');
     const types = typeFilter(req);
     const engine = await ctx.engine();
+    const firstListing = firstCatalogListing();
     let items: JellyfinItem[] = [];
     if (parentId) {
       const d = await decodeForRequest(ctx, parentId);
@@ -1111,10 +1117,10 @@ router.get(
             startIndex: 0,
             limit,
           });
-          items = await itemsFromPreviews(ctx, page.items, {
-            parentId,
-            catalog,
-          });
+          items = filterByType(
+            await itemsFromPreviews(ctx, page.items, { parentId, catalog }),
+            types
+          ).filter(firstListing);
         }
       }
     } else {
@@ -1140,15 +1146,12 @@ router.get(
                 catalog: view.catalog,
               }),
               types
-            )
+            ).filter(firstListing)
           );
-        if (new Set(items.map((item) => item.Id)).size >= limit) break;
+        if (items.length >= limit) break;
       }
     }
-    const latest = filterByType(
-      [...new Map(items.map((item) => [item.Id, item])).values()],
-      types
-    ).slice(0, limit);
+    const latest = items.slice(0, limit);
     rememberListMarkers(ctx, latest);
     res.json(latest.map(stripInternal));
   })
