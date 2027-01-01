@@ -12,7 +12,7 @@ import { checkCooldown, recordCooldown } from './cooldown.js';
 import { resolveDispatcher } from './dispatcher.js';
 import { headersFor, RequestHeaders } from './headers.js';
 import { impersonates, impersonationHost } from './impersonation.js';
-import type { FetchContext } from './overrides.js';
+import { resolveHeaderOverride, type FetchContext } from './overrides.js';
 import { PrivateAddressError, vettedAddresses } from './private-addresses.js';
 import {
   CROSS_ORIGIN_SENSITIVE_HEADERS,
@@ -56,11 +56,25 @@ export interface RequestOptions {
   redirect?: 'follow' | 'manual';
   /** Still arms 429 cooldowns, but is never refused by one. */
   ignoreCooldown?: boolean;
+  /** Internal scheduled metadata request fence; nothing is sent when it fails. */
+  transportGuard?: (transport?: {
+    rewritten: boolean;
+    proxied: boolean;
+    overridden: boolean;
+    local: boolean;
+  }) => boolean;
 }
 
 const STANDARD_METHODS = ['DELETE', 'GET', 'HEAD', 'OPTIONS', 'POST', 'PUT'];
 
 export async function makeRequest(url: string, options: RequestOptions) {
+  const checkTransport = (
+    transport?: Parameters<NonNullable<RequestOptions['transportGuard']>>[0]
+  ) => {
+    if (options.transportGuard && !options.transportGuard(transport))
+      throw new Error('outbound request policy changed');
+  };
+  checkTransport();
   const requested = options.method ?? 'GET';
   let method = STANDARD_METHODS.includes(requested.toUpperCase())
     ? requested.toUpperCase()
@@ -148,6 +162,21 @@ export async function makeRequest(url: string, options: RequestOptions) {
     const proxy =
       options.forceProxy ??
       (useProxy ? appConfig.http.addonProxy[proxyIndex] : undefined);
+    // Capture the actual choices made after the preceding asynchronous
+    // cooldown, recursion and body work. A scheduled request may not switch
+    // destinations/transport while waiting to dispatch.
+    const transport = options.transportGuard
+      ? {
+          rewritten: new URL(url).origin !== urlObj.origin,
+          proxied: !!proxy || useProxy,
+          overridden: !!resolveHeaderOverride(urlObj, options.context),
+          local: [
+            appConfig.bootstrap.baseUrl,
+            appConfig.bootstrap.internalUrl,
+          ].some((base) => base && new URL(base).origin === urlObj.origin),
+        }
+      : undefined;
+    checkTransport(transport);
     const impersonation =
       preset && impersonates(preset) ? await impersonationHost() : undefined;
     if (!impersonation) sent.delete('host');
@@ -172,29 +201,35 @@ export async function makeRequest(url: string, options: RequestOptions) {
     let data: Dispatcher.ResponseData;
     const sentAt = Date.now();
     try {
-      data = impersonation
-        ? await impersonation.request({
-            preset: preset!,
-            method,
-            url: urlObj,
-            headers: sent,
-            body,
-            proxy,
-            addresses: proxy ? undefined : await vettedAddresses(urlObj),
-            signal,
-          })
-        : await request(urlObj, {
-            method: method as Dispatcher.HttpMethod,
-            headers: sent.toObject(),
-            body,
-            dispatcher,
-            signal,
-          });
+      if (impersonation) {
+        const addresses = proxy ? undefined : await vettedAddresses(urlObj);
+        checkTransport(transport);
+        data = await impersonation.request({
+          preset: preset!,
+          method,
+          url: urlObj,
+          headers: sent,
+          body,
+          proxy,
+          addresses,
+          signal,
+        });
+      } else {
+        checkTransport(transport);
+        data = await request(urlObj, {
+          method: method as Dispatcher.HttpMethod,
+          headers: sent.toObject(),
+          body,
+          dispatcher,
+          signal,
+        });
+      }
     } catch (err) {
       if (
         err instanceof Error &&
         !signal.aborted &&
-        !(err instanceof PrivateAddressError)
+        !(err instanceof PrivateAddressError) &&
+        (!options.transportGuard || options.transportGuard(transport))
       ) {
         logger.error(
           { cause: { ...err, message: err.message } },
@@ -204,6 +239,10 @@ export async function makeRequest(url: string, options: RequestOptions) {
       throw err;
     }
 
+    if (options.transportGuard && !options.transportGuard(transport)) {
+      releaseBody(data.body);
+      throw new Error('outbound request policy changed');
+    }
     if (data.statusCode === 407) {
       releaseBody(data.body);
       throw new Error('Proxy authentication required');
@@ -215,6 +254,10 @@ export async function makeRequest(url: string, options: RequestOptions) {
       redirected: { value: redirects > 0 },
     });
     await recordCooldown(cooldown, sentAt, response);
+    if (options.transportGuard && !options.transportGuard(transport)) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new Error('outbound request policy changed');
+    }
 
     if (options.redirect === 'manual') {
       return response;
