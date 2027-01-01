@@ -79,13 +79,15 @@ export async function readSearchResponse<T>(
     )
       throw new Error('Invalid search response');
     const items = frame.data.Items as { Id: string }[];
-    // Pin surviving cards while retaining the server's final membership and metadata.
-    const rank = new Map(previous.map((item, i) => [item.Id, i]));
-    // Each frame is a full snapshot. A newer one can supersede a warm
-    // index match or replace a duplicate with a better descriptor.
-    items.sort(
-      (a, b) => (rank.get(a.Id) ?? Infinity) - (rank.get(b.Id) ?? Infinity)
-    );
+    // Provisional frames stay stable while catalogs arrive. The complete,
+    // ranked reply can place a later exact match above early loose matches.
+    // Older servers keep their previous stable ordering at completion.
+    if (frame.type !== 'result' || frame.relevanceOrder !== true) {
+      const rank = new Map(previous.map((item, i) => [item.Id, i]));
+      items.sort(
+        (a, b) => (rank.get(a.Id) ?? Infinity) - (rank.get(b.Id) ?? Infinity)
+      );
+    }
     if (frame.type === 'progress') {
       items.splice(48);
       frame.data.TotalRecordCount = items.length;

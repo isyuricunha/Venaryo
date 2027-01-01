@@ -3,11 +3,10 @@ import type { DiscoveryProgress } from '@aiostreams/core';
 
 /** Same authenticated response, with an optional progress envelope. The
  * ordinary JSON reply remains untouched unless progress was actually sent. */
-export function discoveryResponse<P extends object = DiscoveryProgress>(
-  res: Response,
-  enabled: boolean,
-  maxPreviewBytes = Infinity
-) {
+export function discoveryResponse<
+  P extends object = DiscoveryProgress,
+  R extends object = Record<string, never>,
+>(res: Response, enabled: boolean, maxPreviewBytes = Infinity) {
   let streaming = false;
   let closed = false;
   let frames = 0;
@@ -43,9 +42,10 @@ export function discoveryResponse<P extends object = DiscoveryProgress>(
           return true;
         }
       : undefined,
-    send: (data: object) => {
+    send: (data: object, result?: R) => {
       if (closed || res.writableEnded) return;
-      if (streaming) res.end(JSON.stringify({ type: 'result', data }) + '\n');
+      if (streaming)
+        res.end(JSON.stringify({ ...result, type: 'result', data }) + '\n');
       else res.json(data);
     },
   };

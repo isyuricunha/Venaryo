@@ -98,7 +98,7 @@ it('prioritizes known recent release dates without changing catalog order or gue
 });
 
 import { SearchIndex } from '../../src/routes/jellyfin/search-index.js';
-it('keeps only bounded, unexpired public title fields for the matching alias and revision', () => {
+it('keeps only bounded, unexpired public title fields for the matching alias and revision', async () => {
   const index = new SearchIndex();
   const row = {
     id: 'tt01',
@@ -113,20 +113,26 @@ it('keeps only bounded, unexpired public title fields for the matching alias and
   index.add('mine', 'scope', [row], 1024, 100);
   const find = (query: string, scope = 'scope') =>
     index.find(scope, query, ['mine'], 1024, 10);
-  assert.equal(find('orbita')[0].id, 'tt01');
-  assert.equal(find('orbit 2026').length, 1);
-  assert.equal(find('orbita')[0].streams, undefined);
-  assert.deepEqual(find('orbita')[0].ids, { tmdb: '276365', tvdb: '454920' });
-  assert.equal(find('orbit', 'other').length, 0);
+  assert.equal((await find('orbita'))[0].id, 'tt01');
+  assert.equal((await find('orbit 2026')).length, 1);
+  assert.equal((await find('orbita'))[0].streams, undefined);
+  assert.deepEqual((await find('orbita'))[0].ids, {
+    tmdb: '276365',
+    tvdb: '454920',
+  });
+  assert.equal((await find('orbit', 'other')).length, 0);
   index.add('mine', 'scope', [{ ...row, id: 'tt02' }], 1024, 100);
-  assert.equal(find('orbita').length, 1);
-  assert.equal(find('orbita')[0].id, 'tt02');
+  assert.equal((await find('orbita')).length, 1);
+  assert.equal((await find('orbita'))[0].id, 'tt02');
   assert.ok(index.stats().indexBytes <= 1024);
-  assert.equal(index.find('scope', 'orbita', ['mine'], 1024, 101).length, 0);
+  assert.equal(
+    (await index.find('scope', 'orbita', ['mine'], 1024, 101)).length,
+    0
+  );
   assert.equal(index.stats().indexBytes, 0);
 });
 
-it('repeating a broad warm query does not rotate the capped window', () => {
+it('repeating a broad warm query does not rotate the capped window', async () => {
   const index = new SearchIndex();
   const rows = Array.from({ length: 160 }, (_, i) => ({
     id: 'tt' + (1000000 + i),
@@ -135,10 +141,96 @@ it('repeating a broad warm query does not rotate the capped window', () => {
   }));
   const budget = 1024 * 1024;
   index.add('one', 'scope', rows, budget, 100);
-  const find = () =>
-    index.find('scope', 'test', ['one'], budget, 10).map((r) => r.id);
-  const first = find();
+  const find = async () =>
+    (await index.find('scope', 'test', ['one'], budget, 10)).map((r) => r.id);
+  const first = await find();
   assert.equal(first.length, 96);
-  assert.deepEqual(find(), first);
-  assert.deepEqual(find(), first);
+  assert.deepEqual(await find(), first);
+  assert.deepEqual(await find(), first);
+});
+
+it('warm search promotes a late exact alias beyond the loose-match sample', async () => {
+  const index = new SearchIndex();
+  const size = 2 * 1024 * 1024;
+  for (let at = 0; at < 1500; at += 500) {
+    index.add(
+      'mine',
+      'scope',
+      Array.from({ length: 500 }, (_, i) => ({
+        id: 'tt' + (1000000 + at + i),
+        name: 'A Visitante ' + (at + i),
+        type: 'series',
+      })),
+      size,
+      100
+    );
+  }
+  const film = {
+    id: 'tt3567288',
+    type: 'movie',
+    name: 'The Visit',
+    aliases: ['A Visita'],
+    releaseInfo: '2015',
+  };
+  index.add('mine', 'scope', [film], size, 100);
+  index.add('mine', 'other', [{ ...film, id: 'tt9998877' }], size, 100);
+  assert.equal(index.stats().indexedTitles, 1502);
+  const hits = await index.find('scope', 'A visita', ['mine'], size, 10);
+  assert.equal(hits[0].id, film.id);
+  assert.equal(hits.length, 96);
+  assert.ok(hits.every((hit) => hit.id !== 'tt9998877'));
+  let calls = 0;
+  assert.deepEqual(
+    await index.find(
+      'scope',
+      'A visita',
+      ['mine'],
+      size,
+      10,
+      () => ++calls < 2
+    ),
+    []
+  );
+});
+
+it('warm search cannot evict a refreshed row after yielding', async (test) => {
+  const index = new SearchIndex();
+  const size = 1024 * 1024;
+  const row = { id: 'tt1000001', type: 'movie', name: 'A Visita' };
+  index.add(
+    'mine',
+    'scope',
+    Array.from({ length: 63 }, (_, i) => ({
+      id: 'tt' + (2000000 + i),
+      name: 'Other ' + i,
+      type: 'movie',
+    })),
+    size,
+    100
+  );
+  index.add('mine', 'scope', [row], size, 5);
+  const priorBytes = index.stats().indexBytes;
+  // At entry 64, yield with an expiry candidate already in hand. The scheduled
+  // refresh replaces it before the search resumes.
+  let calls = 0;
+  const clock = test.mock.method(performance, 'now', () =>
+    ++calls < 3 ? 0 : 4
+  );
+  const refresh = setImmediate(() =>
+    index.add('mine', 'scope', [row], size, 100)
+  );
+  try {
+    await index.find('scope', 'A visita', ['mine'], size, 10);
+    assert.equal(index.stats().indexedTitles, 64);
+    assert.equal(index.stats().indexBytes, priorBytes);
+  } finally {
+    clearImmediate(refresh);
+    clock.mock.restore();
+  }
+  assert.deepEqual(
+    (await index.find('scope', 'A visita', ['mine'], size, 10)).map(
+      (item) => item.id
+    ),
+    [row.id]
+  );
 });

@@ -102,3 +102,27 @@ test('later frames remove superseded warm and duplicate cards before the final r
   ]);
   assert.deepEqual(result.Items, ids(['b', 'a']).Items);
 });
+
+test('a ranked final snapshot can promote a late exact match without rearranging previews', async () => {
+  const reply = (values: string[]) => ({ Items: values.map((Id) => ({ Id })) });
+  const preview =
+    frame({ type: 'progress', data: reply(['weak-a', 'weak-b']) }) +
+    frame({
+      type: 'progress',
+      relevanceOrder: true,
+      data: reply(['exact', 'weak-b', 'weak-a']),
+    });
+  const final = reply(['exact', 'weak-b', 'weak-a']);
+  const all: string[][] = [];
+  const actual = await readSearchResponse<typeof final>(
+    new Response(
+      preview + frame({ type: 'result', relevanceOrder: true, data: final })
+    ),
+    (snapshot) => all.push(snapshot.Items.map((item) => item.Id))
+  );
+  assert.deepEqual(all, [
+    ['weak-a', 'weak-b'],
+    ['weak-a', 'weak-b', 'exact'],
+  ]);
+  assert.deepEqual(actual, final);
+});
