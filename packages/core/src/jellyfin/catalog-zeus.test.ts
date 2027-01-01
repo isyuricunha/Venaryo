@@ -12,6 +12,8 @@ import { closeDb, initDb } from '../db/db.js';
 import { zeusReleaseFields } from './catalog-zeus.js';
 import {
   catalogEpisodeCoordinate,
+  catalogMemberReleaseCoordinate,
+  catalogLookupIds,
   catalogWorkDiscoveryEligible,
   identifyCatalogWork,
   needsCatalogNameLookup,
@@ -80,10 +82,76 @@ test('decode bounded v1 release identity only; ignore route, poster, language va
     assert.equal(zeusReleaseFields(id), undefined);
 });
 
+test('accept a canonical padded envelope, reject trailing streams, malformed UTF-8 and spare base64 bits', () => {
+  const packBytes = (b: Buffer) => 'zeusanime2:' + b.toString('base64url');
+  const bytes = deflateRawSync(JSON.stringify(packet()));
+  assert.equal(
+    zeusReleaseFields(packBytes(Buffer.concat([bytes, Buffer.of(5, 6)]))),
+    undefined
+  );
+  assert.equal(
+    zeusReleaseFields(packBytes(Buffer.concat([bytes, bytes]))),
+    undefined
+  );
+  const latin = Buffer.from(JSON.stringify(packet({ extra: 'X' })));
+  latin[latin.indexOf('"X"') + 1] = 0xff;
+  assert.equal(zeusReleaseFields(packBytes(deflateRawSync(latin))), undefined);
+  const p = [0, 1, 2, 34, 567, 8888, 12345]
+    .map((n) => packed(packet({ c: n })).slice('zeusanime2:'.length))
+    .find((s) => s.length % 4 !== 0)!;
+  assert.ok(p);
+  assert.deepEqual(
+    zeusReleaseFields(
+      'zeusanime2:' + p.padEnd(Math.ceil(p.length / 4) * 4, '=')
+    ),
+    { title, season: 2, episode: 13 }
+  );
+  assert.equal(zeusReleaseFields('zeusanime2:' + p + '==='), undefined);
+  const abc =
+    'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  const stale = p.slice(0, -1) + abc[abc.indexOf(p.at(-1)!) ^ 1];
+  assert.deepEqual(
+    Buffer.from(stale, 'base64url'),
+    Buffer.from(p, 'base64url')
+  );
+  assert.equal(zeusReleaseFields('zeusanime2:' + stale), undefined);
+});
+
 test('different episodes and languages from one exact, independently mapped edition keep original IDs', () => {
   const a = card({ e: 13, d: 0 }),
     b = card({ e: 10, d: 1 }),
     relative = card({ s: 1, e: 2, d: 1 });
+  assert.deepEqual(
+    catalogMemberReleaseCoordinate(
+      identifyCatalogWork(relative, [record])!.member
+    ),
+    { season: 2, episode: 2 }
+  );
+  assert.deepEqual(
+    catalogMemberReleaseCoordinate(identifyCatalogWork(a, [record])!.member),
+    { season: 2, episode: 13 }
+  );
+  assert.equal(
+    catalogMemberReleaseCoordinate({
+      numbering: 'show',
+      type: 'series',
+      id: a.id,
+    }),
+    undefined
+  );
+  assert.equal(
+    catalogMemberReleaseCoordinate({
+      ...identifyCatalogWork(a, [record])!.member,
+      firstEpisode: 3,
+    }),
+    undefined
+  );
+  // A missing IMDb placement cannot borrow TMDB's season numbering.
+  assert.equal(
+    identifyCatalogWork(a, [{ ...record, imdb: undefined } as AnimeRecord])
+      ?.key,
+    'series:tmdb:111'
+  );
   for (const item of [a, b, relative]) {
     assert.equal(catalogWorkDiscoveryEligible(item), true);
     assert.equal(needsCatalogNameLookup(item), true);
@@ -130,6 +198,32 @@ test('never promote an ambiguous edition, a conflicting ID/year or a parent labe
     { ...record, imdb: undefined, tmdb: undefined },
   ] as AnimeRecord[])
     assert.equal(identifyCatalogWork(raw, [r]), undefined);
+  // SQL lower(label) supplies a superset of byte-exact editions. Neither
+  // normalization nor an explicit provider ID may widen a Zeus candidate set.
+  assert.equal(
+    identifyCatalogWork(raw, [
+      { ...record, title: title.replace('One Case', 'One  Case') },
+    ]),
+    undefined
+  );
+  assert.equal(
+    identifyCatalogWork(raw, [
+      { ...record, title: title.replace('One', 'Ｏne') },
+    ]),
+    undefined
+  );
+  assert.equal(
+    identifyCatalogWork(raw, [{ ...record, title: title.toUpperCase() }]),
+    undefined
+  );
+  assert.equal(
+    identifyCatalogWork({ ...raw, name: title + ' (Dublado)' }, [record])?.key,
+    'series:tt1000111'
+  );
+  assert.deepEqual(
+    catalogLookupIds({ ...raw, ids: { imdb: 'tt1000111' } }),
+    []
+  );
   for (const item of [
     { ...raw, name: 'A different work' },
     { ...raw, type: 'movie' },
@@ -211,4 +305,34 @@ test('catalog projection joins releases across pages and isolates a saturated wo
   );
   assert.equal(projected.at(-1)?.work?.members.length, 2);
   assert.equal(await catalogWorkFor(scope, 'series', ep13.id), null);
+  // Over-budget exact-name batches (513 candidate rows) return no name
+  // evidence. A single strong-looking provider ID from the preview must not
+  // "rescue" one candidate from that incomplete superset.
+  const crowded = Array.from({ length: 513 }, (_, i) => ({
+    ...record,
+    rid: 20000 + i,
+    title: 'Crowded Title',
+    synonyms: [],
+    ids: { imdbId: 'tt' + (300000 + i), malId: 55000 + i },
+    imdb: { id: 'tt' + (300000 + i), fromSeason: 2, fromEpisode: 1 },
+    tmdb: undefined,
+  })) as AnimeRecord[];
+  await AnimeRepository.publish({
+    records: crowded,
+    fingerprint: 'zeus-crowded-fixture',
+    sources: ['fixture'],
+    allSources: ['fixture'],
+  });
+  const only = { ...card({ t: 'Crowded Title' }), ids: { imdb: 'tt300000' } };
+  assert.equal(
+    (await AnimeRepository.findCatalogTitles(['Crowded Title'])).size,
+    0
+  );
+  const exhausted = await projectCatalogWorks(
+    catalogWorkScope('saturated-label', 'viewer-a'),
+    [only],
+    engine
+  );
+  assert.equal(exhausted[0].item.id, only.id);
+  assert.equal(exhausted[0].work, undefined);
 });
