@@ -6,7 +6,6 @@ import {
   CacheWarmRun,
   config as appConfig,
   createLogger,
-  decryptString,
   exposedCatalogs,
   limitedCatalog,
   memoScope,
@@ -30,12 +29,43 @@ import {
   type WarmTitle,
 } from './cache-warm-plan.js';
 
-import { indexBudget, searchIndexScope, titleIndex } from './search-index.js';
+import { viewerDenial } from '../../viewer-policy.js';
+import {
+  globalWarmConfigScope,
+  indexBudget,
+  prepareGlobalWarmData,
+  searchIndexScope,
+  titleIndex,
+} from './search-index.js';
+import { CacheWarmSweep } from './cache-warm-sweep.js';
 
 const logger = createLogger('cache-warm');
 const TASK_ID = 'venaryo-cache-warm';
 const backoff = new CacheWarmBackoff();
+const DISCOVERY_BUDGET_MS = 2000;
+const MAX_OFFSETS = 512;
+const GLOBAL_PERSONAL_PRESETS = new Set([
+  'library',
+  'stremio-gdrive',
+  'stremthruStore',
+  'dmm-cast',
+  'aiostreams',
+]);
+type WarmScope = 'aliases' | 'global';
+type WarmSelection = { uuid: string } | { alias: string };
+type WarmTarget = {
+  data: UserData;
+  current: () => Promise<boolean>;
+  key: string;
+  revision: string;
+  lane: 'public' | 'approved' | 'aliases';
+  indexScope?: string;
+  alias?: string;
+};
+
 let aliasOffset = 0;
+let publicFirst = true;
+const sweep = new CacheWarmSweep<WarmTarget>();
 const offsets = new Map<string, { revision: string; offset: number }>();
 let active:
   | {
@@ -44,82 +74,140 @@ let active:
     }
   | undefined;
 
-/** Resolve only existing, explicitly configured aliases. No credentials are
- * created or exported by this task; native credential handling is reused. */
-async function loadTarget(alias: string) {
-  const target = await resolveConfigAlias(alias);
-  if (!target) return null;
-  const password = decryptString(target.encryptedPassword);
-  if (!password.success || !password.data) return null;
-  const revision = await UserRepository.getConfigRevision(target.uuid);
-  if (revision === null) return null;
-  const raw = await UserRepository.getRawUser(
-    target.uuid,
-    password.data,
-    false
+function saveOffset(target: WarmTarget, offset: number) {
+  offsets.delete(target.key);
+  offsets.set(target.key, { revision: target.revision, offset });
+  if (offsets.size > MAX_OFFSETS) offsets.delete(offsets.keys().next().value!);
+}
+
+/**
+ * Automatic targets use a credentialless metadata projection. Additional
+ * named aliases are an operator opt-in for other native cache keys, never
+ * proof that private pages belong in the shared search index.
+ */
+async function loadTarget(
+  selection: WarmSelection,
+  scope: WarmScope
+): Promise<WarmTarget | null> {
+  const alias = 'alias' in selection ? selection.alias : undefined;
+  const approved = alias ? await resolveConfigAlias(alias) : null;
+  const uuid = 'uuid' in selection ? selection.uuid : approved?.uuid;
+  const global = scope === 'global';
+  if (!uuid || (global && viewerDenial(uuid, ''))) return null;
+  const snapshot = await UserRepository.getCacheWarmConfig(
+    uuid,
+    approved?.encryptedPassword
   );
-  if (!raw) return null;
-  const parentUuid = raw.parentConfig?.uuid;
-  const parentRevision = parentUuid
-    ? await UserRepository.getConfigRevision(parentUuid)
-    : undefined;
-  if (parentUuid && parentRevision === null) return null;
-  const merged = parentUuid
-    ? await UserRepository.getUser(target.uuid, password.data, false)
-    : raw;
-  if (!merged) return null;
-  const data = prepareCacheWarmConfig({
-    ...merged,
-    uuid: target.uuid,
-    encryptedPassword: target.encryptedPassword,
-    ip: undefined,
-  });
-  if (!data) return null;
+  if (!snapshot) return null;
+  const { revision, parentUuid, parentRevision } = snapshot;
+  const original = prepareCacheWarmConfig(snapshot.data);
+  if (!original) return null;
   const current = async () => {
+    const cfg = appConfig.resources.warm;
     if (
-      !appConfig.resources.warm.enabled ||
-      !appConfig.resources.warm.aliases.includes(alias)
+      !cfg.enabled ||
+      cfg.scope !== scope ||
+      !appConfig.jellyfin.enabled ||
+      (global &&
+        (viewerDenial(uuid, '') ||
+          (parentUuid && viewerDenial(parentUuid, ''))))
     )
       return false;
-    const found = await resolveConfigAlias(alias);
+    if (alias) {
+      if (!cfg.aliases.includes(alias)) return false;
+      const found = await resolveConfigAlias(alias);
+      if (
+        !found ||
+        found.uuid !== uuid ||
+        found.encryptedPassword !== approved?.encryptedPassword
+      )
+        return false;
+    }
     if (
-      !found ||
-      found.uuid !== target.uuid ||
-      found.encryptedPassword !== target.encryptedPassword
-    )
-      return false;
-    if ((await UserRepository.getConfigRevision(target.uuid)) !== revision)
-      return false;
-    if (
-      parentUuid &&
-      (await UserRepository.getConfigRevision(parentUuid)) !== parentRevision
+      !(await UserRepository.isCacheWarmConfigCurrent(
+        uuid,
+        revision,
+        parentUuid,
+        parentRevision
+      ))
     )
       return false;
     try {
-      assertConfigAccessKey(data);
+      assertConfigAccessKey(original);
     } catch {
       return false;
     }
     return true;
   };
-  return (await current())
+  if (!(await current())) return null;
+
+  if (!alias) {
+    const data = prepareGlobalWarmData(original);
+    const indexScope = data && globalWarmConfigScope(data);
+    if (!data || !indexScope) return null;
+    return {
+      data,
+      current,
+      key: `public:${indexScope}`,
+      // The shared key already rotates with exact changes to the projection.
+      revision: indexScope,
+      lane: 'public',
+      indexScope,
+    };
+  }
+
+  const data: UserData = global
     ? {
-        data,
-        current,
-        // A child can change when its parent changes without a new child revision.
-        scope: await searchIndexScope(
+        ...original,
+        // Independently vetted public presets are owned by the auto lane.
+        // Otherwise an approved alias could refresh their keys first and
+        // indefinitely prevent the public lane from seeding its index.
+        presets: (() => {
+          const publishedPresets = new Set(
+            prepareGlobalWarmData(original)?.presets?.map((p) => p.instanceId)
+          );
+          return original.presets?.filter(
+            ({ instanceId, type, options }) =>
+              !publishedPresets.has(instanceId) &&
+              !GLOBAL_PERSONAL_PRESETS.has(type) &&
+              !options.libraryAddon
+          );
+        })(),
+      }
+    : original;
+  if (global && !data.presets?.some((preset) => preset.enabled)) return null;
+  return {
+    data,
+    current,
+    key: `${scope}:${global ? uuid : alias}`,
+    revision: JSON.stringify([uuid, revision, parentUuid, parentRevision]),
+    lane: global ? 'approved' : 'aliases',
+    alias,
+    // Private/explicit aliases only retain their old user-scoped previews
+    // in legacy aliases mode. Global index reads use only the public lane.
+    indexScope: global
+      ? undefined
+      : await searchIndexScope(
           memoScope(data, revision),
           parentUuid,
           parentRevision
         ),
-        revision: JSON.stringify([
-          target.uuid,
-          revision,
-          parentUuid,
-          parentRevision,
-        ]),
-      }
-    : null;
+  };
+}
+
+async function nextAliasTarget(
+  aliases: string[],
+  scope: WarmScope,
+  normal: boolean,
+  stopped: () => boolean
+): Promise<WarmTarget | null> {
+  for (let i = 0; i < (normal ? 1 : aliases.length) && !stopped(); i++) {
+    const alias = aliases[aliasOffset++ % aliases.length];
+    if (!alias) return null;
+    const target = await loadTarget({ alias }, scope).catch(() => null);
+    if (target) return target;
+  }
+  return null;
 }
 
 async function priorityTitles(
@@ -155,30 +243,53 @@ async function run(
   signal: AbortSignal
 ): Promise<{ ok: boolean; message: string }> {
   const cfg = appConfig.resources.warm;
+  const scope = cfg.scope;
   const aliases = [...new Set(cfg.aliases)];
-  if (!cfg.enabled || !aliases.length || !appConfig.jellyfin.enabled)
+  if (
+    !cfg.enabled ||
+    !appConfig.jellyfin.enabled ||
+    (scope === 'aliases' && !aliases.length)
+  )
     return {
       ok: true,
       message: 'cache warming is disabled or has no selected aliases',
     };
-  for (const key of offsets.keys())
-    if (!aliases.includes(key)) offsets.delete(key);
-  let alias = aliases[aliasOffset++ % aliases.length];
-  const started = Date.now();
+  if (scope === 'aliases') {
+    sweep.reset();
+    publicFirst = true;
+  }
+  const deadline = Date.now() + cfg.budgetSeconds * 1000;
   let warmRun: CacheWarmRun | undefined;
   try {
-    let target = await loadTarget(alias);
-    // Skip unavailable aliases inside the same time budget, without ever
-    // warming more than one configuration or revisiting an alias in a pass.
-    for (
-      let i = 1;
-      !target && cfg.profile !== 'normal' && i < aliases.length;
-      i++
-    ) {
-      if (signal.aborted || Date.now() - started >= cfg.budgetSeconds * 1000)
-        break;
-      alias = aliases[aliasOffset++ % aliases.length];
-      target = await loadTarget(alias);
+    const stopped = () => signal.aborted || Date.now() >= deadline;
+    const nextApproved = () =>
+      aliases.length
+        ? nextAliasTarget(
+            aliases,
+            scope,
+            scope === 'aliases' && cfg.profile === 'normal',
+            stopped
+          )
+        : null;
+    const nextPublic = () => {
+      const scanDeadline = Math.min(deadline, Date.now() + DISCOVERY_BUDGET_MS);
+      return sweep.next(
+        (after, limit) => UserRepository.listCacheWarmConfigIds(after, limit),
+        (uuid) => loadTarget({ uuid }, 'global').catch(() => null),
+        () => stopped() || Date.now() >= scanDeadline
+      );
+    };
+    let target: WarmTarget | null;
+    if (scope === 'global') {
+      const preferPublic = publicFirst;
+      publicFirst = !publicFirst;
+      // Preserve optional operator-authorized sources without doubling the
+      // upstream budget or starving automatic discovery.
+      target = preferPublic
+        ? ((await nextPublic()) ?? (await nextApproved()))
+        : ((await nextApproved()) ?? (await nextPublic()));
+    } else {
+      target = await nextApproved();
     }
     if (!target || signal.aborted)
       return {
@@ -186,7 +297,7 @@ async function run(
         message:
           'selected configuration is unavailable or requires request-specific context',
       };
-    const remaining = cfg.budgetSeconds * 1000 - (Date.now() - started);
+    const remaining = deadline - Date.now();
     if (remaining <= 0)
       return {
         ok: true,
@@ -199,7 +310,8 @@ async function run(
       cfg.requestTimeoutMs,
       backoff,
       signal,
-      target.current
+      target.current,
+      target.lane
     ));
     const engine = await new AIOStreams(target.data, {
       path: 'jellyfin',
@@ -211,7 +323,7 @@ async function run(
       target.data,
       (type, id) => engine.findAddonCatalog(type, id)
     );
-    const prior = offsets.get(alias);
+    const prior = offsets.get(target.key);
     const window = catalogWindow(
       catalogs,
       prior?.revision === target.revision ? prior.offset : 0,
@@ -241,6 +353,7 @@ async function run(
     };
     const shelfTitles: WarmTitle[][] = [];
     const visitCatalog = async (catalog: Catalog) => {
+      const refreshedBefore = warm.stats.refreshed;
       const page = await limitedCatalog(
         target.data.uuid!,
         () =>
@@ -257,24 +370,44 @@ async function run(
       if (page) {
         shelfTitles.push(pageTitles(page, cfg.titlesPerCatalog));
         const budget = indexBudget();
-        if (target.scope && budget) {
-          titleIndex.add(
-            alias,
-            target.scope,
-            page,
-            budget,
+        if (
+          target.indexScope &&
+          budget &&
+          // Old native entries can predate an operator's URL/proxy
+          // change. Shared previews need a response from the vetted lane.
+          (target.lane !== 'public' ||
+            warm.stats.refreshed > refreshedBefore) &&
+          (await target.current())
+        ) {
+          const expires =
             Date.now() +
-              Math.min(
-                3600,
-                Math.max(1, appConfig.resources.cache.catalog.ttl['*'] ?? 300)
-              ) *
-                1000
-          );
+            Math.min(
+              3600,
+              Math.max(1, appConfig.resources.cache.catalog.ttl['*'] ?? 300)
+            ) *
+              1000;
+          if (target.lane === 'public')
+            titleIndex.addGlobal(
+              target.indexScope,
+              engine,
+              catalog,
+              page,
+              budget,
+              expires
+            );
+          else if (target.alias)
+            titleIndex.add(
+              target.alias,
+              target.indexScope,
+              page,
+              budget,
+              expires
+            );
         }
       }
     };
     // A few foreground-relevant titles first; reserve the rest for shelves.
-    if (cfg.includeWatchState && !warm.done) {
+    if (scope === 'aliases' && cfg.includeWatchState && !warm.done) {
       const titles = await priorityTitles(target.data, warm.signal);
       for (const title of titles.slice(
         0,
@@ -292,7 +425,7 @@ async function run(
       if (warm.done || !(await target.current())) break;
       await visitCatalog(catalog);
       next = (next + 1) % Math.max(1, window.tailLength);
-      offsets.set(alias, { revision: target.revision, offset: next });
+      saveOffset(target, next);
     }
     for (const title of uniqueTitles(roundRobinTitles(shelfTitles))) {
       if (warm.done || metas >= cfg.metadataPerRun || !(await target.current()))
@@ -303,6 +436,8 @@ async function run(
     const message = `checked ${pages} catalog page(s), ${metas} title(s); ${requested} upstream requests, ${refreshed} refreshed, ${reused} reused, ${failed} failed, ${skipped} skipped`;
     logger.info(
       {
+        scope,
+        lane: target.lane,
         pages,
         metas,
         requested,
@@ -333,7 +468,7 @@ export function registerCacheWarmTask(): void {
     id: TASK_ID,
     label: 'Warm catalog and metadata caches',
     description:
-      'Refreshes first pages and selected title metadata for explicitly enabled aliases, using native caches and a bounded serial request budget. Never fetches streams.',
+      'Refreshes catalog pages and title metadata for eligible saved configurations or selected aliases. Uses native caches, a bounded serial budget and never fetches streams.',
     category: 'cache',
     kind: 'scheduled',
     intervalMs: appConfig.resources.warm.intervalSeconds * 1000,
@@ -357,7 +492,7 @@ export function startCacheWarmTask(): void {
   const { warm } = appConfig.resources;
   if (
     warm.enabled &&
-    warm.aliases.length &&
+    (warm.scope === 'global' || warm.aliases.length) &&
     warm.profile !== 'normal' &&
     appConfig.jellyfin.enabled &&
     appConfig.jellyfin.searchSuggestions === 'cinemeta'
