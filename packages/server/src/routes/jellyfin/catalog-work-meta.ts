@@ -34,6 +34,7 @@ interface Projection {
   work: CatalogWork;
   inputs: RawWorkMeta[];
   slots: Slot[];
+  slotsByVideo?: Map<string, Slot[]>;
 }
 // Routing data is not a public DTO field. Providers cannot manufacture it by
 // returning a JSON property of the same name.
@@ -196,20 +197,36 @@ export function composeCatalogMeta(
   return projected;
 }
 
+function videoSlots(p: Projection) {
+  // Index declared video IDs once per composed grid, rather than rescanning an
+  // entire series for each saved episode or enumerating all member/ID pairs.
+  if (!p.slotsByVideo) {
+    const byVideo = new Map<string, Slot[]>();
+    for (const slot of p.slots) {
+      for (const route of slot.routes) {
+        const id = route.video.id;
+        const slots = byVideo.get(id);
+        if (!slots) byVideo.set(id, [slot]);
+        else if (slots.at(-1) !== slot) slots.push(slot);
+      }
+    }
+    p.slotsByVideo = byVideo;
+  }
+  return p.slotsByVideo;
+}
+export function catalogDeclaresEpisodeVideo(meta: ParsedMeta, videoId: string) {
+  const p = projections.get(meta);
+  return p != null && videoSlots(p).has(videoId);
+}
 function findSlot(p: Projection, d: Episode): Slot | undefined {
-  // A legacy descriptor names the original provider's video and local
-  // coordinates; the canonical one names the representative's coordinates.
-  const canonical = d.t === p.work.primary.type && d.i === p.work.primary.id;
-  for (const s of p.slots) {
+  // Any verified member may have been the representative of an earlier
+  // partial grid, but a matching video ID or episode number alone is not proof.
+  if (!p.work.members.some((m) => m.type === d.t && m.id === d.i)) return;
+  let match: Slot | undefined;
+  for (const slot of videoSlots(p).get(d.v) ?? []) {
     if (
-      canonical &&
-      d.s === s.season &&
-      d.e === s.episode &&
-      (s.video.id === d.v || s.routes.some((r) => r.video.id === d.v))
-    )
-      return s;
-    if (
-      s.routes.some(
+      (d.s === slot.season && d.e === slot.episode) ||
+      slot.routes.some(
         (r) =>
           r.member.type === d.t &&
           r.member.id === d.i &&
@@ -217,9 +234,14 @@ function findSlot(p: Projection, d: Episode): Slot | undefined {
           r.season === d.s &&
           r.episode === d.e
       )
-    )
-      return s;
+    ) {
+      // A provider may reuse an opaque ID. Never pick an episode by order
+      // when its local and display coordinates point at different slots.
+      if (match) return;
+      match = slot;
+    }
   }
+  return match;
 }
 export const metaIsProjected = (meta: ParsedMeta) => projections.has(meta);
 export function mergedEpisode(meta: ParsedMeta, d: Episode) {
@@ -292,6 +314,9 @@ export function catalogDescriptorAliases(
       e: s.episode,
       v: s.video.id,
     };
+    // Do not consolidate state under an unaddressable representative: a
+    // reused ID on its own member's local grid may name a different episode.
+    if (findSlot(p, representative) !== s) return;
     const aliases: Episode[] = s.routes.map((r) => ({
       k: 'episode',
       t: r.member.type,
@@ -315,7 +340,26 @@ export function catalogDescriptorAliases(
       )
         aliases.push({ ...representative, v: r.video.id });
     }
-    return { representative, aliases };
+    // Preserve the exact incoming bookmark too. A past grid could have used
+    // an earlier representative with its sibling's video ID. Do not create a
+    // Cartesian product of hypothetical aliases for every member and route.
+    if (
+      !aliases.some(
+        (a) =>
+          a.t === d.t &&
+          a.i === d.i &&
+          a.v === d.v &&
+          a.s === d.s &&
+          a.e === d.e
+      )
+    )
+      aliases.push(d);
+    // An ambiguous local/display alias must not transfer another episode's
+    // stored state merely because its coordinates or opaque ID coincide.
+    return {
+      representative,
+      aliases: aliases.filter((a) => findSlot(p, a) === s),
+    };
   }
   if (d.k === 'season') {
     const season = mergedSeason(meta, d.t, d.i, d.s);
