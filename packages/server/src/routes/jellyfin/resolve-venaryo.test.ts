@@ -1062,3 +1062,44 @@ it('keeps an old dubbed S01 link playable as S02 and routes both editions withou
   expect(target?.catalogTargets?.map((t) => t.videoId)).toEqual(['sub', 'dub']);
   expect(read).toHaveBeenCalledTimes(2);
 });
+
+it('does not fall back to a raw ID when a projected catalog contradicts the saved episode', async () => {
+  const ctx = context();
+  const root = { type: 'series', id: 'tt12345', numbering: 'show' };
+  const entry = {
+    type: 'anime',
+    id: 'mal:22',
+    numbering: 'entry',
+    season: 2,
+    firstEpisode: 1,
+  };
+  fixture.work.mockResolvedValueOnce({
+    key: 'series:tt12345',
+    primary: root,
+    members: [root, entry],
+  });
+  const engine = await ctx.engine();
+  const read = vi.fn(async (type: string, id: string) => ({
+    data: {
+      type,
+      id,
+      name: 'Same show',
+      videos: [{ id: 'reused', season: 1, episode: 7 }],
+    },
+  }));
+  ctx.engine = async () => Object.assign(engine, { getMeta: read });
+  const d = {
+    k: 'episode' as const,
+    t: entry.type,
+    i: entry.id,
+    s: 1,
+    e: 7,
+    v: 'reused',
+  };
+  await expect(playTargetFor(ctx, d)).resolves.toBeNull();
+  await expect(playTargetFor(ctx, { ...d, s: 2, e: 99 })).resolves.toBeNull();
+  await expect(playTargetFor(ctx, { ...d, s: 2 })).resolves.toMatchObject({
+    videoId: 'reused',
+  });
+  expect(read).toHaveBeenCalledTimes(2);
+});
