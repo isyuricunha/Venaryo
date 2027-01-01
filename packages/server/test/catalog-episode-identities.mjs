@@ -157,6 +157,33 @@ const engine = {
     return { data: row ? { ...row.card, videos: [row.video] } : null };
   },
 };
+// The same configured provider in a different fixture scope returns malformed
+// detail responses. Neither enumeration nor version targets may adopt them.
+const contaminated = {
+  ...engine,
+  getMeta: async (type, id) => {
+    const result = await engine.getMeta(type, id);
+    if (!result.data) return result;
+    if (id === groups[0][0].card.id)
+      return { data: { ...result.data, id: groups[0][2].card.id } };
+    if (id !== groups[0][1].card.id) return result;
+    return {
+      data: {
+        ...result.data,
+        videos: [
+          ...result.data.videos,
+          {
+            id: 'wrong-episode',
+            title: 'Other episode',
+            season: 2,
+            episode: 99,
+          },
+          { id: 'no-coordinate', title: 'Unnumbered entry' },
+        ],
+      },
+    };
+  },
+};
 const context = (profile) => ({
   uuid,
   profile: { id: profile },
@@ -173,7 +200,8 @@ const context = (profile) => ({
     markUnaired: true,
   },
   scope: () => configRevision,
-  engine: async () => engine,
+  engine: async () =>
+    profile === 'malformed-provider' ? contaminated : engine,
   metas: new Map(),
   leafEvidence: async () => ({
     decided: new Set(['series']),
@@ -245,7 +273,7 @@ describe('one catalog card per proven work, with provider episode versions intac
       // Everything after req.jf is the real route, DB, and serialization.
       app.use((req, _res, next) => {
         const profile = req.get('x-fixture-viewer');
-        if (profile === 'viewer-a' || profile === 'viewer-b')
+        if (['viewer-a', 'viewer-b', 'malformed-provider'].includes(profile))
           req.jf = context(profile);
         next();
       });
@@ -334,6 +362,37 @@ describe('one catalog card per proven work, with provider episode versions intac
             .sort()
         );
       }
+    }
+  });
+
+  it('uses only videos that prove the member and episode coordinates', async () => {
+    const profile = 'malformed-provider';
+    await shelf('recent', 0, 100, profile);
+    const group = groups[0];
+    const id = core.encodeItemId({
+      k: 'series',
+      t: 'series',
+      i: group[1].card.id,
+    });
+    await core.flushPendingIds();
+    const output = await request(
+      '/jellyfin/Shows/' + id + '/Episodes',
+      profile
+    );
+    assert.deepEqual(
+      output.Items.map((ep) => [ep.ParentIndexNumber, ep.IndexNumber]),
+      [
+        [2, 10],
+        [2, 13],
+      ]
+    );
+    const meta = await getMeta(context(profile), 'series', group[1].card.id);
+    for (const ep of output.Items) {
+      const d = (await core.decodeItemId(ep.Id)).descriptor;
+      assert.deepEqual(
+        playTargets(meta, d)?.map((r) => r.videoId),
+        [group.find((r) => r.ep === ep.IndexNumber).video.id]
+      );
     }
   });
 
