@@ -20,4 +20,10 @@ export * from './tmdb-titles.js';
 export * from './suggestions/index.js';
 export * from './livetv.js';
 export * from './catalog-works.js';
+export {
+  catalogSearchLabels,
+  catalogSearchRanker,
+  rankCatalogSearch,
+  type CatalogSearchLabels,
+} from './catalog-search.js';
 export * from './cinema.js';

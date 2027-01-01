@@ -17,6 +17,7 @@ Object.assign(process.env, {
   ALLOW_PRIVATE_URLS: 'true',
   AIOSTREAMS_AUTH_REQUIRED: 'false',
   VENARYO_CACHE_WARM_ENABLED: 'true',
+  JELLYFIN_SEARCH_SUGGESTIONS: 'catalogs',
   VENARYO_CACHE_WARM_ALIASES: 'unavailable,fixture',
   VENARYO_CACHE_WARM_PROFILE: 'aggressive',
   VENARYO_CACHE_WARM_MAX_REQUESTS: '32',
@@ -27,6 +28,7 @@ Object.assign(process.env, {
 const requests = [];
 const searchGate = Promise.withResolvers();
 const coldGate = Promise.withResolvers();
+const exactGate = Promise.withResolvers();
 let appServer;
 const item = (id) => ({ id, type: 'movie', name: id });
 const manifest = {
@@ -61,6 +63,31 @@ const server = createServer((req, res) => {
     res.end(JSON.stringify({ metas: [item('tt0000001')] }));
   else if (path === '/catalog/movie/second.json')
     res.end(JSON.stringify({ metas: [item('tt0000002'), item('tt0000001')] }));
+  else if (
+    path.startsWith('/catalog/movie/fast/') &&
+    path.toLowerCase().includes('visita')
+  )
+    res.end(
+      JSON.stringify({ metas: [{ ...item('tt0000101'), name: 'A Visitante' }] })
+    );
+  else if (
+    path.startsWith('/catalog/movie/search/') &&
+    path.toLowerCase().includes('visita')
+  )
+    exactGate.promise.then(() =>
+      res.end(
+        JSON.stringify({
+          metas: [
+            {
+              ...item('tt3567288'),
+              name: 'The Visit',
+              aliases: ['A Visita'],
+              releaseInfo: '2015',
+            },
+          ],
+        })
+      )
+    );
   else if (path.startsWith('/catalog/movie/fast/'))
     res.end(
       JSON.stringify({
@@ -237,11 +264,11 @@ try {
   assert.ok(scope);
   const find = (where) =>
     titleIndex.find(where, 'tt000000', ['fixture'], indexBudget());
-  assert.equal(find(scope).length, 2);
-  assert.deepEqual(find('other-revision'), []);
-  assert.deepEqual(find(childScope), []);
+  assert.equal((await find(scope)).length, 2);
+  assert.deepEqual(await find('other-revision'), []);
+  assert.deepEqual(await find(childScope), []);
   assert.deepEqual(
-    find(await searchIndexScope(childScope, parent.uuid, 'changed')),
+    await find(await searchIndexScope(childScope, parent.uuid, 'changed')),
     []
   );
   assert.equal(titleIndex.stats().indexedTitles, 2);
@@ -417,6 +444,7 @@ try {
   }
   const last = JSON.parse(buffer.trim().split('\n').at(-1));
   assert.equal(last.type, 'result');
+  assert.equal(last.relevanceOrder, true);
   assert.deepEqual(
     last.data.Items.map((i) => i.Name),
     ['tt0000002']
@@ -462,6 +490,51 @@ try {
   assert.deepEqual(
     (await plainCold.json()).Items.map((i) => i.Name),
     names
+  );
+  // When the movie supplies a localized alias after a weaker preview, the
+  // complete stream orders it first; the same rank applies without NDJSON.
+  const localizedUrl = url.replace('tt000000', 'A%20visita');
+  const localized = await fetch(localizedUrl + '&VenaryoSearchProgress=true', {
+    headers,
+    signal: AbortSignal.timeout(6000),
+  });
+  assert.match(localized.headers.get('content-type'), /ndjson/);
+  const localizedBody = localized.body
+    .pipeThrough(new TextDecoderStream())
+    .getReader();
+  let frames = '';
+  while (!frames.includes('\n')) {
+    const part = await localizedBody.read();
+    assert.equal(part.done, false);
+    frames += part.value;
+  }
+  const partial = JSON.parse(frames.split('\n')[0]);
+  assert.equal(partial.type, 'progress');
+  assert.deepEqual(
+    partial.data.Items.map((row) => row.Name),
+    ['A Visitante']
+  );
+  exactGate.resolve();
+  for (;;) {
+    const part = await localizedBody.read();
+    if (part.done) break;
+    frames += part.value;
+  }
+  const ranked = JSON.parse(frames.trim().split('\n').at(-1));
+  assert.equal(ranked.type, 'result');
+  assert.equal(ranked.relevanceOrder, true);
+  assert.deepEqual(
+    ranked.data.Items.map((row) => row.Name),
+    ['The Visit', 'A Visitante']
+  );
+  const plainRanked = await fetch(localizedUrl.replace('Limit=48', 'Limit=1'), {
+    headers,
+  });
+  const plainRankedBody = await plainRanked.json();
+  assert.equal(plainRankedBody.relevanceOrder, undefined);
+  assert.deepEqual(
+    plainRankedBody.Items.map((row) => row.Name),
+    ['The Visit']
   );
   console.log('cache warm integration passed');
 } finally {

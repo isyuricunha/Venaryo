@@ -1,13 +1,25 @@
+import { setImmediate as yieldToRequests } from 'node:timers/promises';
 import {
   config,
   defaultVideoIdOf,
   providerIdsFrom,
   canonicalNoticeTarget,
+  catalogSearchLabels,
+  catalogSearchRanker,
+  rankCatalogSearch,
+  type CatalogSearchLabels,
   type NoticeTarget,
   UserRepository,
   type MetaPreview,
 } from '@aiostreams/core';
 import { warmTitle } from './cache-warm-plan.js';
+
+// Provisional results are optional. Leave CPU to live results, especially
+// with the maximum per-process cache size and fast typing.
+const WARM_RESULTS = 96;
+const WARM_FULL_MATCHES = 768;
+const WARM_SLICE_MS = 3;
+const WARM_DEADLINE_MS = 30;
 
 function normalize(value: string) {
   return value
@@ -24,6 +36,7 @@ interface Entry {
   expires: number;
   bytes: number;
   text: string;
+  searchLabels: CatalogSearchLabels;
   title: MetaPreview;
 }
 
@@ -86,16 +99,35 @@ export class SearchIndex {
       const text = normalize(
         [title.name, original, title.releaseInfo].join(' ')
       );
+      const searchLabels = catalogSearchLabels({
+        ...title,
+        originalTitle: original,
+        aliases: item.aliases,
+      });
       const key = JSON.stringify([scope, title.type, title.id]);
+      const labelBytes =
+        2 * searchLabels.labels.join(' ').length +
+        8 * searchLabels.labels.length +
+        2 * ((searchLabels.year?.length ?? 0) + (searchLabels.id?.length ?? 0));
       const bytes =
-        512 + 2 * (key.length + text.length + JSON.stringify(title).length);
+        512 +
+        2 * (key.length + text.length + JSON.stringify(title).length) +
+        labelBytes;
       if (bytes > max) continue;
       const old = this.entries.get(key);
       if (old) {
         this.entries.delete(key);
         this.bytes -= old.bytes;
       }
-      this.entries.set(key, { alias, scope, expires, text, title, bytes });
+      this.entries.set(key, {
+        alias,
+        scope,
+        expires,
+        text,
+        searchLabels,
+        title,
+        bytes,
+      });
       this.bytes += bytes;
       this.trim(max);
     }
@@ -147,38 +179,59 @@ export class SearchIndex {
     return matches;
   }
 
-  find(
+  async find(
     scope: string,
     term: string,
     aliases: readonly string[],
     max: number,
-    now = Date.now()
+    now = Date.now(),
+    isCurrent = () => true
   ) {
     this.trim(max);
-    const query = normalize(term.slice(0, 128));
-    if (query.length < 2 || term.length > 128) return [];
-    const words = query.split(' ').slice(0, 12);
-    const matches: MetaPreview[] = [];
-    // Reads must not rotate the capped result window. Refreshes control
-    // eviction order independently of what a user happens to search for.
+    const rank = catalogSearchRanker(term);
+    if (!rank || !isCurrent()) return [];
+    const allowed = new Set(aliases);
+    const deadline = performance.now() + WARM_DEADLINE_MS;
+    let yieldAt = performance.now() + WARM_SLICE_MS;
+    let left = this.entries.size;
+    let inspected = 0;
+    let sampled = 0;
+    const counts = new Map<number, number>();
+    const matches: { key: string; entry: Entry; score: number }[] = [];
     for (const [key, entry] of this.entries) {
-      if (entry.expires <= now || !aliases.includes(entry.alias)) {
+      if (!left--) break;
+      if (++inspected % 64 === 0 && performance.now() >= yieldAt) {
+        if (!isCurrent()) return [];
+        if (performance.now() >= deadline) break;
+        await yieldToRequests();
+        if (!isCurrent()) return [];
+        if (performance.now() >= deadline) break;
+        yieldAt = performance.now() + WARM_SLICE_MS;
+        // The warmer can refresh this key while a search yields. Never remove
+        // a fresh replacement (or subtract an old entry's bytes a second time).
+        if (this.entries.get(key) !== entry) continue;
+      }
+      if (entry.expires <= now || !allowed.has(entry.alias)) {
         this.bytes -= entry.bytes;
         this.entries.delete(key);
         continue;
       }
-      if (
-        entry.scope !== scope ||
-        !words.every(
-          (word) =>
-            entry.text.startsWith(word) || entry.text.includes(' ' + word)
-        )
-      )
-        continue;
-      matches.push(entry.title);
-      if (matches.length === 96) break;
+      if (entry.scope !== scope) continue;
+      // Weak matches already have a representative sample; cheaply check
+      // exact labels/IDs beyond it without doing fuzzy work for the whole index.
+      const score = rank(entry.searchLabels, sampled++ >= WARM_FULL_MATCHES);
+      const count = counts.get(score) ?? 0;
+      if (score && count < WARM_RESULTS) {
+        counts.set(score, count + 1);
+        matches.push({ key, entry, score });
+      }
     }
-    return matches;
+    if (!isCurrent()) return [];
+    return rankCatalogSearch(
+      matches.filter(({ key, entry }) => this.entries.get(key) === entry),
+      ({ score }) => score,
+      WARM_RESULTS
+    ).map(({ entry }) => entry.title);
   }
 }
 

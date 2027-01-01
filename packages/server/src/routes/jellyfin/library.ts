@@ -923,11 +923,10 @@ async function handleItems(
       [...types].every((t) => t === 'movie' || t === 'series');
     // The web reader caps the entire stream at 16 MiB. Leave at least
     // 12 MiB for the final page even with many full-size snapshots.
-    const response = discoveryResponse<{ data: object }>(
-      res,
-      progressive,
-      4 * 1024 * 1024
-    );
+    const response = discoveryResponse<
+      { data: object },
+      { relevanceOrder: true }
+    >(res, progressive, 4 * 1024 * 1024);
     let firstPreviewMs: number | undefined;
     let liveResults = false;
     const preview = async (rows: MetaPreview[], local = false) => {
@@ -948,13 +947,16 @@ async function handleItems(
     const budget = progressive ? indexBudget() : 0;
     if (budget) {
       void searchIndexScope(ctx.scope(), ctx.userData.parentConfig?.uuid)
-        .then((scope) => {
-          if (!scope || liveResults || signal.aborted) return;
-          const local = titleIndex.find(
+        .then(async (scope) => {
+          const current = () => !liveResults && !signal.aborted;
+          if (!scope || !current()) return;
+          const local = await titleIndex.find(
             scope,
             searchTerm,
             appConfig.resources.warm.aliases,
-            budget
+            budget,
+            Date.now(),
+            current
           );
           return preview(
             local.filter((item) => engine.canGetMeta(item.type, item.id)),
@@ -1005,7 +1007,8 @@ async function handleItems(
           page.map(stripInternal),
           wantsTotal(req) ? items.length : page.length,
           0
-        )
+        ),
+        { relevanceOrder: true }
       );
     } else
       send(

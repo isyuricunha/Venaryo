@@ -1,6 +1,11 @@
 import { mergeAnimeSeasons } from './anime-alias.js';
 import pLimit, { type LimitFunction } from 'p-limit';
-import { relevantCatalogHits } from './catalog-search.js';
+import {
+  catalogSearchScorer,
+  rankCatalogSearch,
+  relevantCatalogHits,
+  type CatalogSearchScore,
+} from './catalog-search.js';
 import { config as appConfig } from '../config/index.js';
 import type { Meta, MetaPreview, UserData } from '../db/schemas.js';
 import type { SearchSourcesObserver } from '../main/catalog.js';
@@ -1195,6 +1200,7 @@ async function searchEach(
     .sort((a, b) => a.latency - b.latency);
   let completed = 0;
   const pageLimit = groupTitles ? limit + Math.min(limit, 64) : limit;
+  const score = groupTitles ? catalogSearchScorer(term) : undefined;
   const partial = new Map<number, () => MetaPreview[]>();
   let publishing: Promise<void> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -1233,6 +1239,7 @@ async function searchEach(
         snapshot,
         limit,
         groupTitles,
+        score,
         options.project
       );
       if (!options.signal?.aborted && items.length && completed < jobs.length) {
@@ -1252,8 +1259,17 @@ async function searchEach(
         if (options.signal?.aborted) return;
         const started = performance.now();
         try {
-          const select = (rows: MetaPreview[]) =>
-            relevantCatalogHits(rows.filter(keep), term, isBrowsable(catalog));
+          const browsable = isBrowsable(catalog);
+          const select = (rows: MetaPreview[]) => {
+            const relevant = relevantCatalogHits(
+              rows.filter(keep),
+              term,
+              browsable,
+              score
+            );
+            // The provider may list the best match below its first local window.
+            return score ? rankCatalogSearch(relevant, score) : relevant;
+          };
           const page = await getCatalogPage(engine, catalog, {
             startIndex: 0,
             limit: pageLimit,
@@ -1302,6 +1318,7 @@ async function searchEach(
     lists,
     limit,
     groupTitles,
+    score,
     options.project
   );
   if (!groupTitles || options.project || options.signal?.aborted)
@@ -1309,29 +1326,40 @@ async function searchEach(
   return mergeAnimeSeasons(engine, results).catch(() => results);
 }
 
+function* interleaveSearchResults(lists: MetaPreview[][]) {
+  for (let offset = 0; ; offset++) {
+    let any = false;
+    for (const list of lists) {
+      if (offset >= list.length) continue;
+      any = true;
+      yield list[offset];
+    }
+    if (!any) return;
+  }
+}
+
 async function combineSearchResults(
   engine: AIOStreams,
   lists: MetaPreview[][],
   limit: number,
   groupTitles: boolean,
+  score?: CatalogSearchScore,
   project?: CatalogPageProjection
 ): Promise<MetaPreview[]> {
   const seen = new Set<string>();
   const out: MetaPreview[] = [];
   const candidateLimit = groupTitles ? limit + SEARCH_IDENTITY_BUDGET : limit;
-  for (let rank = 0; out.length < candidateLimit; rank++) {
-    let drained = true;
-    for (const list of lists) {
-      if (rank >= list.length) continue;
-      drained = false;
-      const item = list[rank];
-      const key = `${item.type}|${item.id}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      out.push(item);
-      if (out.length >= candidateLimit) break;
-    }
-    if (drained) break;
+  const interleaved = interleaveSearchResults(lists);
+  // Rank before the candidate budget and canonical projection. If two catalog
+  // entries share a work, their strongest declared match sets its position,
+  // while the identity layer still picks its verified representative.
+  const ordered = score ? rankCatalogSearch(interleaved, score) : interleaved;
+  for (const item of ordered) {
+    if (out.length >= candidateLimit) break;
+    const key = `${item.type}|${item.id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
   }
   // Keep every underlying descriptor until the shared registry retained it.
   // A title's combined declared provider coverage is not episode coverage.
