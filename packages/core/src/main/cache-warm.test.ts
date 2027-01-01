@@ -309,6 +309,24 @@ test('native cache warming shares foreground entries, refreshes by TTL, retains 
   assert.equal(requests.length, afterProof);
   await settingsStore.delete('http.hostnameUserAgentOverrides');
 
+  // A new public pass under already mutated policy is rejected at actual
+  // dispatch too; it cannot accidentally use a rewritten origin or proxy.
+  await settingsStore.set('http.requestUrlMappings', {
+    [base]: 'https://metadata-test.invalid',
+  });
+  await assert.rejects(
+    wrapper.warmMeta('movie', 'tt0000020', automatic()),
+    /policy changed/
+  );
+  await settingsStore.delete('http.requestUrlMappings');
+  await settingsStore.set('http.addonProxy', ['http://127.0.0.1:9']);
+  await assert.rejects(
+    wrapper.warmMeta('movie', 'tt0000021', automatic()),
+    /policy changed/
+  );
+  await settingsStore.delete('http.addonProxy');
+  assert.equal(requests.length, afterProof);
+
   // A request started with a valid policy cannot persist data after an
   // intervening settings change, even if values are restored before it ends.
   for (const lane of ['public', 'approved'] as const) {
