@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import '../index.js';
-import { initialiseConfig, config } from '../config/index.js';
+import { initialiseConfig, config, settingsStore } from '../config/index.js';
 import { closeDb, initDb } from '../db/db.js';
 import type { Addon, MetaPreview } from '../db/schemas.js';
 import { Wrapper } from './wrapper.js';
@@ -55,6 +55,8 @@ test('native cache warming shares foreground entries, refreshes by TTL, retains 
   const requests: string[] = [];
   let generation = 'one';
   let mode = 'ok';
+  let notifyPolicyRequest: (() => void) | undefined;
+  let releasePolicyRequest: (() => void) | undefined;
   const item = (id = 'tt0000001') => ({ id, name: generation, type: 'movie' });
   const server = createServer((req, res) => {
     const path = req.url ?? '';
@@ -63,6 +65,12 @@ test('native cache warming shares foreground entries, refreshes by TTL, retains 
     if (mode === 'fail') {
       res.statusCode = 503;
       res.end('{}');
+      return;
+    }
+    if (mode === 'policy') {
+      releasePolicyRequest = () =>
+        res.end(JSON.stringify({ meta: item('tt0000010') }));
+      notifyPolicyRequest?.();
       return;
     }
     if (mode === 'slow') {
@@ -223,6 +231,109 @@ test('native cache warming shares foreground entries, refreshes by TTL, retains 
     CacheWarmSkipped
   );
   assert.equal(limited.stats.requested, 1);
+  const automatic = (
+    fence = () => true,
+    lane: 'public' | 'approved' = 'public'
+  ) =>
+    new CacheWarmRun(
+      20,
+      10000,
+      300,
+      2500,
+      new CacheWarmBackoff(),
+      undefined,
+      undefined,
+      lane,
+      fence
+    );
+  const manifestCache = Cache.getInstance<string, object>('manifest');
+  const manifestKey = base + '/manifest.json';
+  const beforeUnknownManifest = requests.length;
+  await assert.rejects(
+    wrapper.getManifest({ warm: automatic() }),
+    CacheWarmSkipped
+  );
+  assert.equal(
+    requests.length,
+    beforeUnknownManifest,
+    'unproved historical manifest not adopted'
+  );
+  // Ordinary eligible refresh establishes exact public proof, and an identical
+  // fresh read may reuse it without traffic. The warmer never clears caches.
+  await manifestCache.set(manifestKey, { id: 'fixture.unknown' }, 1, true);
+  const proven = automatic();
+  const publicManifest = await wrapper.getManifest({ warm: proven });
+  assert.equal(publicManifest.id, 'fixture.warm');
+  assert.ok(proven.lastVerifiedWriteExpiresAt! > Date.now());
+  assert.ok(
+    proven.lastVerifiedWriteExpiresAt! <=
+      Date.now() + (await manifestCache.getTTL(manifestKey)) * 1000
+  );
+  const afterProof = requests.length;
+  await wrapper.getManifest({ warm: automatic() });
+  assert.equal(requests.length, afterProof);
+  await manifestCache.set(
+    manifestKey,
+    { ...publicManifest, id: 'fixture.unproved' },
+    60,
+    true
+  );
+  await assert.rejects(
+    wrapper.getManifest({ warm: automatic() }),
+    CacheWarmSkipped
+  );
+  assert.equal(requests.length, afterProof);
+
+  const currentSnapshot = settingsStore.current;
+  const stable = automatic(() => settingsStore.current === currentSnapshot);
+  // A→B→A must never revive a running task.
+  await settingsStore.set('http.requestUrlMappings', {
+    [base]: 'https://fixture-change.invalid',
+  });
+  await settingsStore.delete('http.requestUrlMappings');
+  assert.equal(stable.done, true);
+  await assert.rejects(
+    wrapper.warmMeta('movie', 'tt0000018', stable),
+    CacheWarmSkipped
+  );
+  assert.equal(requests.length, afterProof);
+
+  // Actual dispatch policy rejects an override and avoids attempting the target.
+  await settingsStore.set('http.hostnameUserAgentOverrides', {
+    '127.0.0.1': 'fixture-agent',
+  });
+  await assert.rejects(
+    wrapper.warmMeta('movie', 'tt0000019', automatic()),
+    /policy changed/
+  );
+  assert.equal(requests.length, afterProof);
+  await settingsStore.delete('http.hostnameUserAgentOverrides');
+
+  // A request started with a valid policy cannot persist data after an
+  // intervening settings change, even if values are restored before it ends.
+  for (const lane of ['public', 'approved'] as const) {
+    const current = settingsStore.current;
+    const fenced = automatic(() => settingsStore.current === current, lane);
+    const requested = new Promise<void>((resolve) => {
+      notifyPolicyRequest = resolve;
+    });
+    mode = 'policy';
+    const pending = wrapper.warmMeta('movie', 'tt0000010', fenced);
+    await requested;
+    await settingsStore.set('http.hostnameUserAgentOverrides', {
+      '*': 'fixture-interim',
+    });
+    await settingsStore.delete('http.hostnameUserAgentOverrides');
+    releasePolicyRequest!();
+    await assert.rejects(pending, /policy changed/);
+    assert.equal(
+      await Cache.getInstance('meta').getTTL(
+        base + '/meta/movie/tt0000010.json'
+      ),
+      0
+    );
+  }
+  mode = 'ok';
   const redirecting = new Wrapper({
     ...addon,
     manifestUrl: base + '/redirect/manifest.json',

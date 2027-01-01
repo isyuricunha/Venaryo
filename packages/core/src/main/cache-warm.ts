@@ -42,6 +42,8 @@ export class CacheWarmRun {
     skipped: 0,
   };
   readonly deadline: number;
+  /** Confirmed expiry lower bound of the most recent native refresh only. */
+  lastVerifiedWriteExpiresAt?: number;
 
   constructor(
     readonly maxRequests: number,
@@ -51,7 +53,8 @@ export class CacheWarmRun {
     readonly backoff: CacheWarmBackoff,
     signal?: AbortSignal,
     readonly authorize?: () => Promise<boolean>,
-    readonly lane: 'aliases' | 'approved' | 'public' = 'aliases'
+    readonly lane: 'aliases' | 'approved' | 'public' = 'aliases',
+    readonly policyCurrent: () => boolean = () => true
   ) {
     this.deadline = Date.now() + budgetMs;
     const deadlineSignal = AbortSignal.timeout(budgetMs);
@@ -67,6 +70,7 @@ export class CacheWarmRun {
   get done(): boolean {
     return (
       this.signal.aborted ||
+      !this.policyCurrent() ||
       Date.now() >= this.deadline ||
       this.stats.requested >= this.maxRequests
     );
@@ -81,7 +85,31 @@ export class CacheWarmRun {
 
   async authorized(): Promise<boolean> {
     return (
-      !this.signal.aborted && (!this.authorize || (await this.authorize()))
+      !this.signal.aborted &&
+      this.policyCurrent() &&
+      (!this.authorize || (await this.authorize())) &&
+      this.policyCurrent() &&
+      !this.signal.aborted
+    );
+  }
+
+  /** Applied at the HTTP dispatcher, not only when planning a target. */
+  allowedTransport(transport?: {
+    rewritten: boolean;
+    proxied: boolean;
+    overridden: boolean;
+    local: boolean;
+  }): boolean {
+    return (
+      !this.signal.aborted &&
+      this.policyCurrent() &&
+      (!this.global ||
+        !transport ||
+        (!transport.local &&
+          (this.lane !== 'public' ||
+            (!transport.rewritten &&
+              !transport.proxied &&
+              !transport.overridden))))
     );
   }
 

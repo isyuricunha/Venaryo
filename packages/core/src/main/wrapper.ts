@@ -38,6 +38,7 @@ import {
   PossibleRecursiveRequestError,
   appConfig,
   getTimeTakenSincePoint,
+  getSimpleTextHash,
   RequestOptions,
   DistributedLock,
   requestLockType,
@@ -90,6 +91,14 @@ const manifestCache = Cache.getInstance<string, Manifest>(
   'manifest',
   () => appConfig.resources.cache.manifest.maxSize
 );
+// An old native manifest may have been populated by a URL rewrite.
+// Only reuse an identical automatic-lane body within its verified native TTL.
+const publicManifestProofs = new Map<
+  string,
+  { digest: string; expires: number }
+>();
+const PUBLIC_MANIFEST_PROOF_LIMIT = 64;
+
 const catalogCache = Cache.getInstance<string, MetaPreview[]>(
   'catalog',
   () => appConfig.resources.cache.catalog.maxSize
@@ -250,7 +259,14 @@ export class Wrapper {
           signal: AbortSignal.any([signal, AbortSignal.timeout(fetchTimeout)]),
           headers: this.addon.headers,
           forwardIp: this.addon.ip,
-          ...(options?.warm?.global ? { redirect: 'manual' } : {}),
+          ...(options?.warm?.global
+            ? {
+                redirect: 'manual',
+                transportGuard: options.warm.allowedTransport.bind(
+                  options.warm
+                ),
+              }
+            : {}),
         });
         if (!res.ok) {
           throw Object.assign(
@@ -324,16 +340,41 @@ export class Wrapper {
     );
     const cacheTtl = ttl > 0 ? ttl + ttl : ttl;
     if (options?.warm) {
-      return this.warmResource({
+      const warm = options.warm;
+      const refreshedBefore = warm.stats.refreshed;
+      if (warm.lane === 'public') warm.lastVerifiedWriteExpiresAt = undefined;
+      const manifest = await this.warmResource({
         cache: manifestCache,
         key: cacheKey,
         ttl: cacheTtl,
-        warm: options.warm,
+        warm,
         request: (signal, timeout) => fetchManifest(signal, timeout),
         // Manifest entries have a native stale window of one original TTL.
         lead: ttl,
         requestTimeout: foregroundTimeout,
       });
+      if (warm.lane === 'public') {
+        if (!(await warm.authorized())) throw new CacheWarmSkipped();
+        const digest = getSimpleTextHash(JSON.stringify(manifest));
+        if (
+          warm.stats.refreshed > refreshedBefore &&
+          warm.lastVerifiedWriteExpiresAt !== undefined
+        ) {
+          publicManifestProofs.delete(cacheKey);
+          publicManifestProofs.set(cacheKey, {
+            digest,
+            expires: warm.lastVerifiedWriteExpiresAt,
+          });
+          if (publicManifestProofs.size > PUBLIC_MANIFEST_PROOF_LIMIT)
+            publicManifestProofs.delete(
+              publicManifestProofs.keys().next().value!
+            );
+        }
+        const proof = publicManifestProofs.get(cacheKey);
+        if (!proof || proof.digest !== digest || proof.expires <= Date.now())
+          throw new CacheWarmSkipped();
+      }
+      return manifest;
     }
     const failureTtl = appConfig.resources.cache.manifest.failureTtl;
     const recordFailure = async (error: unknown) => {
@@ -933,10 +974,17 @@ export class Wrapper {
             throw new CacheWarmSkipped();
           }
           signal.throwIfAborted();
+          const beforeWrite = Date.now();
           await cache.set(key, data, ttl, true);
           // The backend can decline oversized entries or fail to persist a write.
-          if ((await cache.getTTL(key)) > lead) warm.refreshed(origin);
-          else warm.stats.skipped++;
+          const persistedTtl = await cache.getTTL(key);
+          if (persistedTtl > lead && warm.policyCurrent()) {
+            warm.refreshed(origin);
+            // TTL readings have whole-second precision; subtract one second
+            // as a conservative rounding margin.
+            warm.lastVerifiedWriteExpiresAt =
+              beforeWrite + (Math.min(ttl, persistedTtl) - 1) * 1000;
+          } else warm.stats.skipped++;
           return data;
         } catch (error) {
           if (error instanceof CacheWarmSkipped) throw error;
@@ -984,7 +1032,12 @@ export class Wrapper {
             signal,
             headers: this.addon.headers,
             forwardIp: this.addon.ip,
-            ...(warm.global ? { redirect: 'manual' } : {}),
+            ...(warm.global
+              ? {
+                  redirect: 'manual',
+                  transportGuard: warm.allowedTransport.bind(warm),
+                }
+              : {}),
           });
           if (!res.ok)
             throw Object.assign(
