@@ -4,7 +4,11 @@ import {
   personalGroups,
   groupedPersonalIds,
 } from './personal-catalog-groups.js';
-import { visiblePreviews, workScope } from './catalog-work-projection.js';
+import {
+  markProjectedItem,
+  visiblePreviews,
+  workScope,
+} from './catalog-work-projection.js';
 import {
   mergedEpisode,
   mergedSeason,
@@ -389,8 +393,8 @@ export async function itemsFromPreviews(
   const evidence = await ctx.leafEvidence();
   const visible =
     opts.group === false ? previews : await visiblePreviews(ctx, previews);
-  const items = visible.map((p) =>
-    buildContentItem(ctx.build, p, {
+  const items = visible.map((p) => {
+    const item = buildContentItem(ctx.build, p, {
       parentId: opts.parentId,
       boxset: isBoxsetEntry(p, opts.catalog),
       leaf: isLeafEntry(p, evidence),
@@ -398,8 +402,9 @@ export async function itemsFromPreviews(
       genreCatalog: opts.catalog
         ? { type: opts.catalog.type, id: opts.catalog.id }
         : undefined,
-    })
-  );
+    });
+    return markProjectedItem(ctx, p, item);
+  });
   return attachUserData(ctx, items);
 }
 
