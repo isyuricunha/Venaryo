@@ -1,5 +1,6 @@
 import { parseInvite, type Invite } from './party/invite';
 import { to } from './paths';
+import { sharedAppTitle, type SharedAppTitle } from './public-title';
 import { plainId, type RemoteCommand } from './remote/commands';
 
 /**
@@ -14,6 +15,7 @@ export type AppLink =
   | { kind: 'party'; invite: Invite }
   /** Item ids belong to one server, which `server` names. */
   | { kind: 'remote'; command: RemoteCommand; server?: string }
+  | { kind: 'shared-title'; title: SharedAppTitle }
   /** A Discord sign-in finished in the browser; the code redeems once, here. */
   | { kind: 'auth'; code: string; server: string; alias?: string };
 
@@ -82,6 +84,10 @@ export function parseAppLink(raw: string): AppLink | null {
       return isAddress(address) ? { kind: 'server', address } : null;
     }
     case 'item': {
+      if (new URLSearchParams(query).has('shared')) {
+        const title = sharedAppTitle(raw.trim());
+        return title ? { kind: 'shared-title', title } : null;
+      }
       if (!id) return null;
       // Also a show with its season and episode, where the episode wins.
       const episode = plainId(param(query, 'episode'));

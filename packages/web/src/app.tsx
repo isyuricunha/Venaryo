@@ -22,7 +22,11 @@ import { SignInScreen, Unreachable, UserPicker } from './app/sign-in/page';
 import { PageBackground } from './components/shell/layout';
 import { apiBase, JellyfinClient } from './lib/jellyfin/client';
 import { navigate, to } from './lib/paths';
-import { sharedTitleTarget } from './lib/public-title';
+import {
+  sharedAppTitleMatches,
+  sharedTitleTarget,
+  type SharedAppTitle,
+} from './lib/public-title';
 import {
   NO_SERVER_INFO,
   ServerInfoProvider,
@@ -155,15 +159,24 @@ function Standalone() {
   // A linked server fills in the add form; it never connects on its own.
   const [linked, setLinked] = React.useState<string | null>(null);
   const [asking, setAsking] = React.useState<string | null>(null);
+  const [appTitle, setAppTitle] = React.useState<SharedAppTitle | null>(null);
+  const [requestedTitle, setRequestedTitle] =
+    React.useState<SharedAppTitle | null>(null);
+  const openedAppTitle = React.useCallback((title: SharedAppTitle) => {
+    setAppTitle((current) => (current === title ? null : current));
+  }, []);
 
   const choose = React.useCallback((server: SavedServer) => {
     cancelAppSignIn();
     enterServer(server);
+    setAppTitle((title) =>
+      title && sharedAppTitleMatches(title, server.base) ? title : null
+    );
     setLinked(null);
     setPicking(false);
     setBase(server.base);
   }, []);
-  const leave = React.useCallback(() => {
+  const disconnect = React.useCallback(() => {
     cancelAppSignIn();
     stopDeviceNotices();
     leaveServer();
@@ -172,16 +185,20 @@ function Standalone() {
     setPicking(false);
     setBase(null);
   }, [queryClient]);
+  const leave = React.useCallback(() => {
+    setAppTitle(null);
+    disconnect();
+  }, [disconnect]);
   const openServer = React.useCallback(
     (server: SavedServer) => {
       if (server.base === base) {
         cancelAppSignIn();
         return setPicking(false);
       }
-      leave();
+      disconnect();
       choose(server);
     },
-    [base, choose, leave]
+    [base, choose, disconnect]
   );
   const askAll = React.useCallback(() => {
     cancelAppSignIn();
@@ -219,9 +236,48 @@ function Standalone() {
     },
   });
   const openSwitch = confirmSwitch.open;
+  const targetOrigin = requestedTitle?.origin ?? '';
+  const confirmSharedTitle = useConfirmationDialog({
+    title: t`Open a shared title`,
+    description: requestedTitle
+      ? t`Continue to ${targetOrigin} to open this title?`
+      : undefined,
+    actionText: t`Continue`,
+    onConfirm: () => {
+      if (!requestedTitle) return;
+      // Do not choose between profiles. A single saved connection is fine
+      // after confirmation; otherwise let the user choose or add one.
+      const matching = savedServers().filter((server) =>
+        sharedAppTitleMatches(requestedTitle, server.base)
+      );
+      disconnect();
+      setAppTitle(requestedTitle);
+      if (matching.length === 1) {
+        choose(matching[0]);
+      } else {
+        setLinked(matching.length ? null : requestedTitle.origin + '/jellyfin');
+      }
+    },
+  });
   useShellLinks((raw) => {
     const link = parseAppLink(raw);
     if (!link) return void toast.error(t`The app cannot open that link`);
+    if (link.kind === 'shared-title') {
+      if (currentHost().tv || isAndroidTvEdition()) return;
+      confirmLeave.close();
+      confirmSwitch.close();
+      const { title } = link;
+      if (base && sharedAppTitleMatches(title, base)) {
+        confirmSharedTitle.close();
+        setAppTitle(title);
+      } else {
+        setAppTitle(null);
+        setRequestedTitle(title);
+        confirmSharedTitle.open();
+      }
+      return;
+    }
+    confirmSharedTitle.close();
     if (link.kind === 'auth') {
       // The browser finished a Discord sign-in; the code redeems once, here.
       void (async () => {
@@ -299,6 +355,7 @@ function Standalone() {
       })();
       return;
     }
+    setAppTitle(null);
     if (link.kind === 'route') return navigate(link.path);
     if (link.kind === 'open') return playInPlace(link.path);
     if (link.kind === 'party') return party.hold(link.invite);
@@ -347,11 +404,23 @@ function Standalone() {
                 })
               }
               changeServer={leave}
+              appTitle={
+                appTitle && sharedAppTitleMatches(appTitle, base)
+                  ? appTitle
+                  : null
+              }
+              onAppTitleOpened={openedAppTitle}
               askAll={pickerServers(base).length > 0 ? askAll : undefined}
             />
           ) : (
             <ServerInfoProvider value={NO_SERVER_INFO}>
-              <ServersPage key={linked} onChoose={choose} address={linked} />
+              <ServersPage
+                key={linked}
+                onChoose={choose}
+                address={linked}
+                sharedTitle={linked ? appTitle : null}
+                onCancelAddress={appTitle ? () => setAppTitle(null) : undefined}
+              />
               <SplashEnd />
             </ServerInfoProvider>
           )}
@@ -359,6 +428,7 @@ function Standalone() {
       </AnimatePresence>
       <ConfirmationDialog {...confirmLeave} />
       <ConfirmationDialog {...confirmSwitch} />
+      <ConfirmationDialog {...confirmSharedTitle} />
     </>
   );
 }
@@ -398,11 +468,15 @@ function Session({
   openShared,
   changeServer: leave,
   askAll,
+  appTitle,
+  onAppTitleOpened,
 }: {
   base: string;
   openShared: (target: string) => void;
   changeServer?: () => void;
   askAll?: () => void;
+  appTitle?: SharedAppTitle | null;
+  onAppTitleOpened?: (title: SharedAppTitle) => void;
 }) {
   const { phase, signIn, signInWithQuickConnect, switchUser, signOut, retry } =
     useSessionPhase(base, openShared, askAll);
@@ -576,6 +650,10 @@ function Session({
           <MediaTitleContext.Provider value={setMediaTitle}>
             <RouterProvider router={webRouter} />
           </MediaTitleContext.Provider>
+          <OpenSharedAppTitle
+            title={ready?.restoring || restriction ? null : appTitle}
+            opened={onAppTitleOpened}
+          />
           {/* Inside a session, which its report is sent through. */}
           {shellHost() && <CrashReportDialog />}
         </SessionProvider>
@@ -633,4 +711,25 @@ function Session({
       </AnimatePresence>
     </ServerInfoProvider>
   );
+}
+
+/** Dispatch after the authenticated router mounts, including after a server
+ * switch whose previous screen is still animating out. */
+function OpenSharedAppTitle({
+  title,
+  opened,
+}: {
+  title?: SharedAppTitle | null;
+  opened?: (title: SharedAppTitle) => void;
+}) {
+  const handled = React.useRef<SharedAppTitle | null>(null);
+  React.useEffect(() => {
+    if (!title || handled.current === title) return;
+    handled.current = title;
+    void webRouter.navigate({ href: to.item(title.itemId) }).catch(() => {
+      toast.error(t`The app cannot open that link`);
+    });
+    opened?.(title);
+  }, [opened, title]);
+  return null;
 }
