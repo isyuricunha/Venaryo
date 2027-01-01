@@ -1,0 +1,398 @@
+// From packages/server: node --import tsx --test --test-force-exit test/catalog-episode-identities.mjs
+import assert from 'node:assert/strict';
+import { after, before, describe, it } from 'node:test';
+import { once } from 'node:events';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { deflateRawSync } from 'node:zlib';
+import express from 'express';
+
+// Public catalog metadata only. Each opaque descriptor is generated locally
+// and contains no source address, credentials, or provider transport fields.
+const seasons = [
+  [
+    'Tantei wa Mou, Shindeiru. Season 2',
+    2026,
+    'TV',
+    52480,
+    'tt13884052',
+    117061,
+    2,
+    [
+      [2, 9, 1],
+      [2, 10, 1],
+      [2, 13, 0],
+    ],
+  ],
+  [
+    "Demons' Crest",
+    2026,
+    'ONA',
+    63045,
+    'tt41054228',
+    328010,
+    1,
+    [
+      [1, 9, 0],
+      [1, 9, 1],
+      [1, 10, 0],
+      [1, 10, 1],
+    ],
+  ],
+  [
+    'Disney Twisted-Wonderland The Animation: Episode of Savanaclaw',
+    2026,
+    'ONA',
+    60348,
+    'tt28306749',
+    null,
+    2,
+    [
+      [1, 1, 1],
+      [1, 2, 0],
+      [1, 2, 1],
+    ],
+  ],
+  [
+    'Dragon Ball Super: Beerus',
+    2026,
+    'TV',
+    63367,
+    'tt39395275',
+    312359,
+    1,
+    [
+      [1, 7, 1],
+      [1, 8, 1],
+      [1, 12, 0],
+    ],
+  ],
+  [
+    'Disney Twisted-Wonderland The Animation: Episode of Heartslabyul',
+    2025,
+    'ONA',
+    50139,
+    'tt28306749',
+    null,
+    1,
+    [[1, 2, 1]],
+  ],
+];
+const records = seasons.map(
+  ([title, year, type, malId, imdbId, tmdbId, season], i) => ({
+    rid: i + 1,
+    title,
+    synonyms: [],
+    type,
+    animeSeason: { season: 'FALL', year },
+    ids: { malId, imdbId, ...(tmdbId && { themoviedbId: tmdbId }) },
+    imdb: { id: imdbId, fromSeason: season, fromEpisode: 1 },
+    ...(tmdbId && { tmdb: { seasonNumber: season, fromEpisode: 1 } }),
+  })
+);
+function preview(name, year, s, e, d) {
+  const data = { v: 1, t: name, s, e, d };
+  const id =
+    'zeusanime2:' + deflateRawSync(JSON.stringify(data)).toString('base64url');
+  return { type: 'series', name, id, releaseInfo: year };
+}
+// Same normalized label and year are not evidence that two siblings are the same show.
+const homonym = 'Unrelated fixture works with the same title';
+for (const [i, imdbId] of ['tt9000011', 'tt9000012'].entries()) {
+  records.push({
+    rid: 20 + i,
+    title: homonym,
+    synonyms: [],
+    type: 'TV',
+    animeSeason: { season: 'FALL', year: 2026 },
+    ids: { malId: 999001 + i, imdbId },
+    imdb: { id: imdbId, fromSeason: 1, fromEpisode: 1 },
+  });
+}
+const groups = seasons.map(([title, year, , , , , , eps], i) =>
+  eps.map(([s, e, d]) => {
+    const card = preview(title, year, s, e, d);
+    const video = {
+      id: 'fixture-' + [i, s, e, d].join('-'),
+      title: 'Episode ' + e,
+      season: s,
+      episode: e,
+    };
+    return { card, video, season: seasons[i][6], ep: e };
+  })
+);
+const available = new Map(groups.flat().map((x) => [x.card.id, x]));
+const feeds = new Map([
+  [
+    'recent',
+    groups
+      .slice(0, 4)
+      .flat()
+      .map((x) => x.card),
+  ],
+  ['earlier', groups[4].map((x) => x.card)],
+]);
+const catalogs = [...feeds.keys()].map((id) => ({
+  type: 'series',
+  id,
+  name: id,
+  extra: [{ name: 'skip' }],
+}));
+const uuid = randomUUID();
+const configRevision = 'synthetic-identity-revision';
+const userData = { uuid };
+const engine = {
+  getUserData: () => userData,
+  canGetMeta: () => true,
+  findAddonCatalog: (_type, id) => catalogs.find((c) => c.id === id),
+  getCatalogs: () => catalogs,
+  getCatalog: async (_type, id, extras) => {
+    const start = Number(new URLSearchParams(extras).get('skip') || 0);
+    return { data: (feeds.get(id) ?? []).slice(start, start + 16) };
+  },
+  getMeta: async (_type, id) => {
+    const row = available.get(id);
+    return { data: row ? { ...row.card, videos: [row.video] } : null };
+  },
+};
+const context = (profile) => ({
+  uuid,
+  profile: { id: profile },
+  userId: profile,
+  watch: { uuid, profile },
+  serverId: 'fixture',
+  client: { name: 'Kodi fixture' },
+  userData,
+  build: {
+    uuid,
+    userId: profile,
+    serverId: 'fixture',
+    listVersions: false,
+    markUnaired: true,
+  },
+  scope: () => configRevision,
+  engine: async () => engine,
+  metas: new Map(),
+  leafEvidence: async () => ({
+    decided: new Set(['series']),
+    leaves: new Set(),
+  }),
+});
+let core, getMeta, playTargets, origin, server, temp;
+async function request(path, profile = 'viewer-a') {
+  const response = await fetch(origin + path, {
+    headers: { 'x-fixture-viewer': profile },
+  });
+  assert.equal(response.status, 200);
+  return response.json();
+}
+const shelf = (id = 'recent', start = 0, limit = 100, profile) =>
+  request(
+    '/jellyfin/Items?' +
+      new URLSearchParams({
+        ParentId: core.viewId('series', id),
+        IncludeItemTypes: 'Series',
+        StartIndex: String(start),
+        Limit: String(limit),
+        EnableTotalRecordCount: 'true',
+      }),
+    profile
+  );
+
+describe('one catalog card per proven work, with provider episode versions intact', () => {
+  before(
+    async () => {
+      temp = await mkdtemp(join(tmpdir(), 'venaryo-catalog-replay-'));
+      process.env.NODE_ENV = 'test';
+      process.env.BASE_URL = 'http://localhost:3000';
+      process.env.SECRET_KEY = randomBytes(32).toString('hex');
+      process.env.DATA_FOLDER = temp;
+      process.env.LOG_LEVEL = 'error';
+      const nativeFetch = globalThis.fetch.bind(globalThis);
+      globalThis.fetch = (input, options) => {
+        if (
+          !origin ||
+          new URL(typeof input === 'string' ? input : (input.url ?? input))
+            .origin !== origin
+        )
+          throw new Error('Unexpected non-fixture request');
+        return nativeFetch(input, options);
+      };
+      core = await import('@aiostreams/core');
+      const { AnimeRepository } =
+        await import('../../core/dist/db/repositories/anime.js');
+      ({ getMeta } = await import('../src/routes/jellyfin/resolve.ts'));
+      ({ catalogPlayTargets: playTargets } =
+        await import('../src/routes/jellyfin/catalog-work-meta.ts'));
+      const { default: library } =
+        await import('../src/routes/jellyfin/library.ts');
+      const db = await core.initDb('sqlite://' + join(temp, 'fixture.db'));
+      await core.initialiseConfig();
+      await db.exec(
+        "INSERT INTO users(uuid,password_hash,config,config_salt) VALUES (?, 'fixture','{}','fixture')",
+        [uuid]
+      );
+      await AnimeRepository.publish({
+        records,
+        fingerprint: 'offline-qa',
+        sources: ['fixture'],
+        allSources: ['fixture'],
+      });
+      const app = express();
+      // Only identity establishment and the metadata provider are fakes.
+      // Everything after req.jf is the real route, DB, and serialization.
+      app.use((req, _res, next) => {
+        const profile = req.get('x-fixture-viewer');
+        if (profile === 'viewer-a' || profile === 'viewer-b')
+          req.jf = context(profile);
+        next();
+      });
+      if (process.env.VENARYO_QA_WEB_DIST) {
+        const dist = process.env.VENARYO_QA_WEB_DIST;
+        app.get('/jellyfin/web/', (_req, res) =>
+          res.sendFile(join(dist, 'index.html'))
+        );
+        app.use('/jellyfin-web', express.static(dist));
+      }
+      app.use('/jellyfin', library);
+      server = app.listen(0, '127.0.0.1');
+      await once(server, 'listening');
+      origin = 'http://127.0.0.1:' + server.address().port;
+    },
+    { timeout: 45_000 }
+  );
+
+  after(async () => {
+    if (server) await new Promise((resolve) => server.close(resolve));
+    await core?.flushPendingIds();
+    await core?.closeDb();
+    if (temp) await rm(temp, { recursive: true, force: true });
+  });
+
+  it('renders four distinct works instead of thirteen recent-episode descriptors, including when paged', async () => {
+    const page = await shelf();
+    assert.equal(feeds.get('recent').length, 13);
+    assert.equal(page.Items.length, 4);
+    assert.equal(page.TotalRecordCount, 4);
+    assert.deepEqual(
+      new Set(page.Items.map((x) => x.Name)),
+      new Set(seasons.slice(0, 4).map(([n]) => n))
+    );
+    const first = await shelf('recent', 0, 2);
+    const second = await shelf('recent', 2, 2);
+    assert.deepEqual(
+      [...first.Items, ...second.Items].map((i) => i.Id),
+      page.Items.map((i) => i.Id)
+    );
+    assert.deepEqual((await shelf('recent', 4, 2)).Items, []);
+  });
+
+  it('keeps all thirteen variants at the correct coordinates and separates neighboring Disney seasons', async () => {
+    await shelf();
+    await shelf('earlier');
+    for (const [i, group] of groups.slice(0, 4).entries()) {
+      const members = i === 2 ? [...group, ...groups[4]] : group;
+      const id = core.encodeItemId({
+        k: 'series',
+        t: 'series',
+        i: group[0].card.id,
+      });
+      await core.flushPendingIds();
+      const url = '/jellyfin/Shows/' + id;
+      const seasonPage = await request(url + '/Seasons');
+      const epPage = await request(url + '/Episodes');
+      const expected = new Map();
+      for (const { season, ep, video } of members) {
+        const pos = [season, ep].join(':');
+        expected.set(pos, [...(expected.get(pos) ?? []), video.id]);
+      }
+      assert.deepEqual(
+        seasonPage.Items.map((s) => s.IndexNumber).sort(),
+        [...new Set(members.map((r) => r.season))].sort()
+      );
+      assert.deepEqual(
+        epPage.Items.map((e) =>
+          [e.ParentIndexNumber, e.IndexNumber].join(':')
+        ).sort(),
+        [...expected.keys()].sort()
+      );
+      const meta = await getMeta(
+        context('viewer-a'),
+        'series',
+        group[0].card.id
+      );
+      for (const episode of epPage.Items) {
+        const d = (await core.decodeItemId(episode.Id)).descriptor;
+        const versionIds =
+          playTargets(meta, d)?.map((route) => route.videoId) ?? [];
+        assert.deepEqual(
+          versionIds.sort(),
+          expected
+            .get([episode.ParentIndexNumber, episode.IndexNumber].join(':'))
+            .sort()
+        );
+      }
+    }
+  });
+
+  it('refuses ambiguous names, a contradictory year, a special, a conflicting display title, and an unknown title', async () => {
+    const original = seasons[0][0];
+    const controls = [
+      preview(homonym, 2026, 1, 1, 0),
+      preview(homonym, 2026, 1, 1, 1),
+      preview(original, 1980, 2, 14, 0),
+      preview(original, 2026, 0, 1, 0),
+      { ...preview(original, 2026, 2, 15, 0), name: 'Other catalogue title' },
+      preview('A separate fixture with no verified parent', 2026, 1, 1, 0),
+    ];
+    const projected = await core.projectCatalogWorks(
+      core.catalogWorkScope(configRevision, 'controls'),
+      controls,
+      engine
+    );
+    assert.deepEqual(
+      projected.map((p) => p.item.id),
+      controls.map((p) => p.id)
+    );
+    assert.ok(projected.every((p) => !p.work));
+  });
+
+  it(
+    'shows each work once in the built web client',
+    { skip: !process.env.VENARYO_QA_WEB_DIST },
+    async () => {
+      const { checkShelf } =
+        await import('./catalog-episode-identities.browser.mjs');
+      await checkShelf(
+        origin,
+        core.viewId('series', 'recent'),
+        seasons.slice(0, 4).map(([name]) => name)
+      );
+    }
+  );
+
+  it('does not leak one profile’s learned aliases or favorite into a second profile', async () => {
+    await shelf();
+    const [source] = groups[0];
+    const a = context('viewer-a'),
+      b = context('viewer-b');
+    const scope = (c) => core.catalogWorkScope(c.scope(), c.profile.id);
+    assert.ok(await core.catalogWorkFor(scope(a), 'series', source.card.id));
+    assert.ok(!(await core.catalogWorkFor(scope(b), 'series', source.card.id)));
+    const identity = core.identityFor({
+      kind: 'series',
+      type: 'series',
+      baseId: source.card.id,
+    });
+    await core
+      .getWatchStateProvider()
+      .record(a.watch, { type: 'favorite', identity });
+    const aPage = await shelf();
+    const bPage = await shelf('recent', 0, 100, 'viewer-b');
+    const row = (page) => page.Items.find((i) => i.Name === seasons[0][0]);
+    assert.equal(row(aPage)?.UserData.IsFavorite, true);
+    assert.equal(row(bPage)?.UserData.IsFavorite, false);
+  });
+});
