@@ -16,6 +16,17 @@ type ItemPage = {
   StartIndex: number;
 };
 
+const fixture = vi.hoisted(() => ({
+  calls: [] as {
+    id: string;
+    startIndex: number;
+    limit: number;
+    maxPages?: number;
+  }[],
+  pending: 0,
+  started: undefined as (() => void) | undefined,
+  stopped: undefined as (() => void) | undefined,
+}));
 const rows = {
   release: { id: 'fixture:release', type: 'series', name: 'Shared name' },
   root: { id: 'tt0000042', type: 'series', name: 'Shared name' },
@@ -65,7 +76,13 @@ vi.mock('@aiostreams/core', async () => {
     getCatalogPage: async (
       _engine: unknown,
       catalog: { id: string },
-      opts: { limit: number; project: CatalogPageProjection }
+      opts: {
+        startIndex: number;
+        limit: number;
+        project: CatalogPageProjection;
+        signal?: AbortSignal;
+        maxPages?: number;
+      }
     ) => {
       const pages: Record<string, MetaPreview[]> = {
         first: [rows.release],
@@ -75,10 +92,60 @@ vi.mock('@aiostreams/core', async () => {
         empty: [],
         overlap: [rows.root, rows.other],
       };
+      fixture.calls.push({
+        id: catalog.id,
+        startIndex: opts.startIndex,
+        limit: opts.limit,
+        maxPages: opts.maxPages,
+      });
+      if (/^(tight|crowd|exhausted|cancel)/.test(catalog.id)) {
+        const common = [
+          catalog.id.endsWith('1') ? rows.release : rows.root,
+          rows.other,
+          rows.another,
+          { id: 'fixture:four', type: 'series', name: 'Fourth' },
+        ];
+        let tail: MetaPreview[] = [];
+        if (catalog.id.startsWith('tight') || catalog.id.startsWith('cancel'))
+          tail = Array.from({ length: 8 }, (_, i) => ({
+            id: 'fixture:' + catalog.id + ':' + i,
+            type: 'series',
+            name: 'Other ' + i,
+          }));
+        // Different titles within each catalog, but repeated globally.
+        if (catalog.id.startsWith('crowd'))
+          tail = Array.from({ length: 4 }, (_, i) => ({
+            id: 'fixture:crowd:shared:' + i,
+            type: 'series',
+            name: 'Shared tail ' + i,
+          }));
+        pages[catalog.id] = [...common, ...tail];
+        if (catalog.id.startsWith('cancel') && opts.startIndex > 0) {
+          fixture.pending++;
+          fixture.started?.();
+          try {
+            await new Promise<void>((resolve) => {
+              if (opts.signal?.aborted) resolve();
+              else
+                opts.signal?.addEventListener('abort', () => resolve(), {
+                  once: true,
+                });
+            });
+          } finally {
+            fixture.pending--;
+            if (!fixture.pending) fixture.stopped?.();
+          }
+          opts.signal?.throwIfAborted();
+        }
+      }
+      const all = await opts.project(pages[catalog.id]);
       return {
-        items: (await opts.project(pages[catalog.id]))
-          .slice(0, opts.limit)
+        items: all
+          .slice(opts.startIndex, opts.startIndex + opts.limit)
           .map((r) => r.item),
+        total: all.length,
+        // Non-skippable catalogs may have an unread suffix even when this flag is false.
+        hasMore: false,
       };
     },
     rememberedShowEpisodes: async () => null,
@@ -133,7 +200,20 @@ describe('mixed-library catalog identity', () => {
           views: async () =>
             (req.query.Layout === 'overlap'
               ? ['first', 'empty', 'empty', 'empty', 'overlap']
-              : ['first', 'second', 'third', 'fourth']
+              : ['tight', 'exhausted', 'crowd', 'cancel'].includes(
+                    String(req.query.Layout)
+                  )
+                ? Array.from(
+                    {
+                      length: ['crowd', 'cancel'].includes(
+                        String(req.query.Layout)
+                      )
+                        ? 20
+                        : 4,
+                    },
+                    (_, i) => String(req.query.Layout) + (i + 1)
+                  )
+                : ['first', 'second', 'third', 'fourth']
             ).map((id) => ({
               id,
               catalog: { id, type: 'series', name: id },
@@ -225,5 +305,91 @@ describe('mixed-library catalog identity', () => {
     const seenOther = firstCatalogListing();
     expect(seenOther(dto(distinct.item))).toBe(true);
     expect(seenOther(dto(unknown.item))).toBe(true); // no stale proof attached
+  });
+  it('fills the missed share only when necessary, preserving the initial ordering and catalog diversity', async () => {
+    fixture.calls.length = 0;
+    const first = await get<JellyfinItem[]>(
+      '/Items/Latest?Limit=4&IncludeItemTypes=Series&Layout=tight'
+    );
+    expect(first).toHaveLength(4);
+    expect(fixture.calls.every((call) => call.startIndex === 0)).toBe(true);
+    fixture.calls.length = 0;
+    const filled = await get<JellyfinItem[]>(
+      '/Items/Latest?Limit=12&IncludeItemTypes=Series&Layout=tight'
+    );
+    expect(filled.slice(0, 4).map((row) => row.Id)).toEqual(
+      first.map((row) => row.Id)
+    );
+    expect(filled).toHaveLength(12);
+    const tail = Array.from({ length: 8 }, (_, i) =>
+      id({
+        id: 'fixture:tight' + ((i % 4) + 1) + ':' + Math.floor(i / 4),
+        type: 'series',
+        name: '',
+      })
+    );
+    expect(filled.slice(4).map((row) => row.Id)).toEqual(tail);
+    const refill = fixture.calls.filter((call) => call.startIndex > 0);
+    expect(refill).toHaveLength(4);
+    expect(
+      refill.every((call) => call.startIndex === 4 && call.maxPages === 4)
+    ).toBe(true);
+  });
+  it('stops once catalogs are exhausted and bounds further requests for a sea of duplicate titles', async () => {
+    fixture.calls.length = 0;
+    const exhausted = await get<JellyfinItem[]>(
+      '/Items/Latest?Limit=12&IncludeItemTypes=Series&Layout=exhausted'
+    );
+    expect(exhausted).toHaveLength(4);
+    expect(fixture.calls.every((call) => call.startIndex === 0)).toBe(true);
+    fixture.calls.length = 0;
+    const crowd = await get<JellyfinItem[]>(
+      '/Items/Latest?Limit=12&IncludeItemTypes=Series&Layout=crowd'
+    );
+    expect(crowd).toHaveLength(8);
+    const refill = fixture.calls.filter((call) => call.startIndex > 0);
+    expect(refill).toHaveLength(16);
+    expect(
+      refill.every((call) => call.startIndex === 4 && call.maxPages === 4)
+    ).toBe(true);
+  });
+  it('cancels the active refill batch on client disconnect and does not start another batch', async () => {
+    fixture.calls.length = 0;
+    const started = new Promise<void>((resolve) => (fixture.started = resolve));
+    const stopped = new Promise<void>((resolve) => (fixture.stopped = resolve));
+    const client = new AbortController();
+    const pending = fetch(url + '/Items/Latest?Limit=12&Layout=cancel', {
+      signal: client.signal,
+    });
+    await started;
+    client.abort();
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    await stopped;
+    fixture.started = fixture.stopped = undefined;
+    expect(fixture.pending).toBe(0);
+    expect(fixture.calls.filter((call) => call.startIndex > 0)).toHaveLength(4);
+  });
+
+  it('sets the refill deadline, drains its capped in-flight batch and returns the initial shelf', async () => {
+    fixture.calls.length = 0;
+    const timeout = AbortSignal.timeout;
+    const spy = vi
+      .spyOn(AbortSignal, 'timeout')
+      .mockImplementation((ms) => timeout(ms === 8000 ? 25 : ms));
+    const started = performance.now();
+    try {
+      const page = await get<JellyfinItem[]>(
+        '/Items/Latest?Limit=12&Layout=cancel'
+      );
+      expect(spy).toHaveBeenCalledWith(8000);
+      expect(page).toHaveLength(4);
+      expect(fixture.pending).toBe(0);
+      expect(fixture.calls.filter((call) => call.startIndex > 0)).toHaveLength(
+        4
+      );
+      expect(performance.now() - started).toBeLessThan(2000);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

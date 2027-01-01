@@ -465,6 +465,11 @@ export async function mapLimited<T, R>(
 }
 
 const CATALOG_READ_AHEAD = 4;
+// Latest is a small cross-library shelf, not an exhaustive catalogue walk.
+// Extra reads are only for an initial short page. Each lane is tried once.
+const LATEST_REFILL_CATALOGS = 16;
+const LATEST_REFILL_PAGES = 4;
+const LATEST_REFILL_BUDGET_MS = 8_000;
 
 /**
  * Reads results in order while the next few are already in flight, so a row
@@ -1109,6 +1114,7 @@ router.get(
     const limit = Math.min(Math.max(1, qi(req, 'Limit', 16)), 100);
     const parentId = qs(req, 'ParentId');
     const types = typeFilter(req);
+    const signal = untilClosed(res);
     const engine = await ctx.engine();
     const firstListing = firstCatalogListing();
     let items: JellyfinItem[] = [];
@@ -1120,6 +1126,7 @@ router.get(
           const page = await getScopedCatalogPage(ctx, engine, catalog, {
             startIndex: 0,
             limit,
+            signal,
           });
           items = filterByType(
             await itemsFromPreviews(ctx, page.items, { parentId, catalog }),
@@ -1132,15 +1139,19 @@ router.get(
         await viewsForTypes(ctx, await ctx.views(), types)
       );
       const per = Math.max(4, Math.ceil(limit / Math.max(1, views.length)));
+      const eligible: { view: ViewEntry; startIndex: number }[] = [];
       const pageAt = readAhead(views.length, (i) =>
         getScopedCatalogPage(ctx, engine, views[i].catalog, {
           startIndex: 0,
           limit: per,
+          signal,
         }).catch(() => null)
       );
       for (const [i, view] of views.entries()) {
+        if (signal.aborted) return;
         const page = await pageAt(i);
-        if (page)
+        if (signal.aborted) return;
+        if (page) {
           items.push(
             // Filtered per catalog, or a mixed one spends its share on the
             // kind the row did not ask for.
@@ -1152,9 +1163,74 @@ router.get(
               types
             ).filter(firstListing)
           );
+          // A non-skippable provider may return more titles than requested in
+          // a single raw page; hasMore alone would miss that unread suffix.
+          if (
+            eligible.length < LATEST_REFILL_CATALOGS &&
+            page.items.length > 0 &&
+            (page.hasMore || page.total > page.items.length)
+          )
+            eligible.push({ view, startIndex: page.items.length });
+        }
         if (items.length >= limit) break;
       }
+      if (!signal.aborted && items.length < limit && eligible.length) {
+        const refillSignal = AbortSignal.any([
+          signal,
+          AbortSignal.timeout(LATEST_REFILL_BUDGET_MS),
+        ]);
+        for (
+          let i = 0;
+          i < eligible.length && items.length < limit;
+          i += CATALOG_READ_AHEAD
+        ) {
+          if (refillSignal.aborted) break;
+          const missing = limit - items.length;
+          // Drain each batch before starting the next one. The supplemental
+          // page walk is serial and stops between provider requests if aborted.
+          const lanes = await Promise.all(
+            eligible
+              .slice(i, i + CATALOG_READ_AHEAD)
+              .map(async ({ view, startIndex }) => {
+                try {
+                  const page = await getScopedCatalogPage(
+                    ctx,
+                    engine,
+                    view.catalog,
+                    {
+                      startIndex,
+                      limit: missing,
+                      maxPages: LATEST_REFILL_PAGES,
+                      signal: refillSignal,
+                    }
+                  );
+                  if (refillSignal.aborted) return [];
+                  return filterByType(
+                    await itemsFromPreviews(ctx, page.items, {
+                      parentId: view.id,
+                      catalog: view.catalog,
+                    }),
+                    types
+                  );
+                } catch {
+                  return [];
+                }
+              })
+          );
+          if (signal.aborted) return;
+          // Keep the initial prefix and distribute the replacement titles
+          // over catalogs in configured order, rather than draining one catalog.
+          for (let j = 0; j < missing && items.length < limit; j++) {
+            for (const lane of lanes) {
+              const item = lane[j];
+              if (item && firstListing(item)) items.push(item);
+              if (items.length >= limit) break;
+            }
+          }
+        }
+      }
     }
+    if (signal.aborted) return;
     const latest = items.slice(0, limit);
     rememberListMarkers(ctx, latest);
     res.json(latest.map(stripInternal));
