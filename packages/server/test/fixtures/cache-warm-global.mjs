@@ -20,7 +20,7 @@ Object.assign(process.env, {
   VENARYO_CACHE_WARM_SCOPE: 'global',
   VENARYO_CACHE_WARM_PROFILE: 'aggressive',
   VENARYO_CACHE_WARM_MAX_REQUESTS: '3',
-  VENARYO_CACHE_WARM_CATALOGS_PER_RUN: '3',
+  VENARYO_CACHE_WARM_CATALOGS_PER_RUN: '4',
   VENARYO_CACHE_WARM_REQUEST_TIMEOUT_MS: '3500',
   VENARYO_SEARCH_INDEX_MIB: '2',
   JELLYFIN_SEARCH_SUGGESTIONS: 'catalogs',
@@ -186,25 +186,52 @@ const matches = (base, path) =>
   calls.filter((x) => x.base === base && x.path === path).length;
 
 let httpOrigin;
-async function previews(user, term) {
+async function jellyfin(user, path, params = new URLSearchParams()) {
   const token = core.mintToken({
     u: user.uuid,
     p: user.encryptedPassword,
     k: '',
     d: 'cache-warm-fixture',
   });
-  const params = new URLSearchParams({
-    SearchTerm: term,
-    IncludeItemTypes: 'Movie',
-    Recursive: 'true',
-    Limit: '48',
-    VenaryoSearchProgress: 'true',
-  });
-  const response = await request(httpOrigin + '/jellyfin/Items?' + params, {
-    headers: { 'X-Emby-Token': token },
-    signal: AbortSignal.timeout(6000),
-  });
+  const response = await request(
+    httpOrigin + '/jellyfin/' + path + '?' + params,
+    {
+      headers: { 'X-Emby-Token': token },
+      signal: AbortSignal.timeout(6000),
+    }
+  );
   assert.equal(response.statusCode, 200);
+  return response;
+}
+async function browseHome(user) {
+  const views = await (await jellyfin(user, 'UserViews')).body.json();
+  const home = views.Items.find(({ Name }) => Name === 'Home');
+  assert.ok(home?.Id, 'inherited configuration exposes the warmed home shelf');
+  const items = await (
+    await jellyfin(
+      user,
+      'Items',
+      new URLSearchParams({
+        ParentId: home.Id,
+        IncludeItemTypes: 'Movie',
+        Limit: '12',
+      })
+    )
+  ).body.json();
+  return items.Items.map(({ Name }) => Name);
+}
+async function previews(user, term) {
+  const response = await jellyfin(
+    user,
+    'Items',
+    new URLSearchParams({
+      SearchTerm: term,
+      IncludeItemTypes: 'Movie',
+      Recursive: 'true',
+      Limit: '48',
+      VenaryoSearchProgress: 'true',
+    })
+  );
   // The endpoint preserves ordinary JSON when there was no preview.
   if (!String(response.headers['content-type']).includes('ndjson')) {
     assert.match(response.headers['content-type'], /application\/json/);
@@ -314,6 +341,13 @@ try {
   httpOrigin = 'http://127.0.0.1:' + app.address().port;
   mock.enableNetConnect('127.0.0.1:' + app.address().port);
   const newcomers = await create(freshConfig(), parent);
+  assert.deepEqual(await browseHome(child), [publicTitle.name]);
+  assert.deepEqual(await browseHome(newcomers), [publicTitle.name]);
+  assert.equal(
+    matches(origin, '/catalog/movie/home.json'),
+    1,
+    'authenticated inherited browsing uses the warmed native cache'
+  );
   const viewers = await Promise.all([
     previews(parent, 'Orchid'),
     previews(child, 'Orchid'),
@@ -396,6 +430,9 @@ try {
     calls.slice(privateStart).some((x) => x.base === customOrigin),
     'explicit operator opt-in remains functional'
   );
+  // Also give a disabled alias a turn after warming the valid alias.
+  await pass();
+  await pass();
   const [allowed, isolated] = await Promise.all([
     previews(privateUser, 'Copper'),
     previews(privateOther, 'Copper'),
