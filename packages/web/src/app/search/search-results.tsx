@@ -345,10 +345,10 @@ export function SearchResults({
                 <Button
                   data-ui="search-more"
                   intent="gray-subtle"
-                  className="min-h-11 w-full max-w-xs justify-center gap-2 rounded-full"
+                  className="min-h-11 w-full max-w-xs justify-center rounded-full"
+                  leftIcon={<LuPlus aria-hidden />}
                   onClick={more}
                 >
-                  <LuPlus aria-hidden />
                   {t`Show more results`}
                 </Button>
               </div>

@@ -211,6 +211,17 @@ try {
             ),
           });
         await more.scrollIntoViewIfNeeded();
+        const iconAligned = await more.evaluate((button) => {
+          const icon = button.querySelector('svg').getBoundingClientRect();
+          const label = document.createRange();
+          label.selectNodeContents(button.lastElementChild);
+          const text = label.getBoundingClientRect();
+          return (
+            icon.right <= text.left &&
+            Math.abs(icon.y + icon.height / 2 - text.y - text.height / 2) <= 2
+          );
+        });
+        assert.ok(iconAligned, 'show more icon and label share a row');
         const beforeY = await page.evaluate(() => scrollY);
         const beforeRequests = titleRequests;
         assert.ok(beforeY > 300);
