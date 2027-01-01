@@ -43,6 +43,11 @@ const explicitTitle = {
   type: 'movie',
   name: 'Private Fixture Copper',
 };
+const cachedTitle = {
+  id: 'tt8600851',
+  type: 'movie',
+  name: 'Cached Fixture Slate',
+};
 const favoriteIds = ['tt8600091', 'tt8600092', 'tt8600093'];
 const home = { type: 'movie', id: 'home', name: 'Home' };
 const search = {
@@ -57,6 +62,7 @@ const additionalShelves = Array.from({ length: 6 }, (_, i) => ({
   name: 'More ' + i,
 }));
 const laterShelf = { type: 'movie', id: 'later', name: 'New account only' };
+const cachedShelf = { type: 'movie', id: 'cached', name: 'Previously cached' };
 const calls = [];
 const mock = new MockAgent();
 mock.disableNetConnect();
@@ -87,7 +93,9 @@ function addon(base, id, shelves, firstTitle) {
   });
   reply('/catalog/movie/home.json', { metas: [firstTitle] });
   for (const shelf of shelves)
-    reply('/catalog/movie/' + shelf.id + '.json', { metas: [] });
+    reply('/catalog/movie/' + shelf.id + '.json', {
+      metas: shelf.id === cachedShelf.id ? [cachedTitle] : [],
+    });
   reply(/^\/meta\/movie\/tt\d+\.json$/, (path) => {
     const id = path.split('/').at(-1).replace('.json', '');
     return {
@@ -105,7 +113,7 @@ function addon(base, id, shelves, firstTitle) {
 addon(
   origin,
   'com.linvo.cinemeta',
-  [...additionalShelves, laterShelf],
+  [...additionalShelves, laterShelf, cachedShelf],
   publicTitle
 );
 addon(customOrigin, 'fixture.private', [], explicitTitle);
@@ -205,9 +213,9 @@ async function jellyfin(user, path, params = new URLSearchParams()) {
   assert.equal(response.statusCode, 200);
   return response;
 }
-async function browseHome(user) {
+async function browseShelf(user, name = 'Home') {
   const views = await (await jellyfin(user, 'UserViews')).body.json();
-  const home = views.Items.find(({ Name }) => Name === 'Home');
+  const home = views.Items.find(({ Name }) => Name === name);
   assert.ok(home?.Id, 'inherited configuration exposes the warmed home shelf');
   const items = await (
     await jellyfin(
@@ -261,7 +269,9 @@ try {
   const parent = await create(
     freshConfig(
       [publicPreset],
-      [...additionalShelves, laterShelf].map(({ id }) => disable(id))
+      [...additionalShelves, laterShelf, cachedShelf].map(({ id }) =>
+        disable(id)
+      )
     )
   );
   const child = await create(freshConfig(), parent);
@@ -276,7 +286,10 @@ try {
     parent
   );
   const different = await create(
-    freshConfig([publicPreset], [disable('home'), disable('later')])
+    freshConfig(
+      [publicPreset],
+      [disable('home'), disable('later'), disable('cached')]
+    )
   );
   const privateUser = await create(freshConfig([customPreset]));
   const privateOther = await create(freshConfig([customPreset]));
@@ -343,8 +356,8 @@ try {
   httpOrigin = 'http://127.0.0.1:' + app.address().port;
   mock.enableNetConnect('127.0.0.1:' + app.address().port);
   const newcomers = await create(freshConfig(), parent);
-  assert.deepEqual(await browseHome(child), [publicTitle.name]);
-  assert.deepEqual(await browseHome(newcomers), [publicTitle.name]);
+  assert.deepEqual(await browseShelf(child), [publicTitle.name]);
+  assert.deepEqual(await browseShelf(newcomers), [publicTitle.name]);
   assert.equal(
     matches(origin, '/catalog/movie/home.json'),
     1,
@@ -370,16 +383,50 @@ try {
   );
 
   assert.equal(matches(origin, '/catalog/movie/later.json'), 0);
-  await create(
+  const late = await create(
     freshConfig(
       [publicPreset],
       [disable('home'), ...additionalShelves.map(({ id }) => disable(id))]
     )
   );
+  // An ordinary client may already have populated the native shelf cache.
+  // Its rows have no public-warmer provenance. The other shelf is still
+  // cold, so its request proves that this configuration actually ran.
+  const viewerConfig = await core.UserRepository.getUser(
+    late.uuid,
+    late.password,
+    false
+  );
+  assert.ok(viewerConfig);
+  const foreground = await new core.AIOStreams(
+    {
+      ...viewerConfig,
+      uuid: late.uuid,
+      encryptedPassword: late.encryptedPassword,
+    },
+    { path: 'jellyfin' }
+  ).initialise();
+  const cached = await foreground.getCatalog(
+    'movie',
+    catalogId(cachedShelf.id)
+  );
+  assert.deepEqual(
+    cached.data.map(({ name }) => name),
+    [cachedTitle.name]
+  );
+  assert.equal(matches(origin, '/catalog/movie/later.json'), 0);
+  const cachedMetaPath = '/meta/movie/' + cachedTitle.id + '.json';
+  assert.equal(matches(origin, cachedMetaPath), 0);
   for (let i = 0; i < 12; i++) {
     await pass();
     if (matches(origin, '/catalog/movie/later.json')) break;
   }
+  assert.equal(matches(origin, '/catalog/movie/cached.json'), 1);
+  assert.equal(
+    matches(origin, cachedMetaPath),
+    0,
+    'an unproven native cache hit must not trigger public metadata requests'
+  );
   assert.equal(
     matches(origin, '/catalog/movie/later.json'),
     1,
@@ -387,7 +434,10 @@ try {
   );
 
   await core.UserRepository.updateUser(child.uuid, child.password, {
-    ...freshConfig([publicPreset], [disable('home'), disable('later')]),
+    ...freshConfig(
+      [publicPreset],
+      [disable('home'), disable('later'), disable('cached')]
+    ),
     parentConfig: {
       uuid: parent.uuid,
       mergeStrategies: { presets: 'override', metadata: 'override' },
