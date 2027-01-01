@@ -55,6 +55,7 @@ try {
     const unexpected = [];
     const errors = [];
     let rejectCached;
+    let validationBlocked = !!opts.validationBlocked;
     const cachedPending = new Promise((resolve) => {
       rejectCached = resolve;
     });
@@ -142,12 +143,13 @@ try {
       const forTitle =
         url.pathname.endsWith('/Items') &&
         (url.searchParams.get('Ids') ?? url.searchParams.get('ids')) === itemId;
-      requests.push({
+      const request = {
         method,
         origin: url.origin,
         path: url.pathname,
         forTitle,
-      });
+      };
+      requests.push(request);
       const headers = {
         'access-control-allow-origin': app,
         'access-control-allow-credentials': 'true',
@@ -157,7 +159,13 @@ try {
       };
       if (method === 'OPTIONS') return route.fulfill({ status: 204, headers });
       const path = url.pathname.replace(/^\/jellyfin(?:\/(?:u|p)\/[^/]+)?/, '');
-      if (url.origin === redirect && path === '/System/Info/Public') {
+      if (
+        url.origin === redirect &&
+        path === '/System/Info/Public' &&
+        opts.slow
+      ) {
+        await cachedPending;
+      } else if (url.origin === redirect && path === '/System/Info/Public') {
         return route.fulfill({
           status: 302,
           headers: {
@@ -176,7 +184,19 @@ try {
           aiostreams: { features: { linkedSignIn: opts.linked ? 1 : 0 } },
         };
       } else if (path === '/Users/Me') {
-        if (
+        const validations = requests.filter((r) =>
+          r.path.endsWith('/Users/Me')
+        ).length;
+        if (opts.denied) {
+          status = 403;
+          body = { Message: 'Permission denied' };
+        } else if (
+          validationBlocked ||
+          (opts.validationFailures && validations <= opts.validationFailures)
+        ) {
+          status = 503;
+          body = { Message: 'Temporary fixture failure' };
+        } else if (
           opts.token === 'expired' &&
           (route.request().headers().authorization?.includes('expired') ||
             route.request().headers()['x-emby-token'] === 'expired')
@@ -205,6 +225,7 @@ try {
       } else if (/\/(?:Items|Views|Latest|Similar|Resume|NextUp)$/.test(path)) {
         body = { Items: [], TotalRecordCount: 0, StartIndex: 0 };
       }
+      request.status = status;
       await route.fulfill({ status, headers, json: body });
     });
     const page = await context.newPage();
@@ -213,7 +234,9 @@ try {
     try {
       await page.goto(app);
       await page.waitForFunction(() => typeof window.testLink === 'function');
-      await run(page, requests, rejectCached);
+      await run(page, requests, rejectCached, () => {
+        validationBlocked = false;
+      });
       assert.deepEqual(unexpected, [], name + ': external traffic');
       assert.deepEqual(errors, [], name + ': page errors');
       console.log('PASS', name);
@@ -366,6 +389,155 @@ try {
       assert.equal(await current(page), null);
       assert.equal(
         calls.some((r) => r.origin === wrong),
+        false
+      );
+    }
+  );
+
+  const confirm = (page) =>
+    page
+      .getByRole('dialog', { name: 'Open a shared title' })
+      .getByRole('button', { name: 'Continue' })
+      .click();
+  const startSlowAdd = async (page) => {
+    await page.locator('[data-page=home]').waitFor();
+    await emit(page, redirect);
+    await confirm(page);
+    const form = page.locator('[data-ui=auth-card]');
+    const pending = page.waitForRequest(
+      redirect + '/jellyfin/System/Info/Public'
+    );
+    await form.getByRole('button', { name: 'Connect' }).click();
+    await pending;
+    return form;
+  };
+
+  await scenario(
+    'latest confirmed share cannot be replaced by an old in-flight connection',
+    { token: 'authorised', second: true, slow: true },
+    async (page, calls, release) => {
+      await startSlowAdd(page);
+      await emit(page, second);
+      await confirm(page);
+      await expectTitle(page);
+      assert.equal(await current(page), otherMount);
+      release();
+      await new Promise((done) => setTimeout(done, 700));
+      assert.equal(await current(page), otherMount);
+      assert.equal(
+        await page
+          .getByRole('heading', { name: title.Name, exact: true })
+          .count(),
+        1
+      );
+    }
+  );
+
+  await scenario(
+    'Back abandons an in-flight server add before its screen exits',
+    { token: 'authorised', slow: true },
+    async (page, calls, release) => {
+      const form = await startSlowAdd(page);
+      await form.getByText('Back', { exact: true }).click();
+      release();
+      await new Promise((done) => setTimeout(done, 700));
+      assert.equal(await current(page), null);
+      assert.equal(
+        calls.some((r) => r.forTitle),
+        false
+      );
+      assert.equal(await form.count(), 0);
+    }
+  );
+
+  await scenario(
+    'editing an in-flight address cancels it and permits a fresh manual connection',
+    { token: 'authorised', slow: true },
+    async (page, calls, release) => {
+      const form = await startSlowAdd(page);
+      await form.locator('input[autocomplete=url]').fill(second + '/jellyfin');
+      await form.getByRole('button', { name: 'Connect' }).click();
+      await page.locator('[data-page=sign-in]').waitFor();
+      await page.waitForFunction(
+        ({ second }) =>
+          JSON.parse(localStorage.getItem('aiostreams-web-server')) ===
+          second + '/jellyfin',
+        { second }
+      );
+      release();
+      await new Promise((done) => setTimeout(done, 700));
+      assert.equal(await current(page), second + '/jellyfin');
+      assert.equal(
+        calls.some((r) => r.forTitle),
+        false
+      );
+    }
+  );
+
+  await scenario(
+    'cold pending share survives one temporary cached-session validation failure',
+    { token: 'authorised', cold: true, validationFailures: 1 },
+    async (page, calls) => {
+      await expectTitle(page);
+      const validations = calls.filter((r) => r.path.endsWith('/Users/Me'));
+      // The normal playback-preference query may also ask for /Users/Me.
+      // The browser must actually navigate after a fresh successful check.
+      assert.equal(validations[0].status, 503);
+      const titleRequest = calls.findIndex((r) => r.forTitle);
+      assert.ok(titleRequest >= 0);
+      assert.ok(
+        validations.some(
+          (r) => r.status === 200 && calls.indexOf(r) < titleRequest
+        )
+      );
+    }
+  );
+
+  await scenario(
+    'exhausted cached-session checks show retry without losing the shared title',
+    { token: 'authorised', cold: true, validationBlocked: true },
+    async (page, calls, _release, allowValidation) => {
+      const form = page.locator('[data-name=unreachable]');
+      await form.getByText('Could not verify your sign-in').waitFor();
+      const before = calls.filter((r) => r.path.endsWith('/Users/Me'));
+      assert.ok(before.length >= 3 && before.length <= 5);
+      assert.ok(before.every((r) => r.status === 503));
+      assert.equal(
+        calls.some((r) => r.forTitle),
+        false
+      );
+      // The automatic restore attempt is over, not an infinite retry loop.
+      await new Promise((done) => setTimeout(done, 1300));
+      assert.equal(
+        calls.filter((r) => r.path.endsWith('/Users/Me')).length,
+        before.length
+      );
+      allowValidation();
+      await form.getByRole('button', { name: 'Try again' }).click();
+      await expectTitle(page);
+      assert.ok(
+        calls
+          .slice(calls.indexOf(before.at(-1)) + 1)
+          .some((r) => r.path.endsWith('/Users/Me') && r.status === 200)
+      );
+    }
+  );
+
+  await scenario(
+    'permission denial never opens a shared title; Back preserves cached Home',
+    { token: 'authorised', cold: true, denied: true },
+    async (page, calls) => {
+      const form = page.locator('[data-name=unreachable]');
+      await form.getByText('Could not verify your sign-in').waitFor();
+      assert.ok(calls.filter((r) => r.path.endsWith('/Users/Me')).length <= 2);
+      assert.equal(
+        calls.some((r) => r.forTitle),
+        false
+      );
+      await form.getByText('Back', { exact: true }).click();
+      await page.locator('[data-page=home]').waitFor();
+      assert.equal(
+        calls.some((r) => r.forTitle),
         false
       );
     }

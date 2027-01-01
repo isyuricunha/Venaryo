@@ -1582,6 +1582,10 @@ msgstr "Não foi possível atualizar sua foto. Escolha uma imagem JPG, PNG ou We
 msgid "Could not verify access to this video. Check your connection and try again."
 msgstr "Não foi possível verificar o acesso a este vídeo. Confira sua conexão e tente de novo."
 
+#: src/app/sign-in/page.tsx:480
+msgid "Could not verify your sign-in"
+msgstr "Não foi possível verificar seu login"
+
 #: src/app/history/_components/sessions.tsx
 #: src/app/settings/_components/device-sessions.tsx
 #: src/features/remote/remote-sheet.tsx

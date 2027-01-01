@@ -160,23 +160,39 @@ function Standalone() {
   const [linked, setLinked] = React.useState<string | null>(null);
   const [asking, setAsking] = React.useState<string | null>(null);
   const [appTitle, setAppTitle] = React.useState<SharedAppTitle | null>(null);
+  // The exiting AddServer form remains mounted during its animation. Revoke
+  // its authority to enter a server synchronously, before changing screens.
+  const [addController, setAddController] = React.useState(
+    () => new AbortController()
+  );
+  const addRequests = React.useRef(addController);
+  const cancelAdds = React.useCallback(() => {
+    addRequests.current.abort();
+    addRequests.current = new AbortController();
+    setAddController(addRequests.current);
+  }, []);
   const [requestedTitle, setRequestedTitle] =
     React.useState<SharedAppTitle | null>(null);
   const openedAppTitle = React.useCallback((title: SharedAppTitle) => {
     setAppTitle((current) => (current === title ? null : current));
   }, []);
 
-  const choose = React.useCallback((server: SavedServer) => {
-    cancelAppSignIn();
-    enterServer(server);
-    setAppTitle((title) =>
-      title && sharedAppTitleMatches(title, server.base) ? title : null
-    );
-    setLinked(null);
-    setPicking(false);
-    setBase(server.base);
-  }, []);
+  const choose = React.useCallback(
+    (server: SavedServer) => {
+      cancelAdds();
+      cancelAppSignIn();
+      enterServer(server);
+      setAppTitle((title) =>
+        title && sharedAppTitleMatches(title, server.base) ? title : null
+      );
+      setLinked(null);
+      setPicking(false);
+      setBase(server.base);
+    },
+    [cancelAdds]
+  );
   const disconnect = React.useCallback(() => {
+    cancelAdds();
     cancelAppSignIn();
     stopDeviceNotices();
     leaveServer();
@@ -184,7 +200,7 @@ function Standalone() {
     queryClient.clear();
     setPicking(false);
     setBase(null);
-  }, [queryClient]);
+  }, [cancelAdds, queryClient]);
   const leave = React.useCallback(() => {
     setAppTitle(null);
     disconnect();
@@ -264,6 +280,7 @@ function Standalone() {
     if (!link) return void toast.error(t`The app cannot open that link`);
     if (link.kind === 'shared-title') {
       if (currentHost().tv || isAndroidTvEdition()) return;
+      cancelAdds();
       confirmLeave.close();
       confirmSwitch.close();
       const { title } = link;
@@ -418,6 +435,7 @@ function Standalone() {
                 key={linked}
                 onChoose={choose}
                 address={linked}
+                addSignal={addController.signal}
                 sharedTitle={linked ? appTitle : null}
                 onCancelAddress={appTitle ? () => setAppTitle(null) : undefined}
               />
@@ -635,6 +653,20 @@ function Session({
       );
       break;
     case 'ready':
+      if (appTitle && phase.restoreFailed && !restriction) {
+        // Cached/offline content is still available, but a new externally
+        // supplied title must wait for an authenticated server response.
+        screen = (
+          <Unreachable
+            address={serverAddress(base)}
+            onRetry={retry}
+            onChangeServer={changeServer}
+            verifySession
+            onBack={() => onAppTitleOpened?.(appTitle)}
+          />
+        );
+        break;
+      }
       if (sharedTitle) {
         screen = <LoadingOverlay />;
         break;

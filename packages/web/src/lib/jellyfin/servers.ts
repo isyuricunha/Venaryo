@@ -108,10 +108,14 @@ interface PublicInfo {
 async function quickGet<T>(
   url: string,
   headers?: Record<string, string>,
-  redirect?: RequestRedirect
+  redirect?: RequestRedirect,
+  signal?: AbortSignal
 ): Promise<{ status: number; body: T | null; url: string } | null> {
   // Older engines lack AbortSignal.timeout.
+  if (signal?.aborted) return null;
   const controller = new AbortController();
+  const abort = () => controller.abort();
+  signal?.addEventListener('abort', abort, { once: true });
   const timer = setTimeout(() => controller.abort(), 10_000);
   try {
     const res = await fetch(url, {
@@ -128,6 +132,7 @@ async function quickGet<T>(
     return null;
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener('abort', abort);
   }
 }
 
@@ -148,12 +153,14 @@ const INFO_PATH = '/System/Info/Public';
  */
 async function publicInfo(
   base: string,
-  redirect?: RequestRedirect
+  redirect?: RequestRedirect,
+  signal?: AbortSignal
 ): Promise<{ info: PublicInfo; base: string } | null> {
   const res = await quickGet<PublicInfo>(
     `${base}${INFO_PATH}`,
     undefined,
-    redirect
+    redirect,
+    signal
   );
   if (!res?.body) return null;
   const answered = res.url.endsWith(INFO_PATH)
@@ -208,7 +215,8 @@ export async function checkServer(base: string): Promise<ServerCheck> {
  */
 export async function findServer(
   input: string,
-  sharedTitle?: SharedAppTitle
+  sharedTitle?: SharedAppTitle,
+  signal?: AbortSignal
 ): Promise<SavedServer> {
   const raw = input.trim().replace(/^stremio:\/\//i, 'https://');
   let url: URL;
@@ -228,11 +236,17 @@ export async function findServer(
       '/jellyfin$1'
     );
   for (const candidate of path ? [path] : ['/jellyfin', '']) {
+    if (signal?.aborted) break;
     const base = url.origin + candidate;
     if (sharedTitle && !sharedAppTitleMatches(sharedTitle, base)) continue;
     // The person approved this exact origin. A server redirect must not bind
     // a shared-title connection to a different origin without their approval.
-    const found = await publicInfo(base, sharedTitle ? 'error' : undefined);
+    const found = await publicInfo(
+      base,
+      sharedTitle ? 'error' : undefined,
+      signal
+    );
+    if (signal?.aborted) break;
     if (
       found?.info.Id &&
       (!sharedTitle || sharedAppTitleMatches(sharedTitle, found.base))
