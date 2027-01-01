@@ -4,7 +4,7 @@ import {
   publishCatalogTitle,
 } from '../public-title/catalog.js';
 import { Router, type Request, type Response } from 'express';
-import { personalResumeRows } from './personal-resume.js';
+import { readResumePage } from './personal-resume.js';
 import { personalGroups, personalGroup } from './personal-catalog-groups.js';
 import { catalogProjectionFor, workScope } from './catalog-work-projection.js';
 import {
@@ -785,12 +785,15 @@ async function handleItems(
     const rawRows = wantsFavorites
       ? await provider.listFavorites(ctx.watch, kinds)
       : wantsResumable
-        ? await personalResumeRows(
+        ? await readResumePage(
             ctx,
             startIndex + limit,
-            kinds ?? ['movie', 'episode']
+            kinds ?? ['movie', 'episode'],
+            res,
+            untilClosed(res)
           )
         : await provider.listPlayed(ctx.watch, kinds);
+    if (!rawRows) return;
     // Group before sorting and slicing so a second saved edition cannot
     // inflate counts or push a distinct favorite onto the following page.
     const ids = rawRows.map(itemIdForWatchRow);
@@ -1175,11 +1178,14 @@ router.get(
       'movie',
       'episode',
     ];
-    const rows = await personalResumeRows(
+    const rows = await readResumePage(
       ctx,
       startIndex + limit,
-      kinds.length ? kinds : ['movie', 'episode']
+      kinds.length ? kinds : ['movie', 'episode'],
+      res,
+      untilClosed(res)
     );
+    if (!rows) return;
     const items = await itemsFromRows(ctx, rows);
     send(
       req,

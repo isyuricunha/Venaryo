@@ -158,12 +158,16 @@ it('an explicit series resumes the exact projected episode even when progress wa
     const [, , , g, v, row] = args;
     return {
       Id: v.id,
+      Name: v.id,
+      ServerId: 'test',
+      Type: 'Episode',
+      IsFolder: false,
       ParentIndexNumber: g.season,
       UserData: {
         Played: !!row?.played,
         PlaybackPositionTicks: (row?.positionMs ?? 0) * 10000,
       },
-    } as ReturnType<typeof core.buildEpisode>;
+    };
   });
   try {
     expect(

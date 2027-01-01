@@ -25,6 +25,20 @@ export interface WatchScope {
   profile: string;
 }
 
+/** Stable winner for two spellings of the same confirmed item. Imports often
+ * share timestamps; align the tie-break with the history and owned item views. */
+export function newestWatchRow(
+  a: WatchStateRow,
+  b: WatchStateRow
+): WatchStateRow {
+  if (a.sortAt !== b.sortAt) return a.sortAt > b.sortAt ? a : b;
+  if (a.origin !== b.origin) return a.origin === 'local' ? a : b;
+  const preferred = (r: WatchStateRow) =>
+    r.itemKey === (r.matchKey ?? r.itemKey);
+  if (preferred(a) !== preferred(b)) return preferred(a) ? a : b;
+  return a.itemKey >= b.itemKey ? a : b;
+}
+
 export function ownerScope(uuid: string): WatchScope {
   return { uuid, profile: OWNER_ID };
 }
