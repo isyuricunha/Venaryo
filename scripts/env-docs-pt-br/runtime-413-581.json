@@ -208,12 +208,16 @@
     "translation": "Orçamento estimado por processo para o índice de títulos, além do Redis. Zero desativa o índice."
   },
   "resources.warm.enabled": {
-    "source": "Opt-in metadata-only maintenance for explicitly selected configuration aliases. No streams are resolved or downloaded.",
-    "translation": "Manutenção opcional apenas de metadados para aliases de configuração selecionados explicitamente. Nenhum stream é resolvido ou baixado."
+    "source": "Enable background warming for catalog pages and title metadata. No streams are resolved or downloaded.",
+    "translation": "Ativa o aquecimento em segundo plano de páginas de catálogo e metadados de títulos. Nenhum stream é resolvido ou baixado."
+  },
+  "resources.warm.scope": {
+    "source": "Global automatically discovers eligible catalog configurations and shares work for equivalent settings. Aliases warms selected configurations only.",
+    "translation": "O escopo global descobre automaticamente as configurações de catálogo compatíveis e reaproveita o trabalho entre configurações equivalentes. O escopo aliases aquece apenas as configurações selecionadas."
   },
   "resources.warm.aliases": {
-    "source": "Explicit allowlist of existing configuration aliases. An empty list warms nothing. No credentials are stored by the warmer.",
-    "translation": "Lista de permissões explícita de aliases de configuração existentes. Uma lista vazia não aquece nada. O processo de aquecimento não armazena credenciais."
+    "source": "In alias scope, use existing configuration aliases; an empty list warms nothing. In global scope, optionally include administrator-approved configurations beyond automatic discovery.",
+    "translation": "No escopo aliases, use aliases de configuração existentes; uma lista vazia não aquece nada. No escopo global, inclua opcionalmente configurações aprovadas pelo administrador além das descobertas automaticamente."
   },
   "resources.warm.intervalSeconds": {
     "source": "Time between bounded runs. Configurations and non-priority catalogs rotate fairly.",
@@ -248,8 +252,8 @@
     "translation": "Quantidade máxima de IDs distintos de títulos considerados para aquecimento do cache de metadados."
   },
   "resources.warm.includeWatchState": {
-    "source": "Use bounded watch-state reads for unlocked, visible profiles of selected aliases. Hidden or PIN-protected profiles are excluded.",
-    "translation": "Usa leituras limitadas do estado de reprodução de perfis visíveis e desbloqueados dos aliases selecionados. Perfis ocultos ou protegidos por PIN são excluídos."
+    "source": "Only in alias scope, prioritize a few favorites and ongoing titles from visible, unlocked profiles. Global warming never uses watch history.",
+    "translation": "Apenas no escopo aliases, prioriza alguns favoritos e títulos em andamento de perfis visíveis e desbloqueados. O aquecimento global nunca usa o histórico de reprodução."
   },
   "resources.cache.defaultMaxSize": {
     "source": "Default maximum number of items per cache instance.",

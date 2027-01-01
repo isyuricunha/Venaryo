@@ -196,6 +196,12 @@ export const TAB_MANIFEST: Record<string, Omit<TabDef, 'section'>> = {
     icon: BiSitemap,
     group: 'Core',
     order: 130,
+    fieldVisibility: {
+      'resources.warm.includeWatchState': {
+        key: 'resources.warm.scope',
+        equals: 'aliases',
+      },
+    },
   },
   metadata: {
     label: 'Metadata',

@@ -4,14 +4,38 @@ Venaryo can keep first-page catalog and title metadata entries warm before a use
 
 ## Enable
 
-In the administrator dashboard's Resources settings, enable proactive cache warming and enter existing configuration aliases. Alternatively set:
+In the administrator dashboard, open **Settings → Addon Resources → Warm**,
+enable **Proactive catalog cache warming** and set **Cache warming scope** to
+`global`. Alternatively, set these variables in the same Compose service or
+its environment file:
 
 ```dotenv
 VENARYO_CACHE_WARM_ENABLED=true
-VENARYO_CACHE_WARM_ALIASES=your-existing-alias
+VENARYO_CACHE_WARM_SCOPE=global
 ```
 
-The feature is disabled by default, and an empty alias list does nothing. Alias names must already resolve through the existing configuration alias mechanism. No new credentials or access tokens are needed. Restart the application after changing the enable flag or interval. Other limits can be adjusted through runtime settings. The task appears as **Warm catalog and metadata caches** in the native task manager; a pass is requested after the HTTP listener starts.
+Global mode discovers eligible catalog configurations automatically, including
+newly saved ones. It warms supported public catalog and metadata resources
+once per equivalent effective configuration. Viewers inheriting the same
+settings can benefit without selecting each account. Automatic discovery is
+limited to the shipped Cinemeta and Anime Kitsu metadata endpoints with
+compatible settings. Custom URLs, proxies and request-dependent variants are
+not eligible for automatic warming. Keep any administrator-approved aliases in `VENARYO_CACHE_WARM_ALIASES` if custom
+configurations should also be considered for native cache warming. Those
+additions do not enter the shared search index. Global warming does not read
+personal watch state or relax normal access controls.
+
+To warm only specific saved configurations, choose `aliases` and set
+`VENARYO_CACHE_WARM_ALIASES=your-existing-alias`. This remains the default scope
+for compatibility. An empty alias list in that mode warms nothing. Alias names
+must already resolve through the existing configuration alias mechanism. No new
+credentials or access tokens are needed.
+
+The feature is disabled by default. Environment overrides take precedence
+over saved dashboard values. Restart the application after changing the enable
+flag, scope, profile or interval. Other limits can be adjusted in the dashboard.
+The task appears as **Warm catalog and metadata caches** in the native task
+manager; a pass is requested after the HTTP listener starts.
 
 ## Defaults and operation
 
@@ -25,24 +49,37 @@ The feature is disabled by default, and an empty alias list does nothing. Alias 
 | Catalog first pages per pass | 24 |
 | Candidate titles per first page | 4 |
 | Distinct metadata titles per pass | 40 |
-| Watch-state prioritization | Enabled |
+| Watch-state prioritization | Alias scope only, enabled by default |
 
-One alias is selected per pass in round-robin order. The first home shelves receive priority and other catalogs rotate. Merged shelves expand into native source catalog requests, without modifying merged pagination state. Catalogs requiring search terms and live TV/guide catalogs are excluded. Recent releases are prioritized when an explicit release date is available; unknown dates retain the native order. Visible unlocked profiles can contribute a small number of favorites and ongoing titles. Hidden/PIN-protected profiles are excluded, as are shared-history profiles whose owner is hidden or locked. Watch-state prioritization can be disabled separately.
+Target configurations and non-priority catalogs rotate across passes. The first
+home shelves receive priority. Merged shelves expand into native source catalog
+requests without changing merged pagination state. Catalogs requiring search
+terms and live TV/guide catalogs are excluded. Recent releases are prioritized
+when an explicit release date is available; unknown dates retain the native
+order.
+
+In alias scope, visible unlocked profiles can contribute a small number of
+favorites and ongoing titles. Hidden or PIN-protected profiles are excluded,
+as are shared-history profiles whose owner is hidden or locked. This
+prioritization can be disabled separately and is never used in global scope.
 
 Only missing or nearly expired entries are refreshed. Manifests retain the upstream stale-window behavior. Disabled resource caches are respected, including self-caching addons where configured. A failed refresh or a suspiciously empty first page preserves an existing nonempty entry until its original expiry. Request failures trigger bounded per-origin backoff. Background catalog and metadata requests use the existing low-priority lane and run serially; foreground traffic retains its own lane. The task is coordinated as a single replica when Redis is enabled. With a local memory backend, each replica maintains its own cache.
 
 ## Limits and monitoring
 
-The request budget is intentionally bounded, not a promise to refresh every enabled catalog before expiry: coverage depends on alias count, TTLs, source response times and configured limits. Do not lower the interval or raise the request limit indiscriminately. The task skips configurations requiring proxy or variant-specific request context; stateful addon presets that can create remote configurations are excluded. Request-dependent addon results are not guaranteed to match a specific client context. Use the explicit opt-in only for configurations appropriate for server-side metadata requests.
+The request budget is intentionally bounded, not a promise to refresh every enabled catalog before expiry: coverage depends on the number of eligible configurations, TTLs, source response times and configured limits. Do not lower the interval or raise the request limit indiscriminately. The task skips configurations requiring proxy or variant-specific request context; stateful addon presets that can create remote configurations are excluded. Request-dependent addon results are not guaranteed to match a specific client context. Keep explicit aliases limited to configurations appropriate for server-side metadata requests.
 
 Review the native task status and aggregate pass counters in application logs (checked pages/titles, upstream requests, refreshed/reused/failed/skipped). These counters do not contain title names, account names or credentials. Check Redis memory, expiration and cache hit/miss metrics separately; Redis global hit ratio also includes other internal keys. Compare cold and warm navigation latency before increasing the budget. No extra cache database, downloaded media, or new service is required.
 
-Disable the task and restart to roll back the feature. Existing native cache entries continue to expire normally. No database migration is required.
+Switch the scope back to `aliases` and restore the previous alias list to
+roll back to selected configurations. Or disable warming to stop the task.
+Restart after either change. Existing native cache entries continue to expire
+normally.
 
 ## Profiles and search
 
 Set `VENARYO_CACHE_WARM_PROFILE` in the environment or choose a profile in
-Resources. Enable warming, select existing aliases and restart. Explicit
+Resources, then enable warming with the scope you want and restart. Explicit
 environment and dashboard settings override the profile defaults.
 
 | Default | normal | aggressive | maximum |
@@ -67,9 +104,13 @@ to control its estimated size (32 MiB by default, 0 to disable). This limit
 covers only the index. It excludes Redis, the suggestion feed and other heap
 allocations. Logs include `indexedTitles` and `indexBytes`. Restarting clears
 the index. With Redis, only the process performing a pass indexes those pages.
-Inherited configurations use both the child and parent revisions for lookups.
-If an alias is unavailable, the higher profiles try the next alias within
-the same deadline, still warming at most one configuration per pass.
+Global mode shares provisional title results only between configurations
+whose compatible public catalog context can be verified. Regular search
+remains available when no compatible warm index is present. The notice editor
+does not read the global index across configurations. In alias scope,
+inherited configurations use both the child and parent revisions for scoped
+lookups. If an alias is unavailable, the higher profiles try the next alias
+within the same deadline, still warming at most one configuration per pass.
 
 The web app requests progressive results for first-page movie and series
 searches. It can display local matches and early catalog responses while other

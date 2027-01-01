@@ -200,6 +200,41 @@ export const resourcesSchema = {
     },
   },
   warm: {
+    enabled: {
+      schema: z.boolean(),
+      default: false,
+      label: 'Proactive catalog cache warming',
+      description:
+        'Enable background warming for catalog pages and title metadata. No streams are resolved or downloaded.',
+      env: 'VENARYO_CACHE_WARM_ENABLED',
+      requiresRestart: true,
+      secret: false,
+    },
+    scope: {
+      schema: z.enum(['aliases', 'global']),
+      default: 'aliases',
+      label: 'Cache warming scope',
+      description:
+        'Global automatically discovers eligible catalog configurations and shares work for equivalent settings. Aliases warms selected configurations only.',
+      env: 'VENARYO_CACHE_WARM_SCOPE',
+      requiresRestart: true,
+      secret: false,
+    },
+    aliases: {
+      schema: commaSeparatedList.refine(
+        (v) =>
+          v.length <= 32 &&
+          v.every((a) => /^[a-z0-9][a-z0-9._-]{0,62}[a-z0-9]$/.test(a)),
+        'Use at most 32 valid configuration aliases'
+      ),
+      default: [] as string[],
+      label: 'Configuration aliases to warm',
+      description:
+        'In alias scope, use existing configuration aliases; an empty list warms nothing. In global scope, optionally include administrator-approved configurations beyond automatic discovery.',
+      env: 'VENARYO_CACHE_WARM_ALIASES',
+      requiresRestart: false,
+      secret: false,
+    },
     profile: {
       schema: z.enum(['normal', 'aggressive', 'maximum']),
       default: 'normal',
@@ -220,31 +255,6 @@ export const resourcesSchema = {
       requiresRestart: false,
       secret: false,
       ui: { min: 0, max: 256 },
-    },
-    enabled: {
-      schema: z.boolean(),
-      default: false,
-      label: 'Proactive catalog cache warming',
-      description:
-        'Opt-in metadata-only maintenance for explicitly selected configuration aliases. No streams are resolved or downloaded.',
-      env: 'VENARYO_CACHE_WARM_ENABLED',
-      requiresRestart: true,
-      secret: false,
-    },
-    aliases: {
-      schema: commaSeparatedList.refine(
-        (v) =>
-          v.length <= 32 &&
-          v.every((a) => /^[a-z0-9][a-z0-9._-]{0,62}[a-z0-9]$/.test(a)),
-        'Use at most 32 valid configuration aliases'
-      ),
-      default: [] as string[],
-      label: 'Configuration aliases to warm',
-      description:
-        'Explicit allowlist of existing configuration aliases. An empty list warms nothing. No credentials are stored by the warmer.',
-      env: 'VENARYO_CACHE_WARM_ALIASES',
-      requiresRestart: false,
-      secret: false,
     },
     intervalSeconds: {
       schema: z.number().int().min(60).max(3600),
@@ -337,7 +347,7 @@ export const resourcesSchema = {
       default: true,
       label: 'Prioritize favorites and ongoing titles',
       description:
-        'Use bounded watch-state reads for unlocked, visible profiles of selected aliases. Hidden or PIN-protected profiles are excluded.',
+        'Only in alias scope, prioritize a few favorites and ongoing titles from visible, unlocked profiles. Global warming never uses watch history.',
       env: 'VENARYO_CACHE_WARM_WATCH_STATE',
       requiresRestart: false,
       secret: false,
