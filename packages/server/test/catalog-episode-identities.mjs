@@ -144,6 +144,20 @@ const releases = Array.from({ length: 37 }, (_, i) => i + 1).flatMap((ep) =>
 );
 const largeReleaseIds = new Set(releases.map((card) => card.id));
 const metadataReads = { total: 0, active: 0, peak: 0 };
+const shangriImdb = 'tt28776190';
+const shangri = {
+  id: 'tmdb:205050',
+  type: 'series',
+  name: 'Shangri-La Frontier',
+  videos: [
+    ...Array.from({ length: 50 }, (_, i) => ({
+      id: 'shangri-s1-' + (i + 1),
+      season: 1,
+      episode: i + 1,
+    })),
+    { id: 'shangri-s3-1', season: 3, episode: 1 },
+  ],
+};
 const movie = {
   id: 'tt9000050',
   type: 'movie',
@@ -198,6 +212,7 @@ const engine = {
   },
   getMeta: async (_type, id) => {
     if (id === collection.id) return { data: collection };
+    if (id === shangriImdb || id === shangri.id) return { data: shangri };
     const row = available.get(id);
     if (largeReleaseIds.has(id)) {
       metadataReads.total++;
@@ -277,7 +292,7 @@ const context = (profile) => ({
     leaves: new Set(),
   }),
 });
-let core, getMeta, playTargets, origin, server, temp;
+let core, getMeta, catalogStateAliases, playTargets, origin, server, temp;
 async function request(path, profile = 'viewer-a') {
   const response = await fetch(origin + path, {
     headers: { 'x-fixture-viewer': profile },
@@ -320,7 +335,8 @@ describe('one catalog card per proven work, with provider episode versions intac
       core = await import('@aiostreams/core');
       const { AnimeRepository } =
         await import('../../core/dist/db/repositories/anime.js');
-      ({ getMeta } = await import('../src/routes/jellyfin/resolve.ts'));
+      ({ getMeta, catalogStateAliases } =
+        await import('../src/routes/jellyfin/resolve.ts'));
       ({ catalogPlayTargets: playTargets } =
         await import('../src/routes/jellyfin/catalog-work-meta.ts'));
       const { default: library } =
@@ -505,6 +521,54 @@ describe('one catalog card per proven work, with provider episode versions intac
         .map(async (i) => (await core.decodeItemId(i.Id)).descriptor.i)
     );
     assert.deepEqual(movieIds, [movie.id, remake.id]);
+  });
+
+  it('restores the missing second season through HTTP and resolves legacy playback and state coordinates', async () => {
+    const old = {
+      k: 'episode',
+      t: 'series',
+      i: shangriImdb,
+      s: 1,
+      e: 26,
+      v: 'shangri-s1-26',
+    };
+    const shown = { ...old, s: 2, e: 1 };
+    const viewer = context('viewer-a');
+    const meta = await getMeta(viewer, 'series', shangriImdb);
+    assert.deepEqual(
+      playTargets(meta, old)?.map((target) => target.videoId),
+      [old.v]
+    );
+    assert.deepEqual(
+      (await catalogStateAliases(viewer, old))?.representative,
+      shown
+    );
+    assert.ok(
+      (await catalogStateAliases(viewer, shown))?.aliases.some(
+        (alias) => alias.s === 1 && alias.e === 26 && alias.v === old.v
+      )
+    );
+
+    const show = core.encodeItemId({
+      k: 'series',
+      t: 'series',
+      i: shangriImdb,
+    });
+    const url = '/jellyfin/Shows/' + show;
+    const seasons = await request(url + '/Seasons');
+    assert.deepEqual(
+      seasons.Items.map((item) => item.IndexNumber),
+      [1, 2, 3]
+    );
+    const seasonTwo = await request(
+      url +
+        '/Episodes?' +
+        new URLSearchParams({ SeasonId: seasons.Items[1].Id })
+    );
+    assert.deepEqual(
+      seasonTwo.Items.map((item) => [item.ParentIndexNumber, item.IndexNumber]),
+      Array.from({ length: 25 }, (_, i) => [2, i + 1])
+    );
   });
 
   it('uses only videos that prove the member and episode coordinates', async () => {

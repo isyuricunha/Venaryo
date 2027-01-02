@@ -6,6 +6,7 @@ import {
   composeCatalogMeta,
   mergedEpisode,
   mergedSeason,
+  projectKnownSeasonLayout,
 } from './catalog-work-meta.js';
 vi.mock('@aiostreams/core', () => ({ hasProgrammeVideos: () => false }));
 const root: CatalogMember = {
@@ -169,4 +170,66 @@ it('maps the continuous Blue Box grid to 25 + 12 and resolves the old absolute l
     feed,
   ])!;
   expect(other.videos?.at(-1)?.season).toBe(1);
+});
+
+it('restores Shangri-La Frontier season two on a cold or grouped detail and preserves saved episodes', () => {
+  const show = { ...root, id: 'tt28776190', tmdbId: '205050' };
+  const feed = raw(show, [
+    ...Array.from({ length: 50 }, (_, i) =>
+      v('continuous-' + (i + 1), 1, i + 1)
+    ),
+    v('later', 3, 1),
+    v('special', 0, 1),
+  ]);
+  feed.meta.id = 'tmdb:205050';
+  const grouped = composeCatalogMeta(
+    { key: 'series:' + show.id, primary: show, members: [show, a] },
+    [feed, raw(a, [v('second-season-dub', 1, 1)])]
+  )!;
+  const cold = projectKnownSeasonLayout(show.type, show.id, feed.meta)!;
+  const old = ep(show.id, 'continuous-26', 1, 26);
+  const restored = ep(show.id, 'continuous-26', 2, 1);
+  for (const meta of [grouped, cold]) {
+    expect(meta.videos?.filter((video) => video.season === 1)).toHaveLength(25);
+    expect(meta.videos?.filter((video) => video.season === 2)).toHaveLength(25);
+    expect(
+      meta.videos?.slice(-2).map((video) => [video.season, video.episode])
+    ).toEqual([
+      [3, 1],
+      [0, 1],
+    ]);
+    expect(catalogDescriptorAliases(meta, old)?.representative).toEqual(
+      restored
+    );
+    expect(catalogDescriptorAliases(meta, restored)?.aliases).toContainEqual(
+      old
+    );
+    expect(
+      mergedEpisode(meta, ep(show.id, 'continuous-50', 1, 50))
+    ).toMatchObject({ season: 2, episode: 25 });
+  }
+  expect(
+    catalogPlayTargets(grouped, restored)?.map((target) => target.videoId)
+  ).toEqual(['continuous-26', 'second-season-dub']);
+  expect(
+    projectKnownSeasonLayout(show.type, 'tt12345', feed.meta)
+  ).toBeUndefined();
+  expect(
+    projectKnownSeasonLayout(show.type, show.id, {
+      ...feed.meta,
+      id: 'tmdb:123',
+    })
+  ).toBeUndefined();
+  expect(
+    projectKnownSeasonLayout(show.type, show.id, {
+      ...feed.meta,
+      videos: [...feed.meta.videos!, v('already-numbered', 2, 1)],
+    })
+  ).toBeUndefined();
+  expect(
+    projectKnownSeasonLayout(show.type, show.id, {
+      ...feed.meta,
+      videos: [v('later-26', 3, 26)],
+    })
+  ).toBeUndefined();
 });

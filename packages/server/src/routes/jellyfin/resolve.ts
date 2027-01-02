@@ -11,6 +11,8 @@ import {
   metaIsProjected,
   mergedEpisode,
   composeCatalogMeta,
+  hasCompressedSeasonTwo,
+  projectKnownSeasonLayout,
   catalogPlayTargets,
   catalogRejectsRawEpisodeFallback,
   catalogDescriptorAliases,
@@ -122,6 +124,8 @@ function needsComposition(work: CatalogWork) {
   return (
     work.members.length > 1 ||
     isReleaseMember(work.primary) ||
+    (work.key.startsWith('series:') &&
+      hasCompressedSeasonTwo(work.primary.type, work.key.slice(7))) ||
     (work.primary.numbering === 'entry' &&
       ((work.primary.season ?? 1) > 1 || (work.primary.firstEpisode ?? 1) > 1))
   );
@@ -173,7 +177,11 @@ async function fetchMeta(
     }
     meta = composeCatalogMeta(work, rows);
   }
-  if (!releaseMetaGuarded(ctx, type, id)) meta ??= await raw();
+  if (!meta && !releaseMetaGuarded(ctx, type, id)) {
+    const fallback = await raw();
+    if (fallback)
+      meta = projectKnownSeasonLayout(type, id, fallback) ?? fallback;
+  }
   if (
     meta &&
     type !== 'movie' &&
@@ -275,12 +283,15 @@ export async function catalogStateAliases(
 > {
   if (d.k === 'boxset' || (d.k === 'movie' && d.p)) return;
   const work = await stateWork(ctx, d.t, d.i);
-  if (!work || !needsComposition(work)) return;
-  if (d.k === 'movie' || d.k === 'series')
+  const composed = work && needsComposition(work);
+  if (d.k === 'movie' || d.k === 'series') {
+    if (!composed) return;
     return {
       representative: { ...d, t: work.primary.type, i: work.primary.id },
       aliases: work.members.map((m) => ({ ...d, t: m.type, i: m.id })),
     };
+  }
+  if (!composed && !hasCompressedSeasonTwo(d.t, d.i)) return;
   const meta = await getMeta(ctx, d.t, d.i);
   return meta ? catalogDescriptorAliases(meta, d) : undefined;
 }

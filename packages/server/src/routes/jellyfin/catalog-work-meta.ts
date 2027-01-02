@@ -59,6 +59,68 @@ function numbered(value: unknown, minimum: number): value is number {
     typeof value === 'number' && Number.isSafeInteger(value) && value >= minimum
   );
 }
+
+// TMDB places the start of these second seasons at S01E26. The verified
+// IMDb/TVDB layout uses S02E01. Key the correction by public work IDs and
+// only translate the known episode range; titles and list length are not IDs.
+const compressedSeasonTwo = [
+  { ids: ['tt32639706', 'tmdb:207347'], lastEpisode: 37 }, // Blue Box
+  { ids: ['tt28776190', 'tmdb:205050', 'tvdb:421855'], lastEpisode: 50 }, // Shangri-La Frontier
+];
+const firstSeasonEpisodes = 25;
+
+export function hasCompressedSeasonTwo(type: string, id: string) {
+  return (
+    (type === 'series' || type === 'anime') &&
+    compressedSeasonTwo.some((layout) => layout.ids.includes(id))
+  );
+}
+
+function compressedSeasonEnd(
+  work: CatalogWork,
+  member: CatalogMember,
+  videos: readonly Video[]
+) {
+  if (
+    !work.key.startsWith('series:') ||
+    (member.numbering !== 'show' &&
+      !(member.id.startsWith('afhd:') && member.season === 1))
+  )
+    return;
+  const layout = compressedSeasonTwo.find((candidate) =>
+    candidate.ids.includes(work.key.slice(7))
+  );
+  if (!layout || videos.some((video) => video.season === 2)) return;
+  if (
+    videos.some(
+      (video) =>
+        (video.season ?? 1) === 1 && video.episode === firstSeasonEpisodes + 1
+    )
+  )
+    return layout.lastEpisode;
+}
+
+/** Cold paths may have verified public metadata before the scoped index has a work. */
+export function projectKnownSeasonLayout(
+  type: string,
+  id: string,
+  meta: ParsedMeta
+) {
+  if ((type !== 'series' && type !== 'anime') || meta.type !== type) return;
+  const layout = compressedSeasonTwo.find(
+    (candidate) => candidate.ids.includes(id) && candidate.ids.includes(meta.id)
+  );
+  if (!layout) return;
+  const member: CatalogMember = { type, id, numbering: 'show' };
+  const work: CatalogWork = {
+    key: 'series:' + id,
+    primary: member,
+    members: [member],
+  };
+  if (!compressedSeasonEnd(work, member, meta.videos ?? [])) return;
+  return composeCatalogMeta(work, [{ member, meta: { ...meta, id } }]);
+}
+
 function memberSeason(member: CatalogMember, season: number): number {
   // A season-scoped provider commonly calls every entry S01. Never translate
   // specials, an already absolute season, or a provider's other seasons.
@@ -71,7 +133,7 @@ function memberSeason(member: CatalogMember, season: number): number {
 function coordinates(
   member: CatalogMember,
   video: Video,
-  absoluteBreak?: number
+  compressedEnd?: number
 ) {
   if (
     !numbered(video.episode, 1) ||
@@ -79,10 +141,15 @@ function coordinates(
   )
     return;
   const local = video.season ?? 1;
-  if (local === 1 && absoluteBreak && video.episode > absoluteBreak)
+  if (
+    local === 1 &&
+    compressedEnd != null &&
+    video.episode > firstSeasonEpisodes &&
+    video.episode <= compressedEnd
+  )
     return {
       season: 2,
-      episode: video.episode - absoluteBreak,
+      episode: video.episode - firstSeasonEpisodes,
       local,
       localEpisode: video.episode,
     };
@@ -177,21 +244,10 @@ export function composeCatalogMeta(
     const unnumbered = new Map<string, Slot>();
     for (const { member, meta } of sorted) {
       const rawVideos = meta.videos ?? [];
-      // Blue Box has 25 episodes in its first season. The IMDb and AFHD
-      // feeds label S02E01..12 as S01E26..37. Keep their original video IDs
-      // and coordinates for playback and old links. Never renumber a feed
-      // that already declares season two or another show's absolute order.
-      const absoluteBreak =
-        (work.key === 'series:tt32639706' ||
-          work.key === 'series:tmdb:207347') &&
-        (member.numbering === 'show' || member.id.startsWith('afhd:')) &&
-        !rawVideos.some((v) => (v.season ?? 1) > 1) &&
-        rawVideos.some((v) => v.episode === 26)
-          ? 25
-          : undefined;
+      const compressedEnd = compressedSeasonEnd(work, member, rawVideos);
       for (const [index, v] of rawVideos.entries()) {
         if (!v.id) continue;
-        const coord = coordinates(member, v, absoluteBreak);
+        const coord = coordinates(member, v, compressedEnd);
         if (!coord) {
           // Don't infer that video #2 in two different lists is the same cut.
           // Retain the original id; it may have no episode number at all.
