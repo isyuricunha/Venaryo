@@ -1,5 +1,7 @@
 import type {
   CatalogMember,
+  CatalogSeasonLayout,
+  CatalogSeasonSplit,
   CatalogWork,
   ContentDescriptor,
   ParsedMeta,
@@ -60,65 +62,58 @@ function numbered(value: unknown, minimum: number): value is number {
   );
 }
 
-// TMDB places the start of these second seasons at S01E26. The verified
-// IMDb/TVDB layout uses S02E01. Key the correction by public work IDs and
-// only translate the known episode range; titles and list length are not IDs.
-const compressedSeasonTwo = [
-  { ids: ['tt32639706', 'tmdb:207347'], lastEpisode: 37 }, // Blue Box
-  { ids: ['tt28776190', 'tmdb:205050', 'tvdb:421855'], lastEpisode: 50 }, // Shangri-La Frontier
-];
-const firstSeasonEpisodes = 25;
-
-export function hasCompressedSeasonTwo(type: string, id: string) {
-  return (
-    (type === 'series' || type === 'anime') &&
-    compressedSeasonTwo.some((layout) => layout.ids.includes(id))
-  );
-}
-
-function compressedSeasonEnd(
-  work: CatalogWork,
+function seasonSplits(
+  layout: CatalogSeasonLayout,
   member: CatalogMember,
   videos: readonly Video[]
 ) {
   if (
-    !work.key.startsWith('series:') ||
-    (member.numbering !== 'show' &&
-      !(member.id.startsWith('afhd:') && member.season === 1))
+    member.numbering !== 'show' &&
+    !(member.id.startsWith('afhd:') && member.season === 1)
   )
-    return;
-  const layout = compressedSeasonTwo.find((candidate) =>
-    candidate.ids.includes(work.key.slice(7))
+    return [];
+  const episodes = new Map<number, Set<number>>();
+  for (const video of videos) {
+    const season = video.season ?? 1;
+    if (!video.id || !numbered(video.episode, 1)) continue;
+    const row = episodes.get(season);
+    if (row) row.add(video.episode);
+    else episodes.set(season, new Set([video.episode]));
+  }
+  return layout.splits.filter(
+    ({ sourceSeason, season, firstEpisode, laterSeasons }) => {
+      const source = episodes.get(sourceSeason);
+      return (
+        !episodes.has(season) &&
+        source?.has(firstEpisode - 1) &&
+        source.has(firstEpisode) &&
+        laterSeasons.every((later) => episodes.has(later))
+      );
+    }
   );
-  if (!layout || videos.some((video) => video.season === 2)) return;
-  if (
-    videos.some(
-      (video) =>
-        (video.season ?? 1) === 1 && video.episode === firstSeasonEpisodes + 1
-    )
-  )
-    return layout.lastEpisode;
 }
 
 /** Cold paths may have verified public metadata before the scoped index has a work. */
-export function projectKnownSeasonLayout(
+export function projectStandaloneSeasonLayout(
   type: string,
   id: string,
-  meta: ParsedMeta
+  meta: ParsedMeta,
+  layout: CatalogSeasonLayout
 ) {
-  if ((type !== 'series' && type !== 'anime') || meta.type !== type) return;
-  const layout = compressedSeasonTwo.find(
-    (candidate) => candidate.ids.includes(id) && candidate.ids.includes(meta.id)
-  );
-  if (!layout) return;
+  if (
+    meta.type !== type ||
+    !layout.ids.includes(id) ||
+    !layout.ids.includes(meta.id)
+  )
+    return;
   const member: CatalogMember = { type, id, numbering: 'show' };
   const work: CatalogWork = {
     key: 'series:' + id,
     primary: member,
     members: [member],
   };
-  if (!compressedSeasonEnd(work, member, meta.videos ?? [])) return;
-  return composeCatalogMeta(work, [{ member, meta: { ...meta, id } }]);
+  if (!seasonSplits(layout, member, meta.videos ?? []).length) return;
+  return composeCatalogMeta(work, [{ member, meta: { ...meta, id } }], layout);
 }
 
 function memberSeason(member: CatalogMember, season: number): number {
@@ -133,7 +128,7 @@ function memberSeason(member: CatalogMember, season: number): number {
 function coordinates(
   member: CatalogMember,
   video: Video,
-  compressedEnd?: number
+  splits?: readonly CatalogSeasonSplit[]
 ) {
   if (
     !numbered(video.episode, 1) ||
@@ -141,17 +136,19 @@ function coordinates(
   )
     return;
   const local = video.season ?? 1;
-  if (
-    local === 1 &&
-    compressedEnd != null &&
-    video.episode > firstSeasonEpisodes &&
-    video.episode <= compressedEnd
-  )
+  const episodeInFeed = video.episode;
+  const split = splits?.find(
+    ({ sourceSeason, firstEpisode, lastEpisode }) =>
+      sourceSeason === local &&
+      episodeInFeed >= firstEpisode &&
+      (lastEpisode == null || episodeInFeed <= lastEpisode)
+  );
+  if (split)
     return {
-      season: 2,
-      episode: video.episode - firstSeasonEpisodes,
+      season: split.season,
+      episode: episodeInFeed - split.firstEpisode + 1,
       local,
-      localEpisode: video.episode,
+      localEpisode: episodeInFeed,
     };
   const season = memberSeason(member, local);
   const offset =
@@ -193,7 +190,8 @@ function restrictReleaseGrid(row: RawWorkMeta): RawWorkMeta {
 
 export function composeCatalogMeta(
   work: CatalogWork,
-  rows: readonly RawWorkMeta[]
+  rows: readonly RawWorkMeta[],
+  layout?: CatalogSeasonLayout
 ): ParsedMeta | null {
   // Only inputs fetched under the current viewer's real descriptors. A provider
   // can emit another ID; accept it only if that descriptor is another member
@@ -242,12 +240,17 @@ export function composeCatalogMeta(
   if (work.primary.type !== 'movie') {
     const bySlot = new Map<string, Slot>();
     const unnumbered = new Map<string, Slot>();
+    const seasonLayout =
+      work.key.startsWith('series:') && layout?.ids.includes(work.key.slice(7))
+        ? layout
+        : undefined;
     for (const { member, meta } of sorted) {
       const rawVideos = meta.videos ?? [];
-      const compressedEnd = compressedSeasonEnd(work, member, rawVideos);
+      const splits =
+        seasonLayout && seasonSplits(seasonLayout, member, rawVideos);
       for (const [index, v] of rawVideos.entries()) {
         if (!v.id) continue;
-        const coord = coordinates(member, v, compressedEnd);
+        const coord = coordinates(member, v, splits);
         if (!coord) {
           // Don't infer that video #2 in two different lists is the same cut.
           // Retain the original id; it may have no episode number at all.

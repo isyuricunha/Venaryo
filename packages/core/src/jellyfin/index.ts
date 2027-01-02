@@ -20,6 +20,7 @@ export * from './tmdb-titles.js';
 export * from './suggestions/index.js';
 export * from './livetv.js';
 export * from './catalog-works.js';
+export * from './catalog-season-layout.js';
 export {
   catalogSearchLabels,
   catalogSearchRanker,

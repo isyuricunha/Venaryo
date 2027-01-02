@@ -6,7 +6,7 @@ import {
   composeCatalogMeta,
   mergedEpisode,
   mergedSeason,
-  projectKnownSeasonLayout,
+  projectStandaloneSeasonLayout,
 } from './catalog-work-meta.js';
 vi.mock('@aiostreams/core', () => ({ hasProgrammeVideos: () => false }));
 const root: CatalogMember = {
@@ -154,7 +154,23 @@ it('maps the continuous Blue Box grid to 25 + 12 and resolves the old absolute l
     Array.from({ length: 37 }, (_, i) => v('abs' + (i + 1), 1, i + 1))
   );
   feed.meta.id = 'tmdb:207347';
-  const meta = composeCatalogMeta(group, [feed, raw(a, [v('sub', 1, 12)])])!;
+  const layout = {
+    ids: ['tt32639706', 'tmdb:207347'],
+    splits: [
+      {
+        sourceSeason: 1,
+        firstEpisode: 26,
+        lastEpisode: 37,
+        season: 2,
+        laterSeasons: [],
+      },
+    ],
+  };
+  const meta = composeCatalogMeta(
+    group,
+    [feed, raw(a, [v('sub', 1, 12)])],
+    layout
+  )!;
   expect(meta.videos).toHaveLength(37);
   expect(meta.videos?.filter((x) => x.season === 1)).toHaveLength(25);
   const legacy = ep(show.id, 'abs37', 1, 37);
@@ -166,9 +182,11 @@ it('maps the continuous Blue Box grid to 25 + 12 and resolves the old absolute l
   expect(
     catalogPlayTargets(meta, ep(show.id, 'abs12', 1, 12))?.map((t) => t.videoId)
   ).toEqual(['abs12']);
-  const other = composeCatalogMeta({ ...group, key: 'series:tt12345' }, [
-    feed,
-  ])!;
+  const other = composeCatalogMeta(
+    { ...group, key: 'series:tt12345' },
+    [feed],
+    layout
+  )!;
   expect(other.videos?.at(-1)?.season).toBe(1);
 });
 
@@ -182,11 +200,23 @@ it('restores Shangri-La Frontier season two on a cold or grouped detail and pres
     v('special', 0, 1),
   ]);
   feed.meta.id = 'tmdb:205050';
+  const layout = {
+    ids: [show.id, feed.meta.id, 'tvdb:421855'],
+    splits: [
+      { sourceSeason: 1, firstEpisode: 26, season: 2, laterSeasons: [3] },
+    ],
+  };
   const grouped = composeCatalogMeta(
     { key: 'series:' + show.id, primary: show, members: [show, a] },
-    [feed, raw(a, [v('second-season-dub', 1, 1)])]
+    [feed, raw(a, [v('second-season-dub', 1, 1)])],
+    layout
   )!;
-  const cold = projectKnownSeasonLayout(show.type, show.id, feed.meta)!;
+  const cold = projectStandaloneSeasonLayout(
+    show.type,
+    show.id,
+    feed.meta,
+    layout
+  )!;
   const old = ep(show.id, 'continuous-26', 1, 26);
   const restored = ep(show.id, 'continuous-26', 2, 1);
   for (const meta of [grouped, cold]) {
@@ -212,24 +242,39 @@ it('restores Shangri-La Frontier season two on a cold or grouped detail and pres
     catalogPlayTargets(grouped, restored)?.map((target) => target.videoId)
   ).toEqual(['continuous-26', 'second-season-dub']);
   expect(
-    projectKnownSeasonLayout(show.type, 'tt12345', feed.meta)
+    projectStandaloneSeasonLayout(show.type, 'tt12345', feed.meta, layout)
   ).toBeUndefined();
   expect(
-    projectKnownSeasonLayout(show.type, show.id, {
-      ...feed.meta,
-      id: 'tmdb:123',
-    })
+    projectStandaloneSeasonLayout(
+      show.type,
+      show.id,
+      {
+        ...feed.meta,
+        id: 'tmdb:123',
+      },
+      layout
+    )
   ).toBeUndefined();
   expect(
-    projectKnownSeasonLayout(show.type, show.id, {
-      ...feed.meta,
-      videos: [...feed.meta.videos!, v('already-numbered', 2, 1)],
-    })
+    projectStandaloneSeasonLayout(
+      show.type,
+      show.id,
+      {
+        ...feed.meta,
+        videos: [...feed.meta.videos!, v('already-numbered', 2, 1)],
+      },
+      layout
+    )
   ).toBeUndefined();
   expect(
-    projectKnownSeasonLayout(show.type, show.id, {
-      ...feed.meta,
-      videos: [v('later-26', 3, 26)],
-    })
+    projectStandaloneSeasonLayout(
+      show.type,
+      show.id,
+      {
+        ...feed.meta,
+        videos: [v('later-26', 3, 26)],
+      },
+      layout
+    )
   ).toBeUndefined();
 });

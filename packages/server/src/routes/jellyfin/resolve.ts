@@ -3,6 +3,7 @@ import { catalogWorkStreams } from './catalog-work-streams.js';
 import {
   catalogWorkDiscoveryEligible,
   catalogWorkFor,
+  catalogSeasonLayoutFor,
   projectCatalogWorks,
   searchCatalogs,
   type CatalogWork,
@@ -11,8 +12,7 @@ import {
   metaIsProjected,
   mergedEpisode,
   composeCatalogMeta,
-  hasCompressedSeasonTwo,
-  projectKnownSeasonLayout,
+  projectStandaloneSeasonLayout,
   catalogPlayTargets,
   catalogRejectsRawEpisodeFallback,
   catalogDescriptorAliases,
@@ -124,8 +124,6 @@ function needsComposition(work: CatalogWork) {
   return (
     work.members.length > 1 ||
     isReleaseMember(work.primary) ||
-    (work.key.startsWith('series:') &&
-      hasCompressedSeasonTwo(work.primary.type, work.key.slice(7))) ||
     (work.primary.numbering === 'entry' &&
       ((work.primary.season ?? 1) > 1 || (work.primary.firstEpisode ?? 1) > 1))
   );
@@ -141,6 +139,10 @@ function releaseMetaGuarded(
   id: string
 ) {
   return releaseGuardedMetas.get(ctx)?.has(JSON.stringify([type, id])) === true;
+}
+function seasonLayoutFor(type: string, id: string, work?: CatalogWork | null) {
+  const parent = work?.key.startsWith('series:') ? work.key.slice(7) : id;
+  return catalogSeasonLayoutFor(type, parent).catch(() => undefined);
 }
 async function fetchMeta(
   ctx: JellyfinRequestContext,
@@ -161,8 +163,9 @@ async function fetchMeta(
     // rejected verified release as an unknown, ordinary legacy item.
     guardReleaseMeta(ctx, JSON.stringify([type, id]));
   }
+  const layout = await seasonLayoutFor(type, id, work);
   let meta: ParsedMeta | null = null;
-  if (work && needsComposition(work)) {
+  if (work && (needsComposition(work) || layout)) {
     const rows = [];
     // Fixed batches bound metadata concurrency on a canonical detail.
     // Load only descriptors proved by this viewer's configured catalogs.
@@ -175,12 +178,14 @@ async function fetchMeta(
       );
       rows.push(...result.filter((x) => x !== null));
     }
-    meta = composeCatalogMeta(work, rows);
+    meta = composeCatalogMeta(work, rows, layout);
   }
   if (!meta && !releaseMetaGuarded(ctx, type, id)) {
     const fallback = await raw();
     if (fallback)
-      meta = projectKnownSeasonLayout(type, id, fallback) ?? fallback;
+      meta =
+        (layout && projectStandaloneSeasonLayout(type, id, fallback, layout)) ??
+        fallback;
   }
   if (
     meta &&
@@ -291,7 +296,7 @@ export async function catalogStateAliases(
       aliases: work.members.map((m) => ({ ...d, t: m.type, i: m.id })),
     };
   }
-  if (!composed && !hasCompressedSeasonTwo(d.t, d.i)) return;
+  if (!composed && !(await seasonLayoutFor(d.t, d.i, work))) return;
   const meta = await getMeta(ctx, d.t, d.i);
   return meta ? catalogDescriptorAliases(meta, d) : undefined;
 }

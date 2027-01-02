@@ -158,6 +158,37 @@ const shangri = {
     { id: 'shangri-s3-1', season: 3, episode: 1 },
   ],
 };
+const oshiImdb = 'tt21030032';
+const oshi = {
+  id: 'tmdb:203737',
+  type: 'series',
+  name: '[Oshi no Ko]',
+  videos: Array.from({ length: 35 }, (_, i) => ({
+    id: 'oshi-s1-' + (i + 1),
+    season: 1,
+    episode: i + 1,
+  })),
+};
+for (const [rid, title, imdb, tmdb, tvdb, season, start] of [
+  [41, shangri.name, shangriImdb, 205050, 421855, 1, 1],
+  [42, shangri.name + ' 2nd Season', shangriImdb, 205050, 421855, 2, 26],
+  [43, shangri.name + ' 3rd Season', shangriImdb, null, null, 3, null],
+  [44, oshi.name, oshiImdb, 203737, 421069, 1, 1],
+  [45, oshi.name + ' 2nd Season', oshiImdb, 203737, 421069, 2, 12],
+  [46, oshi.name + ' 3rd Season', oshiImdb, 203737, 421069, 3, 25],
+]) {
+  records.push({
+    rid,
+    title,
+    type: 'TV',
+    ids: { imdbId: imdb, ...(tmdb && { themoviedbId: tmdb, thetvdbId: tvdb }) },
+    imdb: { id: imdb, fromSeason: season, fromEpisode: 1 },
+    ...(tmdb && {
+      tmdb: { seasonNumber: 1, fromEpisode: start },
+      tvdb: { seasonNumber: season },
+    }),
+  });
+}
 const movie = {
   id: 'tt9000050',
   type: 'movie',
@@ -213,6 +244,7 @@ const engine = {
   getMeta: async (_type, id) => {
     if (id === collection.id) return { data: collection };
     if (id === shangriImdb || id === shangri.id) return { data: shangri };
+    if (id === oshiImdb || id === oshi.id) return { data: oshi };
     const row = available.get(id);
     if (largeReleaseIds.has(id)) {
       metadataReads.total++;
@@ -568,6 +600,38 @@ describe('one catalog card per proven work, with provider episode versions intac
     assert.deepEqual(
       seasonTwo.Items.map((item) => [item.ParentIndexNumber, item.IndexNumber]),
       Array.from({ length: 25 }, (_, i) => [2, i + 1])
+    );
+  });
+
+  it('uses different boundaries for another series with several seasons collapsed into one', async () => {
+    const show = core.encodeItemId({ k: 'series', t: 'series', i: oshiImdb });
+    const url = '/jellyfin/Shows/' + show;
+    const seasons = await request(url + '/Seasons');
+    assert.deepEqual(
+      seasons.Items.map((item) => item.IndexNumber),
+      [1, 2, 3]
+    );
+    const episodes = await request(url + '/Episodes');
+    assert.deepEqual(
+      [1, 2, 3].map(
+        (season) =>
+          episodes.Items.filter((item) => item.ParentIndexNumber === season)
+            .length
+      ),
+      [11, 13, 11]
+    );
+    const meta = await getMeta(context('viewer-a'), 'series', oshiImdb);
+    const link = {
+      k: 'episode',
+      t: 'series',
+      i: oshiImdb,
+      s: 1,
+      e: 25,
+      v: 'oshi-s1-25',
+    };
+    assert.deepEqual(
+      playTargets(meta, link)?.map((target) => target.videoId),
+      [link.v]
     );
   });
 

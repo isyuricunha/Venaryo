@@ -41,6 +41,7 @@ const fixture = vi.hoisted(() => {
 vi.mock('@aiostreams/core', () => ({
   catalogWorkScope: () => 'fixture',
   catalogWorkFor: fixture.work,
+  catalogSeasonLayoutFor: async () => undefined,
   catalogMemberReleaseCoordinate: fixture.releaseCoordinate,
   config: {
     jellyfin: { maxVersions: 1, maxAppVersions: 10 },
