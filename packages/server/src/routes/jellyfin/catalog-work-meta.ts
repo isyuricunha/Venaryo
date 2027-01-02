@@ -35,6 +35,7 @@ interface Slot {
 }
 interface Projection {
   work: CatalogWork;
+  membersById: Map<string, CatalogMember>;
   inputs: RawWorkMeta[];
   slots: Slot[];
   slotsByVideo?: Map<string, Slot[]>;
@@ -42,6 +43,10 @@ interface Projection {
 // Routing data is not a public DTO field. Providers cannot manufacture it by
 // returning a JSON property of the same name.
 const projections = new WeakMap<ParsedMeta, Projection>();
+
+function memberKey(type: string, id: string) {
+  return JSON.stringify([type, id]);
+}
 
 function same(
   a: { type: string; id: string },
@@ -126,24 +131,32 @@ export function composeCatalogMeta(
   // Only inputs fetched under the current viewer's real descriptors. A provider
   // can emit another ID; accept it only if that descriptor is another member
   // of the same proven group, not because its name resembles this title.
-  const inputs = rows.filter(
-    ({ member, meta }) =>
-      work.members.some((m) => same(m, member)) &&
-      !meta.collection &&
-      !hasProgrammeVideos(meta) &&
-      ((meta.type === member.type &&
-        (meta.id === member.id ||
-          (member.numbering === 'show' &&
-            member.tmdbId &&
-            meta.id === 'tmdb:' + member.tmdbId))) ||
-        work.members.some(
-          (m) =>
-            same(m, meta) &&
-            m.numbering === member.numbering &&
-            m.season === member.season &&
-            m.firstEpisode === member.firstEpisode
-        ))
+  const membersById = new Map(
+    work.members.map((member) => [memberKey(member.type, member.id), member])
   );
+  const inputs = rows.filter(({ member, meta }) => {
+    if (
+      !membersById.has(memberKey(member.type, member.id)) ||
+      meta.collection ||
+      hasProgrammeVideos(meta)
+    )
+      return false;
+    if (
+      meta.type === member.type &&
+      (meta.id === member.id ||
+        (member.numbering === 'show' &&
+          member.tmdbId &&
+          meta.id === 'tmdb:' + member.tmdbId))
+    )
+      return true;
+    const alias = membersById.get(memberKey(meta.type, meta.id));
+    return (
+      alias &&
+      alias.numbering === member.numbering &&
+      alias.season === member.season &&
+      alias.firstEpisode === member.firstEpisode
+    );
+  });
   if (!inputs.length) return null;
   const sorted = inputs
     .map(restrictReleaseGrid)
@@ -225,7 +238,7 @@ export function composeCatalogMeta(
     slots.push(...unnumbered.values());
     projected.videos = slots.map((s) => s.video);
   }
-  projections.set(projected, { work, inputs: sorted, slots });
+  projections.set(projected, { work, membersById, inputs: sorted, slots });
   return projected;
 }
 
@@ -253,7 +266,7 @@ export function catalogRejectsRawEpisodeFallback(meta: ParsedMeta, d: Episode) {
 function findSlot(p: Projection, d: Episode): Slot | undefined {
   // Any verified member may have been the representative of an earlier
   // partial grid, but a matching video ID or episode number alone is not proof.
-  if (!p.work.members.some((m) => m.type === d.t && m.id === d.i)) return;
+  if (!p.membersById.has(memberKey(d.t, d.i))) return;
   let match: Slot | undefined;
   for (const slot of videoSlots(p).get(d.v) ?? []) {
     if (
@@ -286,9 +299,7 @@ export function mergedSeason(
   id: string,
   local: number
 ) {
-  const member = projections
-    .get(meta)
-    ?.work.members.find((m) => m.type === type && m.id === id);
+  const member = projections.get(meta)?.membersById.get(memberKey(type, id));
   if (!member) return local;
   if (
     meta.id === id &&
@@ -303,7 +314,7 @@ export function catalogPlayTargets(
   d: ContentDescriptor
 ): WorkPlayTarget[] | undefined {
   const p = projections.get(meta);
-  if (!p || !p.work.members.some((m) => m.type === d.t && m.id === d.i)) return;
+  if (!p?.membersById.has(memberKey(d.t, d.i))) return;
   if (d.k === 'movie' && !d.p && p.work.primary.type === 'movie') {
     return p.inputs.map(({ member, meta: orig }) => {
       const videoId = orig.behaviorHints?.defaultVideoId || member.id;
@@ -326,7 +337,7 @@ export function catalogDescriptorAliases(
   | { representative: ContentDescriptor; aliases: ContentDescriptor[] }
   | undefined {
   const p = projections.get(meta);
-  if (!p || !p.work.members.some((m) => m.type === d.t && m.id === d.i)) return;
+  if (!p?.membersById.has(memberKey(d.t, d.i))) return;
   const { primary, members } = p.work;
   if (d.k === 'movie' || d.k === 'series') {
     if (d.k === 'movie' && d.p) return;

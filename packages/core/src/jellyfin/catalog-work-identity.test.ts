@@ -13,7 +13,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { initialiseConfig } from '../config/index.js';
-import { closeDb, initDb } from '../db/db.js';
+import { closeDb, getDb, initDb } from '../db/db.js';
+import { sql } from '../db/sql.js';
 import { AnimeRepository } from '../db/repositories/anime.js';
 import {
   projectCatalogWorks,
@@ -255,4 +256,74 @@ test('SQLite retains all opaque routes across pages and isolates profiles', asyn
     joined[0].work?.members.find((m) => m.id === mixed.id)?.season,
     1
   );
+});
+
+test('compatible film and series evidence survives enrichment, weaker pages and competing reads', async (t) => {
+  const temp = await mkdtemp(join(tmpdir(), 'venaryo-work-conflicts-'));
+  t.after(async () => {
+    await closeDb();
+    await rm(temp, { recursive: true, force: true });
+  });
+  await initDb('sqlite://' + join(temp, 'test.sqlite'));
+  await initialiseConfig();
+  const engine = { canGetMeta: () => true };
+  for (const type of ['movie', 'series']) {
+    const scope = catalogWorkScope('enrichment-' + type, '');
+    const imdb = item('tt90000001', 'A common title', 2026, type);
+    const tmdb = item('tmdb:90000001', imdb.name, 2026, type);
+    const linked = { ...tmdb, ids: { imdb: imdb.id } };
+    const enriched = { ...linked, ids: { ...linked.ids, tvdb: 90000002 } };
+    const unrelated = { ...imdb, id: 'tt90000003', releaseInfo: 1994 };
+    const project = (...rows: (typeof linked)[]) =>
+      projectCatalogWorks(scope, rows, engine);
+    await projectCatalogWorks(scope, [tmdb], engine);
+    assert.equal((await project(linked))[0].work?.key, type + ':' + imdb.id);
+    await Promise.all([project(linked), project(enriched)]);
+    const rows = await projectCatalogWorks(
+      scope,
+      [tmdb, imdb, unrelated],
+      engine
+    );
+    assert.deepEqual(
+      rows.map(({ item }) => item.id),
+      [imdb.id, unrelated.id]
+    );
+    assert.equal(
+      (await catalogWorkFor(scope, type, tmdb.id))?.members.length,
+      2
+    );
+
+    const contradictory = { ...linked, ids: { imdb: unrelated.id } };
+    const conflict = await projectCatalogWorks(
+      scope,
+      [contradictory, imdb, unrelated],
+      engine
+    );
+    assert.deepEqual(
+      conflict.map(({ item }) => item.id),
+      [tmdb.id, imdb.id, unrelated.id]
+    );
+    assert.equal(await catalogWorkFor(scope, type, tmdb.id), null);
+    const db = getDb();
+    const expiredConflict = Date.now() + 120000;
+    const alias = 'venaryo:catalog-work:v1:' + scope + ':a:%';
+    await db.exec(
+      sql`UPDATE cache SET expires_at=${expiredConflict} WHERE key LIKE ${alias} AND value='null'`
+    );
+    assert.equal((await project(linked))[0].work, undefined);
+    const held = await db.one<{ expires_at: number | string }>(sql`
+      SELECT expires_at FROM cache WHERE key LIKE ${alias} AND value='null'`);
+    assert.equal(Number(held.expires_at), expiredConflict);
+    await db.exec(
+      sql`UPDATE cache SET expires_at=0 WHERE key LIKE ${alias} AND value='null'`
+    );
+    assert.equal((await project(enriched))[0].work?.primary.id, imdb.id);
+
+    const busyScope = catalogWorkScope('competing-providers-' + type, '');
+    await Promise.all([
+      projectCatalogWorks(busyScope, [linked], engine),
+      projectCatalogWorks(busyScope, [contradictory], engine),
+    ]);
+    assert.equal(await catalogWorkFor(busyScope, type, tmdb.id), null);
+  }
 });

@@ -124,6 +124,46 @@ const groups = seasons.map(([title, year, , , , , , eps], i) =>
   })
 );
 const available = new Map(groups.flat().map((x) => [x.card.id, x]));
+const largeTitle = 'A long-running fixture series';
+records.push({
+  rid: 30,
+  title: largeTitle,
+  synonyms: [],
+  type: 'TV',
+  animeSeason: { season: 'FALL', year: 2026 },
+  ids: { malId: 999030, imdbId: 'tt9000030' },
+  imdb: { id: 'tt9000030', fromSeason: 1, fromEpisode: 1 },
+});
+const releases = Array.from({ length: 37 }, (_, i) => i + 1).flatMap((ep) =>
+  [0, 1].map((dub) => {
+    const card = preview(largeTitle, 2026, 1, ep, dub);
+    const video = { id: 'large-' + ep + '-' + dub, season: 1, episode: ep };
+    available.set(card.id, { card, video });
+    return card;
+  })
+);
+const largeReleaseIds = new Set(releases.map((card) => card.id));
+const metadataReads = { total: 0, active: 0, peak: 0 };
+const movie = {
+  id: 'tt9000050',
+  type: 'movie',
+  name: largeTitle,
+  releaseInfo: 2026,
+};
+const movieAlias = { ...movie, id: 'tmdb:9000050', ids: { imdb: movie.id } };
+const remake = { ...movie, id: 'tt9000051', releaseInfo: 1990 };
+const collection = {
+  id: 'fixture:films-and-series',
+  type: 'movie',
+  name: 'Fixture collection',
+  collection: {
+    items: [movie, remake, releases[0]],
+    sources: [
+      { type: 'movie', catalogId: 'collection-films' },
+      { type: 'series', catalogId: 'many-releases' },
+    ],
+  },
+};
 const feeds = new Map([
   [
     'recent',
@@ -135,9 +175,11 @@ const feeds = new Map([
   ['earlier', groups[4].map((x) => x.card)],
   ['single-member', [groups[1][2].card]],
   ['no-trustworthy-member', groups[1].slice(0, 2).map((x) => x.card)],
+  ['many-releases', releases],
+  ['collection-films', [movieAlias, movie, remake]],
 ]);
 const catalogs = [...feeds.keys()].map((id) => ({
-  type: 'series',
+  type: id === 'collection-films' ? 'movie' : 'series',
   id,
   name: id,
   extra: [{ name: 'skip' }],
@@ -155,7 +197,15 @@ const engine = {
     return { data: (feeds.get(id) ?? []).slice(start, start + 16) };
   },
   getMeta: async (_type, id) => {
+    if (id === collection.id) return { data: collection };
     const row = available.get(id);
+    if (largeReleaseIds.has(id)) {
+      metadataReads.total++;
+      metadataReads.active++;
+      metadataReads.peak = Math.max(metadataReads.peak, metadataReads.active);
+      await new Promise((resolve) => setImmediate(resolve));
+      metadataReads.active--;
+    }
     return { data: row ? { ...row.card, videos: [row.video] } : null };
   },
 };
@@ -390,6 +440,71 @@ describe('one catalog card per proven work, with provider episode versions intac
         );
       }
     }
+  });
+
+  it('keeps a 74-release anime in one card and exposes all 37 episodes and both editions', async () => {
+    const readsBeforeListing = metadataReads.total;
+    const page = await shelf('many-releases');
+    assert.equal(page.TotalRecordCount, 1);
+    assert.equal(page.Items.length, 1);
+    const later = await shelf('many-releases', 1, 1);
+    assert.deepEqual(later.Items, []);
+    assert.equal(metadataReads.total, readsBeforeListing);
+    const show = (await core.decodeItemId(page.Items[0].Id)).descriptor;
+    const episodes = await request(
+      '/jellyfin/Shows/' + page.Items[0].Id + '/Episodes'
+    );
+    assert.equal(metadataReads.total - readsBeforeListing, releases.length);
+    assert.ok(metadataReads.peak <= 4);
+    assert.deepEqual(
+      episodes.Items.map((item) => item.IndexNumber),
+      Array.from({ length: 37 }, (_, i) => i + 1)
+    );
+    const meta = await getMeta(context('viewer-a'), show.t, show.i);
+    for (const item of episodes.Items) {
+      const d = (await core.decodeItemId(item.Id)).descriptor;
+      const ids = playTargets(meta, d)
+        ?.map((target) => target.videoId)
+        .sort();
+      assert.deepEqual(ids, [
+        'large-' + item.IndexNumber + '-0',
+        'large-' + item.IndexNumber + '-1',
+      ]);
+    }
+  });
+
+  it('pages a mixed collection by proven work while keeping a homonymous remake and series', async () => {
+    const parent = core.encodeItemId({
+      k: 'boxset',
+      t: collection.type,
+      i: collection.id,
+    });
+    await core.flushPendingIds();
+    const items = [];
+    for (let index = 0; index < 4; index++) {
+      const page = await request(
+        '/jellyfin/Items?' +
+          new URLSearchParams({
+            ParentId: parent,
+            StartIndex: String(index),
+            Limit: '1',
+            EnableTotalRecordCount: 'true',
+          })
+      );
+      assert.equal(page.TotalRecordCount, 3);
+      items.push(...page.Items);
+    }
+    assert.equal(items.length, 3);
+    assert.deepEqual(
+      items.map((i) => i.Type),
+      ['Movie', 'Movie', 'Series']
+    );
+    const movieIds = await Promise.all(
+      items
+        .slice(0, 2)
+        .map(async (i) => (await core.decodeItemId(i.Id)).descriptor.i)
+    );
+    assert.deepEqual(movieIds, [movie.id, remake.id]);
   });
 
   it('uses only videos that prove the member and episode coordinates', async () => {

@@ -242,7 +242,7 @@ test('never promote an ambiguous edition, a conflicting ID/year or a parent labe
     assert.equal(identifyCatalogWork(item, [record]), undefined);
 });
 
-test('catalog projection joins releases across pages and isolates a saturated work from its neighbors', async (t) => {
+test('catalog projection joins large groups across pages and keeps neighboring works distinct', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'venaryo-zeus-'));
   t.after(async () => {
     await closeDb();
@@ -300,13 +300,16 @@ test('catalog projection joins releases across pages and isolates a saturated wo
     [...many, ...neighbor],
     engine
   );
-  assert.equal(projected.length, many.length + 1);
-  assert.deepEqual(
-    projected.slice(0, -1).map((r) => r.item.id),
-    many.map((r) => r.id)
-  );
+  assert.equal(projected.length, 2);
+  assert.equal(projected[0].work?.key, 'series:tt1000111');
+  assert.equal(projected[0].work?.members.length, many.length + 1);
   assert.equal(projected.at(-1)?.work?.members.length, 2);
-  assert.equal(await catalogWorkFor(scope, 'series', ep13.id), null);
+  assert.deepEqual(
+    await catalogWorkFor(scope, 'series', many.at(-1)!.id),
+    projected[0].work
+  );
+  const later = await projectCatalogWorks(scope, [many.at(-1)!], engine);
+  assert.equal(later[0].item.id, projected[0].item.id);
   // Over-budget exact-name batches (513 candidate rows) return no name
   // evidence. A single strong-looking provider ID from the preview must not
   // "rescue" one candidate from that incomplete superset.

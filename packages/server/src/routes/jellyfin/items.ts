@@ -5,6 +5,7 @@ import {
   groupedPersonalIds,
 } from './personal-catalog-groups.js';
 import {
+  catalogProjectionFor,
   markProjectedItem,
   visiblePreviews,
   workScope,
@@ -585,6 +586,7 @@ export async function boxSetChildren(
       startIndex: 0,
       limit: Infinity,
       exactTotal: true,
+      project: catalogProjectionFor(ctx),
     });
     const boxset = buildContentItem(
       ctx.build,

@@ -29,7 +29,6 @@ type Engine = Pick<AIOStreams, 'canGetMeta'>;
 export type CatalogProjection = { item: MetaPreview; work?: CatalogWork };
 const TTL = 14 * 86400_000,
   REFRESH = 86400_000,
-  GROUP_LIMIT = 32,
   PAGE_LIMIT = 512,
   PREFIX = 'venaryo:catalog-work:v1:';
 const sha = (x: string) => createHash('sha256').update(x).digest('hex');
@@ -98,23 +97,153 @@ async function getCached(
   return result;
 }
 const CONFLICT = 'null';
-async function immutableCacheWrites(
+const parentClaims = ['imdbId', 'themoviedbId', 'thetvdbId'];
+const keyRank = (key: string) => {
+  const provider = key.split(':', 3)[1];
+  if (provider.startsWith('tt')) return 0;
+  if (provider === 'tmdb') return 1;
+  if (provider === 'tvdb') return 2;
+  return 3;
+};
+
+// Only the same descriptor can retain compatible evidence from earlier pages.
+// A higher-priority parent can replace a lower one if both snapshots prove
+// the same identity or share a provider ID without contradictory claims.
+function mergeEvidence(a: Stored, b: Stored): Stored | null {
+  if (
+    a.jid !== b.jid ||
+    a.numbering !== b.numbering ||
+    a.season !== b.season ||
+    a.firstEpisode !== b.firstEpisode
+  )
+    return null;
+  const claims = { ...a.claims };
+  let overlap = false;
+  for (const [provider, id] of Object.entries(b.claims ?? {})) {
+    if (claims[provider] != null) {
+      if (claims[provider] !== id) return null;
+      overlap = true;
+    }
+    claims[provider] = id;
+  }
+  const aRank = keyRank(a.key),
+    bRank = keyRank(b.key);
+  if (
+    a.key !== b.key &&
+    (!overlap ||
+      aRank === bRank ||
+      a.key.split(':', 1)[0] !== b.key.split(':', 1)[0])
+  )
+    return null;
+  return {
+    ...a,
+    key: aRank <= bRank ? a.key : b.key,
+    rank: Math.min(a.rank, b.rank),
+    claims,
+  };
+}
+
+class CatalogEvidenceChanged extends Error {}
+
+async function writeEvidence(
   db: DbDriver,
   entries: Map<string, string>,
+  prior: Map<string, CacheRow>,
+  paired: Map<string, string>,
   now: number
 ) {
-  for (const part of chunks(
-    [...entries].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
-    96
-  )) {
-    const values = join(part.map(([k, v]) => sql`(${k},${v},${now + TTL})`));
-    await db.exec(sql`INSERT INTO cache (key,value,expires_at) VALUES ${values}
-      ON CONFLICT (key) DO UPDATE SET
-      value=CASE WHEN cache.expires_at<=${now} OR cache.value=excluded.value THEN excluded.value ELSE ${CONFLICT} END,
-      expires_at=excluded.expires_at, last_accessed=CURRENT_TIMESTAMP
-      WHERE cache.expires_at<=${now + TTL - REFRESH} OR cache.value<>excluded.value`);
+  const changed = new Set<string>();
+  for (const [key, value] of entries) {
+    const row = prior.get(key);
+    if (
+      !row ||
+      row.value !== value ||
+      (value !== CONFLICT && Number(row.expires_at) <= now + TTL - REFRESH)
+    ) {
+      changed.add(key);
+      const other = paired.get(key);
+      if (other) changed.add(other);
+    }
   }
+  if (!changed.size) return;
+  await db.tx(
+    async (tx) => {
+      for (const part of chunks([...changed].sort(), 96)) {
+        const values = join(
+          part.map(
+            (k) => sql`(
+        CAST(${k} AS TEXT), CAST(${entries.get(k)} AS TEXT), CAST(${prior.get(k)?.value ?? null} AS TEXT)
+      )`
+          )
+        );
+        const result = await tx.exec(sql`
+        WITH candidates(key, value, previous) AS (VALUES ${values})
+        INSERT INTO cache (key,value,expires_at)
+        SELECT key, value, ${now + TTL} FROM candidates WHERE TRUE ORDER BY key
+        ON CONFLICT (key) DO UPDATE SET value=excluded.value,
+          expires_at=excluded.expires_at, last_accessed=CURRENT_TIMESTAMP
+        WHERE cache.expires_at<=${now}
+          OR cache.value=(SELECT previous FROM candidates WHERE key=excluded.key)
+          OR (cache.value=excluded.value AND cache.value<>${CONFLICT})`);
+        if (result.rowCount !== part.length) throw new CatalogEvidenceChanged();
+      }
+    },
+    { sqliteBusyTimeout: 'fail-fast' }
+  );
 }
+
+async function storeEvidence(
+  db: DbDriver,
+  scope: string,
+  candidates: Map<string, Stored | null>,
+  proofValues: Map<string, string>,
+  now: number
+) {
+  const prior = await getCached(
+    db,
+    [
+      ...[...candidates.keys()].map((jid) => addr(scope, jid)),
+      ...proofValues.keys(),
+    ],
+    now
+  );
+  const writes = new Map<string, string>();
+  for (const [key, proof] of proofValues) {
+    const old = prior.get(key)?.value;
+    if (old !== CONFLICT)
+      writes.set(key, old && old !== proof ? CONFLICT : proof);
+  }
+  const accepted = new Map<string, Stored>();
+  const forward = new Map<string, string>();
+  const paired = new Map<string, string>();
+  for (const [jid, candidate] of candidates) {
+    const address = addr(scope, jid);
+    const old = prior.get(address);
+    // A live quarantine has its original deadline, including old v1 rows.
+    if (old?.value === CONFLICT) continue;
+    const previous = old && parse(old.value);
+    const current =
+      previous && candidate ? mergeEvidence(previous, candidate) : candidate;
+    const value = current ? JSON.stringify(current) : CONFLICT;
+    writes.set(address, value);
+    if (!current) continue;
+    accepted.set(jid, current);
+    const backlink = workBase(scope, current.key) + jid;
+    forward.set(backlink, value);
+    paired.set(address, backlink);
+    paired.set(backlink, address);
+  }
+  const lastForward = await getCached(db, [...forward.keys()], now);
+  for (const [key, value] of forward) {
+    writes.set(key, value);
+    const old = lastForward.get(key);
+    if (old) prior.set(key, old);
+  }
+  // If either side needs updating, compare and write the pair together.
+  await writeEvidence(db, writes, prior, paired, now);
+  return accepted;
+}
+
 const ttlName = 'venaryo:anime-catalog-exact-name-v2';
 const localNames = () =>
   Cache.getInstance<string, AnimeRecord[]>(ttlName, 2048, 'memory');
@@ -204,72 +333,86 @@ async function identify(items: readonly MetaPreview[]) {
   });
 }
 function consistent(group: Stored[]) {
-  for (let i = 0; i < group.length; i++)
-    for (let j = 0; j < i; j++) {
-      const a = group[i],
-        b = group[j];
-      for (const [k, v] of Object.entries(a.claims ?? {})) {
-        if (
-          k !== 'imdbId' &&
-          k !== 'themoviedbId' &&
-          k !== 'thetvdbId' &&
-          (a.numbering !== b.numbering ||
-            a.season !== b.season ||
-            a.firstEpisode !== b.firstEpisode)
-        )
-          continue;
-        if (b.claims?.[k] && b.claims[k] !== v) return false;
-      }
+  const seen = new Map<string, string>();
+  for (const row of group) {
+    for (const [provider, id] of Object.entries(row.claims ?? {})) {
+      const key = parentClaims.includes(provider)
+        ? provider
+        : `${provider}|${row.numbering}|${row.season}|${row.firstEpisode}`;
+      const prior = seen.get(key);
+      if (prior != null && prior !== id) return false;
+      seen.set(key, id);
     }
+  }
   return true;
 }
+
+async function storedSource(jid: string, payload?: string) {
+  try {
+    if (payload) {
+      const d = JSON.parse(payload);
+      if (
+        (d?.k === 'movie' || d?.k === 'series') &&
+        safeType(d.t) &&
+        typeof d.i === 'string'
+      )
+        return { type: d.t, id: d.i };
+      return;
+    }
+    const decoded = await decodeItemId(jid);
+    if (decoded?.kind !== 'descriptor') return;
+    const d = decoded.descriptor;
+    if ((d.k === 'movie' || d.k === 'series') && safeType(d.t))
+      return { type: d.t, id: d.i };
+  } catch {
+    return;
+  }
+}
+type ResolvedGroup = { work: CatalogWork; ids: Set<string> };
 async function getGroups(
   scope: string,
   keys: readonly string[],
   now: number,
   known: Map<string, CatalogMember> = new Map()
-): Promise<Map<string, CatalogWork>> {
+): Promise<Map<string, ResolvedGroup>> {
   const db = getDb(),
-    result = new Map<string, CatalogWork>();
+    result = new Map<string, ResolvedGroup>();
+  const reverse = addr(scope, '');
   for (const part of chunks([...new Set(keys)], 24)) {
-    // Cap each indexed range independently. One large show must not consume
-    // the entire page budget or make a truncated set appear complete.
+    // Match both directions in one snapshot. Read the complete indexed group
+    // so a contradiction outside the first page can still veto a merge.
+    // Resolve opaque descriptors in the same query, without provider lookups.
     const ranges = join(
       part.map((k) => {
         const p = workBase(scope, k);
-        return sql`SELECT CAST(${k} AS TEXT) AS work_key, members.* FROM (SELECT key,value,expires_at FROM cache
-          WHERE key >= ${p + '0'} AND key <= ${p + 'f'.repeat(32)}
-            AND expires_at>${now} LIMIT ${GROUP_LIMIT + 1}) AS members`;
+        const jid = sql`substr(f.key, ${p.length + 1})`;
+        return sql`SELECT CAST(${k} AS TEXT) AS work_key, f.key, f.value, j.payload
+          FROM cache AS f
+          JOIN cache AS a ON a.key=${reverse} || ${jid} AND a.value=f.value
+          LEFT JOIN jellyfin_id_map AS j ON j.id=${jid}
+          WHERE f.key>=${p + '0'} AND f.key<=${p + 'f'.repeat(32)}
+            AND f.expires_at>${now} AND a.expires_at>${now} AND f.value<>${CONFLICT}`;
       }),
       ' UNION ALL '
     );
-    const rows = await db.query<CacheRow & { work_key: string }>(ranges);
-    const counts = new Map<string, number>();
+    const rows = await db.query<{
+      work_key: string;
+      key: string;
+      value: string;
+      payload: string | null;
+    }>(ranges);
+    const groups = new Map<string, Stored[]>();
+    const payloads = new Map<string, string>();
     for (const r of rows) {
-      counts.set(r.work_key, (counts.get(r.work_key) ?? 0) + 1);
-    }
-    const stored = rows.flatMap((r) => {
-      if ((counts.get(r.work_key) ?? 0) > GROUP_LIMIT) return [];
       const v = parse(r.value);
-      return v &&
-        v.key === r.work_key &&
-        workBase(scope, v.key) + v.jid === r.key
-        ? [v]
-        : [];
-    });
-    const alias = await getCached(
-      db,
-      stored.map((r) => addr(scope, r.jid)),
-      now
-    );
-    for (const k of part) {
-      const group = stored.filter(
-        (r) =>
-          r.key === k &&
-          alias.get(addr(scope, r.jid))?.value === JSON.stringify(r)
-      );
-      if (!group.length || group.length > GROUP_LIMIT || !consistent(group))
-        continue;
+      if (!v || v.key !== r.work_key || !r.key.endsWith(':' + v.jid)) continue;
+      const group = groups.get(v.key);
+      if (group) group.push(v);
+      else groups.set(v.key, [v]);
+      if (r.payload) payloads.set(v.jid, r.payload);
+    }
+    for (const [key, group] of groups) {
+      if (!consistent(group)) continue;
       group.sort(
         (a, b) =>
           a.rank - b.rank ||
@@ -278,34 +421,26 @@ async function getGroups(
       );
       const members: CatalogMember[] = [];
       for (const r of group) {
-        const parent =
-          r.numbering === 'show' && r.claims?.themoviedbId
-            ? { tmdbId: r.claims.themoviedbId }
-            : {};
-        const hit = known.get(r.jid);
-        if (hit) {
-          members.push({ ...hit, ...parent });
-          continue;
-        }
-        const d = await decodeItemId(r.jid);
-        if (
-          d?.kind !== 'descriptor' ||
-          (d.descriptor.k !== 'movie' && d.descriptor.k !== 'series') ||
-          !safeType(d.descriptor.t)
-        )
-          break;
+        const source =
+          known.get(r.jid) ?? (await storedSource(r.jid, payloads.get(r.jid)));
+        if (!source || byId(source) !== r.jid) break;
         members.push({
-          ...parent,
-          type: d.descriptor.t,
-          id: d.descriptor.i,
+          type: source.type,
+          id: source.id,
           numbering: r.numbering,
-          ...(r.season != null
-            ? { season: r.season, firstEpisode: r.firstEpisode }
-            : {}),
+          ...(r.numbering === 'show' &&
+            r.claims?.themoviedbId && { tmdbId: r.claims.themoviedbId }),
+          ...(r.season != null && {
+            season: r.season,
+            firstEpisode: r.firstEpisode,
+          }),
         });
       }
       if (members.length === group.length)
-        result.set(k, { key: k, primary: members[0], members });
+        result.set(key, {
+          work: { key, primary: members[0], members },
+          ids: new Set(group.map((row) => row.jid)),
+        });
     }
   }
   return result;
@@ -329,10 +464,10 @@ export async function catalogWorkFor(
     const v = raw && parse(JSON.stringify(raw));
     if (!v || v.jid !== jid) return null;
     const group = (await getGroups(scope, [v.key], now)).get(v.key);
-    return group?.members.some(
+    return group?.work.members.some(
       (member) => member.type === type && member.id === id
     )
-      ? group
+      ? group.work
       : null;
   } catch {
     return null;
@@ -395,83 +530,78 @@ export async function projectCatalogWorks(
       )
         x.identity = c;
     }
-    const aliases = new Map<string, string>(),
-      forward = new Map<string, string>(),
-      known = new Map<string, CatalogMember>(),
-      bySource = new Map<MetaPreview, Stored>();
+    const candidates = new Map<string, Stored | null>();
+    const known = new Map<string, CatalogMember>();
+    const bySource = new Map<MetaPreview, string>();
     const descriptors: { id: string; payload: unknown }[] = [];
     for (const { item, identity } of evidence) {
       if (!identity || !engine.canGetMeta(item.type, item.id)) continue;
-      const m = identity.member,
-        jid = byId(m),
-        s: Stored = {
-          key: identity.key,
-          jid,
-          numbering: m.numbering,
-          ...(m.season != null
-            ? { season: m.season, firstEpisode: m.firstEpisode }
-            : {}),
-          rank: identity.rank,
-          claims: identity.claims,
-        };
-      const value = JSON.stringify(s);
-      bySource.set(item, s);
+      const m = identity.member;
+      const jid = byId(m);
+      const current = {
+        key: identity.key,
+        jid,
+        numbering: m.numbering,
+        ...(m.season != null
+          ? { season: m.season, firstEpisode: m.firstEpisode }
+          : {}),
+        rank: identity.rank,
+        claims: identity.claims,
+      };
+      const samePage = candidates.get(jid);
+      candidates.set(
+        jid,
+        samePage === undefined
+          ? current
+          : samePage && mergeEvidence(samePage, current)
+      );
+      bySource.set(item, jid);
       known.set(jid, m);
-      put(aliases, addr(scope, jid), value);
-      put(forward, workBase(scope, identity.key) + jid, value);
       if (jid.startsWith('b2'))
         descriptors.push({
           id: jid,
           payload: { k: kind(m.type), t: m.type, i: m.id },
         });
     }
-    if (!aliases.size) return untouched();
-    // publish original opaque descriptors before a projection can hide a card;
-    // this uses the existing durable Jellyfin ID representation, not addon URLs.
+    if (!candidates.size) return untouched();
+    // Persist opaque routes before a projection can hide an original card.
     if (descriptors.length) await JellyfinRepository.rememberIds(descriptors);
-    const all = new Map([...proofValues, ...aliases, ...forward]);
-    const existing = await getCached(db, [...all.keys()], now);
-    const changed = new Map(
-      [...all].filter(([k, v]) => {
-        const prior = existing.get(k);
-        return (
-          !prior ||
-          prior.value !== v ||
-          Number(prior.expires_at) < now + TTL - REFRESH
-        );
-      })
-    );
-    if (changed.size)
-      await db.tx((tx) => immutableCacheWrites(tx, changed, now), {
-        sqliteBusyTimeout: 'fail-fast',
-      });
+    let accepted: Map<string, Stored>;
+    try {
+      accepted = await storeEvidence(db, scope, candidates, proofValues, now);
+    } catch (error) {
+      if (!(error instanceof CatalogEvidenceChanged)) throw error;
+      accepted = await storeEvidence(db, scope, candidates, proofValues, now);
+    }
     const groups = await getGroups(
-        scope,
-        [...bySource.values()].map((v) => v.key),
-        now,
-        known
-      ),
-      emitted = new Set<string>();
+      scope,
+      [...accepted.values()].map((v) => v.key),
+      now,
+      known
+    );
+    const emitted = new Set<string>();
     const out: CatalogProjection[] = [];
+    const previews = new Map<string, MetaPreview>();
+    for (const item of bySource.keys()) {
+      const key = JSON.stringify([item.type, item.id]);
+      if (!previews.has(key)) previews.set(key, item);
+    }
     for (const item of items) {
-      const r = bySource.get(item),
-        group = r && groups.get(r.key);
-      if (
-        !group ||
-        !group.members.some((m) => m.id === item.id && m.type === item.type)
-      ) {
+      const jid = bySource.get(item);
+      const row = jid && accepted.get(jid);
+      const group = row && groups.get(row.key);
+      if (!jid || !group || !group.ids.has(jid)) {
         out.push({ item });
         continue;
       }
-      if (emitted.has(group.key)) continue;
-      emitted.add(group.key);
-      const primary = group.primary;
-      const exact = items.find(
-        (p) => p.id === primary.id && p.type === primary.type
-      );
+      const { work } = group;
+      if (emitted.has(work.key)) continue;
+      emitted.add(work.key);
+      const { primary } = work;
+      const exact = previews.get(JSON.stringify([primary.type, primary.id]));
       out.push({
         item: exact ?? { ...item, id: primary.id, type: primary.type },
-        work: group,
+        work,
       });
     }
     return out;
